@@ -1,10 +1,9 @@
 import {
   mockMessages,
-  mockStreamChat,
   setupAgentChatMocks,
   TestWrapper,
 } from './agent-chat-test-utils';
-import { renderHook, waitFor, act } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   useAgentChatMessages,
@@ -14,8 +13,6 @@ import {
   useAgentChat,
   isAssistantStreamingMessageSuperseded,
 } from '../AgentChatContext';
-import { useLLMService } from '../LLMServiceContext';
-import { useAgentSessionState } from '../AgentSessionContext';
 import type { Message } from '@/models/chat';
 
 describe('AgentChatContext', () => {
@@ -162,89 +159,6 @@ describe('AgentChatContext', () => {
           persistedWithToolCalls,
         ),
       ).toBe(true);
-    });
-
-    it('exposes a streaming assistant message with thinking and tool calls before completion', async () => {
-      let releaseStream!: () => void;
-      mockStreamChat.mockImplementation(async function* () {
-        yield JSON.stringify({ thinking: 'Need a tool...' });
-        yield JSON.stringify({
-          tool_calls: [
-            {
-              index: 0,
-              id: 'call-streaming',
-              type: 'function',
-              function: {
-                name: 'workspace__readFile',
-                arguments: '{"path":"foo.txt"}',
-              },
-            },
-          ],
-        });
-
-        await new Promise<void>((resolve) => {
-          releaseStream = resolve;
-        });
-      });
-
-      (useAgentSessionState as ReturnType<typeof vi.fn>).mockReturnValue({
-        session: { id: 'test-session', name: 'Test Session' },
-        messages: mockMessages,
-        isSessionLoading: false,
-        error: null,
-        llmError: null,
-        workflowStatus: 'busy',
-      });
-
-      const { result } = renderHook(
-        () => ({
-          llm: useLLMService(),
-          agent: useAgentChat(),
-        }),
-        { wrapper: TestWrapper },
-      );
-
-      let promise!: Promise<Message>;
-      await act(async () => {
-        promise = result.current.llm.executeCompletionRequest(
-          'test-session',
-          'response-msg-agent-1',
-          mockMessages,
-          'test-model',
-          'openai',
-          'test-key',
-        );
-      });
-
-      await waitFor(() => {
-        const streamingAssistant = result.current.agent.messages.find(
-          (message) =>
-            message.role === 'assistant' &&
-            message.isStreaming &&
-            message.tool_calls?.length,
-        );
-
-        expect(streamingAssistant).toMatchObject({
-          role: 'assistant',
-          isStreaming: true,
-          thinking: 'Need a tool...',
-          tool_calls: [
-            {
-              id: 'call-streaming',
-              type: 'function',
-              function: {
-                name: 'workspace__readFile',
-                arguments: '{"path":"foo.txt"}',
-              },
-            },
-          ],
-        });
-      });
-
-      await act(async () => {
-        releaseStream();
-        await promise.catch(() => undefined);
-      });
     });
   });
 });

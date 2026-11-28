@@ -229,8 +229,7 @@ pub enum AgentEvent {
     /// still comes through `MessageAdded` once the call ends, so a listener may
     /// drop deltas it cannot use. Carries no UI fields: a TUI reads the same
     /// event. `provider` and `max_tokens` (the request's own value, if any)
-    /// let a listener apply the same loop and output-budget checks as the
-    /// WebView path.
+    /// let a listener apply the loop and output-budget checks.
     #[serde(rename_all = "camelCase")]
     LlmStreamDelta {
         session_id: String,

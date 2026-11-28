@@ -68,7 +68,7 @@ SessCtx --> ChatCtx : provides session data
 ' IPC communication
 ChatCtx --> Cmd : agent_send_message
 LLMCtx --> Cmd : agent_handle_llm_response
-ASM --> Evt : llm:completion-request
+ASM --> Evt : llm:completion-cancel
 ASM --> Evt : agent:event
 
 ' Event listeners
@@ -108,7 +108,7 @@ end note
 | Component               | File                                  | Responsibility                                                                                                                 |
 | ----------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | **AgentChatContext**    | `src/context/AgentChatContext.tsx`    | - React message state management<br>- Optimistic updates<br>- Event listening (agent:event)<br>- Streaming message merge       |
-| **LLMServiceContext**   | `src/context/LLMServiceContext.tsx`   | - LLM API execution<br>- Streaming accumulation<br>- Event listening (llm:completion-request)<br>- Response forwarding to Rust |
+| **LLMServiceContext**   | `src/context/LLMServiceContext.tsx`   | - Live stream display<br>- Compaction state (llm:compact-state)<br>- Cancel handling (llm:completion-cancel) |
 | **AgentSessionContext** | `src/context/AgentSessionContext.tsx` | - Session creation/resumption<br>- Initial message loading<br>- Agent config management                                        |
 
 ---
@@ -145,7 +145,7 @@ note right
   No DB query required
   for context loading
 end note
-ASM -> LLMCtx: emit('llm:completion-request',\n{messages, model, tools})
+ASM -> ASM: call provider in the Rust executor\n(streams llmStreamDelta events)
 
 == LLM Streaming ==
 LLMCtx -> LLMCtx: Call LLM API (streaming)
@@ -181,7 +181,7 @@ else Has Tool Calls
 
   == Recursive Cycle ==
   ASM -> ASM: Read messages from\nIn-Memory Cache
-  ASM -> LLMCtx: emit('llm:completion-request',\n{messages, model, tools})
+  ASM -> ASM: call provider in the Rust executor\n(streams llmStreamDelta events)
   note left
     **Event-Driven Recursion**:
     Each cycle is a new invocation.
@@ -390,7 +390,7 @@ We implemented `messages: Arc<RwLock<Vec<Message>>>` in `AgentSession`.
 | Function/Hook              | Lines   | Description                       |
 | -------------------------- | ------- | --------------------------------- |
 | `executeCompletionRequest` | 167-370 | LLM API call with streaming       |
-| `useEffect` (event setup)  | 382-503 | Listen for llm:completion-request |
+| `useEffect` (event setup)  | 382-503 | Listen for llm:compact-state |
 
 ### 7.2 Event Flow Map
 

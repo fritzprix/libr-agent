@@ -1,5 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 import type {
   AgentEventPayload,
@@ -32,6 +35,36 @@ interface ActiveTurn {
   stopped: boolean;
 }
 
+function notifyRecoveryCancel(reason: string, t: TFunction): void {
+  switch (reason) {
+    case 'reasoning-budget-exceeded':
+      toast.message(
+        t(
+          'agent.recovery.reasoningBudgetRetry',
+          'Reasoning ran too long. Retrying with a fresh turn…',
+        ),
+      );
+      break;
+    case 'repeated-thinking-loop':
+      toast.message(
+        t(
+          'agent.recovery.thinkingLoopRetry',
+          'Detected a thinking loop. Retrying with a fresh turn…',
+        ),
+      );
+      break;
+    case 'repeated-text-loop':
+      toast.message(
+        t(
+          'agent.recovery.textLoopRetry',
+          'Detected a repeated-text loop. Retrying with a fresh turn…',
+        ),
+      );
+      break;
+    default:
+      break;
+  }
+}
 const FALLBACK_MAX_OUTPUT_TOKENS = 8192;
 
 function resolveMaxOutputTokens(
@@ -216,6 +249,10 @@ export function useRustStreamListener({
   settingsRef: React.MutableRefObject<Settings>;
   setStreamingMessages: SetStreamingMessages;
 }) {
+  const { t } = useTranslation('common');
+  const tRef = useRef(t);
+  tRef.current = t;
+
   useEffect(() => {
     const handler = createRustStreamHandler(settingsRef, setStreamingMessages);
     let isMounted = true;
@@ -245,10 +282,14 @@ export function useRustStreamListener({
       const unlistenCancel = await listen<CompletionCancelRequest>(
         'llm:completion-cancel',
         (event) => {
-          handler.handleCancel(
-            event.payload.sessionId,
-            event.payload.responseMessageId,
-          );
+          const { sessionId, responseMessageId, reason, willRetry } =
+            event.payload;
+          // The "Retrying…" toast is true only when the backend starts a new
+          // turn. On the final failure the error bubble explains what happened.
+          if (willRetry) {
+            notifyRecoveryCancel(reason, tRef.current);
+          }
+          handler.handleCancel(sessionId, responseMessageId);
         },
       );
       if (isMounted) {
