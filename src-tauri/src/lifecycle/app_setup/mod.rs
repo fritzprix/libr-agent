@@ -252,9 +252,15 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     // Stage the bundled Chrome extension into the stable data directory at
     // startup so Chrome picks up the current extension after an app update
     // without anyone opening Settings (#3109). Dev builds resolve the repo
-    // folder on demand instead, so there is nothing to stage there.
+    // folder on demand instead, so there is nothing to stage there. The
+    // directories are passed in: the global app handle is not stored until
+    // later in this function, so the staging must not depend on it (#3109
+    // G2.1).
     let extension_stage_start = std::time::Instant::now();
-    if let Err(error) = crate::browser_extension_bridge::stage_bundled_extension_at_startup() {
+    if let Err(error) = crate::browser_extension_bridge::stage_bundled_extension_at_startup(
+        &resource_dir,
+        &base_data_dir,
+    ) {
         log::warn!(
             "⚠️  Failed to stage the bundled Chrome extension folder: {}",
             error

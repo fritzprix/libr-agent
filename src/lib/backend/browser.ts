@@ -77,13 +77,27 @@ export async function getExtensionBridgeStatus(): Promise<ExtensionBridgeStatus>
   return safeInvoke<ExtensionBridgeStatus>('get_extension_bridge_status');
 }
 
+/** Message fragment the backend returns when no extension folder exists. */
+const EXTENSION_NOT_FOUND_MARKER = 'Could not locate chrome-extension/';
+
+/**
+ * True only for the expected "extension folder not found" failure of
+ * `get_extension_unpacked_path`. Staging failures (copy or swap errors)
+ * are real problems and must still be logged at error level (#3109).
+ */
+export function isExtensionFolderNotFoundError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.includes(EXTENSION_NOT_FOUND_MARKER);
+}
+
 /**
  * Absolute path to the Load unpacked chrome-extension/ folder.
  */
 export async function getExtensionUnpackedPath(): Promise<string> {
   return safeInvoke<string>('get_extension_unpacked_path', undefined, {
     // An expected miss on a machine without the extension folder: the UI
-    // shows it only under Advanced, so never log it at error level (#3109).
-    shouldSuppressErrorLogging: () => true,
+    // shows it only under Advanced, so do not log that one at error level.
+    // Everything else — including staging failures — logs normally (#3109).
+    shouldSuppressErrorLogging: isExtensionFolderNotFoundError,
   });
 }

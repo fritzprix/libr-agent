@@ -36,17 +36,18 @@ pub fn is_connected() -> bool {
 /// must not leave it running the previous extension until someone opens
 /// Settings. Dev builds resolve the repo folder instead, so there is
 /// nothing to stage and this is a no-op.
-pub fn stage_bundled_extension_at_startup() -> Result<(), String> {
-    let Some(resource_dir) = app_resource_dir() else {
-        return Ok(());
-    };
-    for candidate in bundled_resource_candidates(&resource_dir) {
+///
+/// The directories are passed in, not read from the global app handle:
+/// `setup_app` calls this before `init_app_handle` stores it, so a global
+/// lookup here would silently skip the staging (#3109 G2.1).
+pub fn stage_bundled_extension_at_startup(
+    resource_dir: &Path,
+    base_data_dir: &Path,
+) -> Result<(), String> {
+    for candidate in bundled_resource_candidates(resource_dir) {
         if candidate.join("manifest.json").is_file() {
             let absolute = candidate.canonicalize().unwrap_or(candidate);
-            let base_data_dir = crate::session::get_session_manager()?
-                .get_base_data_dir()
-                .clone();
-            stage_bundled_extension(&absolute, &base_data_dir)?;
+            stage_bundled_extension(&absolute, base_data_dir)?;
             return Ok(());
         }
     }
@@ -127,6 +128,12 @@ fn app_base_data_dir() -> Option<PathBuf> {
         .map(|manager| manager.get_base_data_dir().clone())
 }
 
+/// Serializes staging so two overlapping calls never share the temporary
+/// and backup folders: without it, a second call can delete the folder the
+/// first is still copying into (#3109 G2.2). Staging is short-lived, so
+/// holding this lock across the copy is acceptable.
+static STAGING_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Copy the bundled extension folder into `<base_data_dir>/chrome-extension`
 /// so "Load unpacked" receives a path that survives app restarts (#3109).
 ///
@@ -136,6 +143,12 @@ fn app_base_data_dir() -> Option<PathBuf> {
 /// ready. A re-stage replaces the folder wholesale, so a previous version's
 /// leftover files cannot linger.
 fn stage_bundled_extension(source: &Path, base_data_dir: &Path) -> Result<PathBuf, String> {
+    // Poisoned only means a previous staging panicked while holding the
+    // lock; every run clears the temporary folders first, so continuing is
+    // safe and returning an error for later callers would be worse.
+    let _staging_guard = STAGING_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let target = base_data_dir.join("chrome-extension");
     let temp = base_data_dir.join(".chrome-extension-staging");
     let backup = base_data_dir.join(".chrome-extension-backup");
@@ -329,6 +342,76 @@ mod tests {
         // backup litter is left behind.
         assert!(staged.join("manifest.json").is_file());
         assert!(staged.join("scripts/content.js").is_file());
+        assert!(!base.join(".chrome-extension-staging").exists());
+        assert!(!base.join(".chrome-extension-backup").exists());
+    }
+
+    #[test]
+    fn startup_staging_stages_the_bundled_folder_passed_in() {
+        // G2.1 regression: startup staging must work from the directories
+        // passed in by setup_app, without the global app handle (which is
+        // not stored yet at that point). The old implementation silently
+        // returned Ok here and staged nothing.
+        let temp = tempfile::tempdir().unwrap();
+        let resource_dir = temp.path().join("resources");
+        let source = resource_dir.join("_up_/chrome-extension");
+        write_file(&source.join("manifest.json"), "{\"manifest_version\":3}");
+        write_file(&source.join("popup.html"), "<html></html>");
+        let base = temp.path().join("data");
+
+        stage_bundled_extension_at_startup(&resource_dir, &base).unwrap();
+
+        let staged = base.join("chrome-extension");
+        assert!(
+            staged.join("manifest.json").is_file(),
+            "startup must stage the bundled folder into the data dir"
+        );
+        assert!(staged.join("popup.html").is_file());
+    }
+
+    #[test]
+    fn startup_staging_is_a_noop_without_a_bundled_folder() {
+        // Dev builds carry no bundled resource folder: startup must not
+        // create a staged copy or fail.
+        let temp = tempfile::tempdir().unwrap();
+        let resource_dir = temp.path().join("resources");
+        std::fs::create_dir_all(&resource_dir).unwrap();
+        let base = temp.path().join("data");
+
+        stage_bundled_extension_at_startup(&resource_dir, &base).unwrap();
+
+        assert!(!base.join("chrome-extension").exists());
+    }
+
+    #[test]
+    fn overlapping_staging_calls_leave_a_complete_staged_folder() {
+        // G2.2: concurrent calls must not delete the temporary folder one
+        // another is copying into. Every call runs to completion and the
+        // staged folder stays complete with no staging litter.
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("bundle/chrome-extension");
+        write_file(&source.join("manifest.json"), "{\"manifest_version\":3}");
+        for index in 0..15 {
+            write_file(&source.join(format!("files/f{index}.js")), "content");
+        }
+        let base = temp.path().join("data");
+
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    stage_bundled_extension(&source, &base).expect("overlapping stage failed")
+                });
+            }
+        });
+
+        let staged = base.join("chrome-extension");
+        assert!(staged.join("manifest.json").is_file());
+        for index in 0..15 {
+            assert!(
+                staged.join(format!("files/f{index}.js")).is_file(),
+                "staged folder is missing files/f{index}.js after concurrent staging"
+            );
+        }
         assert!(!base.join(".chrome-extension-staging").exists());
         assert!(!base.join(".chrome-extension-backup").exists());
     }
