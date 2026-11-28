@@ -1,7 +1,7 @@
 use super::extraction::{latest_session_output, session_output_is_missing};
-use crate::agent::AgentSessionManager;
 use crate::repositories::{MessageRepository, SessionMetadata, SessionRepository};
 use serde_json::Value;
+use std::sync::Arc;
 
 pub const CHECK_SESSION_RESULT_MESSAGE_LIMIT: u64 = 20;
 
@@ -135,12 +135,15 @@ pub fn session_metadata_to_value(session: &SessionMetadata) -> Result<Value, Str
     Ok(value)
 }
 
+/// Fetch one session's metadata as JSON through the session repository.
+///
+/// Takes the repository directly (not `AgentSessionManager`) so the wait
+/// path stays testable without a Tauri `AppHandle` (#3086 G2.2).
 pub async fn fetch_session_value(
-    manager: &AgentSessionManager,
+    session_repo: &Arc<dyn SessionRepository>,
     session_id: &str,
 ) -> Result<Option<Value>, String> {
-    manager
-        .get_session(session_id)
+    crate::agent::lifecycle::get_session(session_repo, session_id)
         .await?
         .map(|session| session_metadata_to_value(&session))
         .transpose()

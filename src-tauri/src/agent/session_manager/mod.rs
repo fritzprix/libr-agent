@@ -159,6 +159,13 @@ impl AgentSessionManager {
         self.active_sessions.clone()
     }
 
+    /// Return an owned clone of the `Arc` wrapping the session repository.
+    /// Lets the delegated-wait path run against the plain repository (see
+    /// `DelegatedWaitDeps`) instead of the full manager (#3086 G2.2).
+    pub fn session_repo_arc(&self) -> Arc<dyn SessionRepository> {
+        self.session_repo.clone()
+    }
+
     pub async fn take_active_session_permit(&self, session_id: &str) -> Option<ActiveAgentPermit> {
         let mut active = self.active_sessions.write().await;
         active

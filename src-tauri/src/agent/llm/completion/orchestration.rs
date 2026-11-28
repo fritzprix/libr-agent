@@ -1,6 +1,4 @@
-use crate::agent::concurrency::{
-    acquire_queued_permit, session_cancel_token, ConcurrencyGate, QueuedPermitError,
-};
+use crate::agent::concurrency::{acquire_queued_permit, ConcurrencyGate, QueuedPermitError};
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
@@ -36,12 +34,9 @@ async fn ensure_active_permit_for_llm(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
 ) -> PermitGuard {
-    if session_cancel_token(active_sessions, session_id)
-        .await
-        .is_none()
-    {
-        return PermitGuard::Proceed;
-    }
+    // #3086 G2.5: a single map read answers "gone / not Busy / permit held /
+    // permit missing" — the previous extra `session_cancel_token` lookup was
+    // a redundant second read of the same state.
     {
         let active = active_sessions.read().await;
         match active.get(session_id) {
@@ -136,87 +131,14 @@ pub async fn request_llm_completion_with_recovery(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::context::registry::ContextRegistry;
-    use crate::agent::state::{
-        new_user_prompt_slot, AgentSession, CompactionPhase, CompactionRuntimeState,
-        PendingEventManager,
-    };
-    use crate::agent::ExecutionMode;
-    use crate::models::chat::Message;
-    use crate::models::workspace_isolation::WorkspaceIsolationMode;
-    use crate::repositories::SessionMetadata;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use tokio_util::sync::CancellationToken;
-
-    fn metadata(session_id: &str, status: SessionStatus) -> SessionMetadata {
-        let now = chrono::Utc::now().timestamp_millis();
-        SessionMetadata {
-            id: session_id.to_string(),
-            name: None,
-            status,
-            model: "test-model".to_string(),
-            provider: "openai".to_string(),
-            assistant_id: None,
-            parent_session_id: None,
-            lineage_id: None,
-            depth: None,
-            max_depth: None,
-            max_fanout: None,
-            org_id: None,
-            org_name: None,
-            org_root_session_id: None,
-            created_at: now,
-            updated_at: now,
-            last_viewed_at: None,
-            last_message_at: None,
-            last_attention_at: None,
-            last_attention_reason: None,
-            is_bookmarked: false,
-            execution_mode: ExecutionMode::Normal,
-            workspace_override: None,
-            workspace_isolation: WorkspaceIsolationMode::Host,
-            docker_config: None,
-            docker_container_name: None,
-            docker_host_workspace_path: None,
-            status_reason: None,
-            forked_from: None,
-        }
-    }
+    use crate::agent::state::{build_test_session, AgentSession};
 
     fn agent_session(session_id: &str, status: SessionStatus) -> AgentSession {
-        AgentSession {
-            metadata: metadata(session_id, status),
-            is_running: true,
-            active_permit: None,
-            status_transition: Arc::new(RwLock::new(None)),
-            transition_lock: Arc::new(tokio::sync::Mutex::new(())),
-            cancellation_token: CancellationToken::new(),
-            cancel_pending: Arc::new(AtomicBool::new(false)),
-            pending_execution: None,
-            messages: Arc::new(RwLock::new(Vec::<Message>::new())),
-            cache_initialized: Arc::new(AtomicBool::new(true)),
-            last_synced_at: Arc::new(RwLock::new(None)),
-            repeated_thinking_retry_count: Arc::new(RwLock::new(0)),
-            repeated_text_loop_retry_count: Arc::new(RwLock::new(0)),
-            reasoning_budget_retry_count: Arc::new(RwLock::new(0)),
-            malformed_tool_markup_retry_count: Arc::new(RwLock::new(0)),
-            invalid_tool_args_retry_count: Arc::new(RwLock::new(0)),
-            pending_events: Arc::new(RwLock::new(PendingEventManager::new())),
-            pending_approvals: Arc::new(RwLock::new(HashMap::new())),
-            pending_user_prompt: new_user_prompt_slot(),
-            context_registry: Arc::new(ContextRegistry::new()),
-            compact_context: Arc::new(RwLock::new(None)),
-            compaction: CompactionRuntimeState::with_test_state(CompactionPhase::Idle, None),
-            expected_response_id: Arc::new(RwLock::new(None)),
-            cached_stable_prompt: Arc::new(RwLock::new(None)),
-            last_completion_request: Arc::new(RwLock::new(None)),
-            last_submitted_input_message_id: Arc::new(RwLock::new(None)),
-            last_session_context_snapshot: Arc::new(RwLock::new(None)),
-            session_context_turns_since_force_fresh: Arc::new(RwLock::new(0)),
-            tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
-            tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
-            max_input_context_override: None,
-        }
+        // #3086 G2.5: reuse the crate-wide minimal session builder instead of
+        // hand-copying every `AgentSession` field here.
+        let mut session = build_test_session(session_id);
+        session.metadata.status = status;
+        session
     }
 
     async fn holds_permit(
@@ -264,11 +186,18 @@ mod tests {
         let gate = Arc::new(gate);
         let gate_for_guard = Arc::clone(&gate);
         let sessions_for_guard = Arc::clone(&sessions);
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel::<()>();
         let guard = tokio::spawn(async move {
-            let guard =
-                ensure_active_permit_for_llm(&gate_for_guard, &sessions_for_guard, "caller");
-            guard.await
+            // Event: the task is confirmed running before the test observes
+            // its state (no bare sleep/yield races).
+            let _ = entered_tx.send(());
+            ensure_active_permit_for_llm(&gate_for_guard, &sessions_for_guard, "caller").await
         });
+        entered_rx.await.expect("guard task started");
+        // `#[tokio::test]` runs on the current-thread runtime: after one
+        // yield the guard task has run until its first blocking await — the
+        // full gate's semaphore acquire — so it is provably queued, not
+        // handed a permit.
         tokio::task::yield_now().await;
         assert!(
             !holds_permit(&sessions, "caller").await,
@@ -286,7 +215,7 @@ mod tests {
     async fn guard_skips_llm_turn_for_cancelled_session_without_permit() {
         let gate = ConcurrencyGate::new(1, 4, 10, 20);
         let _holder = gate.acquire_active_agent().await.unwrap();
-        let mut session = agent_session("caller", SessionStatus::Busy);
+        let session = agent_session("caller", SessionStatus::Busy);
         session.cancellation_token.cancel();
         let sessions = Arc::new(RwLock::new(HashMap::from([(
             "caller".to_string(),

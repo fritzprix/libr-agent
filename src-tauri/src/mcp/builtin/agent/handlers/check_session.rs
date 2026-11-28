@@ -3,9 +3,8 @@ use serde_json::Value;
 use super::super::utils::{
     build_agent_session_tool_data, check_session_next_actions, count_session_turns,
     extract_session_status, handle_wait_timeout_result, is_terminal_status, read_required_string,
-    wait_until_session_terminal,
+    run_delegated_wait, DelegatedWaitDeps,
 };
-use crate::agent::concurrency::session_cancel_token;
 use crate::agent::poll_tracker::{poll_tracker_key, PollTrackerVerdict};
 use crate::mcp::builtin::error_guidance::SuccessHint;
 use crate::mcp::builtin::error_guidance::{guided_error, ErrorCategory, ToolGroup};
@@ -97,98 +96,23 @@ async fn check_session_inner(
     }
 
     if wait {
-        let wait_result = {
-            let gate = crate::state::get_concurrency_gate();
-            let mut active_permit = Some(
-                manager
-                    .take_active_session_permit(caller_session_id)
-                    .await
-                    .ok_or_else(|| {
-                        format!(
-                            "Caller session {} is not holding an active concurrency permit",
-                            caller_session_id
-                        )
-                    })?,
-            );
-            let suspended = match gate.suspend_agent(&mut active_permit).await {
-                Ok(suspended) => suspended,
-                Err(error) => {
-                    if let Some(permit) = active_permit.take() {
-                        manager
-                            .restore_active_session_permit(caller_session_id, permit)
-                            .await?;
-                    }
-                    return Err(error);
-                }
-            };
-            // #3086 G1.4: explicit token lookup. The caller's permit was just
-            // taken from this same map, so a vanished caller session means the
-            // wait cannot be attributed to anyone — report it instead of
-            // waiting on a fresh token that can never fire. Dropping
-            // `suspended` releases the suspended slot; `suspend_agent` already
-            // returned the active slot to the gate.
-            let caller_cancel_token =
-                match session_cancel_token(&manager.active_sessions_arc(), caller_session_id).await
-                {
-                    Some(token) => token,
-                    None => {
-                        return Err(format!(
-                            "Caller session {} disappeared after suspending its concurrency permit",
-                            caller_session_id
-                        ));
-                    }
-                };
-            let res = wait_until_session_terminal(
-                manager,
-                &session_id,
-                timeout_secs,
-                Some(caller_session_id),
-            )
-            .await;
-            // #3086 G1.1: restore the caller's active permit. On a normal
-            // completion keep waiting (cancellably) until a slot frees, so a
-            // Busy caller never runs LLM turns without a permit. When the wait
-            // ended abnormally (child cancelled/paused, timeout) or the caller
-            // itself was cancelled, deliver the tool result now: try the slot
-            // without blocking, and let the loop re-acquire (cancellable)
-            // before its next LLM request via `ensure_active_permit_for_llm`.
-            let wait_ended_abnormally = res.is_err()
-                || caller_cancel_token.is_cancelled()
-                || matches!(
-                    &res,
-                    Ok((session_data, _))
-                        if extract_session_status(session_data).eq_ignore_ascii_case("paused")
-                );
-            if wait_ended_abnormally {
-                if let Some(resumed) = suspended.try_resume() {
-                    if let Err(error) = manager
-                        .restore_active_session_permit(caller_session_id, resumed)
-                        .await
-                    {
-                        log::warn!(
-                            "Could not restore the active concurrency permit of caller session {}: {}",
-                            caller_session_id,
-                            error
-                        );
-                    }
-                } else {
-                    log::info!(
-                        "Gate full when caller session {} finished its wait; it re-acquires its active permit before the next LLM turn (#3086).",
-                        caller_session_id
-                    );
-                }
-            } else {
-                let resumed = suspended.resume_cancellable(&caller_cancel_token).await?;
-                manager
-                    .restore_active_session_permit(caller_session_id, resumed)
-                    .await?;
-            }
-            res
+        // #3086 G2.2: the whole wait orchestration (permit secure/suspend/
+        // wait/restore) lives in `run_delegated_wait` against plain runtime
+        // primitives, so it is testable without an `AppHandle`-bound manager.
+        let gate = crate::state::get_concurrency_gate();
+        let active_sessions = manager.active_sessions_arc();
+        let session_repo = manager.session_repo_arc();
+        let deps = DelegatedWaitDeps {
+            gate,
+            active_sessions: &active_sessions,
+            session_repo: &session_repo,
         };
+        let wait_result =
+            run_delegated_wait(&deps, caller_session_id, &session_id, timeout_secs).await;
 
         let (session_data, _) = match handle_wait_timeout_result(
             wait_result,
-            Some(manager),
+            Some(&session_repo),
             &session_id,
             timeout_secs,
             "checkSession",
