@@ -17,8 +17,8 @@ mod shared;
 pub use check_session::check_session;
 pub use check_session_results::{
     build_cancelled_wait_check_session_result_from_messages,
-    build_paused_check_session_result_from_messages,
-    build_terminal_check_session_result_from_messages,
+    build_paused_check_session_result_from_messages, build_paused_child_check_session_result,
+    build_terminal_check_session_result_from_messages, build_wait_check_session_result,
 };
 pub use configs::{
     build_agent_config_echo_message, build_agent_config_response_data,

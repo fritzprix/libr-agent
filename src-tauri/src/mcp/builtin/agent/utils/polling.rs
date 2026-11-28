@@ -176,6 +176,7 @@ pub async fn wait_until_session_terminal(
 async fn take_or_reacquire_caller_permit(
     deps: &DelegatedWaitDeps<'_>,
     caller_session_id: &str,
+    timeout_seconds: u64,
 ) -> Result<crate::agent::concurrency::ActiveAgentPermit, String> {
     {
         let mut active = deps.active_sessions.write().await;
@@ -186,25 +187,58 @@ async fn take_or_reacquire_caller_permit(
         }
     }
 
-    match acquire_queued_permit(deps.gate, deps.active_sessions, caller_session_id).await {
-        Ok(permit) => {
+    // #3086 S3.1: bound the queue by the wait's own timeout — a caller that
+    // cannot re-enter the gate within the tool's wait budget returns a
+    // timeout result (categorized as `timeout` by the caller) instead of
+    // waiting indefinitely before the wait even starts.
+    let queued = tokio::time::timeout(
+        std::time::Duration::from_secs(timeout_seconds.max(1)),
+        acquire_queued_permit(deps.gate, deps.active_sessions, caller_session_id),
+    )
+    .await;
+    match queued {
+        Ok(Ok(permit)) => {
             log::info!(
                 "Caller session {} had no active permit at wait start; re-acquired one through the concurrency queue (#3086 G2.1).",
                 caller_session_id
             );
             Ok(permit)
         }
-        Err(QueuedPermitError::Cancelled) => Err(format!(
+        Ok(Err(QueuedPermitError::Cancelled)) => Err(format!(
             "agent__checkSession interrupted: calling session {} was cancelled while waiting for a concurrency slot",
             caller_session_id
         )),
         // No active session to attach a queued wait to: preserve the
         // pre-existing wording so callers/tests keep matching on it.
-        Err(QueuedPermitError::MissingSession) => Err(format!(
+        Ok(Err(QueuedPermitError::MissingSession)) => Err(format!(
             "Caller session {} is not holding an active concurrency permit",
             caller_session_id
         )),
-        Err(QueuedPermitError::Gate(error)) => Err(error),
+        Ok(Err(QueuedPermitError::Gate(error))) => Err(error),
+        Err(_) => Err(format!(
+            "agent__checkSession timed out after {}s waiting for a concurrency slot for caller session {}",
+            timeout_seconds, caller_session_id
+        )),
+    }
+}
+
+/// Put a resumed permit back on the caller's entry in the active-session
+/// map (#3086 G3.3: one helper for all restore paths; the permit drops and
+/// returns to the gate when the caller has vanished).
+async fn return_permit_to_caller(
+    deps: &DelegatedWaitDeps<'_>,
+    caller_session_id: &str,
+    permit: crate::agent::concurrency::ActiveAgentPermit,
+) {
+    let mut active = deps.active_sessions.write().await;
+    match active.get_mut(caller_session_id) {
+        Some(session) => session.active_permit = Some(permit),
+        None => {
+            log::warn!(
+                "Caller session {} vanished during its wait; returned its active permit to the gate.",
+                caller_session_id
+            );
+        }
     }
 }
 
@@ -234,15 +268,13 @@ pub async fn run_delegated_wait(
     session_id: &str,
     timeout_seconds: u64,
 ) -> Result<(Value, u64), String> {
-    let mut active_permit = Some(take_or_reacquire_caller_permit(deps, caller_session_id).await?);
+    let mut active_permit =
+        Some(take_or_reacquire_caller_permit(deps, caller_session_id, timeout_seconds).await?);
     let suspended = match deps.gate.suspend_agent(&mut active_permit).await {
         Ok(suspended) => suspended,
         Err(error) => {
             if let Some(permit) = active_permit.take() {
-                let mut active = deps.active_sessions.write().await;
-                if let Some(session) = active.get_mut(caller_session_id) {
-                    session.active_permit = Some(permit);
-                }
+                return_permit_to_caller(deps, caller_session_id, permit).await;
             }
             return Err(error);
         }
@@ -285,18 +317,7 @@ pub async fn run_delegated_wait(
         );
     if wait_ended_abnormally {
         if let Some(resumed) = suspended.try_resume() {
-            let mut active = deps.active_sessions.write().await;
-            match active.get_mut(caller_session_id) {
-                Some(session) => session.active_permit = Some(resumed),
-                None => {
-                    // Caller vanished mid-wait: the permit drops here and
-                    // returns to the gate.
-                    log::warn!(
-                        "Caller session {} vanished when its wait ended; returned its active permit to the gate.",
-                        caller_session_id
-                    );
-                }
-            }
+            return_permit_to_caller(deps, caller_session_id, resumed).await;
         } else {
             log::info!(
                 "Gate full when caller session {} finished its wait; it re-acquires its active permit before the next LLM turn (#3086).",
@@ -305,18 +326,7 @@ pub async fn run_delegated_wait(
         }
     } else {
         match suspended.resume_cancellable(&caller_cancel_token).await {
-            Ok(resumed) => {
-                let mut active = deps.active_sessions.write().await;
-                match active.get_mut(caller_session_id) {
-                    Some(session) => session.active_permit = Some(resumed),
-                    None => {
-                        log::warn!(
-                            "Caller session {} vanished when its wait ended; returned its active permit to the gate.",
-                            caller_session_id
-                        );
-                    }
-                }
-            }
+            Ok(resumed) => return_permit_to_caller(deps, caller_session_id, resumed).await,
             // The caller was cancelled while waiting for a slot to resume
             // into: surface the error like the pre-extraction path did —
             // the session loop's cancel checks take over from here.

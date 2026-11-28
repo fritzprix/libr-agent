@@ -1,42 +1,46 @@
-//! #3086 G1.1/G1.3/G2.1/G2.4: coverage for the delegated-wait orchestration
-//! used by `agent__checkSession(wait=true)` and
+//! #3086 G1.1/G1.3/G2.1/G3.1/G3.2: coverage for the delegated-wait
+//! orchestration and the `wait=true` tool-result conversion used by
+//! `agent__checkSession(wait=true)` and
 //! `agent__messageToSession(waitForResponse=true)`.
 //!
 //! Root-level test binary so it runs on Windows CI (`integration_tests` is
 //! `#![cfg(not(windows))]` because it links WebView).
 //!
-//! #3086 G2.2: these tests run against `run_delegated_wait` and the plain
-//! runtime primitives it takes (`DelegatedWaitDeps`: gate + active-session
-//! map + session repository). A `Wry` `AppHandle` cannot be fabricated in a
-//! test process — the round-1 zero-filled mock was an invalid value (UB) —
-//! so the round-1 tests that constructed a full `AgentSessionManager` /
-//! `AgentServer` are replaced by orchestration-level tests. The handler
-//! itself is unchanged except that its wait block is now a single call into
-//! this tested orchestration; the copy/shape of the abnormal-end tool result
-//! stays covered by the builder unit test at the bottom of this file.
+//! #3086 G2.2: these tests run against `run_delegated_wait` (permit
+//! secure/suspend/wait/restore) and `build_wait_check_session_result` /
+//! `build_paused_child_check_session_result` (the handler's result
+//! conversion) — all production functions that take plain runtime
+//! primitives (`DelegatedWaitDeps`: gate + active-session map + session
+//! repository; message fetch goes through the global repositories). A `Wry`
+//! `AppHandle` cannot be fabricated in a test process — the round-1
+//! zero-filled mock was an invalid value (UB) — so the handler's wait path
+//! is exercised through these same functions it calls itself (#3086 G3.2).
 //!
 //! #3086 G2.3: no fixed sleeps for synchronization. Filler tasks signal via
 //! oneshot acks when they have taken the slot the caller freed on suspend,
-//! and status flips happen only after the ack is observed. The only real
-//! delay is the 5s wait-timeout floor in the timeout test, which is the
-//! system under test.
+//! and status flips run as drivers `tokio::join!`ed with the wait and act
+//! only after the ack is observed. The only real delay is the 5s
+//! wait-timeout floor in the timeout test, which is the system under test.
 //!
 //! Covered invariants:
 //! - G1.1: when the wait ends abnormally and the gate is full, the wait
 //!   still returns (never blocks on the gate) and the caller's active
 //!   permit is left missing (the LLM loop re-acquires it via
 //!   `ensure_active_permit_for_llm` before its next request).
-//! - G1.3: a paused child ends the wait and is reported as `paused` to the
-//!   handler, which converts it to the cancelled failure copy (builder
-//!   contract asserted below).
-//! - G2.1: a second wait in the same tool batch (previous wait ended with
-//!   the gate full, leaving no permit) re-acquires its slot through the
-//!   concurrency queue instead of failing with "not holding an active
-//!   concurrency permit".
-//! - G2.4: a child cancelled while queued leaves the queue
-//!   (`acquire_queued_permit` → `Cancelled`), the parent's wait completes
-//!   with the child's cancelled-end status, and third-party slots stay
-//!   held.
+//! - G1.3/G3.2 (pre-wait): a child already paused when the check starts is
+//!   a cancelled failure for wait=true and keeps the paused-success copy
+//!   for wait=false (`build_paused_child_check_session_result`).
+//! - G3.2 (post-wait): the wait→result conversion maps a `paused` child
+//!   end to the cancelled failure and an `idle` end to a success terminal
+//!   result (`build_wait_check_session_result`).
+//! - G2.1/S3.2: a second wait in the same tool batch (previous wait ended
+//!   with the gate full, leaving no permit) queues through the
+//!   concurrency queue while the gate is still full and succeeds — it
+//!   never fails with "not holding an active concurrency permit".
+//! - G3.1: the parent waits while the child is `Queued` and both slots are
+//!   held; the production cancel path's writes (token cancelled, `Paused`
+//!   — not `Idle`, cancel.rs — bus wake) end the parent's wait as a
+//!   failure result, without freeing a slot.
 //! - Caller-side cancel: the wait reports "interrupted" and the permit is
 //!   restored when a slot is free.
 
@@ -47,23 +51,27 @@ use std::time::{Duration, SystemTime};
 
 use sea_orm::{ConnectionTrait, Database, DatabaseBackend, DatabaseConnection, Statement};
 use sea_orm_migration::MigratorTrait;
-use tauri_mcp_agent_lib::agent::concurrency::{
-    acquire_queued_permit, ConcurrencyGate, QueuedPermitError,
-};
+use serde_json::json;
+use tauri_mcp_agent_lib::agent::concurrency::ConcurrencyGate;
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 use tauri_mcp_agent_lib::agent::state::{new_user_prompt_slot, AgentSession};
 use tauri_mcp_agent_lib::agent::ExecutionMode;
-use tauri_mcp_agent_lib::mcp::builtin::agent::handlers::build_cancelled_wait_check_session_result_from_messages;
+use tauri_mcp_agent_lib::mcp::builtin::agent::handlers::{
+    build_cancelled_wait_check_session_result_from_messages,
+    build_paused_child_check_session_result, build_wait_check_session_result,
+};
 use tauri_mcp_agent_lib::mcp::builtin::agent::utils::{run_delegated_wait, DelegatedWaitDeps};
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
 use tauri_mcp_agent_lib::migration::Migrator;
+use tauri_mcp_agent_lib::models::chat::Message;
 use tauri_mcp_agent_lib::models::workspace_isolation::WorkspaceIsolationMode;
 use tauri_mcp_agent_lib::repositories::{
-    SessionMetadata, SessionRepository, SessionStatus, SqliteSessionRepository,
+    MessageRepository, SessionMetadata, SessionRepository, SessionStatus, SqliteMessageRepository,
+    SqliteSessionRepository,
 };
 use tauri_mcp_agent_lib::{
-    get_active_sessions, get_session_bus, init_active_sessions, init_session_bus,
-    set_database_connection, set_session_repository,
+    get_active_sessions, get_message_repository, get_session_bus, init_active_sessions,
+    init_session_bus, set_database_connection, set_message_repository, set_session_repository,
 };
 use tokio::sync::{oneshot, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -137,6 +145,7 @@ async fn init_globals() {
         .await;
 
     set_session_repository(SqliteSessionRepository::new(db.clone()));
+    set_message_repository(SqliteMessageRepository::new(db.clone()));
     set_database_connection(db);
 
     init_session_bus(SessionBus::new());
@@ -249,13 +258,7 @@ async fn seed_sessions(caller_id: &str, child_id: &str, child_status: SessionSta
     repo.upsert_session(&session_meta(caller_id, SessionStatus::Busy, None))
         .await
         .expect("caller session upsert");
-    repo.upsert_session(&session_meta(
-        child_id,
-        child_status.clone(),
-        Some(caller_id),
-    ))
-    .await
-    .expect("child session upsert");
+    seed_child(child_id, child_status.clone(), Some(caller_id)).await;
 
     let active = active_map();
     active.write().await.insert(
@@ -266,6 +269,50 @@ async fn seed_sessions(caller_id: &str, child_id: &str, child_status: SessionSta
         child_id.to_string(),
         runtime_agent_session(session_meta(child_id, child_status, Some(caller_id))),
     );
+}
+
+/// Persist a child session row with one assistant message (no active-map
+/// entry) — enough for the result-conversion functions, which read the DB
+/// and the global repositories only.
+async fn seed_child(child_id: &str, child_status: SessionStatus, parent: Option<&str>) {
+    session_repo()
+        .upsert_session(&session_meta(child_id, child_status, parent))
+        .await
+        .expect("child session upsert");
+    get_message_repository()
+        .insert(&assistant_message(
+            child_id,
+            &format!("{child_id}-a1"),
+            "child output",
+        ))
+        .await
+        .expect("child message insert");
+}
+
+fn assistant_message(session_id: &str, id: &str, text: &str) -> Message {
+    Message {
+        id: id.to_string(),
+        session_id: session_id.to_string(),
+        role: "assistant".to_string(),
+        content: vec![MCPContent::Text {
+            text: text.to_string(),
+        }],
+        tool_calls: None,
+        tool_call_id: None,
+        is_streaming: Some(false),
+        thinking: None,
+        thinking_signature: None,
+        assistant_id: None,
+        attachments: None,
+        tool_use: None,
+        usage: None,
+        prompt_tokens: None,
+        created_at: 1,
+        updated_at: 1,
+        source: None,
+        error: None,
+        metadata: None,
+    }
 }
 
 async fn cleanup_active_sessions(ids: &[&str]) {
@@ -545,12 +592,15 @@ fn timeout_with_full_gate_returns_without_restoring_permit() {
     });
 }
 
-/// G2.1 (blocker): two waits in one tool batch. Tool calls run sequentially,
-/// so the second `checkSession(wait=true)` / `messageToSession(waitForResponse=true)`
-/// starts after the first ended abnormally with the gate full and left the
-/// caller without a permit. Before the fix the second wait failed with
-/// "not holding an active concurrency permit"; now the caller re-acquires
-/// its slot through the concurrency queue instead.
+/// G2.1 (blocker) + S3.2: two waits in one tool batch. Tool calls run
+/// sequentially, so the second `checkSession(wait=true)` /
+/// `messageToSession(waitForResponse=true)` starts after the first ended
+/// abnormally with the gate full and left the caller without a permit.
+/// Before the fix the second wait failed with "not holding an active
+/// concurrency permit"; now the caller re-acquires its slot through the
+/// concurrency queue instead. S3.2: the second wait starts while the gate
+/// is **still full** — exactly the state the first wait left behind — and
+/// only succeeds when a slot frees while it is queued.
 #[test]
 fn second_wait_in_same_batch_reacquires_permit_instead_of_failing() {
     run_test(async {
@@ -598,14 +648,22 @@ fn second_wait_in_same_batch_reacquires_permit_instead_of_failing() {
             "precondition: the first wait must leave the caller without a permit"
         );
 
-        // Wait #2 in the same batch: a slot frees (filler released), and the
-        // caller must queue back in instead of failing.
-        drop(release_tx);
-        let _filler_gate = filler.await.expect("filler join");
+        // S3.2: wait #2 starts while the gate is STILL full (filler holds
+        // the caller-freed slot, third party holds its own). The caller has
+        // no permit, so the wait must enter the concurrency queue and only
+        // succeed once the filler releases its slot while wait #2 waits.
+        assert!(
+            gate.try_acquire_active_agent().is_none(),
+            "S3.2 precondition: the gate must still be full when the second wait starts"
+        );
 
-        let (session, _) = run_delegated_wait(&deps, caller, child, 30)
-            .await
-            .expect("G2.1: second wait must re-acquire its slot, not fail with 'not holding an active concurrency permit'");
+        let wait2 = run_delegated_wait(&deps, caller, child, 30);
+        let releaser = async {
+            drop(release_tx);
+            let _filler_gate = filler.await.expect("filler join");
+        };
+        let (wait_res, ()) = tokio::join!(wait2, releaser);
+        let (session, _) = wait_res.expect("G2.1/S3.2: the second wait must queue while the gate is full and succeed when a slot frees, not fail with 'not holding an active concurrency permit'");
         assert_eq!(extract_status(&session), "paused");
         assert!(
             caller_permit_held(caller).await,
@@ -618,16 +676,121 @@ fn second_wait_in_same_batch_reacquires_permit_instead_of_failing() {
     });
 }
 
-/// G2.4: a Queued child cancelled while waiting for its active slot. The
-/// production queue path (`acquire_queued_permit`, the exact call
-/// `workflow/start.rs` runs for Queued children) must report `Cancelled` —
-/// the child leaves the queue — and the parent's wait must complete with
-/// the child's cancelled-end status while third-party slots stay held.
+/// G3.2 (post-wait): the wait→result conversion itself. A `paused` child
+/// end (cancelled while the parent waited) must become the cancelled
+/// failure, and an `idle` end the success terminal result — both through
+/// the production `build_wait_check_session_result` the handler calls.
 #[test]
-fn queued_child_cancelled_before_start_leaves_queue_and_parent_returns() {
+fn wait_result_conversion_maps_paused_to_cancelled_and_idle_to_success() {
     run_test(async {
-        let caller = "caller-g24";
-        let child = "child-g24";
+        let child = "child-g32-post";
+        seed_child(child, SessionStatus::Paused, None).await;
+        let repo: Arc<dyn SessionRepository> = session_repo();
+
+        let paused_result = build_wait_check_session_result(
+            Ok((json!({ "id": child, "status": "paused" }), 0u64)),
+            &repo,
+            child,
+            30,
+            None,
+        )
+        .await
+        .expect("post-wait conversion must succeed");
+        assert_eq!(
+            paused_result.is_error,
+            Some(true),
+            "G3.2: a paused wait end must be a failure, not the paused-success copy"
+        );
+        let structured = paused_result
+            .structured_content
+            .as_ref()
+            .expect("structured content");
+        assert_eq!(
+            structured.get("status").and_then(|v| v.as_str()),
+            Some("cancelled")
+        );
+        let text = extract_text(&paused_result);
+        assert!(text.contains("cancelled before finishing"), "got: {text}");
+        assert!(!text.contains("is paused"), "got: {text}");
+
+        let idle_result = build_wait_check_session_result(
+            Ok((json!({ "id": child, "status": "idle" }), 0u64)),
+            &repo,
+            child,
+            30,
+            None,
+        )
+        .await
+        .expect("post-wait conversion must succeed");
+        assert_ne!(
+            idle_result.is_error,
+            Some(true),
+            "an idle terminal end must stay a success"
+        );
+        let text = extract_text(&idle_result);
+        assert!(text.contains("is terminal (idle)"), "got: {text}");
+    });
+}
+
+/// G3.2 (pre-wait): a child already `paused` when the check starts.
+/// `wait=true` must report the same cancelled failure as the post-wait
+/// path (a child cancelled between a `messageToSession` send and the check
+/// must not look like success); `wait=false` keeps the paused-success
+/// copy — both through the production `build_paused_child_check_session_result`.
+#[test]
+fn paused_child_before_check_splits_on_wait_flag() {
+    run_test(async {
+        let child = "child-g32-pre";
+        seed_child(child, SessionStatus::Paused, None).await;
+
+        let wait_true = build_paused_child_check_session_result(true, child, 1, None)
+            .await
+            .expect("pre-wait conversion must succeed");
+        assert_eq!(
+            wait_true.is_error,
+            Some(true),
+            "G3.2: a child cancelled before the wait must not look like success"
+        );
+        let structured = wait_true
+            .structured_content
+            .as_ref()
+            .expect("structured content");
+        assert_eq!(
+            structured.get("status").and_then(|v| v.as_str()),
+            Some("cancelled")
+        );
+        let text = extract_text(&wait_true);
+        assert!(text.contains("cancelled before finishing"), "got: {text}");
+
+        let wait_false = build_paused_child_check_session_result(false, child, 1, None)
+            .await
+            .expect("pre-wait conversion must succeed");
+        assert_ne!(
+            wait_false.is_error,
+            Some(true),
+            "wait=false keeps the paused-success copy"
+        );
+        let text = extract_text(&wait_false);
+        assert!(
+            text.contains("is paused and will not make progress"),
+            "got: {text}"
+        );
+    });
+}
+
+/// G3.1 (blocker): the parent waits while the child is `Queued`, and the
+/// production cancel path ends the wait. Cancelling a queued /
+/// no-in-flight child does NOT free an active slot and does NOT write
+/// `Idle` — `cancel.rs` persists `Paused` (the token is cancelled so the
+/// queued start can never begin). The parent's wait must end with the
+/// `paused` snapshot, and the handler-side conversion
+/// (`build_wait_check_session_result`) must turn it into the cancelled
+/// failure result while both slots stay held by third parties.
+#[test]
+fn queued_child_cancelled_while_parent_waits_reports_failure() {
+    run_test(async {
+        let caller = "caller-g31";
+        let child = "child-g31";
         // The child sits in the queue: Queued in DB + active map, no slot.
         seed_sessions(caller, child, SessionStatus::Queued).await;
 
@@ -637,24 +800,11 @@ fn queued_child_cancelled_before_start_leaves_queue_and_parent_returns() {
             .await
             .expect("third-party permit");
         caller_permit(&gate, caller).await;
-
-        // The child's slot acquire is queued: both active slots (caller +
-        // third party) are taken, so this future cannot complete.
-        let gate_for_child = Arc::clone(&gate);
-        let active_for_child = active_map();
-        let child_acquire = rt().spawn(async move {
-            acquire_queued_permit(&gate_for_child, &active_for_child, child).await
-        });
-        // Event-based observation: one yield on the current-thread runtime
-        // would be needed for a completion probe, so instead assert the
-        // queue state directly — the gate has no free active slot.
         assert!(
             gate.try_acquire_active_agent().is_none(),
-            "precondition: gate must be full so the child stays queued"
+            "precondition: both slots (caller + third party) are held, so the child stays queued"
         );
 
-        // Production cancel of a Queued child cancels its token; the queued
-        // acquire must abort and the child must leave the queue.
         let child_token = {
             let active = active_map();
             let active = active.read().await;
@@ -664,32 +814,11 @@ fn queued_child_cancelled_before_start_leaves_queue_and_parent_returns() {
                 .cancellation_token
                 .clone()
         };
-        child_token.cancel();
-        let child_result = child_acquire.await.expect("child acquire join");
-        assert!(
-            matches!(child_result, Err(QueuedPermitError::Cancelled)),
-            "G2.4: a child cancelled while queued must abort its slot acquire with Cancelled"
-        );
 
-        // Mirror the production end-state of cancelling a Queued child: the
-        // session ends Idle. (Synthetic step: the full `cancel_workflow`
-        // path needs the AppHandle-bound manager and proxy registry, which
-        // is exactly what G2.2 removed from this harness.)
-        session_repo()
-            .update_status(child, SessionStatus::Idle, None)
-            .await
-            .expect("child ends idle");
-        {
-            let map = active_map();
-            let mut active = map.write().await;
-            if let Some(session) = active.get_mut(child) {
-                session.metadata.status = SessionStatus::Idle;
-            }
-        }
-        get_session_bus().notify_status_change(child);
+        let (ack_tx, ack_rx) = oneshot::channel::<()>();
+        let (release_tx, release_rx) = oneshot::channel::<()>();
+        let filler = spawn_slot_filler(&gate, ack_tx, release_rx);
 
-        // The parent's wait completes with the child's Idle (cancelled-end)
-        // snapshot while the third party still holds its slot.
         let repo: Arc<dyn SessionRepository> = session_repo();
         let active = active_map();
         let deps = DelegatedWaitDeps {
@@ -697,19 +826,78 @@ fn queued_child_cancelled_before_start_leaves_queue_and_parent_returns() {
             active_sessions: &active,
             session_repo: &repo,
         };
-        let (session, _) = run_delegated_wait(&deps, caller, child, 30)
+
+        // The parent starts waiting on the Queued child (`queued` is not a
+        // terminal status, so the wait loops). The driver runs concurrently
+        // (G2.3): only after the filler's ack proves the caller suspended
+        // and the filler took the freed slot (filler + third now hold both
+        // slots) does it apply the production cancel path's writes for a
+        // queued child — token cancelled, `Paused` in DB (cancel.rs), map
+        // updated, bus wake.
+        let wait = run_delegated_wait(&deps, caller, child, 30);
+        let driver = async move {
+            tokio::time::timeout(Duration::from_secs(20), ack_rx)
+                .await
+                .expect("filler took the caller-freed slot within 20s")
+                .expect("filler ack channel open");
+            child_token.cancel();
+            session_repo()
+                .update_status(child, SessionStatus::Paused, None)
+                .await
+                .expect("cancel path persists Paused for a queued child");
+            if let Some(session) = active_map().write().await.get_mut(child) {
+                session.metadata.status = SessionStatus::Paused;
+            }
+            get_session_bus().notify_status_change(child);
+        };
+        let (wait_res, ()) = tokio::join!(wait, driver);
+
+        let snapshot_status = wait_res
+            .as_ref()
+            .map(|(session, _)| extract_status(session))
+            .unwrap_or_else(|err| {
+                panic!("the parent's wait must return after the queued child was cancelled: {err}")
+            });
+        assert_eq!(
+            snapshot_status, "paused",
+            "G3.1: cancelling a queued child writes Paused (cancel.rs), never Idle"
+        );
+
+        // The handler's whole wait=true conversion is the production
+        // function — a paused end must become the cancelled failure.
+        let result = build_wait_check_session_result(wait_res, &repo, child, 30, None)
             .await
-            .expect("parent wait must complete after the queued child was cancelled");
-        assert_eq!(extract_status(&session), "idle");
+            .expect("wait-result conversion must succeed");
+        assert_eq!(
+            result.is_error,
+            Some(true),
+            "G3.1/G3.2: a child cancelled while the parent waited must not be reported as success"
+        );
+        let structured = result
+            .structured_content
+            .as_ref()
+            .expect("structured content");
+        assert_eq!(
+            structured.get("status").and_then(|v| v.as_str()),
+            Some("cancelled")
+        );
+        let text = extract_text(&result);
+        assert!(text.contains("cancelled before finishing"), "got: {text}");
+
+        // Both slots were held across the whole wait (filler + third): the
+        // abnormal-end restore could not resume the permit, and the cancel
+        // itself never freed a slot.
         assert!(
-            caller_permit_held(caller).await,
-            "the parent must resume with its permit restored"
+            !caller_permit_held(caller).await,
+            "G1.1: permit stays absent when both slots are still held"
         );
         assert!(
             gate.try_acquire_active_agent().is_none(),
-            "third-party slot must still be held after the parent returned"
+            "G3.1: cancelling a queued child must not free an active slot"
         );
 
+        drop(release_tx);
+        let gate = filler.await.expect("filler join");
         drop(third);
         drop(gate);
         cleanup_active_sessions(&[caller, child]).await;
