@@ -2,8 +2,7 @@ use serde_json::Value;
 
 use super::super::utils::{
     build_agent_session_tool_data, check_session_next_actions, count_session_turns,
-    extract_session_status, handle_wait_timeout_result, is_terminal_status, read_required_string,
-    wait_until_session_terminal,
+    is_terminal_status, read_required_string, run_delegated_wait, DelegatedWaitDeps,
 };
 use crate::agent::poll_tracker::{poll_tracker_key, PollTrackerVerdict};
 use crate::mcp::builtin::error_guidance::SuccessHint;
@@ -13,7 +12,8 @@ use crate::mcp::types::MCPResult;
 
 use super::super::AgentServer;
 use super::check_session_results::{
-    build_paused_check_session_result, build_terminal_check_session_result,
+    build_paused_child_check_session_result, build_terminal_check_session_result,
+    build_wait_check_session_result,
 };
 use super::delegation::load_accessible_delegated_session;
 use super::enrichment::{
@@ -72,80 +72,43 @@ async fn check_session_inner(
     let current_turn_count = count_session_turns(&session_id).await;
 
     if current_status == "paused" {
-        // Must pass storage session id — builders fetch messages by opaque key.
-        // display_id is only for agent-facing copy inside those builders.
-        return build_paused_check_session_result(
-            &storage_session_id,
+        // #3086 G1.3/G3.2: a paused child is a cancelled-abnormal end for
+        // wait=true (the pre-wait twin of the post-wait conversion in
+        // `build_wait_check_session_result`); wait=false keeps the
+        // paused-success copy. Both branches live in the production
+        // function so they stay testable without an `AppHandle`.
+        return build_paused_child_check_session_result(
+            wait,
+            &session_id,
             current_turn_count,
-            &enrichment,
+            Some(&enrichment),
         )
         .await;
     }
 
     if wait {
-        let wait_result = {
-            let gate = crate::state::get_concurrency_gate();
-            let mut active_permit = Some(
-                manager
-                    .take_active_session_permit(caller_session_id)
-                    .await
-                    .ok_or_else(|| {
-                        format!(
-                            "Caller session {} is not holding an active concurrency permit",
-                            caller_session_id
-                        )
-                    })?,
-            );
-            let suspended = match gate.suspend_agent(&mut active_permit).await {
-                Ok(suspended) => suspended,
-                Err(error) => {
-                    if let Some(permit) = active_permit.take() {
-                        manager
-                            .restore_active_session_permit(caller_session_id, permit)
-                            .await?;
-                    }
-                    return Err(error);
-                }
-            };
-            let res = wait_until_session_terminal(
-                manager,
-                &session_id,
-                timeout_secs,
-                Some(caller_session_id),
-            )
-            .await;
-            let resumed = suspended.resume().await?;
-            manager
-                .restore_active_session_permit(caller_session_id, resumed)
-                .await?;
-            res
+        // #3086 G2.2: the whole wait orchestration (permit secure/suspend/
+        // wait/restore) lives in `run_delegated_wait` against plain runtime
+        // primitives, so it is testable without an `AppHandle`-bound manager.
+        let gate = crate::state::get_concurrency_gate();
+        let active_sessions = manager.active_sessions_arc();
+        let session_repo = manager.session_repo_arc();
+        let deps = DelegatedWaitDeps {
+            gate,
+            active_sessions: &active_sessions,
+            session_repo: &session_repo,
         };
+        let wait_result =
+            run_delegated_wait(&deps, caller_session_id, &session_id, timeout_secs).await;
 
-        let (session_data, _) = match handle_wait_timeout_result(
+        // #3086 G3.2: timeout / paused→cancelled / terminal conversion lives
+        // in `build_wait_check_session_result` (the tested production path).
+        return build_wait_check_session_result(
             wait_result,
-            Some(manager),
+            &session_repo,
             &session_id,
             timeout_secs,
-            "checkSession",
-            false,
-        )
-        .await
-        {
-            Ok(res) => res,
-            Err(mcp_res) => return mcp_res,
-        };
-
-        let status = extract_session_status(&session_data);
-        let turn_count = count_session_turns(&session_id).await;
-        if status.eq_ignore_ascii_case("paused") {
-            return build_paused_check_session_result(&storage_session_id, turn_count, &enrichment)
-                .await;
-        }
-        return build_terminal_check_session_result(
-            &storage_session_id,
-            &status,
-            turn_count,
-            &enrichment,
+            Some(&enrichment),
         )
         .await;
     }

@@ -1,10 +1,90 @@
+use crate::agent::concurrency::{acquire_queued_permit, ConcurrencyGate, QueuedPermitError};
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
+use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::AppHandle;
 use tokio::sync::RwLock;
+
+/// Outcome of the per-turn active-permit guard (#3086 G1.1).
+enum PermitGuard {
+    /// The session holds (or just re-acquired) its active permit: request the LLM.
+    Proceed,
+    /// The session was cancelled while the permit was (re)acquired: skip the turn.
+    Cancelled,
+    /// The gate itself failed; surface the error instead of answering uncapped.
+    Gate(String),
+}
+
+/// A `checkSession(wait=true)` that ends abnormally (child cancelled, wait
+/// timed out) delivers its result without blocking on a full gate, so the Busy
+/// caller is momentarily left without its active permit (#3086 G1.1). Before
+/// the loop issues its next LLM request it must hold a permit again — this
+/// guard re-acquires one, cancellably, at the single chokepoint every LLM
+/// request passes through. Only a cancelled session continues without a
+/// permit, and then the turn is skipped entirely.
+///
+/// Sessions that are not `Busy` (or gone) are left to the existing status
+/// checks inside `request_llm_completion`: their permits are owned by the
+/// lifecycle transitions, not by this guard.
+async fn ensure_active_permit_for_llm(
+    gate: &ConcurrencyGate,
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    session_id: &str,
+) -> PermitGuard {
+    // #3086 G2.5: a single map read answers "gone / not Busy / permit held /
+    // permit missing" — the previous extra `session_cancel_token` lookup was
+    // a redundant second read of the same state.
+    {
+        let active = active_sessions.read().await;
+        match active.get(session_id) {
+            Some(session)
+                if session.active_permit.is_some()
+                    || session.metadata.status != SessionStatus::Busy =>
+            {
+                return PermitGuard::Proceed
+            }
+            Some(_) => {}
+            None => return PermitGuard::Proceed,
+        }
+    }
+    match acquire_queued_permit(gate, active_sessions, session_id).await {
+        Ok(permit) => {
+            let mut active = active_sessions.write().await;
+            match active.get_mut(session_id) {
+                Some(session)
+                    if session.metadata.status == SessionStatus::Busy
+                        && session.active_permit.is_none() =>
+                {
+                    session.active_permit = Some(permit);
+                    drop(active);
+                    log::info!(
+                        "Re-acquired the active concurrency permit for session {} before its next LLM turn (#3086).",
+                        session_id
+                    );
+                    PermitGuard::Proceed
+                }
+                _ => {
+                    // Status changed or a permit appeared while we were queued:
+                    // the freshly acquired permit drops here and returns to the gate.
+                    drop(active);
+                    PermitGuard::Proceed
+                }
+            }
+        }
+        Err(QueuedPermitError::Cancelled) => {
+            log::info!(
+                "Session {} was cancelled while re-acquiring its concurrency permit; skipping its next LLM turn (#3086).",
+                session_id
+            );
+            PermitGuard::Cancelled
+        }
+        Err(QueuedPermitError::MissingSession) => PermitGuard::Proceed,
+        Err(QueuedPermitError::Gate(error)) => PermitGuard::Gate(error),
+    }
+}
 
 pub async fn request_llm_completion_with_recovery(
     session_repo: &Arc<dyn SessionRepository>,
@@ -13,6 +93,17 @@ pub async fn request_llm_completion_with_recovery(
     app_handle: &AppHandle,
     session_id: String,
 ) -> Result<(), String> {
+    match ensure_active_permit_for_llm(
+        crate::state::get_concurrency_gate(),
+        active_sessions,
+        &session_id,
+    )
+    .await
+    {
+        PermitGuard::Proceed => {}
+        PermitGuard::Cancelled => return Ok(()),
+        PermitGuard::Gate(error) => return Err(error),
+    }
     match super::request::request_llm_completion(
         session_repo,
         active_sessions,
@@ -34,5 +125,147 @@ pub async fn request_llm_completion_with_recovery(
             .await?;
             crate::agent::llm::completion_result_from_error_handling_outcome(outcome, error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::state::{build_test_session, AgentSession};
+
+    fn agent_session(session_id: &str, status: SessionStatus) -> AgentSession {
+        // #3086 G2.5: reuse the crate-wide minimal session builder instead of
+        // hand-copying every `AgentSession` field here.
+        let mut session = build_test_session(session_id);
+        session.metadata.status = status;
+        session
+    }
+
+    async fn holds_permit(
+        sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        session_id: &str,
+    ) -> bool {
+        sessions
+            .read()
+            .await
+            .get(session_id)
+            .is_some_and(|session| session.active_permit.is_some())
+    }
+
+    /// G1.1: a Busy session whose permit was lost (the child-cancelled /
+    /// gate-full wait path) re-acquires an active permit before its next LLM
+    /// turn.
+    #[tokio::test]
+    async fn guard_reacquires_lost_permit_for_busy_session() {
+        let gate = ConcurrencyGate::new(1, 4, 10, 20);
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            "caller".to_string(),
+            agent_session("caller", SessionStatus::Busy),
+        )])));
+
+        assert!(matches!(
+            ensure_active_permit_for_llm(&gate, &sessions, "caller").await,
+            PermitGuard::Proceed
+        ));
+        assert!(holds_permit(&sessions, "caller").await);
+    }
+
+    /// G1.1 boundary: with the gate full the guard queues for the slot
+    /// instead of proceeding uncapped; releasing the holder lets it through.
+    #[tokio::test]
+    async fn guard_queues_until_a_slot_frees_instead_of_proceeding_uncapped() {
+        let gate = ConcurrencyGate::new(1, 4, 10, 20);
+        let holder = gate.acquire_active_agent().await.unwrap();
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            "caller".to_string(),
+            agent_session("caller", SessionStatus::Busy),
+        )])));
+
+        // Deterministic: the guard cannot hold a permit while the only slot is
+        // taken, so a queued guard must leave the session permitless.
+        let gate = Arc::new(gate);
+        let gate_for_guard = Arc::clone(&gate);
+        let sessions_for_guard = Arc::clone(&sessions);
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel::<()>();
+        let guard = tokio::spawn(async move {
+            // Event: the task is confirmed running before the test observes
+            // its state (no bare sleep/yield races).
+            let _ = entered_tx.send(());
+            ensure_active_permit_for_llm(&gate_for_guard, &sessions_for_guard, "caller").await
+        });
+        entered_rx.await.expect("guard task started");
+        // `#[tokio::test]` runs on the current-thread runtime: after one
+        // yield the guard task has run until its first blocking await — the
+        // full gate's semaphore acquire — so it is provably queued, not
+        // handed a permit.
+        tokio::task::yield_now().await;
+        assert!(
+            !holds_permit(&sessions, "caller").await,
+            "a queued guard must not hand out a permit while the gate is full"
+        );
+
+        drop(holder);
+        assert!(matches!(guard.await.unwrap(), PermitGuard::Proceed));
+        assert!(holds_permit(&sessions, "caller").await);
+    }
+
+    /// G1.1: only a cancelled session continues without a permit — and then
+    /// the guard skips its LLM turn.
+    #[tokio::test]
+    async fn guard_skips_llm_turn_for_cancelled_session_without_permit() {
+        let gate = ConcurrencyGate::new(1, 4, 10, 20);
+        let _holder = gate.acquire_active_agent().await.unwrap();
+        let session = agent_session("caller", SessionStatus::Busy);
+        session.cancellation_token.cancel();
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            "caller".to_string(),
+            session,
+        )])));
+
+        assert!(matches!(
+            ensure_active_permit_for_llm(&gate, &sessions, "caller").await,
+            PermitGuard::Cancelled
+        ));
+        assert!(!holds_permit(&sessions, "caller").await);
+    }
+
+    /// A session that is not `Busy` is left to the existing status checks: the
+    /// guard proceeds without touching permits.
+    #[tokio::test]
+    async fn guard_leaves_non_busy_sessions_to_existing_checks() {
+        let gate = ConcurrencyGate::new(1, 4, 10, 20);
+        let _holder = gate.acquire_active_agent().await.unwrap();
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            "caller".to_string(),
+            agent_session("caller", SessionStatus::Paused),
+        )])));
+
+        assert!(matches!(
+            ensure_active_permit_for_llm(&gate, &sessions, "caller").await,
+            PermitGuard::Proceed
+        ));
+        assert!(!holds_permit(&sessions, "caller").await);
+    }
+
+    /// While the permit is still held the guard is a no-op fast path.
+    #[tokio::test]
+    async fn guard_is_noop_while_permit_held() {
+        let gate = ConcurrencyGate::new(1, 4, 10, 20);
+        let permit = gate.acquire_active_agent().await.unwrap();
+        let mut session = agent_session("caller", SessionStatus::Busy);
+        session.active_permit = Some(permit);
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            "caller".to_string(),
+            session,
+        )])));
+
+        assert!(matches!(
+            ensure_active_permit_for_llm(&gate, &sessions, "caller").await,
+            PermitGuard::Proceed
+        ));
+        assert!(
+            holds_permit(&sessions, "caller").await,
+            "the guard must not drop a held permit"
+        );
     }
 }
