@@ -81,5 +81,9 @@ export async function getExtensionBridgeStatus(): Promise<ExtensionBridgeStatus>
  * Absolute path to the Load unpacked chrome-extension/ folder.
  */
 export async function getExtensionUnpackedPath(): Promise<string> {
-  return safeInvoke<string>('get_extension_unpacked_path');
+  return safeInvoke<string>('get_extension_unpacked_path', undefined, {
+    // An expected miss on a machine without the extension folder: the UI
+    // shows it only under Advanced, so never log it at error level (#3109).
+    shouldSuppressErrorLogging: () => true,
+  });
 }

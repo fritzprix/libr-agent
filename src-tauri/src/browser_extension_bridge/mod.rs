@@ -31,6 +31,28 @@ pub fn is_connected() -> bool {
     ExtensionBridge::global().is_connected()
 }
 
+/// Stage the bundled extension folder into the stable data directory at
+/// startup (#3109 G1.1). Chrome loads that staged copy, so an app update
+/// must not leave it running the previous extension until someone opens
+/// Settings. Dev builds resolve the repo folder instead, so there is
+/// nothing to stage and this is a no-op.
+pub fn stage_bundled_extension_at_startup() -> Result<(), String> {
+    let Some(resource_dir) = app_resource_dir() else {
+        return Ok(());
+    };
+    for candidate in bundled_resource_candidates(&resource_dir) {
+        if candidate.join("manifest.json").is_file() {
+            let absolute = candidate.canonicalize().unwrap_or(candidate);
+            let base_data_dir = crate::session::get_session_manager()?
+                .get_base_data_dir()
+                .clone();
+            stage_bundled_extension(&absolute, &base_data_dir)?;
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
 /// Absolute path to the Load unpacked extension folder, when resolvable.
 ///
 /// Packaged builds carry the folder as a bundle resource whose mount path
@@ -42,21 +64,12 @@ pub fn extension_unpacked_path() -> Result<String, String> {
             let absolute = candidate
                 .canonicalize()
                 .unwrap_or_else(|_| candidate.clone());
-            if is_bundled_resource(&absolute) {
-                let base_data_dir = crate::session::get_session_manager()?
-                    .get_base_data_dir()
-                    .clone();
-                return match stage_bundled_extension(&absolute, &base_data_dir) {
-                    Ok(staged) => Ok(staged.display().to_string()),
-                    Err(error) => {
-                        log::warn!(
-                            "Could not stage the bundled chrome-extension/ folder ({error}); returning the bundle path instead."
-                        );
-                        Ok(absolute.display().to_string())
-                    }
-                };
-            }
-            return Ok(absolute.display().to_string());
+            let staged = stable_path_for_candidate(
+                &absolute,
+                app_resource_dir().as_deref(),
+                app_base_data_dir().as_deref(),
+            )?;
+            return Ok(staged.display().to_string());
         }
     }
     Err(
@@ -77,30 +90,105 @@ fn bundled_resource_candidates(resource_dir: &Path) -> Vec<PathBuf> {
     ]
 }
 
-fn is_bundled_resource(candidate: &Path) -> bool {
-    let Some(app) = crate::state::get_app_handle() else {
-        return false;
+/// The path to hand to Chrome for one located candidate: a folder inside
+/// the bundle is staged into the stable data directory first, everything
+/// else (the dev build's repo folder) is used as-is (#3109). A bundled
+/// folder that cannot be staged is an error — handing out the bundle path
+/// would give Chrome a location that changes on every AppImage run.
+fn stable_path_for_candidate(
+    absolute: &Path,
+    resource_dir: Option<&Path>,
+    base_data_dir: Option<&Path>,
+) -> Result<PathBuf, String> {
+    let Some(resource_dir) = resource_dir else {
+        return Ok(absolute.to_path_buf());
     };
+    let resource_dir = resource_dir
+        .canonicalize()
+        .unwrap_or_else(|_| resource_dir.to_path_buf());
+    if !absolute.starts_with(&resource_dir) {
+        return Ok(absolute.to_path_buf());
+    }
+    let base_data_dir = base_data_dir.ok_or_else(|| {
+        "No app data directory to stage the bundled chrome-extension/ folder into".to_string()
+    })?;
+    stage_bundled_extension(absolute, base_data_dir)
+}
+
+fn app_resource_dir() -> Option<PathBuf> {
+    let app = crate::state::get_app_handle()?;
     use tauri::Manager;
-    let Ok(resource_dir) = app.path().resource_dir() else {
-        return false;
-    };
-    let resource_dir = resource_dir.canonicalize().unwrap_or(resource_dir);
-    candidate.starts_with(&resource_dir)
+    app.path().resource_dir().ok()
+}
+
+fn app_base_data_dir() -> Option<PathBuf> {
+    crate::session::get_session_manager()
+        .ok()
+        .map(|manager| manager.get_base_data_dir().clone())
 }
 
 /// Copy the bundled extension folder into `<base_data_dir>/chrome-extension`
-/// so "Load unpacked" receives a path that survives app restarts. The folder
-/// is refreshed wholesale so a previous version's leftover files cannot
-/// linger.
+/// so "Load unpacked" receives a path that survives app restarts (#3109).
+///
+/// The copy lands in a temporary sibling first and is swapped in, so a
+/// failed or interrupted copy never leaves the folder Chrome loads missing
+/// or partial: the previous complete copy survives until the new one is
+/// ready. A re-stage replaces the folder wholesale, so a previous version's
+/// leftover files cannot linger.
 fn stage_bundled_extension(source: &Path, base_data_dir: &Path) -> Result<PathBuf, String> {
     let target = base_data_dir.join("chrome-extension");
-    if target.exists() {
-        std::fs::remove_dir_all(&target)
-            .map_err(|error| format!("Could not refresh {}: {error}", target.display()))?;
+    let temp = base_data_dir.join(".chrome-extension-staging");
+    let backup = base_data_dir.join(".chrome-extension-backup");
+
+    for leftovers in [&temp, &backup] {
+        if leftovers.exists() {
+            std::fs::remove_dir_all(leftovers)
+                .map_err(|error| format!("Could not clear {}: {error}", leftovers.display()))?;
+        }
     }
-    crate::services::skill_service::copy_dir_recursive(source, &target)?;
-    Ok(target)
+
+    if let Err(error) = crate::services::skill_service::copy_dir_recursive(source, &temp) {
+        let _ = std::fs::remove_dir_all(&temp);
+        return Err(format!(
+            "Could not copy {} to {}: {error}",
+            source.display(),
+            temp.display()
+        ));
+    }
+
+    if target.exists() {
+        if let Err(error) = std::fs::rename(&target, &backup) {
+            let _ = std::fs::remove_dir_all(&temp);
+            return Err(format!(
+                "Could not move {} aside to {}: {error}",
+                target.display(),
+                backup.display()
+            ));
+        }
+    }
+
+    match std::fs::rename(&temp, &target) {
+        Ok(()) => {
+            let _ = std::fs::remove_dir_all(&backup);
+            Ok(target)
+        }
+        Err(error) => {
+            // Roll the previous copy back so Chrome never sees a missing folder.
+            if backup.exists() {
+                if let Err(rollback) = std::fs::rename(&backup, &target) {
+                    log::error!(
+                        "Could not restore the staged chrome-extension/ folder: {rollback}"
+                    );
+                }
+            }
+            let _ = std::fs::remove_dir_all(&temp);
+            Err(format!(
+                "Could not activate the staged extension from {} to {}: {error}",
+                temp.display(),
+                target.display()
+            ))
+        }
+    }
 }
 
 fn extension_path_candidates() -> Vec<PathBuf> {
@@ -123,11 +211,8 @@ fn extension_path_candidates() -> Vec<PathBuf> {
         }
     }
 
-    if let Some(app) = crate::state::get_app_handle() {
-        use tauri::Manager;
-        if let Ok(resource_dir) = app.path().resource_dir() {
-            out.extend(bundled_resource_candidates(&resource_dir));
-        }
+    if let Some(resource_dir) = app_resource_dir() {
+        out.extend(bundled_resource_candidates(&resource_dir));
     }
 
     out
@@ -176,5 +261,75 @@ mod tests {
             !staged.join("scripts/old_leftover.js").exists(),
             "stale files must be removed on refresh"
         );
+    }
+
+    #[test]
+    fn a_bundled_candidate_is_staged_into_the_data_dir_and_returned() {
+        let temp = tempfile::tempdir().unwrap();
+        let resource_dir = temp.path().join("resources");
+        let source = resource_dir.join("_up_/chrome-extension");
+        write_file(&source.join("manifest.json"), "{\"manifest_version\":3}");
+        let base = temp.path().join("data");
+
+        let staged = stable_path_for_candidate(
+            &source.canonicalize().unwrap(),
+            Some(&resource_dir.canonicalize().unwrap()),
+            Some(&base),
+        )
+        .unwrap();
+
+        // The stable data-dir path — not the mount path of this run — goes
+        // to Chrome, and it contains the extension.
+        assert_eq!(staged, base.join("chrome-extension"));
+        assert!(staged.join("manifest.json").is_file());
+    }
+
+    #[test]
+    fn a_repo_candidate_is_returned_as_is_without_staging() {
+        let temp = tempfile::tempdir().unwrap();
+        let resource_dir = temp.path().join("resources");
+        std::fs::create_dir_all(&resource_dir).unwrap();
+        let repo_folder = temp.path().join("chrome-extension");
+        write_file(
+            &repo_folder.join("manifest.json"),
+            "{\"manifest_version\":3}",
+        );
+        let base = temp.path().join("data");
+
+        let returned = stable_path_for_candidate(
+            &repo_folder.canonicalize().unwrap(),
+            Some(&resource_dir.canonicalize().unwrap()),
+            Some(&base),
+        )
+        .unwrap();
+
+        // Dev builds keep using the repo folder directly.
+        assert_eq!(returned, repo_folder.canonicalize().unwrap());
+        assert!(!base.join("chrome-extension").exists());
+    }
+
+    #[test]
+    fn a_failed_stage_keeps_the_previous_stable_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("bundle/chrome-extension");
+        write_file(&source.join("manifest.json"), "{\"manifest_version\":3}");
+        write_file(&source.join("scripts/content.js"), "console.log(1)");
+        let base = temp.path().join("data");
+        let staged = stage_bundled_extension(&source, &base).unwrap();
+
+        // The bundle source disappears before the next stage: the copy fails.
+        std::fs::remove_dir_all(&source).unwrap();
+        let error = stage_bundled_extension(&source, &base).unwrap_err();
+        assert!(
+            error.contains("Could not copy"),
+            "unexpected error: {error}"
+        );
+
+        // Chrome still loads the previous complete copy, and no staging or
+        // backup litter is left behind.
+        assert!(staged.join("manifest.json").is_file());
+        assert!(staged.join("scripts/content.js").is_file());
+        assert!(!base.join(".chrome-extension-staging").exists());
+        assert!(!base.join(".chrome-extension-backup").exists());
     }
 }

@@ -249,6 +249,22 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         Some(bundled_skills_start.elapsed().as_millis()),
     );
 
+    // Stage the bundled Chrome extension into the stable data directory at
+    // startup so Chrome picks up the current extension after an app update
+    // without anyone opening Settings (#3109). Dev builds resolve the repo
+    // folder on demand instead, so there is nothing to stage there.
+    let extension_stage_start = std::time::Instant::now();
+    if let Err(error) = crate::browser_extension_bridge::stage_bundled_extension_at_startup() {
+        log::warn!(
+            "⚠️  Failed to stage the bundled Chrome extension folder: {}",
+            error
+        );
+    }
+    crate::state::log_startup_phase(
+        "stage_bundled_chrome_extension",
+        Some(extension_stage_start.elapsed().as_millis()),
+    );
+
     let bundled_skills_dir = resource_dir.join("bundled_skills");
     let system_skills_dir = base_data_dir.join(SYSTEM_SKILLS_DIR_NAME);
     let sync_handle = spawn_managed_skills_startup_work(bundled_skills_dir, system_skills_dir);
