@@ -241,7 +241,8 @@ pub fn create_spawn_process_tool() -> MCPTool {
         description: "Start a command as a non-blocking background process. Returns the background process ID immediately.\n\
                        Optional name is a label only; workspace__waitForProcess, workspace__stopProcess, and workspace__readProcessOutput still require processId.\n\
                        Stateless — starts from workspace root (or optional cwd) each call. No interactive input.\n\
-                       Use workspace__waitForProcess(processId, timeout) to block until the process exits or the timeout elapses (timeout 0 returns the current status without waiting), workspace__readProcessOutput(processId) to get output."
+                       Use workspace__waitForProcess(processId, timeout) to block until the process exits or the timeout elapses (timeout 0 returns the current status without waiting), workspace__readProcessOutput(processId) to get output.\n\
+                       After a reported failure of a mutation (commit, push, PR create, comment), check the output or the remote state before retrying."
             .to_string(),
         input_schema: object_schema(props, vec!["command".to_string()]),
         output_schema: None,
@@ -417,7 +418,9 @@ pub fn create_spawn_process_tool() -> MCPTool {
         description: "Start a command as a non-blocking background process. Returns the background process ID immediately.\n\
                        Optional name is a label only; workspace__waitForProcess, workspace__stopProcess, and workspace__readProcessOutput still require processId.\n\
                        Stateless — starts from workspace root (or optional cwd) each call. No interactive input.\n\
-                       Use workspace__waitForProcess(processId, timeout) to block until the process exits or the timeout elapses (timeout 0 returns the current status without waiting), workspace__readProcessOutput(processId) to get output."
+                       The command already runs in PowerShell: do not wrap it in a nested `powershell -Command` — the nested shell skips the LibrAgent exit rule and can report exit 1 when a native command only wrote stderr.\n\
+                       Use workspace__waitForProcess(processId, timeout) to block until the process exits or the timeout elapses (timeout 0 returns the current status without waiting), workspace__readProcessOutput(processId) to get output.\n\
+                       After a reported failure of a mutation (commit, push, PR create, comment), check the output or the remote state before retrying."
             .to_string(),
         input_schema: object_schema(props, vec!["command".to_string()]),
         output_schema: None,
