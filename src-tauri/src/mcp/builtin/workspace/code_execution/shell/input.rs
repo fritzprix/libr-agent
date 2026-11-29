@@ -16,9 +16,14 @@ impl<'a> ShellInput<'a> {
     }
 
     /// Command line handed to the platform shell.
-    pub(crate) fn executable(&self) -> String {
+    ///
+    /// `powershell_shell` selects the Windows dialect: the isolation layer
+    /// writes the text byte-for-byte into a `.ps1` file, so a verbatim script
+    /// needs no wrapper there (#3116). Bash keeps the here-document wrapper.
+    pub(crate) fn executable(&self, powershell_shell: bool) -> String {
         match self {
             Self::Command(command) => command.to_string(),
+            Self::Script(script) if powershell_shell => script.to_string(),
             Self::Script(script) => wrap_script_for_bash(script),
         }
     }
@@ -45,10 +50,22 @@ mod tests {
     #[test]
     fn script_input_is_not_normalized() {
         let script = "echo \"it's fine\"\n# don't add quotes\n";
-        let executable = ShellInput::Script(script).executable();
+        let executable = ShellInput::Script(script).executable(false);
         assert!(executable.starts_with("bash /dev/fd/3 3<<'LIBRAGENT_SCRIPT_"));
         assert!(executable.contains("echo \"it's fine\"\n# don't add quotes\nLIBRAGENT_SCRIPT_"));
         assert_eq!(ShellInput::Script(script).text(), script);
+    }
+
+    #[test]
+    fn powershell_script_executable_is_the_script_verbatim() {
+        // #3116: the Windows isolation layer writes the executable text
+        // byte-for-byte into a .ps1, so a PowerShell script needs no wrapper.
+        let script = "$j = '{\"a|b\": 1}'\nWrite-Output 'x|y'\n";
+        assert_eq!(ShellInput::Script(script).executable(true), script);
+        assert_eq!(
+            ShellInput::Command("Get-Location").executable(true),
+            "Get-Location"
+        );
     }
 
     #[test]

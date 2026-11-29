@@ -58,7 +58,12 @@ impl WorkspaceServer {
             .as_ref()
             .map(|path| path.display().to_string());
 
-        let normalized_command = input.executable();
+        // The code-tools profile is what selects the executing shell
+        // (HostWindows → PowerShell, everything else → bash), so the script
+        // dialect must follow it, not the tool name (#3116).
+        let powershell_shell = self.code_tools_profile()
+            == crate::mcp::builtin::workspace::tools::CodeToolsProfile::HostWindows;
+        let normalized_command = input.executable(powershell_shell);
 
         // Track execution time
         let execution_start = std::time::Instant::now();

@@ -234,6 +234,7 @@ pub async fn create_high_isolated_command(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mcp::builtin::workspace::code_execution::shell::input::ShellInput;
 
     #[test]
     fn test_simplify_path_local_drive() {
@@ -434,5 +435,80 @@ mod tests {
         let b = SCRIPT_COUNTER.fetch_add(1, Ordering::Relaxed);
         let c = SCRIPT_COUNTER.fetch_add(1, Ordering::Relaxed);
         assert!(a < b && b < c, "SCRIPT_COUNTER must be strictly monotonic");
+    }
+
+    // ── Verbatim script round-trip tests (#3116) ────────────────────────────
+
+    /// Runs a verbatim multi-line PowerShell script through the real
+    /// `create_basic_isolated_command` path (temp `.ps1` + self-deleting
+    /// wrapper) and returns the child's stdout.
+    ///
+    /// The command text comes from the production mapping
+    /// `ShellInput::Script(script).executable(true)`, so a regression that
+    /// re-wraps a PowerShell script (for example a bash here-document) fails
+    /// these tests instead of reaching the user (#3116).
+    async fn run_verbatim_script(workspace: &std::path::Path, script: &str) -> String {
+        let config = IsolatedProcessConfig {
+            session_id: format!("test-{}", cuid2::create_id()),
+            workspace_path: workspace.to_path_buf(),
+            working_directory: None,
+            command: ShellInput::Script(script).executable(true),
+            args: vec![],
+            env_vars: Default::default(),
+            secrets: Default::default(),
+            isolation_level: crate::session_isolation::IsolationLevel::Basic,
+            shell_type: None,
+            run_as_root: false,
+        };
+        let mut cmd = create_basic_isolated_command(config)
+            .await
+            .expect("create isolated powershell command");
+        let output = tokio::time::timeout(std::time::Duration::from_secs(60), cmd.output())
+            .await
+            .expect("powershell must not hang")
+            .expect("spawn powershell");
+        assert!(
+            output.status.success(),
+            "script must exit 0; stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    #[tokio::test]
+    async fn verbatim_script_keeps_pipe_inside_single_quoted_string() {
+        // #3116 acceptance: a `|` inside a single-quoted, jq-like filter must
+        // reach PowerShell intact — the old `-Command` single-line path split
+        // `test("png|pinned")` into a pipeline (`function not defined: png/0`).
+        let workspace = tempfile::TempDir::new().expect("temp workspace");
+        let stdout = run_verbatim_script(
+            workspace.path(),
+            "$filter = 'test(\"png|pinned\")'\nWrite-Output $filter\n",
+        )
+        .await;
+        assert_eq!(
+            stdout.trim(),
+            "test(\"png|pinned\")",
+            "single-quoted pipe payload must survive verbatim"
+        );
+    }
+
+    #[tokio::test]
+    async fn verbatim_script_round_trips_json_with_quoted_keys() {
+        // #3116 acceptance: a JSON object with quoted keys must parse in the
+        // child (ConvertFrom-Json is the PowerShell equivalent of json.loads).
+        let workspace = tempfile::TempDir::new().expect("temp workspace");
+        let stdout = run_verbatim_script(
+            workspace.path(),
+            "$json = '{\"key\": \"value|with|pipes\", \"n\": 42}'\n\
+             $obj = ConvertFrom-Json $json\n\
+             Write-Output \"$($obj.key):$($obj.n)\"\n",
+        )
+        .await;
+        assert_eq!(
+            stdout.trim(),
+            "value|with|pipes:42",
+            "quoted-key JSON must parse and keep its pipe characters"
+        );
     }
 }
