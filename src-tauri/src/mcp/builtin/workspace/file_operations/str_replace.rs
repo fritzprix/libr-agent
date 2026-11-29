@@ -229,29 +229,56 @@ const SIMILAR_BLOCK_MIN_SCORE: f32 = 0.5;
 /// recovery text.
 const SIMILAR_BLOCK_AMBIGUITY_MARGIN: f32 = 0.05;
 
-/// Character-bigram Dice similarity of two lines, in `[0, 1]`.
+/// Upper bound on content lines the similar-block scan will read. Past this
+/// the search is skipped and the caller keeps the generic recovery text, so
+/// a failed edit on a huge file never blocks (#3117 review G1.1).
+const SIMILAR_SEARCH_MAX_CONTENT_LINES: usize = 20_000;
+
+/// Upper bound on scored line pairs per similar-block search (candidate
+/// windows × window height). Bounds the scan work regardless of how the file
+/// and needle line counts trade off (#3117 review G1.1).
+const SIMILAR_SEARCH_MAX_SCORED_LINES: usize = 100_000;
+
+/// Precomputed character-bigram multiset of one trimmed line, so the scan
+/// allocates once per line instead of once per scored line pair.
+struct LineBigrams<'a> {
+    text: &'a str,
+    counts: std::collections::HashMap<(char, char), u32>,
+    len: usize,
+}
+
+fn line_bigrams(line: &str) -> LineBigrams<'_> {
+    let mut counts: std::collections::HashMap<(char, char), u32> = std::collections::HashMap::new();
+    for bg in line.chars().zip(line.chars().skip(1)) {
+        *counts.entry(bg).or_insert(0) += 1;
+    }
+    let len = counts.values().sum::<u32>() as usize;
+    LineBigrams {
+        text: line,
+        counts,
+        len,
+    }
+}
+
+/// Character-bigram Dice similarity of two precomputed lines, in `[0, 1]`.
 /// Cheap and tolerant of identifier renames (`ctypes.memmove` vs
 /// `C.memmove`), which the whitespace-normalized matcher cannot reach.
-fn bigram_similarity(a: &str, b: &str) -> f32 {
-    let a_bigrams: Vec<(char, char)> = a.chars().zip(a.chars().skip(1)).collect();
-    let b_bigrams: Vec<(char, char)> = b.chars().zip(b.chars().skip(1)).collect();
-    if a_bigrams.is_empty() || b_bigrams.is_empty() {
-        return if a == b { 1.0 } else { 0.0 };
+fn bigram_similarity(a: &LineBigrams, b: &LineBigrams) -> f32 {
+    if a.len == 0 || b.len == 0 {
+        return if a.text == b.text { 1.0 } else { 0.0 };
     }
-    let mut counts: std::collections::HashMap<(char, char), u32> = std::collections::HashMap::new();
-    for bg in &a_bigrams {
-        *counts.entry(*bg).or_insert(0) += 1;
-    }
+    let (small, large) = if a.counts.len() <= b.counts.len() {
+        (&a.counts, &b.counts)
+    } else {
+        (&b.counts, &a.counts)
+    };
     let mut common = 0u32;
-    for bg in &b_bigrams {
-        if let Some(c) = counts.get_mut(bg) {
-            if *c > 0 {
-                *c -= 1;
-                common += 1;
-            }
+    for (bg, &ca) in small {
+        if let Some(&cb) = large.get(bg) {
+            common += ca.min(cb);
         }
     }
-    2.0 * common as f32 / (a_bigrams.len() + b_bigrams.len()) as f32
+    2.0 * common as f32 / (a.len + b.len) as f32
 }
 
 /// A bounded closest-similar block found in a file that does not contain the
@@ -270,6 +297,12 @@ pub(crate) struct SimilarBlock {
 /// clearly better than the runner-up; ties or near-ties return `None` so the
 /// caller does not guess. The snippet is capped at
 /// [`SIMILAR_SNIPPET_MAX_BYTES`] at a line boundary.
+///
+/// Cost bound (#3117 review G1.1): the scan runs only within
+/// [`SIMILAR_SEARCH_MAX_CONTENT_LINES`] content lines and
+/// [`SIMILAR_SEARCH_MAX_SCORED_LINES`] scored line pairs, and precomputes
+/// each line's bigram multiset once — O(content + needle) allocations, and
+/// O(1)-allocation per scored comparison past that.
 pub(crate) fn find_similar_block(content: &str, needle: &str) -> Option<SimilarBlock> {
     if needle.trim().is_empty() || content.is_empty() {
         return None;
@@ -291,14 +324,25 @@ pub(crate) fn find_similar_block(content: &str, needle: &str) -> Option<SimilarB
         return None;
     }
 
+    let windows = content_lines.len() - window_len + 1;
+    if content_lines.len() > SIMILAR_SEARCH_MAX_CONTENT_LINES
+        || windows.saturating_mul(window_len) > SIMILAR_SEARCH_MAX_SCORED_LINES
+    {
+        return None;
+    }
+
+    let needle_bigrams: Vec<LineBigrams> = needle_lines.iter().map(|l| line_bigrams(l)).collect();
+    let content_bigrams: Vec<LineBigrams> = content_lines
+        .iter()
+        .map(|l| line_bigrams(l.trim()))
+        .collect();
+
     let mut best: Option<(f32, usize)> = None;
     let mut runner_up: f32 = 0.0;
-    for i in 0..=content_lines.len() - window_len {
+    for i in 0..windows {
         let mut score = 0.0f32;
-        for (needle_line, content_line) in
-            needle_lines.iter().zip(&content_lines[i..i + window_len])
-        {
-            score += bigram_similarity(needle_line, content_line.trim());
+        for j in 0..window_len {
+            score += bigram_similarity(&needle_bigrams[j], &content_bigrams[i + j]);
         }
         score /= window_len as f32;
         match best {
@@ -484,6 +528,17 @@ impl WorkspaceServer {
         let occurrences = count_occurrences(&original_content, old_string);
         if occurrences == 0 {
             let closest_match = find_whitespace_normalized_match(&original_content, old_string);
+            // The similar-block scan is CPU-bound; keep it off the async
+            // worker thread (#3117 review G1.1).
+            let similar_block = if closest_match.is_none() {
+                let content = original_content.clone();
+                let needle = old_string.to_string();
+                tokio::task::spawn_blocking(move || find_similar_block(&content, &needle))
+                    .await
+                    .unwrap_or_default()
+            } else {
+                None
+            };
             let (error_msg, guidance) = if let Some(m) = closest_match {
                 (
                     format!(
@@ -499,7 +554,7 @@ impl WorkspaceServer {
                         "Check whitespace, indentation, and line endings — matching is exact.".to_string(),
                     ],
                 )
-            } else if let Some(block) = find_similar_block(&original_content, old_string) {
+            } else if let Some(block) = similar_block {
                 let truncation_note = if block.truncated {
                     " (snippet truncated — read the file for the full block)"
                 } else {
@@ -769,6 +824,47 @@ mod tests {
         let block = super::find_similar_block(&content, &needle).expect("similar block found");
         assert!(block.truncated);
         assert!(block.exact_text.len() <= super::SIMILAR_SNIPPET_MAX_BYTES);
+    }
+
+    #[test]
+    fn find_similar_block_skips_search_above_content_line_cap() {
+        // One line past the content-line cap: the scan is skipped even
+        // though a near-identical block exists, so a failed edit on a huge
+        // file never blocks the handler (#3117 review G1.1).
+        let content: String = (0..=super::SIMILAR_SEARCH_MAX_CONTENT_LINES)
+            .map(|i| format!("alpha = compute_{i}(x)\n"))
+            .collect();
+        let needle = "alpha = compute_0(x)X";
+        assert!(super::find_similar_block(&content, needle).is_none());
+    }
+
+    #[test]
+    fn find_similar_block_skips_search_above_scored_line_cap() {
+        // 10,091 windows of a 10-line needle = 100,910 scored line pairs,
+        // just past the cap: skipped before allocating any bigram maps
+        // (#3117 review G1.1).
+        let content: String = (0..10_100)
+            .map(|i| format!("alpha = compute_{i}(x)\n"))
+            .collect();
+        let needle = (0..10)
+            .map(|i| format!("alpha = compute_{i}(x)X\n"))
+            .collect::<String>();
+        assert!(super::find_similar_block(&content, &needle).is_none());
+    }
+
+    #[test]
+    fn find_similar_block_scores_precomputed_bigrams_unchanged_within_budget() {
+        // A within-budget multi-line needle still finds the unique block
+        // after the precompute refactor (#3117 review G1.1).
+        let content: String = (0..300)
+            .map(|i| format!("    value_{i} = compute_{i}(arg_{i})  # comment\n"))
+            .collect();
+        let needle = (150..160)
+            .map(|i| format!("    value_{i} = compute_{i}(arg_{i})  # commentX\n"))
+            .collect::<String>();
+        let block = super::find_similar_block(&content, &needle.trim_end()).expect("similar block");
+        assert_eq!(block.start_line, 151);
+        assert_eq!(block.end_line, 160);
     }
 
     #[test]
