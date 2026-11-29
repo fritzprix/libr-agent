@@ -84,6 +84,55 @@ impl ZOrderedWindowFact {
     }
 }
 
+/// Clip an absolute-physical-pixel window rect `(x, y, width, height)` to a
+/// monitor rect `(x, y, width, height)` and return the monitor-local
+/// `(x, y, width, height)` crop for `xcap::Monitor::capture_region`
+/// (#3115, Windows own-window capture). `None` when the window lies entirely
+/// outside the monitor.
+pub fn crop_to_monitor(
+    window: (i32, i32, u32, u32),
+    monitor: (i32, i32, u32, u32),
+) -> Option<(u32, u32, u32, u32)> {
+    let (wx, wy, ww, wh) = window;
+    let (mx, my, mw, mh) = monitor;
+    let left = wx.max(mx);
+    let top = wy.max(my);
+    let right = wx
+        .saturating_add(ww as i32)
+        .min(mx.saturating_add(mw as i32));
+    let bottom = wy
+        .saturating_add(wh as i32)
+        .min(my.saturating_add(mh as i32));
+    if right <= left || bottom <= top {
+        return None;
+    }
+    Some((
+        (left - mx) as u32,
+        (top - my) as u32,
+        (right - left) as u32,
+        (bottom - top) as u32,
+    ))
+}
+
+/// Prepend the own-window fact when the z-ordered enumeration did not report
+/// a window for `own.pid` (#3115). On Windows `xcap::Window::all()`
+/// intentionally skips windows owned by the calling process (GetWindowText
+/// deadlock guard), so without this the occlusion check would always fail
+/// with "no visible window owned by pid covers target point". The caller has
+/// already verified `is_focused()`, so treating this window as frontmost is
+/// the correct z position. On other platforms the enumeration already
+/// contains the own window and this is a no-op.
+pub fn with_own_window_front(
+    mut facts: Vec<ZOrderedWindowFact>,
+    own: ZOrderedWindowFact,
+) -> Vec<ZOrderedWindowFact> {
+    if facts.iter().any(|fact| fact.pid == own.pid) {
+        return facts;
+    }
+    facts.insert(0, own);
+    facts
+}
+
 /// Verify that OS input will land in `own_pid`'s window and nowhere else
 /// (#2902 G1.1):
 ///
@@ -451,6 +500,74 @@ mod tests {
         assert_eq!(pick_own_window(&windows, 1), None);
         let minimized = [(20, 7, true)];
         assert_eq!(pick_own_window(&minimized, 7), Some(20));
+    }
+
+    #[test]
+    fn crop_to_monitor_returns_monitor_local_crop() {
+        // Fully inside: local coordinates relative to the monitor origin
+        // (which can be negative on extended virtual desktops).
+        assert_eq!(
+            crop_to_monitor((1500, 550, 800, 600), (1000, 500, 1920, 1080)),
+            Some((500, 50, 800, 600))
+        );
+        // Partially off the right/bottom edge: clipped to the monitor.
+        // Monitor spans x 1000..2920, y 500..1580; the window's right and
+        // bottom edges exceed both.
+        assert_eq!(
+            crop_to_monitor((2500, 1500, 800, 600), (1000, 500, 1920, 1080)),
+            Some((1500, 1000, 420, 80))
+        );
+        // Partially off the left/top edge on a negative-origin monitor.
+        assert_eq!(
+            crop_to_monitor((-1930, -10, 800, 600), (-1920, 0, 1920, 1080)),
+            Some((0, 0, 790, 590))
+        );
+    }
+
+    #[test]
+    fn crop_to_monitor_rejects_window_outside_monitor() {
+        assert_eq!(
+            crop_to_monitor((0, 2000, 800, 600), (0, 0, 1920, 1080)),
+            None
+        );
+        // Touching edges (zero-area intersection) is also outside.
+        assert_eq!(
+            crop_to_monitor((1920, 0, 800, 600), (0, 0, 1920, 1080)),
+            None
+        );
+    }
+
+    #[test]
+    fn with_own_window_front_prepends_only_when_enumerator_skipped_own_pid() {
+        let own = ZOrderedWindowFact {
+            id: 0,
+            pid: 42,
+            minimized: false,
+            x: 100,
+            y: 100,
+            width: 800,
+            height: 600,
+        };
+        // Windows: the enumerator skipped our PID (xcap deadlock guard), so
+        // the own fact must be prepended and must win the occlusion check.
+        let foreign_above = ZOrderedWindowFact {
+            id: 99,
+            pid: 999,
+            minimized: false,
+            x: 0,
+            y: 0,
+            width: 500,
+            height: 500,
+        };
+        let merged = with_own_window_front(vec![foreign_above], own);
+        assert_eq!(merged.first().copied(), Some(own));
+        assert_eq!(merged.len(), 2);
+        // Other platforms: the enumerator already reported the own window,
+        // so the list must keep its real z-order untouched.
+        let enumerated = ZOrderedWindowFact { id: 7, ..own };
+        let already = vec![foreign_above, enumerated];
+        let untouched = with_own_window_front(already.clone(), own);
+        assert_eq!(untouched, already);
     }
 
     #[test]

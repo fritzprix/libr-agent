@@ -74,10 +74,57 @@ struct ScreenshotQuery {
     include_base64: bool,
 }
 
-/// Capture only this process's own window: enumerate windows, keep the ones
-/// whose PID is ours, encode the first visible one to PNG using the shared
-/// `media` PNG encoder.
-fn capture_own_window(own_pid: u32) -> Result<(Vec<u8>, u32, u32), String> {
+/// Capture only this process's own window and encode it to PNG with the
+/// shared `media` PNG encoder.
+///
+/// Non-Windows: enumerate windows, keep the ones whose PID is ours, and
+/// encode the first visible one.
+///
+/// Windows: `xcap::Window::all()` intentionally skips windows owned by the
+/// calling process (GetWindowText deadlock guard in xcap's Windows
+/// implementation), so PID enumeration can never see this app's own window
+/// (#3115). Instead, crop-capture the monitor region covering the Tauri
+/// window's outer bounds — an in-process monitor capture that never touches
+/// `GetWindowText`. `own_rect` carries those bounds and is required there.
+fn capture_own_window(
+    own_pid: u32,
+    own_rect: Option<(i32, i32, u32, u32)>,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    if cfg!(target_os = "windows") {
+        let (x, y, width, height) = own_rect.ok_or_else(|| {
+            format!(
+                "no own window rect for pid {own_pid}: the Windows window enumerator skips \
+                 windows of the current process, so the Tauri window bounds are required"
+            )
+        })?;
+        if width == 0 || height == 0 {
+            return Err(format!("main window has zero outer size {width}x{height}"));
+        }
+        let monitor = xcap::Monitor::from_point(x, y)
+            .map_err(|e| format!("no monitor covers the main window at ({x}, {y}): {e}"))?;
+        let monitor_rect = (
+            monitor.x().map_err(|e| format!("monitor x failed: {e}"))?,
+            monitor.y().map_err(|e| format!("monitor y failed: {e}"))?,
+            monitor
+                .width()
+                .map_err(|e| format!("monitor width failed: {e}"))?,
+            monitor
+                .height()
+                .map_err(|e| format!("monitor height failed: {e}"))?,
+        );
+        let (cx, cy, cw, ch) =
+            crop_to_monitor((x, y, width, height), monitor_rect).ok_or_else(|| {
+                format!(
+                    "main window rect ({x}, {y}, {width}x{height}) lies outside monitor {:?}",
+                    monitor_rect
+                )
+            })?;
+        let frame = monitor
+            .capture_region(cx, cy, cw, ch)
+            .map_err(|e| format!("monitor capture_region failed: {e}"))?;
+        let png = encode_rgba_png(&frame)?;
+        return Ok((png, cw, ch));
+    }
     let windows = xcap::Window::all().map_err(|e| format!("window enumeration failed: {e}"))?;
     let facts: Vec<(u32, u32, bool)> = windows
         .iter()
@@ -110,9 +157,16 @@ fn capture_own_window(own_pid: u32) -> Result<(Vec<u8>, u32, u32), String> {
 
 /// Snapshot z-ordered windows (front-to-back) from `xcap::Window::all()` for
 /// occlusion checks before pointer input (#2902 G1.1).
-fn z_ordered_window_facts() -> Result<Vec<ZOrderedWindowFact>, String> {
+///
+/// On Windows the enumeration never contains this process's windows (#3115),
+/// so the caller passes the Tauri-derived `own_front` fact; it is prepended
+/// when the enumeration skipped our PID. The focus gate has already verified
+/// this window holds focus, so frontmost is its correct z position.
+fn z_ordered_window_facts(
+    own_front: Option<ZOrderedWindowFact>,
+) -> Result<Vec<ZOrderedWindowFact>, String> {
     let windows = xcap::Window::all().map_err(|e| format!("window enumeration failed: {e}"))?;
-    Ok(windows
+    let mut facts: Vec<ZOrderedWindowFact> = windows
         .iter()
         .filter_map(|w| {
             Some(ZOrderedWindowFact {
@@ -125,7 +179,11 @@ fn z_ordered_window_facts() -> Result<Vec<ZOrderedWindowFact>, String> {
                 height: w.height().ok()?,
             })
         })
-        .collect())
+        .collect();
+    if let Some(own) = own_front {
+        facts = with_own_window_front(facts, own);
+    }
+    Ok(facts)
 }
 
 async fn handle_screenshot(query: ScreenshotQuery) -> Result<JsonReply, Infallible> {
@@ -135,14 +193,40 @@ async fn handle_screenshot(query: ScreenshotQuery) -> Result<JsonReply, Infallib
             "no explicit LIBRAGENT_DATA_DIR for capture output",
         ));
     };
-    if get_app_handle().is_none() {
+    let Some(app) = get_app_handle() else {
         return Ok(json_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "no app handle: this process has no GUI window (headless)",
         ));
-    }
+    };
+    // Windows: the window enumerator skips our own process (#3115), so read
+    // the Tauri window's physical outer bounds here (same async-context
+    // read-back pattern as the input path) and crop-capture on the blocking
+    // thread. Other platforms keep enumerating windows by PID.
+    let own_rect = if cfg!(target_os = "windows") {
+        let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+            return Ok(json_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!(
+                    "no '{WINDOW_LABEL}' webview window: the Windows window enumerator skips \
+                     the current process, so a Tauri window is required for own-window capture"
+                ),
+            ));
+        };
+        match (window.outer_position(), window.outer_size()) {
+            (Ok(position), Ok(size)) => Some((position.x, position.y, size.width, size.height)),
+            (Err(error), _) | (_, Err(error)) => {
+                return Ok(json_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    format!("outer bounds read failed: {error}"),
+                ));
+            }
+        }
+    } else {
+        None
+    };
     let own_pid = std::process::id();
-    let captured = tokio::task::spawn_blocking(move || capture_own_window(own_pid)).await;
+    let captured = tokio::task::spawn_blocking(move || capture_own_window(own_pid, own_rect)).await;
     let (png, width, height) = match captured {
         Ok(Ok(captured)) => captured,
         Ok(Err(error)) => {
@@ -327,8 +411,46 @@ fn scale_factor_from_report(report: &Value) -> Result<f64, String> {
 
 #[cfg(test)]
 mod tests {
+    use super::capture_own_window;
     use super::scale_factor_from_report;
     use serde_json::json;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_own_window_capture_never_blames_a_missing_window() {
+        // #3115 gate: on Windows the xcap enumerator always skips this
+        // process, so `ui/screenshot` must not answer the old
+        // "headless process or window gone" error. The visible-window smoke
+        // (real desktop session) is documented in the PR test plan; this
+        // headless-safe assertion pins the error text on every Windows CI
+        // run and fails against the pre-fix code, which returned the old
+        // message from the PID-enumeration path.
+        let error = capture_own_window(std::process::id(), None)
+            .expect_err("own rect is required on Windows (enumerator skips own windows)");
+        assert!(
+            error.contains("enumerator skips windows of the current process"),
+            "error must name the Windows enumerator skip, got: {error}"
+        );
+        assert!(
+            !error.contains("headless process or window gone"),
+            "old misleading error must be gone, got: {error}"
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn non_windows_capture_keeps_the_pid_enumeration_path() {
+        // The Windows branch is runtime-gated; on other platforms capture
+        // keeps enumerating by PID (this fails on headless runners with an
+        // enumeration error — the point is that the Windows-only skip
+        // message never leaks here).
+        let error = capture_own_window(u32::MAX, None)
+            .expect_err("no window can be owned by an absent pid");
+        assert!(
+            !error.contains("enumerator skips windows of the current process"),
+            "Windows-only error text leaked to a non-Windows path: {error}"
+        );
+    }
 
     #[test]
     fn reported_ui_scale_is_echoed_as_scale_factor() {
@@ -515,8 +637,20 @@ async fn handle_os_input(
     };
 
     let own_pid = std::process::id();
+    // Windows: the z-order enumeration never contains this process's own
+    // window (#3115), so supply the Tauri-derived fact. The focus gate above
+    // has already verified this window holds focus, so it is frontmost.
+    let own_front = cfg!(target_os = "windows").then(|| ZOrderedWindowFact {
+        id: 0,
+        pid: own_pid,
+        minimized: false,
+        x: origin.0,
+        y: origin.1,
+        width: size.0,
+        height: size.1,
+    });
     let z_windows = if absolute.is_some() {
-        match tokio::task::spawn_blocking(z_ordered_window_facts).await {
+        match tokio::task::spawn_blocking(move || z_ordered_window_facts(own_front)).await {
             Ok(Ok(facts)) => facts,
             Ok(Err(error)) => {
                 return Ok(json_error(StatusCode::SERVICE_UNAVAILABLE, error));
