@@ -97,7 +97,12 @@ where
 {
     use tokio::io::AsyncReadExt;
     let mut buf = Vec::new();
-    let mut chunk = [0u8; 16 * 1024];
+    // Heap-allocated on purpose: a stack array here is embedded in this
+    // future, and this future is awaited inline inside the session-manager
+    // futures that the warp route tree polls on tokio worker threads
+    // (2 MiB default stack). A 16 KiB inline array made those futures large
+    // enough to overflow the worker stack on macOS CI (#3111).
+    let mut chunk = vec![0u8; 16 * 1024];
     loop {
         let n = pipe
             .read(&mut chunk)

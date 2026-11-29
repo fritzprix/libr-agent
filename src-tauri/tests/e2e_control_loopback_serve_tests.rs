@@ -68,8 +68,24 @@ fn http_get(port: u16, path: &str, capability: Option<&str>) -> (u16, String) {
 // `serve_http` serves on a spawned task; the client here uses blocking
 // sockets, so the test needs a worker thread to run the server task while
 // the test thread waits on the reply.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn real_loopback_socket_passes_the_peer_guard() {
+//
+// The runtime is built by hand instead of `#[tokio::test]` because the warp
+// filter chain is polled on tokio worker threads: their default 2 MiB stack
+// overflows while polling the deeply nested `and`/`or` futures on CI
+// (`tokio-rt-worker has overflowed its stack`), which `#[tokio::test]` gives
+// no way to raise.
+#[test]
+fn real_loopback_socket_passes_the_peer_guard() {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .thread_stack_size(16 * 1024 * 1024)
+        .enable_all()
+        .build()
+        .expect("build multi-thread runtime with a larger worker stack");
+    runtime.block_on(run_real_loopback_socket_passes_the_peer_guard());
+}
+
+async fn run_real_loopback_socket_passes_the_peer_guard() {
     // The exact production guard chain `server::routes` mounts for the E2E
     // control plane: Host/Origin guard, loopback peer guard, capability guard.
     let routes =
