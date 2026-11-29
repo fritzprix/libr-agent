@@ -21,15 +21,18 @@ PRIMARY_VERDICT_LABELS = frozenset(VERDICT_LABELS.values())
 
 # Shared order for overlapping PR/issue states (issue #2995): when several
 # apply, the lowest rank decides what the loop reports and does.
-OVERLAP_ORDER = ("needs-owner", "gatekeeper:escalated", "open-blocker", "merge-conflict", "verdict-label")
+# `needs-owner` is deliberately absent (#3123): on the worker side a `needs-owner`
+# label must not hide failing CI, so pr_status checks `failing` before `wait-owner`
+# instead of ranking the label into this order.
+OVERLAP_ORDER = ("gatekeeper:escalated", "open-blocker", "merge-conflict", "verdict-label")
 
 
 def overlap_rank(states: Iterable[str]) -> int | None:
     """Rank of the highest-priority state in `states`; None when none applies.
 
     `states` may contain any of the names in OVERLAP_ORDER (other names are
-    ignored). A state with rank 0 (needs-owner) outranks an escalation, which
-    outranks an open blocker, then a merge conflict, then a verdict-label fix.
+    ignored). An unresolved escalation outranks an open blocker, which outranks
+    a merge conflict, which outranks a verdict-label fix.
     """
     names = set(states or ())
     return next((i for i, name in enumerate(OVERLAP_ORDER) if name in names), None)

@@ -5,8 +5,10 @@ Prints JSON: one entry per open PR authored by @me with merge state, failing
 and pending checks, unresolved review threads, and PR comments from others
 that arrived after the latest commit, plus the latest gatekeeper-loop verdict
 (own marker comments only). A PR claimed by another worker yields `claimed`;
-a PR labelled `needs-owner` with no owner answer yet yields `wait-owner`.
-`ciAttempts` counts the `<!-- worker-loop: ci-attempt n=K -->` comments.
+a PR labelled `needs-owner` with no owner answer yet yields `wait-owner`,
+except when CI is failing — failing CI is always the worker's `fix-ci`
+(issue #3123). `ciAttempts` counts the `<!-- worker-loop: ci-attempt n=K -->`
+comments.
 A PR with an open blocker yields `wait-blocker`; a PR whose blockers are all
 closed and whose head matches the latest `clean` marker head yields `rebase`
 (issue #2995). `mergeable == UNKNOWN` is refetched with a short backoff; if it
@@ -141,12 +143,9 @@ def select_next_action(
         # Fail closed (#2995 G3.1): skip the PR and report, never push on a guess.
         return "report-lookup-error"
     top_overlap = highest_overlap_state(
-        (["needs-owner"] if waiting_owner else [])
-        + (["open-blocker"] if blockers else [])
+        (["open-blocker"] if blockers else [])
         + (["merge-conflict"] if conflicting else [])
     )
-    if top_overlap == "needs-owner":
-        return "wait-owner"
     if top_overlap == "open-blocker":
         return "wait-blocker"
     if top_overlap == "merge-conflict":
@@ -155,14 +154,14 @@ def select_next_action(
         return "rebase"
     if turn == "worker" and gatekeeper and gatekeeper["awaitingWorker"]:
         return "address-gatekeeper"
-    if turn == "gatekeeper":
-        return "wait-gatekeeper"
-    if turn == "human":
-        return "wait-human"
+    if failing:
+        # Failing CI is always the worker's (#3123): neither a gatekeeper/human
+        # turn nor a `needs-owner` label may hide it.
+        return "fix-ci"
+    if waiting_owner:
+        return "wait-owner"
     if has_comments:
         return "triage-comments"
-    if failing:
-        return "fix-ci"
     if pending:
         return "wait-ci"
     return "none"

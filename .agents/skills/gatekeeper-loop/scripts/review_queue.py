@@ -310,7 +310,9 @@ def classify(
     if reviewed_clean and ci_green:
         return "review", "reviewed clean; CI green at this head, issue the verdict", 1
     if reviewed_clean and ci_failed:
-        return "review", "reviewed clean; CI failing, diagnose it", 1
+        # Failing CI is the worker's (#3123): the gatekeeper does not diagnose it.
+        # The worker reads the CI logs, fixes, and pushes; the new head re-reviews.
+        return "wait-worker", "reviewed clean; CI failing, worker owns it", 9
     if reviewed_clean and not ci_applies:
         return "await-ci", "reviewed clean; stacked PR runs no CI until it is retargeted", 9
     if reviewed_clean and pending_checks:

@@ -269,14 +269,16 @@ class OverlapRankTest(unittest.TestCase):
     """Issue #2995: shared order for overlapping PR/issue states."""
 
     def test_fixed_order(self):
-        # needs-owner > escalated > open blocker > merge conflict > verdict label
+        # Issue #3123: escalated > open blocker > merge conflict > verdict label.
+        # needs-owner is absent — it must never outrank or hide failing CI.
         self.assertEqual(
-            overlap_rank(["merge-conflict", "needs-owner", "open-blocker"]), 0
+            overlap_rank(["merge-conflict", "needs-owner", "open-blocker"]), 1
         )
-        self.assertEqual(overlap_rank(["gatekeeper:escalated", "open-blocker"]), 1)
-        self.assertEqual(overlap_rank(["open-blocker", "merge-conflict"]), 2)
-        self.assertEqual(overlap_rank(["verdict-label", "merge-conflict"]), 3)
-        self.assertEqual(overlap_rank(["verdict-label"]), 4)
+        self.assertEqual(overlap_rank(["gatekeeper:escalated", "open-blocker"]), 0)
+        self.assertEqual(overlap_rank(["open-blocker", "merge-conflict"]), 1)
+        self.assertEqual(overlap_rank(["verdict-label", "merge-conflict"]), 2)
+        self.assertEqual(overlap_rank(["verdict-label"]), 3)
+        self.assertIsNone(overlap_rank(["needs-owner"]))
 
     def test_unknown_names_are_ignored(self):
         self.assertEqual(overlap_rank(["whatever"]), None)

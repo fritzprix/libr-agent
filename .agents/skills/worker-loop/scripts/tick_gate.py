@@ -9,12 +9,10 @@ Computes a fingerprint from a single GraphQL request plus local claims covering:
   - Local item claims (`claims.json`), so a claim released by another worker wakes
     an idle slot.
 
-After an idle tick (`--update --unlock`), `lastIdleFingerprint` is recorded; the
-next `--lock` with the same fingerprint returns `NOOP` even if an approved
-candidate remains, until candidate state changes or orphaned work appears. A
-non-idle tick (`--unlock` without `--update`) clears `lastIdleFingerprint`, so an
-unchanged fingerprint still checks `pending_approved_issue` and returns `RUN`
-when an approved issue is free. It also returns `RUN` when another slot's run
+An idle tick (`--update --unlock`) records `lastFingerprint` only. The next
+`--lock` with the same fingerprint still checks `pending_approved_issue` and
+returns `RUN` when an approved issue is free (issue #3123: no idle shortcut may
+hide free approved work). It also returns `RUN` when another slot's run
 died with `current` work (see `worker_slots.orphaned_slots`) and prints one
 `ORPHANED <slot> <ref> ...` line per such slot; `worker_worktree.py takeover`
 resumes that work.
@@ -331,16 +329,12 @@ def _finish_tick(args: argparse.Namespace, token: str | None) -> int:
             tick_start_fp = state.pop("tickStartFingerprint", None)
             if tick_start_fp:
                 state["lastFingerprint"] = tick_start_fp
-                state["lastIdleFingerprint"] = tick_start_fp
                 print(f"UPDATED: {tick_start_fp[:12]}")
             save_state(state_path, state)
         else:
             changed = False
             if "tickStartFingerprint" in state:
                 del state["tickStartFingerprint"]
-                changed = True
-            if "lastIdleFingerprint" in state:
-                del state["lastIdleFingerprint"]
                 changed = True
             if changed:
                 save_state(state_path, state)
@@ -374,8 +368,6 @@ def _gate(state: dict, state_path: Path, worker: str, locking: bool) -> tuple[in
     if last_fp and last_fp == fp:
         if orphans:
             message = f"RUN (orphaned work: {orphans[0]['ref']} in {orphans[0]['worker']})"
-        elif state.get("lastIdleFingerprint") == fp:
-            return EXIT_NOOP, "NOOP (no changes since last idle tick)"
         else:
             # Nothing tracked moved, but an approved issue may still be waiting.
             pending = pending_approved_issue(worker)

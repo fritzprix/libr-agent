@@ -293,8 +293,9 @@ class DetermineStatusTests(unittest.TestCase):
             )
         )
 
-    def test_await_ci_turns_to_review_when_ci_fails(self) -> None:
-        # When a pending check fails, enters review so gatekeeper diagnoses logs and requests changes.
+    def test_await_ci_turns_to_wait_worker_when_ci_fails(self) -> None:
+        # Failing CI after a clean marker is the worker's job (#3123): the
+        # gatekeeper does not diagnose it, the queue hands the PR to the worker.
         status = determine_status(
             mergeable="MERGEABLE",
             head="head1",
@@ -308,7 +309,7 @@ class DetermineStatusTests(unittest.TestCase):
             pending_checks=[],
             failing_checks=["Test (macos-15)"],
         )
-        self.assertEqual(status, "review")
+        self.assertEqual(status, "wait-worker")
 
     def test_new_head_pushed_while_await_ci_is_review(self) -> None:
         # New commit pushed -> immediately review diff, do not stay in await-ci.
@@ -448,12 +449,13 @@ class GapTests(unittest.TestCase):
         self.assertIn("issue the verdict", reason)
         self.assertEqual(priority, 1)
 
-    def test_clean_after_earlier_verdicts_with_failing_ci_is_diagnosed(self) -> None:
+    def test_clean_after_earlier_verdicts_with_failing_ci_goes_to_worker(self) -> None:
+        # The worker owns failing CI (#3123): no gatekeeper diagnosis round.
         status, reason, _ = classify(**base_args(
             last_verdict=self.earlier, rounds_used=4, clean_head="head1",
             failing_checks=["Test"]))
-        self.assertEqual(status, "review")
-        self.assertIn("CI failing, diagnose", reason)
+        self.assertEqual(status, "wait-worker")
+        self.assertIn("worker owns it", reason)
 
     def test_clean_for_an_older_head_after_verdicts_is_a_new_head(self) -> None:
         status, reason, _ = classify(**base_args(
@@ -968,6 +970,8 @@ class BlockedStatusTests(unittest.TestCase):
         self.assertEqual(seen_api, [("api", "repos/{owner}/{repo}/issues/2995/dependencies/blocked_by")])
 
     def test_old_closed_dependency_does_not_trigger_rebase_on_green_or_failing_ci(self):
+        # Failing CI at a clean head is the worker's (#3123): wait-worker, but
+        # not because of the closed dependency — green CI still goes to review.
         for conclusion in ("SUCCESS", "FAILURE"):
             def fake_gh(*args, conclusion=conclusion):
                 if args[:2] == ("pr", "view"):
@@ -1000,7 +1004,7 @@ class BlockedStatusTests(unittest.TestCase):
 
             with patch.object(review_queue, "gh", fake_gh):
                 entry = summarize(3026, "fritzprix")
-            self.assertEqual(entry["status"], "review")
+            self.assertEqual(entry["status"], "review" if conclusion == "SUCCESS" else "wait-worker")
             self.assertEqual(entry["whoseTurn"], "gatekeeper")
 
     def test_blocker_lookup_error_is_blocked_unknown(self):

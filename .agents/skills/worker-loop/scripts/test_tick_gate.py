@@ -193,18 +193,12 @@ class TickGateTest(unittest.TestCase):
     MOVED = {"data": {"search": {"nodes": []}, "repository": {"issues": {"nodes": [
         {"number": 10, "updatedAt": "2026-01-01T02:00:00Z"}]}}}}
 
-    def test_idle_tick_returns_noop_until_state_changes_and_non_idle_clears_memo(self):
-        # Issue #3033: after an idle tick (--update --unlock), a later --lock with the
-        # same fingerprint returns NOOP even when an approved candidate remains.
-        # A fingerprint change wakes the gate, and a non-idle tick (--unlock without
-        # --update) clears the idle memo.
-        labeled = {"data": {"search": {"nodes": []}, "repository": {"issues": {"nodes": [
-            {"number": 10, "updatedAt": "2026-01-01T00:00:00Z", "labels": {"nodes": [{"name": "approved"}]}}]}}}}
-        commented = {"data": {"search": {"nodes": []}, "repository": {"issues": {"nodes": [
-            {"number": 10, "updatedAt": "2026-01-01T00:00:00Z", "labels": {"nodes": [{"name": "approved"}]},
-             "comments": {"nodes": [{"createdAt": "2026-01-01T01:00:00Z"}]}}]}}}}
+    def test_no_idle_memo_lock_still_runs_pending_approved_issue(self):
+        # Issue #3123: the lastIdleFingerprint shortcut is gone. After an idle
+        # tick (--update --unlock), a later --lock with the same fingerprint
+        # must still return RUN when a free approved issue remains.
         mock_gh = self._create_mock_gh(
-            [self.IDLE, self.IDLE, labeled, commented, commented],
+            [self.IDLE, self.IDLE],
             issues=[approvals_issue(12, ["approved"])],
         )
         with patch.object(tick_gate, "gh", side_effect=mock_gh), \
@@ -213,38 +207,17 @@ class TickGateTest(unittest.TestCase):
             code, token = self._lock()
             self.assertEqual(code, tick_gate.EXIT_RUN)
             self.assertEqual(self._run("--token", token, "--update", "--unlock")[0], tick_gate.EXIT_RUN)
-            self.assertIsNotNone(tick_gate.load_state(self.state_file).get("lastIdleFingerprint"))
+            saved = tick_gate.load_state(self.state_file)
+            self.assertNotIn("lastIdleFingerprint", saved)
+            self.assertIsNotNone(saved.get("lastFingerprint"))
 
-            # 2. Same fingerprint -> NOOP even though #12 is an approved candidate.
-            code, out = self._run("--lock")
-            self.assertEqual(code, tick_gate.EXIT_NOOP)
-            self.assertIn("NOOP", out)
-
-            # 3. Label change on issue -> wakes gate; non-idle --unlock clears idle memo.
-            code, token = self._lock()
-            self.assertEqual(code, tick_gate.EXIT_RUN)
-            self.assertEqual(self._run("--token", token, "--unlock")[0], tick_gate.EXIT_RUN)
-            self.assertIsNone(tick_gate.load_state(self.state_file).get("lastIdleFingerprint"))
-
-            # 4. Comment change -> wakes gate; non-idle unlock keeps memo clear.
-            code, token = self._lock()
-            self.assertEqual(code, tick_gate.EXIT_RUN)
-            # Save lastFingerprint as if a prior tick had recorded it, without idle memo.
-            st = tick_gate.load_state(self.state_file)
-            st["lastFingerprint"] = st["tickStartFingerprint"]
-            tick_gate.save_state(self.state_file, st)
-            self.assertEqual(self._run("--token", token, "--unlock")[0], tick_gate.EXIT_RUN)
-
-            # 5. Same fingerprint after non-idle tick -> still RUN for pending #12.
+            # 2. Same fingerprint, but #12 is a free approved candidate -> RUN.
             code, out = self._run("--lock")
             self.assertEqual(code, tick_gate.EXIT_RUN)
             self.assertIn("#12", out)
 
     def test_unchanged_fingerprint_returns_noop_when_only_parent_issues_remain(self):
-        # G3.1: record the fingerprint WITHOUT the idle memo (ending the first
-        # tick with --update --unlock would short-circuit the next --lock on
-        # lastIdleFingerprint before pending_approved_issue is ever called).
-        # The NOOP below can then only come from pending_approved_issue
+        # G3.1: the NOOP below can only come from pending_approved_issue
         # excluding #3022 as a parent issue — removing the exclusion turns
         # this into RUN (approved issue pending: #3022).
         mock_gh = self._create_mock_gh(
@@ -256,11 +229,7 @@ class TickGateTest(unittest.TestCase):
              patch.object(tick_gate.worker_claims, "load_claims", return_value={}):
             code, token = self._lock()
             self.assertEqual(code, tick_gate.EXIT_RUN)
-            st = tick_gate.load_state(self.state_file)
-            st["lastFingerprint"] = st["tickStartFingerprint"]
-            tick_gate.save_state(self.state_file, st)
-            self.assertEqual(self._run("--token", token, "--unlock")[0], tick_gate.EXIT_RUN)
-            self.assertIsNone(tick_gate.load_state(self.state_file).get("lastIdleFingerprint"))
+            self.assertEqual(self._run("--token", token, "--update", "--unlock")[0], tick_gate.EXIT_RUN)
 
             code, out = self._run("--lock")
             self.assertEqual(code, tick_gate.EXIT_NOOP)

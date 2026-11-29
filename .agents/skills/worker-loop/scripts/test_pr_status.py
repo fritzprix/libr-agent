@@ -31,8 +31,8 @@ class SelectNextActionTest(unittest.TestCase):
             ("conflicting", "resolve-conflict"),
             ("rebase_ready", "rebase"),
             ("gatekeeper", "address-gatekeeper"),
-            ("has_comments", "triage-comments"),
             ("failing", "fix-ci"),
+            ("has_comments", "triage-comments"),
             ("pending", "wait-ci"),
         ]
         for key, action in expected:
@@ -48,13 +48,28 @@ class SelectNextActionTest(unittest.TestCase):
     def test_a_clean_pr_needs_no_action(self):
         self.assertEqual(self.action(), "none")
 
-    def test_gatekeeper_turn_blocks_issue_work(self):
+    def test_clean_verdict_at_head_with_failing_ci_is_fix_ci(self):
+        # Issue #3123: the gatekeeper's clean marker must not hide failing CI.
         self.assertEqual(
-            self.action(turn="gatekeeper"),
-            "wait-gatekeeper",
+            self.action(turn="gatekeeper", failing=["Test (macos-15)"]),
+            "fix-ci",
         )
 
-    def test_stale_verdict_on_new_head_waits_for_gatekeeper(self):
+    def test_gatekeeper_turn_with_failing_ci_is_fix_ci(self):
+        self.assertEqual(
+            self.action(turn="gatekeeper", failing=["Test (windows-latest)"]),
+            "fix-ci",
+        )
+
+    def test_human_turn_with_failing_ci_is_fix_ci(self):
+        self.assertEqual(
+            self.action(turn="human", failing=["Test (ubuntu-latest)"]),
+            "fix-ci",
+        )
+
+    def test_stale_verdict_on_new_head_is_no_action_without_ci_signal(self):
+        # Issue #3123: the worker no longer idles on a gatekeeper turn; with no
+        # failing or pending CI there is nothing to do and the tick moves on.
         gk = {
             "verdict": "changes-requested",
             "head": "sha1",
@@ -62,7 +77,7 @@ class SelectNextActionTest(unittest.TestCase):
         }
         self.assertEqual(
             self.action(turn="gatekeeper", gatekeeper=gk),
-            "wait-gatekeeper",
+            "none",
         )
 
 
@@ -73,10 +88,11 @@ class WaitBlockerTest(unittest.TestCase):
     def test_no_blockers_is_not_wait_blocker(self):
         self.assertEqual(self.action(blockers=[]), "none")
 
-    def test_wait_owner_outranks_wait_blocker(self):
+    def test_open_blocker_outranks_wait_owner(self):
+        # Issue #3123: needs-owner no longer tops the overlap order.
         self.assertEqual(
             self.action(blockers=[9], waiting_owner=True),
-            "wait-owner",
+            "wait-blocker",
         )
 
     def action(self, **overrides):
@@ -341,10 +357,18 @@ class NewTriageCommentsTest(unittest.TestCase):
 
 
 class OwnerQuestionAndCiAttemptsTest(unittest.TestCase):
-    def test_waiting_on_the_owner_comes_first(self):
+    def test_failing_ci_outranks_waiting_on_the_owner(self):
+        # Issue #3123: a needs-owner label must not hide failing CI.
         found = pr_status.select_next_action(
-            turn="worker", conflicting=True, gatekeeper={"awaitingWorker": True},
+            turn="worker", conflicting=False, gatekeeper=None,
             has_comments=True, failing=["ci"], pending=[], waiting_owner=True,
+        )
+        self.assertEqual(found, "fix-ci")
+
+    def test_waiting_on_the_owner_comes_before_comments_without_ci_failure(self):
+        found = pr_status.select_next_action(
+            turn="worker", conflicting=False, gatekeeper=None,
+            has_comments=True, failing=[], pending=["ci"], waiting_owner=True,
         )
         self.assertEqual(found, "wait-owner")
 
@@ -410,7 +434,9 @@ class OwnerQuestionAndCiAttemptsTest(unittest.TestCase):
         self.assertIn("403", broken["blockerLookupError"])
         self.assertEqual(broken["nextAction"], "report-lookup-error")
         self.assertIsNone(healthy["blockerLookupError"])
-        self.assertEqual(healthy["nextAction"], "wait-gatekeeper")
+        # Issue #3123: a clean PR with no CI signal is "none"; the tick moves on
+        # to issue work instead of idling on a gatekeeper turn.
+        self.assertEqual(healthy["nextAction"], "none")
 
 
 class LatestCheckRunSummarizeTests(unittest.TestCase):
