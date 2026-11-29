@@ -675,8 +675,8 @@ def main() -> None:
             print("CLEARED")
         elif args.command in ("needs-user", "ci-attempt"):
             sys.stderr.write(
-                f"worker_state error: `{args.command}` moved to GitHub; use the `needs-owner` label "
-                "or a `<!-- worker-loop: ci-attempt n=K -->` PR comment (see SKILL.md)\n"
+                f"worker_state error: `{args.command}` is removed; ask the owner with the `needs-owner` "
+                "label (see SKILL.md). CI failures have no attempt limit.\n"
             )
             sys.exit(2)
         elif args.command == "scheduler":

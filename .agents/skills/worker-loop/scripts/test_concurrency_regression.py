@@ -191,13 +191,13 @@ class LateReleaseTest(StateDirCase):
     def test_old_owner_cannot_unlock_the_new_owner(self):
         old, new = self.takeover()
         worker_claims.claim(new.worker, "pr:7")
-        self.set_state(new.worker, {"tickStartFingerprint": "new-owners"})
+        self.set_state(new.worker, {"current": {"ref": "issue:9", "branch": "new-owners"}})
         code, out = self.gate("--worker", old.worker, "--token", old.token, "--update", "--unlock")
         self.assertEqual(code, tick_gate.EXIT_LEASE_LOST)
         self.assertIn("LEASE LOST", out)
         self.assertTrue(lease.is_held_by(new.worker, new.token))
         self.assertIn("pr:7", worker_claims.load_claims())
-        self.assertEqual(worker_state.read_json(worker_state.state_path(new.worker)), {"tickStartFingerprint": "new-owners"})
+        self.assertEqual(worker_state.read_json(worker_state.state_path(new.worker)), {"current": {"ref": "issue:9", "branch": "new-owners"}})
 
     def test_old_owner_cannot_renew_or_release_primitives(self):
         old, new = self.takeover()
@@ -352,16 +352,14 @@ class ErrorExitTest(StateDirCase):
         self.assert_nothing_held()
 
     def test_noop_releases_slot_and_lock(self):
-        with patch.object(tick_gate, "compute_fingerprint", return_value="same"), \
-             patch.object(tick_gate, "pending_approved_issue", return_value=None), \
+        with patch.object(tick_gate.next_item, "next_item", return_value=None), \
              patch("sys.argv", ["tick_gate.py", "--lock"]), self.assertRaises(SystemExit) as cm:
-            self.set_state("worker", {"lastFingerprint": "same"})
             tick_gate.main()
         self.assertEqual(cm.exception.code, tick_gate.EXIT_NOOP)
         self.assert_nothing_held()
 
     def test_unexpected_exception_after_lock_releases(self):
-        with patch.object(tick_gate, "compute_fingerprint", side_effect=KeyError("boom")), \
+        with patch.object(tick_gate.next_item, "next_item", side_effect=KeyError("boom")), \
              patch("sys.argv", ["tick_gate.py", "--lock"]), self.assertRaises(SystemExit) as cm:
             tick_gate.main()
         self.assertEqual(cm.exception.code, tick_gate.EXIT_ERROR)
@@ -465,10 +463,10 @@ class CurrentCliTest(StateDirCase):
 
     def test_set_current_keeps_other_state_keys(self):
         held = lease.acquire(anon())
-        self.set_state(held.worker, {"lastFingerprint": "abc"})
+        self.set_state(held.worker, {"lockHash": "abc"})
         self.cli("set-current", "--worker", held.worker, "--token", held.token, "--ref", "issue:7")
         state = worker_state.read_json(worker_state.state_path(held.worker))
-        self.assertEqual(state["lastFingerprint"], "abc")
+        self.assertEqual(state["lockHash"], "abc")
         self.assertEqual(state["current"], {"ref": "issue:7", "branch": None})
 
     def test_lease_lost_blocks_set_and_clear(self):

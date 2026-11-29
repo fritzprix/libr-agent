@@ -14,7 +14,7 @@ The value must equal the `headSha` you reviewed and the `head=` in the marker. I
 
 Read `postingChecks.markersAtHead` from `review_queue.py` output (or scan PR comments). **Do not post** if a gatekeeper-loop marker already exists for this `headSha` and the **same** `verdict` you are about to post (`changes-requested`, `approve`, `clean`, or `escalate`). Identical double-posts waste round budget.
 
-Posting a **different** verdict at the same head is allowed (e.g. `changes-requested` after CI failure following `clean`).
+Posting a **different** verdict at the same head is allowed (e.g. `approve` after green CI following `clean`).
 
 ## 3. Severity classification (required `G` vs `S`)
 
@@ -41,7 +41,7 @@ When status is “reviewed clean; CI green” and you only issue `approve` (no f
 
 ## 5. Security: behavior, not only paths
 
-Add `gatekeeper:needs-human` when **any** of the following is true:
+Add `gatekeeper:needs-human` only with an `approve` verdict, when **any** of the following is true:
 
 - Queue output has `humanOnly: true` (loop-skill paths under gatekeeper-loop or worker-loop).
 - `securitySensitivePolicyPaths` or `securitySensitiveBehaviorHints` from the queue (path first pass — keep using it).
@@ -51,15 +51,9 @@ Keep the verdict label (`gatekeeper:approved` or `gatekeeper:changes-requested`)
 
 On `approve` for those PRs, `### Checked` must list bypass scenarios exercised (quoting, env, symlink, path traversal, etc.).
 
-## 6. CI failure diagnosis (skeptical)
+## 6. CI failures
 
-When a finding is `CI failure (<job>)`:
-
-1. Read the **actual** failing step log for the reviewed head; name the failing test/command and file.
-2. Do **not** treat the worker's explanation as root cause until logs support it.
-3. If the proposed fix is only a **timeout increase** on a **pre-existing** test, you must: (a) show the log proves timeout (not cancel/fail-fast elsewhere), and (b) note whether the same CI step is green on other open PRs at the same base. If other PRs pass, the bump alone is insufficient — identify flake vs regression vs infra.
-4. Distinguish PR-introduced failures from base-branch or toolchain drift (failures in files the PR did not touch).
-5. A failure outside the PR diff is parked behind a blocked-by link on the PR's **closing issue** (`python3 .agents/skills/loop-shared/scripts/issue_deps.py add <closing-issue> <blocker-issue>`) while that blocker issue is open — it is never a required `G` item on the PR under review.
+Failing CI is the worker's job. Do not diagnose it and do not write a `G` item for it. The queue shows a PR with failing CI as `wait-worker`.
 
 ## 7. Code quality score (gate: ≥86 to approve)
 

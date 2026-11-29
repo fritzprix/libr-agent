@@ -13,7 +13,7 @@ class SelectNextActionTest(unittest.TestCase):
         turn="none",
         conflicting=False, gatekeeper=None,
         has_comments=False, failing=[], pending=[],
-        blockers=None, rebase_ready=False,
+        blockers=None, rebase_ready=False, owner_answered=False,
     )
 
     def action(self, **overrides):
@@ -24,15 +24,16 @@ class SelectNextActionTest(unittest.TestCase):
             turn="worker",
             conflicting=True, gatekeeper={"awaitingWorker": True},
             has_comments=True, failing=["ci"], pending=["ci"],
-            blockers=[9], rebase_ready=True,
+            blockers=[9], rebase_ready=True, owner_answered=True,
         )
         expected = [
             ("blockers", "wait-blocker"),
             ("conflicting", "resolve-conflict"),
             ("rebase_ready", "rebase"),
+            ("owner_answered", "follow-owner-answer"),
             ("gatekeeper", "address-gatekeeper"),
-            ("has_comments", "triage-comments"),
             ("failing", "fix-ci"),
+            ("has_comments", "triage-comments"),
             ("pending", "wait-ci"),
         ]
         for key, action in expected:
@@ -48,11 +49,22 @@ class SelectNextActionTest(unittest.TestCase):
     def test_a_clean_pr_needs_no_action(self):
         self.assertEqual(self.action(), "none")
 
-    def test_gatekeeper_turn_blocks_issue_work(self):
-        self.assertEqual(
-            self.action(turn="gatekeeper"),
-            "wait-gatekeeper",
-        )
+    def test_gatekeeper_turn_without_work_waits(self):
+        self.assertEqual(self.action(turn="gatekeeper"), "wait-gatekeeper")
+        self.assertEqual(self.action(turn="human"), "wait-human")
+
+    def test_failing_ci_is_worker_work_in_any_turn(self):
+        # #3123: a clean verdict at head (gatekeeper or human turn) never hides failing CI.
+        for turn in ("gatekeeper", "human", "worker", "none"):
+            self.assertEqual(self.action(turn=turn, failing=["Test"]), "fix-ci", turn)
+
+    def test_every_work_action_is_listed(self):
+        for action in ("resolve-conflict", "rebase", "follow-owner-answer", "address-gatekeeper",
+                       "fix-ci", "triage-comments"):
+            self.assertIn(action, pr_status.WORK_ACTIONS)
+        for action in ("wait-blocker", "wait-owner", "wait-ci", "wait-gatekeeper", "wait-human",
+                       "report-lookup-error", "claimed", "none"):
+            self.assertNotIn(action, pr_status.WORK_ACTIONS)
 
     def test_stale_verdict_on_new_head_waits_for_gatekeeper(self):
         gk = {
@@ -73,11 +85,8 @@ class WaitBlockerTest(unittest.TestCase):
     def test_no_blockers_is_not_wait_blocker(self):
         self.assertEqual(self.action(blockers=[]), "none")
 
-    def test_wait_owner_outranks_wait_blocker(self):
-        self.assertEqual(
-            self.action(blockers=[9], waiting_owner=True),
-            "wait-owner",
-        )
+    def test_open_blocker_outranks_owner_question(self):
+        self.assertEqual(self.action(blockers=[9], waiting_owner=True), "wait-blocker")
 
     def action(self, **overrides):
         return pr_status.select_next_action(
@@ -340,23 +349,27 @@ class NewTriageCommentsTest(unittest.TestCase):
         self.assertEqual([item["id"] for item in items], ["101", "102"])
 
 
-class OwnerQuestionAndCiAttemptsTest(unittest.TestCase):
-    def test_waiting_on_the_owner_comes_first(self):
-        found = pr_status.select_next_action(
-            turn="worker", conflicting=True, gatekeeper={"awaitingWorker": True},
-            has_comments=True, failing=["ci"], pending=[], waiting_owner=True,
-        )
-        self.assertEqual(found, "wait-owner")
+class OwnerQuestionTest(unittest.TestCase):
+    def action(self, **overrides):
+        args = dict(turn="worker", conflicting=False, gatekeeper=None, has_comments=False,
+                    failing=[], pending=[])
+        args.update(overrides)
+        return pr_status.select_next_action(**args)
 
-    def test_ci_attempts_count_only_own_markers(self):
-        comments = [
-            {"author": {"login": "me"}, "createdAt": "1", "body": "<!-- worker-loop: ci-attempt n=1 -->"},
-            {"author": {"login": "me"}, "createdAt": "2", "body": "<!-- worker-loop: response round=1 -->"},
-            {"author": {"login": "x"}, "createdAt": "3", "body": "<!-- worker-loop: ci-attempt n=2 -->"},
-            {"author": {"login": "me"}, "createdAt": "4", "body": "> <!-- worker-loop: ci-attempt n=2 -->"},
-            {"author": {"login": "me"}, "createdAt": "5", "body": "<!-- worker-loop: ci-attempt n=2 -->"},
-        ]
-        self.assertEqual(pr_status.ci_attempts(comments, "me"), 2)
+    def test_unanswered_question_is_skipped(self):
+        self.assertEqual(self.action(waiting_owner=True, has_comments=True, pending=["ci"]), "wait-owner")
+
+    def test_unanswered_question_does_not_hide_failing_ci(self):
+        # #3123: needs-owner without an answer still gives failing CI to the worker.
+        self.assertEqual(self.action(waiting_owner=True, failing=["ci"]), "fix-ci")
+
+    def test_unanswered_question_parks_other_work(self):
+        # An open owner question is skipped (the next item comes back), not idle.
+        for extra in ({"conflicting": True}, {"gatekeeper": {"awaitingWorker": True}}, {"behind": True}):
+            self.assertEqual(self.action(waiting_owner=True, **extra), "wait-owner", extra)
+
+    def test_owner_answer_is_work(self):
+        self.assertEqual(self.action(owner_answered=True, pending=["ci"]), "follow-owner-answer")
 
     def test_behind_triggers_rebase(self):
         behind_action = pr_status.select_next_action(

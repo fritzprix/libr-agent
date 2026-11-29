@@ -135,54 +135,56 @@ def list_open_prs() -> list[dict]:
     )
 
 
+def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dict]]:
+    """(candidates, excluded) for open `approved` issues; candidates in pick order."""
+    claims = worker_claims.load_claims()
+    me = gh("api", "user", "--jq", ".login").strip()
+    issues = json.loads(
+        gh("issue", "list", "--state", "open", "--label", APPROVED_LABEL, "--limit", str(limit), "--json",
+           "number,title,body,labels,assignees,url,updatedAt")
+    )
+    closing_pr = closing_pr_map(list_open_prs())
+
+    candidates, excluded = [], []
+    for issue in issues:
+        number = issue["number"]
+        labels = {label["name"] for label in issue["labels"]}
+        assignees = [a["login"] for a in issue["assignees"]]
+        reason = exclusion_reason(
+            number, labels, assignees, me, closing_pr,
+            claimed_by=worker_claims.claimed_by_other(claims, f"issue:{number}", worker),
+            run_gh=gh,
+        )
+        answer = None
+        if reason is None:
+            reason, answer = waiting_reason(issue, labels, me, gh)
+        if reason:
+            excluded.append({"number": number, "title": issue.get("title"), "reason": reason})
+            continue
+        candidates.append({
+            "number": number,
+            "title": issue.get("title"),
+            "url": issue.get("url"),
+            "labels": sorted(labels),
+            "assignedToMe": me in assignees,
+            "ownerAnswer": answer,
+            "updatedAt": issue.get("updatedAt"),
+        })
+    # Issues assigned to me first, then oldest (lowest number) first.
+    candidates.sort(key=lambda entry: (not entry["assignedToMe"], entry["number"]))
+    excluded.sort(key=lambda entry: entry["number"])
+    return candidates, excluded
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=100, help="Candidate issues limit (default: 100)")
     parser.add_argument("--worker", default=None, help="Worker name (default: $WORKER_ID or 'worker')")
     args = parser.parse_args()
-
-    worker = worker_state.worker_name(args.worker)
-    claims = worker_claims.load_claims()
     try:
-        me = gh("api", "user", "--jq", ".login").strip()
-        issues = json.loads(
-            gh("issue", "list", "--state", "open", "--limit", str(args.limit), "--json",
-               "number,title,body,labels,assignees,url,updatedAt")
-        )
-        closing_pr = closing_pr_map(list_open_prs())
-
-        candidates, excluded = [], []
-        for issue in issues:
-            number = issue["number"]
-            labels = {label["name"] for label in issue["labels"]}
-            assignees = [a["login"] for a in issue["assignees"]]
-
-            reason = exclusion_reason(
-                number, labels, assignees, me, closing_pr,
-                claimed_by=worker_claims.claimed_by_other(claims, f"issue:{number}", worker),
-                run_gh=gh,
-            )
-            answer = None
-            if reason is None:
-                reason, answer = waiting_reason(issue, labels, me, gh)
-            if reason:
-                excluded.append({"number": number, "title": issue["title"], "reason": reason})
-                continue
-            candidates.append({
-                "number": number,
-                "title": issue["title"],
-                "url": issue["url"],
-                "labels": sorted(labels),
-                "assignedToMe": me in assignees,
-                "ownerAnswer": answer,
-                "updatedAt": issue["updatedAt"],
-            })
+        candidates, excluded = list_candidates(worker_state.worker_name(args.worker), args.limit)
     except GhError as e:
         sys.exit(str(e))
-
-    # Issues assigned to me first, then oldest (lowest number) first.
-    candidates.sort(key=lambda entry: (not entry["assignedToMe"], entry["number"]))
-    excluded.sort(key=lambda entry: entry["number"])
     print(json.dumps({"candidates": candidates, "excluded": excluded}, ensure_ascii=False, indent=2))
 
 

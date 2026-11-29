@@ -8,13 +8,13 @@ last marker are surfaced as `ownerComments` and force a review.
 
 status values:
   review     - needs review: new head/rebase/base change since last verdict, a
-               worker response, an owner comment, never reviewed, CI failed
-               (also after approve), or CI passed for a clean-marked PR.
+               worker response, an owner comment, never reviewed, or CI passed
+               for a clean-marked PR.
   await-ci   - current head has a `verdict=clean` marker (or state entry) and CI
                is not green yet: pending, not run, or a stacked PR (no CI until
                retargeted). Not reviewed again.
-  wait-worker- changes requested at the current head without response, or merge
-               conflicts. Worker's turn to fix.
+  wait-worker- changes requested at the current head without response, merge
+               conflicts, or failing CI (the worker owns failing CI, #3123).
   blocked    - the PR has an open blocker (blocked-by link to an open issue).
                Not reviewed and not diagnosed again until it closes (issue #2995).
   approved   - approve verdict exists for the current head, base unchanged, CI
@@ -286,7 +286,7 @@ def classify(
         if base_changed:
             return "review", f"base changed after approve ({reviewed_base} -> {base})", 0
         if ci_failed:
-            return "review", "CI failing after approve", 0
+            return "wait-worker", "CI failing after approve; the worker fixes it", 9
         if not ci_green:
             return "review", APPROVE_WITHOUT_GREEN_CI, 0
         return "approved", "approved at current head", 9
@@ -310,7 +310,7 @@ def classify(
     if reviewed_clean and ci_green:
         return "review", "reviewed clean; CI green at this head, issue the verdict", 1
     if reviewed_clean and ci_failed:
-        return "review", "reviewed clean; CI failing, diagnose it", 1
+        return "wait-worker", "reviewed clean; CI failing; the worker fixes it", 9
     if reviewed_clean and not ci_applies:
         return "await-ci", "reviewed clean; stacked PR runs no CI until it is retargeted", 9
     if reviewed_clean and pending_checks:
@@ -319,8 +319,6 @@ def classify(
         return "await-ci", "reviewed clean; waiting for macOS CI", 9
     if reviewed_clean:
         return "await-ci", "reviewed clean; no CI run at this head yet", 9
-    if failing_checks and ci_applies:
-        return "review", "not reviewed yet; CI failing", 1
     return "review", "not reviewed yet", 1
 
 

@@ -4,13 +4,10 @@
 Prints JSON: one entry per open PR authored by @me with merge state, failing
 and pending checks, unresolved review threads, and PR comments from others
 that arrived after the latest commit, plus the latest gatekeeper-loop verdict
-(own marker comments only). A PR claimed by another worker yields `claimed`;
-a PR labelled `needs-owner` with no owner answer yet yields `wait-owner`.
-`ciAttempts` counts the `<!-- worker-loop: ci-attempt n=K -->` comments.
-A PR with an open blocker yields `wait-blocker`; a PR whose blockers are all
-closed and whose head matches the latest `clean` marker head yields `rebase`
-(issue #2995). `mergeable == UNKNOWN` is refetched with a short backoff; if it
-stays UNKNOWN, `mergeableUnknown` is true and the turn report says so.
+(own marker comments only). `nextAction` is one of `WORK_ACTIONS` (the worker
+does it now) or a wait state (the worker skips the PR). Failing CI is always
+`fix-ci`: no review turn, no `needs-owner` label, and no attempt count hides it.
+`mergeable == UNKNOWN` is refetched with a short backoff.
 Bodies are truncated; fetch the full text only for items you act on.
 """
 from __future__ import annotations
@@ -34,19 +31,14 @@ from ci_checks import check_state, effective_checks  # noqa: E402
 from comment_markers import (  # noqa: E402
     NEEDS_OWNER_LABEL,
     START_MARKER,
-    ci_attempts,
     latest_worker_response,
     owner_answer,
     parse_markers,
     reply_targets,
 )
 from issue_deps import DepsError, pr_blockers  # noqa: E402
-from pr_turn import (  # noqa: E402
-    decide_pr_turn,
-    format_turn_report,
-    highest_overlap_state,
-    rebase_ready,
-)
+from pr_turn import decide_pr_turn, format_turn_report, rebase_ready  # noqa: E402
+from issue_candidates import GhError  # noqa: E402
 
 THREADS_QUERY = """
 query($owner: String!, $name: String!, $number: Int!, $cursor: String) {
@@ -74,12 +66,16 @@ PR_FIELDS = (
     "mergeStateStatus,reviewDecision,statusCheckRollup,commits,comments,labels"
 )
 UNKNOWN_RETRY_DELAYS = (2.0, 4.0, 8.0)
+# Actions that are worker work. Every other nextAction is a wait state.
+WORK_ACTIONS = frozenset({
+    "resolve-conflict", "rebase", "follow-owner-answer", "address-gatekeeper", "fix-ci", "triage-comments",
+})
 
 
 def gh(*args: str) -> str:
     result = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
     if result.returncode != 0:
-        sys.exit(f"gh {' '.join(args)} failed: {result.stderr.strip()}")
+        raise GhError(f"gh {' '.join(args)} failed: {result.stderr.strip()}")
     return result.stdout
 
 
@@ -132,39 +128,36 @@ def select_next_action(
     failing: list[str],
     pending: list[str],
     waiting_owner: bool = False,
+    owner_answered: bool = False,
     blockers: list[int] | None = None,
     rebase_ready: bool = False,
     behind: bool = False,
     blocker_lookup_error: str | None = None,
 ) -> str:
     if blocker_lookup_error:
-        # Fail closed (#2995 G3.1): skip the PR and report, never push on a guess.
+        # Fail closed (#2995 G3.1): never push on a guess; the lookup is retried.
         return "report-lookup-error"
-    top_overlap = highest_overlap_state(
-        (["needs-owner"] if waiting_owner else [])
-        + (["open-blocker"] if blockers else [])
-        + (["merge-conflict"] if conflicting else [])
-    )
-    if top_overlap == "needs-owner":
-        return "wait-owner"
-    if top_overlap == "open-blocker":
+    if blockers:
         return "wait-blocker"
-    if top_overlap == "merge-conflict":
+    if waiting_owner:
+        # An open owner question parks the PR, but never hides failing CI (#3123).
+        return "fix-ci" if failing else "wait-owner"
+    if conflicting:
         return "resolve-conflict"
     if rebase_ready or behind:
         return "rebase"
+    if owner_answered:
+        return "follow-owner-answer"
     if turn == "worker" and gatekeeper and gatekeeper["awaitingWorker"]:
         return "address-gatekeeper"
-    if turn == "gatekeeper":
-        return "wait-gatekeeper"
-    if turn == "human":
-        return "wait-human"
-    if has_comments:
-        return "triage-comments"
     if failing:
         return "fix-ci"
+    if has_comments:
+        return "triage-comments"
     if pending:
         return "wait-ci"
+    if turn in ("gatekeeper", "human"):
+        return f"wait-{turn}"
     return "none"
 
 
@@ -270,6 +263,7 @@ def summarize(number: int, owner: str, name: str, me: str, claimed_by: str | Non
         failing=failing,
         pending=pending,
         waiting_owner=NEEDS_OWNER_LABEL in labels and answer is None,
+        owner_answered=answer is not None,
         blockers=open_dep,
         rebase_ready=ready_to_rebase,
         behind=pr.get("mergeStateStatus") == "BEHIND",
@@ -305,11 +299,27 @@ def summarize(number: int, owner: str, name: str, me: str, claimed_by: str | Non
         "currentHeadSha": head_sha,
         "labelMismatch": turn.labelMismatch,
         "turnReport": turn_report,
-        "ciAttempts": ci_attempts(comments, me),
         "ownerAnswer": answer,
         "claimedBy": claimed_by,
         "nextAction": next_action,
     }
+
+
+def pr_summaries(worker: str, only: int | None = None) -> list[dict]:
+    """Summaries of my open non-draft PRs, oldest first."""
+    claims = worker_claims.load_claims()
+    repo = json.loads(gh("repo", "view", "--json", "owner,name"))
+    owner, name = repo["owner"]["login"], repo["name"]
+    me = gh("api", "user", "--jq", ".login").strip()
+    if only:
+        numbers = [only]
+    else:
+        listed = json.loads(gh("pr", "list", "--author", "@me", "--state", "open", "--json", "number,isDraft"))
+        numbers = sorted(p["number"] for p in listed if not p.get("isDraft"))
+    return [
+        summarize(n, owner, name, me, worker_claims.claimed_by_other(claims, f"pr:{n}", worker))
+        for n in numbers
+    ]
 
 
 def main() -> None:
@@ -317,23 +327,10 @@ def main() -> None:
     parser.add_argument("--pr", type=int, help="Only this PR number")
     parser.add_argument("--worker", default=None, help="Worker name (default: $WORKER_ID or 'worker')")
     args = parser.parse_args()
-    worker = worker_state.worker_name(args.worker)
-    claims = worker_claims.load_claims()
-
-    repo = json.loads(gh("repo", "view", "--json", "owner,name"))
-    owner, name = repo["owner"]["login"], repo["name"]
-    me = gh("api", "user", "--jq", ".login").strip()
-
-    if args.pr:
-        numbers = [args.pr]
-    else:
-        listed = json.loads(gh("pr", "list", "--author", "@me", "--state", "open", "--json", "number,isDraft"))
-        numbers = [p["number"] for p in listed if not p.get("isDraft")]
-
-    summaries = [
-        summarize(n, owner, name, me, worker_claims.claimed_by_other(claims, f"pr:{n}", worker))
-        for n in numbers
-    ]
+    try:
+        summaries = pr_summaries(worker_state.worker_name(args.worker), args.pr)
+    except GhError as e:
+        sys.exit(str(e))
     print(json.dumps(summaries, ensure_ascii=False, indent=2))
 
 

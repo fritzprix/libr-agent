@@ -293,8 +293,8 @@ class DetermineStatusTests(unittest.TestCase):
             )
         )
 
-    def test_await_ci_turns_to_review_when_ci_fails(self) -> None:
-        # When a pending check fails, enters review so gatekeeper diagnoses logs and requests changes.
+    def test_await_ci_turns_to_wait_worker_when_ci_fails(self) -> None:
+        # #3123: failing CI is the worker's; the gatekeeper does not diagnose it.
         status = determine_status(
             mergeable="MERGEABLE",
             head="head1",
@@ -308,7 +308,7 @@ class DetermineStatusTests(unittest.TestCase):
             pending_checks=[],
             failing_checks=["Test (macos-15)"],
         )
-        self.assertEqual(status, "review")
+        self.assertEqual(status, "wait-worker")
 
     def test_new_head_pushed_while_await_ci_is_review(self) -> None:
         # New commit pushed -> immediately review diff, do not stay in await-ci.
@@ -374,10 +374,10 @@ class DetermineStatusTests(unittest.TestCase):
 class GapTests(unittest.TestCase):
     approve = {"head": "head1", "verdict": "approve", "base": "dev/0.9.x"}
 
-    def test_approved_with_ci_failure_is_review(self) -> None:
+    def test_approved_with_ci_failure_is_wait_worker(self) -> None:
         status, reason, _ = classify(**base_args(
             last_verdict=self.approve, rounds_used=1, failing_checks=["Test"]))
-        self.assertEqual(status, "review")
+        self.assertEqual(status, "wait-worker")
         self.assertIn("CI failing", reason)
 
     def test_approved_stacked_without_ci_is_review(self) -> None:
@@ -448,12 +448,12 @@ class GapTests(unittest.TestCase):
         self.assertIn("issue the verdict", reason)
         self.assertEqual(priority, 1)
 
-    def test_clean_after_earlier_verdicts_with_failing_ci_is_diagnosed(self) -> None:
+    def test_clean_after_earlier_verdicts_with_failing_ci_is_wait_worker(self) -> None:
         status, reason, _ = classify(**base_args(
             last_verdict=self.earlier, rounds_used=4, clean_head="head1",
             failing_checks=["Test"]))
-        self.assertEqual(status, "review")
-        self.assertIn("CI failing, diagnose", reason)
+        self.assertEqual(status, "wait-worker")
+        self.assertIn("worker fixes it", reason)
 
     def test_clean_for_an_older_head_after_verdicts_is_a_new_head(self) -> None:
         status, reason, _ = classify(**base_args(
@@ -1000,8 +1000,8 @@ class BlockedStatusTests(unittest.TestCase):
 
             with patch.object(review_queue, "gh", fake_gh):
                 entry = summarize(3026, "fritzprix")
-            self.assertEqual(entry["status"], "review")
-            self.assertEqual(entry["whoseTurn"], "gatekeeper")
+            # An old closed blocker never triggers a rebase; failing CI is the worker's (#3123).
+            self.assertEqual(entry["status"], "review" if conclusion == "SUCCESS" else "wait-worker")
 
     def test_blocker_lookup_error_is_blocked_unknown(self):
         """#2995 G3.1: fail closed — an unread blocker list is never "not blocked"."""
