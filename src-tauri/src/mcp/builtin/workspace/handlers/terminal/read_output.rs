@@ -89,7 +89,7 @@ fn status_label(status: &terminal_manager::ProcessStatus) -> String {
     terminal_manager::process_status_label(status)
 }
 
-fn stream_file_path(entry: &terminal_manager::ProcessEntry, stream: &str) -> PathBuf {
+pub(super) fn stream_file_path(entry: &terminal_manager::ProcessEntry, stream: &str) -> PathBuf {
     match stream {
         "stdout" => PathBuf::from(&entry.stdout_path),
         "stderr" => PathBuf::from(&entry.stderr_path),
@@ -116,7 +116,7 @@ fn stream_type_for_name(stream: &str) -> terminal_manager::StreamType {
     }
 }
 
-async fn read_stream_prefer_live(
+pub(super) async fn read_stream_prefer_live(
     streaming: Option<&std::sync::Arc<terminal_manager::StreamingHandle>>,
     file_path: &PathBuf,
     stream_name: &str,
