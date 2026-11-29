@@ -40,10 +40,8 @@ Read through git objects only: `git fetch origin <headRefName>`, `gh pr view N -
 - Map every requirement of the linked issue, every open `G` item, and every owner comment to `file:line` in the diff. A requirement without evidence is a required `G` item.
 - Trace each changed function to its callers and callees. Check error paths, boundaries, and platform differences (paths, shell, processes on Windows, macOS, Linux).
 - Tests must run the production code path. New behavior without a test is a required `G` item.
-- Simplicity, DRY, YAGNI: a special-case rule, a second decider for the same state, a magic number, duplicated logic, or code or an option that no requirement asks for is a required `G` item.
-- File size: a changed file that has more than 1000 lines after the change is a required `G` item.
 - Security: read the code for auth, permissions, secrets and credentials, sandbox and tool approval, external input, and process execution. When the change touches one of them, write what you checked with `file:line`. When the intent is unclear or the decision belongs to the owner, escalate.
-- A required `G` item is a defect, missing requirement, missing test, or scope violation, with `file:line`, the problem, and the expected fix. Other notes are `S` suggestions and never block.
+- A required `G` item is a defect, missing requirement, missing test, scope violation, special-case rule, second decider for the same state, magic number, duplicated logic, code or option that no requirement asks for, or changed file with more than 1000 lines. Write it with `file:line`, the problem, and the expected fix. Other notes are `S` suggestions and never block.
 - Round 2 and later: settle each earlier `G` item (fixed, decline accepted, or kept) and review only the new diff. A kept item keeps its first id (for example `G1.1` in round 3). Do not add new findings on unchanged code.
 
 Before posting, check that `headRefOid` did not change.
