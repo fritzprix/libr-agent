@@ -435,4 +435,87 @@ mod tests {
         let c = SCRIPT_COUNTER.fetch_add(1, Ordering::Relaxed);
         assert!(a < b && b < c, "SCRIPT_COUNTER must be strictly monotonic");
     }
+
+    // ── Verbatim script round-trip tests (#3116) ────────────────────────────
+
+    /// Mirrors the executable text `ShellInput::Script(script).executable(true)`
+    /// produces: the isolation layer receives the script byte-for-byte and
+    /// writes it into the `.ps1` try block unchanged.
+    fn powershell_script_executable(script: &str) -> String {
+        script.to_string()
+    }
+
+    /// Runs a verbatim multi-line PowerShell script through the real
+    /// `create_basic_isolated_command` path (temp `.ps1` + self-deleting
+    /// wrapper) and returns the child's stdout.
+    async fn run_verbatim_script(workspace: &std::path::Path, script: &str) -> String {
+        let config = IsolatedProcessConfig {
+            session_id: format!("test-{}", cuid2::create_id()),
+            workspace_path: workspace.to_path_buf(),
+            working_directory: None,
+            command: powershell_script_executable(script),
+            args: vec![],
+            env_vars: Default::default(),
+            secrets: Default::default(),
+            isolation_level: crate::session_isolation::IsolationLevel::Basic,
+            shell_type: None,
+            run_as_root: false,
+        };
+        let mut cmd = create_basic_isolated_command(config)
+            .await
+            .expect("create isolated powershell command");
+        let output = tokio::time::timeout(std::time::Duration::from_secs(60), cmd.output())
+            .await
+            .expect("powershell must not hang")
+            .expect("spawn powershell");
+        assert!(
+            output.status.success(),
+            "script must exit 0; stderr: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    #[tokio::test]
+    async fn verbatim_script_keeps_pipe_inside_single_quoted_string() {
+        // #3116 acceptance: a `|` inside a single-quoted, jq-like filter must
+        // reach PowerShell intact — the old `-Command` single-line path split
+        // `test("png|pinned")` into a pipeline (`function not defined: png/0`).
+        let workspace =
+            std::env::temp_dir().join(format!("libragent-3116-a-{}", cuid2::create_id()));
+        std::fs::create_dir_all(&workspace).expect("create temp workspace");
+        let stdout = run_verbatim_script(
+            &workspace,
+            "$filter = 'test(\"png|pinned\")'\nWrite-Output $filter\n",
+        )
+        .await;
+        assert_eq!(
+            stdout.trim(),
+            "test(\"png|pinned\")",
+            "single-quoted pipe payload must survive verbatim"
+        );
+        let _ = std::fs::remove_dir_all(&workspace);
+    }
+
+    #[tokio::test]
+    async fn verbatim_script_round_trips_json_with_quoted_keys() {
+        // #3116 acceptance: a JSON object with quoted keys must parse in the
+        // child (ConvertFrom-Json is the PowerShell equivalent of json.loads).
+        let workspace =
+            std::env::temp_dir().join(format!("libragent-3116-b-{}", cuid2::create_id()));
+        std::fs::create_dir_all(&workspace).expect("create temp workspace");
+        let stdout = run_verbatim_script(
+            &workspace,
+            "$json = '{\"key\": \"value|with|pipes\", \"n\": 42}'\n\
+             $obj = ConvertFrom-Json $json\n\
+             Write-Output \"$($obj.key):$($obj.n)\"\n",
+        )
+        .await;
+        assert_eq!(
+            stdout.trim(),
+            "value|with|pipes:42",
+            "quoted-key JSON must parse and keep its pipe characters"
+        );
+        let _ = std::fs::remove_dir_all(&workspace);
+    }
 }

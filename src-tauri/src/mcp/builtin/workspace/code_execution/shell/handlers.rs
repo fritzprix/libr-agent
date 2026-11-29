@@ -65,29 +65,15 @@ impl WorkspaceServer {
         None
     }
 
-    /// Read exactly one of `command` / `script`; `script` is bash-only.
-    fn parse_run_shell_input<'a>(
-        &self,
-        args: &'a Value,
-        tool_name: &str,
-    ) -> Result<ShellInput<'a>, MCPResult> {
+    /// Read exactly one of `command` / `script`; `script` is verbatim on both
+    /// shells (#3116): bash gets the here-document wrapper, PowerShell is
+    /// written byte-for-byte into the isolation layer's `.ps1` file.
+    fn parse_run_shell_input<'a>(&self, args: &'a Value) -> Result<ShellInput<'a>, MCPResult> {
         let command = args.get("command").and_then(|v| v.as_str());
         let script = args.get("script").and_then(|v| v.as_str());
         match (command, script) {
             (Some(command), None) => Ok(ShellInput::Command(command)),
             (None, Some(script)) => {
-                let is_powershell = tool_name == "runPowerShell"
-                    || self.code_tools_profile()
-                        == super::super::super::tools::CodeToolsProfile::HostWindows;
-                if is_powershell {
-                    return Err(guided_error(
-                        ErrorCategory::InvalidInput,
-                        "script is only supported for bash shells",
-                        ToolGroup::Workspace,
-                    )
-                    .guidance(validation::write_file_then_shell_guidance())
-                    .to_mcp_result());
-                }
                 if script.trim().is_empty() {
                     return Err(missing_param_error("script", ToolGroup::Workspace));
                 }
@@ -247,7 +233,7 @@ impl WorkspaceServer {
         session_id: &str,
         tool_name: &str,
     ) -> Result<MCPResult, String> {
-        let input = match self.parse_run_shell_input(&args, tool_name) {
+        let input = match self.parse_run_shell_input(&args) {
             Ok(input) => input,
             Err(result) => return Ok(result),
         };
