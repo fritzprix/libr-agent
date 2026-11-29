@@ -52,8 +52,12 @@ is rejected via the creation-time stamp, and a stop can only reach the job
 whose random per-launch token is in the manifest. Processes are never selected
 by the `libragent` image name.
 
-Profile isolation mirrors the Linux XDG setup: `APPDATA`, `LOCALAPPDATA`,
-`USERPROFILE`, `HOME`, `TEMP`/`TMP` are redirected into the run dir, and the
+Profile isolation mirrors the Linux XDG setup: `APPDATA`, `LOCALAPPDATA`, and
+`TEMP`/`TMP` are redirected into the run dir, while `USERPROFILE` and `HOME`
+stay real — the installed app panics at startup if either is redirected
+(#3114) — with the app's own state isolated by `LIBRAGENT_DATA_DIR`;
+`isolated_instance.libragent_home_fingerprint()` proves a start/stop cycle
+writes nothing to `~/.libragent`. The
 primary profile (`%APPDATA%\com.fritzprix.libragent`) is refused just like the
 Linux one. The bubblewrap host-mode workspace sandbox is Linux-only; on
 Windows the flag means the isolated instance itself is the safety condition

@@ -492,7 +492,9 @@ def _check_sandbox_available() -> None:
 
 def instance_env(layout: InstanceLayout, base: dict[str, str] | None = None) -> dict[str, str]:
     env = dict(os.environ if base is None else base)
-    if sandbox_enabled(env):
+    if sandbox_enabled(env) and not IS_WINDOWS:
+        # Windows never enters this branch: redirecting HOME/USERPROFILE makes
+        # the installed app panic at startup (#3114).
         real_home = env.get("HOME") or str(Path.home())
         # Docker CLI resolves credentials and contexts from $HOME/.docker.
         env.setdefault("DOCKER_CONFIG", str(Path(real_home) / ".docker"))
@@ -525,13 +527,42 @@ def instance_env(layout: InstanceLayout, base: dict[str, str] | None = None) -> 
         # WebView data) resolve to APPDATA / LOCALAPPDATA on Windows. Redirect
         # them into the run dir, mirroring the XDG isolation above, so the
         # primary profile's Roaming/Local AppData is never touched.
+        # USERPROFILE and HOME deliberately stay real: the installed app
+        # panics at startup (PluginInitialization("http", "unknown path"),
+        # src-tauri/src/lib.rs) when either one is redirected (#3114). The
+        # app's own state is isolated by LIBRAGENT_DATA_DIR / LIBRAGENT_DB_PATH
+        # above, and libragent_home_fingerprint() proves a start/stop cycle
+        # writes nothing to ~/.libragent.
         env["APPDATA"] = str(layout.xdg_data.resolve())
         env["LOCALAPPDATA"] = str((layout.run_dir / "local-appdata").resolve())
-        env["USERPROFILE"] = str(layout.home_dir.resolve())
-        env["HOME"] = str(layout.home_dir.resolve())
         env["TEMP"] = str(layout.tmp_dir.resolve())
         env["TMP"] = str(layout.tmp_dir.resolve())
     return env
+
+
+def libragent_home_fingerprint(home: Path | None = None) -> tuple[int, int, int]:
+    """``(files, total_bytes, newest_mtime_ns)`` of ``~/.libragent``; ``(0, 0, 0)`` when absent.
+
+    The Windows launcher keeps ``USERPROFILE``/``HOME`` real, so every start/stop
+    cycle must leave ``~/.libragent`` bit-identical. Take this before and after the
+    cycle and compare (#3114 acceptance).
+    """
+    target = (home if home is not None else Path.home() / ".libragent")
+    if not target.is_dir():
+        return (0, 0, 0)
+    files = 0
+    total_bytes = 0
+    newest = 0
+    for path in target.rglob("*"):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if path.is_file():
+            files += 1
+            total_bytes += stat.st_size
+            newest = max(newest, stat.st_mtime_ns)
+    return (files, total_bytes, newest)
 
 
 def _port_in_use(port: int) -> bool:
@@ -738,11 +769,18 @@ def _spawn_app(layout: InstanceLayout, command: list[str], env: dict[str, str]) 
                 stderr=subprocess.STDOUT,
                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
             )
+            # Popen exposes no process handle on Windows (#3114); open our own
+            # by PID with the rights AssignProcessToJobObject requires.
+            handle = None
             try:
-                win_process.assign_process(job, process.handle)
+                handle = win_process.open_process_for_assignment(process.pid)
+                win_process.assign_process(job, handle)
             except Exception:
                 process.kill()
                 raise
+            finally:
+                if handle is not None:
+                    win_process.close_handle(handle)
         finally:
             win_process.close_handle(job)
         created = win_process.process_creation_time(process.pid)

@@ -23,6 +23,9 @@ from ctypes import wintypes
 
 _JOB_OBJECT_TERMINATE = 0x0010
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+# Access rights AssignProcessToJobObject requires on the process handle.
+_PROCESS_SET_QUOTA = 0x0100
+_PROCESS_TERMINATE = 0x0020
 _STILL_ACTIVE = 259
 
 
@@ -82,7 +85,19 @@ def process_creation_time(pid: int) -> int | None:
             ctypes.POINTER(wintypes.FILETIME),
         ]
         created = wintypes.FILETIME()
-        if not kernel32.GetProcessTimes(handle, ctypes.byref(created), None, None, None):
+        exited = wintypes.FILETIME()
+        kernel_time = wintypes.FILETIME()
+        user_time = wintypes.FILETIME()
+        # All four output pointers are required: GetProcessTimes writes through
+        # each of them, so passing NULL for the unused ones is an access
+        # violation, not a graceful failure (#3114).
+        if not kernel32.GetProcessTimes(
+            handle,
+            ctypes.byref(created),
+            ctypes.byref(exited),
+            ctypes.byref(kernel_time),
+            ctypes.byref(user_time),
+        ):
             return None
         return (created.dwHighDateTime << 32) | created.dwLowDateTime
     finally:
@@ -104,6 +119,22 @@ def open_job(name: str) -> int | None:
     kernel32.OpenJobObjectW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
     handle = kernel32.OpenJobObjectW(_JOB_OBJECT_TERMINATE, False, name)
     return handle or None
+
+
+def open_process_for_assignment(pid: int) -> int:
+    """Open ``pid`` with the rights :func:`assign_process` needs.
+
+    ``subprocess.Popen`` exposes no process handle on Windows (#3114), so the
+    launcher opens its own handle by PID after spawn and closes it once the
+    process is in the job.
+    """
+    kernel32 = _kernel32()
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    return _check(
+        kernel32.OpenProcess(_PROCESS_SET_QUOTA | _PROCESS_TERMINATE, False, pid),
+        f"OpenProcess({pid}) for job assignment",
+    )
 
 
 def assign_process(job: int, process_handle: int) -> None:

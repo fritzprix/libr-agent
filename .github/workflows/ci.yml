@@ -122,6 +122,19 @@ jobs:
       - name: Run smoke matrix guard tests
         run: node --test .agents/skills/libr-e2e-verify/scripts/smoke_matrix.test.cjs
 
+      - name: Setup Python 3.12 (Windows launcher tests)
+        if: matrix.os == 'windows-latest'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Run Windows isolated-instance launcher tests (#3114)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          python -m pip install --quiet pytest
+          python -m pytest benchmarks/harbor/test_win_isolated_instance.py benchmarks/harbor/test_win_launcher_smoke.py -q
+
       - name: Check TypeScript
         run: pnpm tsc --noEmit
 

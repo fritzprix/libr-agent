@@ -81,18 +81,47 @@ def test_default_source_db_uses_appdata_on_windows(
     assert db == tmp_path / "Roaming" / "com.fritzprix.libragent" / "libragent_v2.db"
 
 
-def test_instance_env_redirects_windows_profile_dirs(tmp_path: Path, win: object) -> None:
+def test_instance_env_keeps_windows_userprofile_home_real(
+    tmp_path: Path, win: object
+) -> None:
+    """#3114: redirecting USERPROFILE/HOME panics the installed app at startup."""
     layout = _layout(tmp_path)
     layout.run_dir.mkdir(parents=True)
-    env = instance_env(layout, base={})
+    base = {
+        "USERPROFILE": r"C:\Users\tester",
+        "HOME": r"C:\Users\tester",
+        "APPDATA": r"C:\Users\tester\AppData\Roaming",
+        "LOCALAPPDATA": r"C:\Users\tester\AppData\Local",
+        "TEMP": r"C:\Users\tester\AppData\Local\Temp",
+    }
+    env = instance_env(layout, base=base)
+    # The real profile paths survive untouched.
+    assert env["USERPROFILE"] == r"C:\Users\tester"
+    assert env["HOME"] == r"C:\Users\tester"
+    # AppData and temp isolation still redirects, and so do the app's vars.
     assert env["APPDATA"] == str(layout.xdg_data.resolve())
     assert env["LOCALAPPDATA"] == str((layout.run_dir / "local-appdata").resolve())
-    assert env["USERPROFILE"] == str(layout.home_dir.resolve())
-    assert env["HOME"] == str(layout.home_dir.resolve())
     assert env["TEMP"] == str(layout.tmp_dir.resolve())
-    # The app's own isolation vars stay in place too.
+    assert env["TMP"] == str(layout.tmp_dir.resolve())
     assert env["LIBRAGENT_DATA_DIR"] == str(layout.data_dir.resolve())
+    assert env["LIBRAGENT_DB_PATH"] == str(layout.db_path.resolve())
     assert env["LIBRAGENT_PROFILE"] == "prod"
+
+
+def test_instance_env_sandbox_never_redirects_home_on_windows(
+    tmp_path: Path, win: object
+) -> None:
+    """Even with the sandbox flag set, Windows keeps HOME/USERPROFILE real (#3114)."""
+    layout = _layout(tmp_path)
+    layout.run_dir.mkdir(parents=True)
+    base = {
+        isolated_instance.INSTANCE_SANDBOX_ENV: "1",
+        "USERPROFILE": r"C:\Users\tester",
+        "HOME": r"C:\Users\tester",
+    }
+    env = instance_env(layout, base=base)
+    assert env["HOME"] == r"C:\Users\tester"
+    assert env["USERPROFILE"] == r"C:\Users\tester"
 
 
 def test_manifest_roundtrip(tmp_path: Path, win: object) -> None:
