@@ -487,7 +487,7 @@ class LeaseRunTest(StateDirCase):
 
 
 class DeadLeaseClaimsDoNotResurrectTest(StateDirCase):
-    """#3135 G1.1: a new tick on a dead slot must not resurrect its claims."""
+    """#3135 G1.1: a dead claim must never count again, on any path."""
 
     def test_new_tick_drops_dead_claims_the_current_does_not_need(self):
         first = lease.acquire(session("first"), requested="worker")
@@ -503,6 +503,23 @@ class DeadLeaseClaimsDoNotResurrectTest(StateDirCase):
         self.assertEqual(worker_claims.load_claims()["issue:5"]["worker"], other.worker)
         holder = worker_claims.claim("worker", "issue:5", token=resumed.token)
         self.assertEqual(holder, other.worker)
+
+    def test_renewed_dead_lease_cannot_revive_a_granted_claim(self):
+        # Round 2 G1.1: acquire and fence were fixed, but a stalled or
+        # suspended heartbeat can still renew an expired lease. Granting the
+        # ref must delete the dead holder's claim, or that renewal revives it
+        # and neither holder can claim again.
+        first = lease.acquire(session("first"), requested="worker")
+        self.assertIsNone(worker_claims.claim("worker", "issue:5", token=first.token))
+        self.age("worker", worker_state.LEASE_TTL_SECONDS + 60)  # the run dies, claims stay
+
+        other = lease.acquire(session("other"), requested="worker-2")
+        self.assertIsNone(worker_claims.claim(other.worker, "issue:5", token=other.token))
+        self.assertNotIn("issue:5", (worker_slots.load_records().get("worker") or {}).get("claims", {}))
+
+        self.assertTrue(worker_slots.renew_lease("worker", first.token))  # the stalled heartbeat wakes
+        self.assertEqual(worker_claims.load_claims()["issue:5"]["worker"], other.worker)
+        self.assertIsNone(worker_claims.claim(other.worker, "issue:5", token=other.token))
 
     def test_current_work_claim_survives_slot_takeover(self):
         first = lease.acquire(session("first"), requested="worker")
