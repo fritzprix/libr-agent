@@ -253,12 +253,19 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
                 git(wt, "switch", branch)
             else:
                 git(wt, "switch", "-c", branch, f"origin/{branch}")
-        holder = worker_claims.transfer(ref, dead, worker)
+        holder = worker_claims.transfer(
+            ref, dead, worker,
+            taker_token=token, handoff_token=fenced["handoffToken"],
+            current={"ref": ref, "branch": branch},
+        )
         if holder:
             return EXIT_BRANCH_BUSY, f"CLAIMED {ref} by {holder} (slot {dead} stays orphaned)"
-        worker_slots.set_current(worker, {"ref": ref, "branch": branch})
-        worker_slots.set_current(dead, None)
         handed_over = True
+    except worker_state.LeaseLost as e:
+        # G1.2 (round 2): a taker that lost its slot, or whose handoff was
+        # fenced again during the git steps, writes nothing; the finally
+        # below re-reports the slot as orphaned.
+        return EXIT_LEASE_LOST, f"LEASE LOST: {e}; nothing was handed over"
     finally:
         worker_slots.end_handoff(dead, fenced, handed_over)
     renewed = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(orphan["lastRenewedAt"]))

@@ -464,6 +464,30 @@ class WorktreeIsolationTest(StateDirCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(worker_claims.load_claims()["issue:1"]["worker"], "worker-2")
 
+    def test_takeover_writes_nothing_when_the_taker_loses_its_slot(self):
+        # Round 2 G1.2: takeover ran long git steps, then wrote `current` and
+        # the claim with no token check. A taker whose heartbeat died and
+        # whose slot was then taken over must hand over nothing at all.
+        self.leave_orphan()
+        me = lease.acquire(anon("me"), requested="worker-2")
+        commit_wip = worker_worktree._commit_wip
+
+        def steals_my_slot_meanwhile(dead_wt, dead):
+            # The takeover outlived my heartbeat: the lease expired and a new
+            # tick took worker-2. My token now names someone else's record.
+            self.age("worker-2", worker_state.LEASE_TTL_SECONDS + 60)
+            lease_heartbeat.stop("worker-2", me.token)
+            worker_slots.acquire_slot(anon("new"), "new-token", "worker-2")
+            return commit_wip(dead_wt, dead)
+
+        with patch.object(worker_worktree, "_commit_wip", side_effect=steals_my_slot_meanwhile):
+            code, out = self.takeover(me)
+        self.assertEqual(code, worker_state.EXIT_LEASE_LOST, out)
+        self.assertIn("LEASE LOST", out)
+        self.assertEqual(worker_claims.load_claims()["issue:1"]["worker"], "worker")
+        self.assertEqual(worker_slots.get_current("worker-2"), None, "my claim must not land on the new owner")
+        self.assertEqual([o["worker"] for o in worker_slots.orphaned_slots()], ["worker"])
+
     def test_a_tick_during_the_handoff_does_not_get_the_dead_slot(self):
         self.leave_orphan()
         me = lease.acquire(anon("me"), requested="worker-2")
