@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""Tests for pr_state: the one decider for both loops.
+
+CI fixtures in fixtures/ are real `gh pr view N --json statusCheckRollup`
+output from this repository. On PRs the `Build` job is skipped, and opened,
+synchronize, and other label events add runs where every job is skipped.
+#3129 and #3130 were recorded while CI ran. #3077 has a failed check
+(`Loop skill tests`, windows) in its latest run.
+"""
+import copy
+import json
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pr_state
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+ME = "owner"
+HEAD = "2937839c345e8cc8ee512df98dff5d0d4f510aa6"
+OLD = "ba0de919c8d21494b90ac31e3b151dfabe2422e7"
+# PR 3122: clean marker at 11:45:13Z; the labeled CI run started 11:45:20Z and finished 12:52:44Z.
+CLEAN_AT = "2026-11-29T11:45:13Z"
+
+
+def rollup(pr: int) -> list[dict]:
+    return json.loads((FIXTURES / f"rollup_pr{pr}.json").read_text(encoding="utf-8"))
+
+
+def marker(at, text, extra=""):
+    return {"author": {"login": ME}, "authorAssociation": "OWNER", "createdAt": at,
+            "body": f"<!-- {text} -->\n\nbody\n{extra}", "url": f"https://example.invalid/{at}"}
+
+
+def plain(at, body="Owner note.", author=ME, assoc="OWNER"):
+    return {"author": {"login": author}, "authorAssociation": assoc, "createdAt": at, "body": body}
+
+
+def verdict(at, kind, head=HEAD, rnd=1):
+    return marker(at, f"gatekeeper-loop: round={rnd} verdict={kind} head={head} base=dev/0.9.x")
+
+
+def response(at, rnd=1, lines=""):
+    return marker(at, f"worker-loop: response round={rnd} head={HEAD}", lines)
+
+
+def pr(comments=(), checks=None, labels=(), mergeable="MERGEABLE"):
+    return {
+        "number": 3122, "title": "PR", "url": "https://example.invalid/pr/3122", "body": "Fixes #1",
+        "headRefName": "fix/x-1", "headRefOid": HEAD, "baseRefName": "dev/0.9.x", "isDraft": False,
+        "mergeable": mergeable, "statusCheckRollup": rollup(3133) if checks is None else checks,
+        "comments": list(comments), "labels": [{"name": n} for n in labels],
+    }
+
+
+def decide(data, blockers=()):
+    return pr_state.decide(data, ME, list(blockers))[0]
+
+
+class UpdateRuleTest(unittest.TestCase):
+    """Any update after the last verdict is the gatekeeper's: review."""
+
+    def test_never_reviewed(self):
+        self.assertEqual(decide(pr()), "review")
+
+    def test_new_head(self):
+        self.assertEqual(decide(pr([verdict("2026-11-29T10:00:00Z", "changes-requested", OLD)])), "review")
+
+    def test_worker_response(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
+        self.assertEqual(decide(pr(comments)), "review")
+
+    def test_owner_comment_goes_to_the_gatekeeper_only(self):
+        # #3112: a changes-requested verdict, then an owner decision. Only the gatekeeper acts.
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), plain("2026-11-29T11:00:00Z")]
+        self.assertEqual(decide(pr(comments)), "review")
+
+    def test_owner_answer_to_needs_owner_goes_to_the_gatekeeper(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"),
+                    marker("2026-11-29T10:10:00Z", "worker-loop: needs-owner")]
+        self.assertEqual(decide(pr(comments, labels=["needs-owner"])), "wait-owner")
+        comments.append(plain("2026-11-29T11:00:00Z", "(a)"))
+        self.assertEqual(decide(pr(comments, labels=["needs-owner"])), "review")
+
+    def test_ci_passed_after_clean_is_review(self):
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], rollup(3122))), "review")
+
+    def test_ci_finished_alone_is_not_an_update_after_other_verdicts(self):
+        # #3122 live: green CI at 12:52Z, then changes-requested at 13:15Z.
+        comments = [verdict("2026-11-29T13:15:51Z", "changes-requested", rnd=3)]
+        self.assertEqual(decide(pr(comments, rollup(3122))), "address-gatekeeper")
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "approve")], rollup(3122))), "wait-human")
+
+    def test_label_runs_where_every_job_skipped_are_not_updates(self):
+        # #3133: three all-skipped runs from label and push events, after the verdict.
+        self.assertEqual(decide(pr([verdict("2026-11-29T12:00:00Z", "clean")], rollup(3133))), "wait-ci")
+
+
+class FailingCiTest(unittest.TestCase):
+    """Failing CI on the head goes straight to the worker."""
+
+    def test_failing_ci_goes_to_the_worker_after_any_verdict(self):
+        for kind in ("clean", "approve", "changes-requested", "escalate"):
+            with self.subTest(kind=kind):
+                self.assertEqual(decide(pr([verdict(CLEAN_AT, kind)], rollup(3077))), "fix-ci")
+        self.assertEqual(decide(pr([], rollup(3077))), "fix-ci")
+
+    def test_needs_owner_does_not_hide_failing_ci(self):
+        comments = [verdict(CLEAN_AT, "clean"), marker("2026-11-29T12:00:00Z", "worker-loop: needs-owner")]
+        self.assertEqual(decide(pr(comments, rollup(3077), labels=["needs-owner"])), "fix-ci")
+
+    def test_open_blocker_does_not_hide_failing_ci(self):
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], rollup(3077)), blockers=[3124]), "fix-ci")
+
+    def test_failing_ci_is_not_a_gatekeeper_update(self):
+        # An owner comment after the verdict does not take failing CI away from the worker.
+        comments = [verdict(CLEAN_AT, "clean"), plain("2026-11-29T12:00:00Z")]
+        self.assertEqual(decide(pr(comments, rollup(3077))), "fix-ci")
+
+    def test_entry_lists_the_failed_check(self):
+        data = {**pr([verdict(CLEAN_AT, "clean")], rollup(3077)), "body": ""}
+        with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
+            entry = pr_state.summarize(3122, ME)
+        self.assertEqual((entry["action"], entry["ciFailing"]), ("fix-ci", ["test (windows-latest)"]))
+
+
+class NoUpdateTest(unittest.TestCase):
+    """Without an update, the last verdict says who acts."""
+
+    def test_after_each_verdict(self):
+        at = "2026-11-29T13:00:00Z"
+        expected = {"changes-requested": "address-gatekeeper", "clean": "wait-ci",
+                    "approve": "wait-human", "escalate": "wait-owner"}
+        for kind, action in expected.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(decide(pr([verdict(at, kind)], rollup(3133))), action)
+
+    def test_escalate_then_owner_comment_is_review(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "escalate"), plain("2026-11-29T11:00:00Z")]
+        self.assertEqual(decide(pr(comments)), "review")
+
+
+class WaitTest(unittest.TestCase):
+    def test_running_ci_waits_for_both_loops(self):
+        for number in (3129, 3130):
+            with self.subTest(pr=number):
+                self.assertEqual(decide(pr([plain("2026-11-29T14:00:00Z")], rollup(number))), "wait-ci")
+
+    def test_blocker_conflict_and_needs_owner(self):
+        self.assertEqual(decide(pr(), blockers=[3124]), "blocked")
+        self.assertEqual(decide(pr(mergeable="CONFLICTING")), "resolve-conflict")
+        self.assertEqual(decide(pr(labels=["needs-owner"])), "wait-owner")
+
+
+class EscalateTest(unittest.TestCase):
+    def test_same_item_declined_twice(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"),
+                    response("2026-11-29T10:10:00Z", 1, "- **G1.1** declined — out of scope"),
+                    verdict("2026-11-29T10:20:00Z", "changes-requested", rnd=2),
+                    response("2026-11-29T10:30:00Z", 2, "- **G1.1** declined — still out of scope")]
+        self.assertEqual(decide(pr(comments)), "escalate")
+
+    def test_declines_before_the_last_escalate_do_not_count(self):
+        comments = [response("2026-11-29T09:00:00Z", 1, "- **G1.1** declined — a"),
+                    verdict("2026-11-29T09:30:00Z", "escalate"),
+                    verdict("2026-11-29T10:00:00Z", "changes-requested", rnd=1),
+                    response("2026-11-29T10:10:00Z", 1, "- **G1.1** declined — b")]
+        self.assertEqual(decide(pr(comments)), "review")
+
+
+class ExclusiveTest(unittest.TestCase):
+    def test_action_sets_do_not_overlap(self):
+        self.assertFalse(pr_state.GATEKEEPER_ACTIONS & pr_state.WORKER_ACTIONS)
+
+
+class QueueTest(unittest.TestCase):
+    def fake_gh(self, prs):
+        def run(*args, sleep=None):
+            if args[:2] == ("api", "user"):
+                return ME
+            if args[:2] == ("pr", "list"):
+                return json.dumps([{"number": n, "isDraft": False} for n in prs])
+            if args[:2] == ("pr", "view"):
+                value = prs[int(args[2])]
+                if isinstance(value, Exception):
+                    raise value
+                return json.dumps(value)
+            raise AssertionError(args)
+        return run
+
+    def test_one_failed_lookup_skips_only_that_pr(self):
+        good = copy.deepcopy(pr([verdict(CLEAN_AT, "clean")], rollup(3122)))
+        good["number"] = 2
+        good["body"] = ""
+        with patch.object(pr_state, "gh", self.fake_gh({1: pr_state.GhError("HTTP 504"), 2: good})):
+            entries = pr_state.queue()
+        self.assertEqual([(e["number"], e["action"]) for e in entries], [(1, "error"), (2, "review")])
+        self.assertTrue(entries[1]["ciRan"])
+        self.assertEqual(entries[1]["ciFailing"], [])
+
+    def test_entry_fields(self):
+        data = pr([verdict("2026-11-29T10:00:00Z", "changes-requested", OLD),
+                   verdict("2026-11-29T11:00:00Z", "escalate", OLD, 2)])
+        data["body"] = ""
+        with patch.object(pr_state, "gh", self.fake_gh({3122: data})):
+            entry = pr_state.queue()[0]
+        self.assertEqual((entry["round"], entry["reviewedHead"], entry["ciRan"]), (1, OLD, False))
+
+    def test_gh_retries_then_raises(self):
+        fail = type("R", (), {"returncode": 1, "stdout": "", "stderr": "HTTP 504"})()
+        ok = type("R", (), {"returncode": 0, "stdout": "ok", "stderr": ""})()
+        results = [fail, ok]
+        with patch.object(pr_state.subprocess, "run", side_effect=lambda *a, **k: results.pop(0)):
+            self.assertEqual(pr_state.gh("pr", "list", sleep=lambda s: None), "ok")
+        results = [fail, fail, fail]
+        with patch.object(pr_state.subprocess, "run", side_effect=lambda *a, **k: results.pop(0)):
+            with self.assertRaises(pr_state.GhError):
+                pr_state.gh("pr", "list", sleep=lambda s: None)
+
+
+if __name__ == "__main__":
+    unittest.main()

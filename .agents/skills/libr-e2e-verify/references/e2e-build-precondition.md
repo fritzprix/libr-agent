@@ -9,7 +9,7 @@ E2E runs against a debug build of a known commit. The operator or external harne
 3. Build debug from that checkout: `pnpm tauri build --debug` or the project’s documented debug build command.
 4. Start the binary with `LIBRAGENT_E2E_CONTROL=1` and an isolated `LIBRAGENT_DATA_DIR`. Do not use the user profile, and do not stop a LibrAgent process by image name. Stop only the PID this run started.
 
-The agent running E2E never performs steps 1–4. It verifies the result below and stops with a verdict instead: `NOOP` when the app is unreachable, `blocked: not in build` for each PR the running build is missing.
+An agent that starts its own instance follows [nested-dev-instance.md](nested-dev-instance.md) instead of steps 1–4. Otherwise the agent verifies the result below and stops with a verdict: `NOOP` when the app is unreachable, `blocked: not in build` for each PR the running build is missing.
 
 ## Read provenance
 
@@ -21,7 +21,7 @@ The agent running E2E never performs steps 1–4. It verifies the result below a
 
 ```bash
 python3 .agents/skills/libr-e2e-verify/scripts/check_pr_build_containment.py \
-  --prs 2731,2740 --status-url http://127.0.0.1:3030/api/e2e-control/status \
+  --prs 2731,2740 --status-url "http://127.0.0.1:$PORT/api/e2e-control/status" \
   --e2e-cap "$(cat "$LIBRAGENT_DATA_DIR/e2e_control.cap")" \
   --repo /path/to/repo
 ```

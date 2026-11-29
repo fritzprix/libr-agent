@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""Shared setup for the worker-loop concurrency tests (test_concurrency_*.py).
+
+Outcomes in those tests do not depend on timing: lease ages are set by editing
+records, races assert only what must hold for every interleaving, and nothing
+is retried. Real processes and real git repositories are used where the
+behaviour lives there.
+"""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import lease
+import lease_heartbeat
+import tick_gate
+import tick_lock
+import worker_slots
+import worker_state
+from worker_state import Owner
+
+SCRIPTS = Path(__file__).resolve().parent
+_IDENTITY_ENVS = (
+    "WORKER_ID", "WORKER_LOOP_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "WORKER_LOOP_HOLDER_PID",
+    "WORKER_LOOP_TOKEN", "WORKER_LOOP_INHERITED_TOKEN",
+)
+
+
+def anon(name="a"):
+    return Owner(f"anon:{name}", "anon")
+
+
+def session(name="a"):
+    return Owner(f"session:{name}", "session")
+
+
+def live_session(name="a"):
+    """A session whose process (this test) is alive."""
+    return Owner(f"session:{name}", "session", os.getpid(), None, True)
+
+
+class StateDirCase(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+        env = patch.dict(os.environ, {
+            "LOOP_STATE_DIR": str(self.root),
+            # The base sync gate runs real git; these tests are about leases
+            # and slots, so the gate is skipped here (see test_tick_gate.py).
+            tick_gate.loop_base.SKIP_SYNC_ENV: "1",
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        for name in _IDENTITY_ENVS:
+            os.environ.pop(name, None)
+        lookup = patch.object(worker_state, "_process_info_lookup", lambda pid: None)
+        lookup.start()
+        self.addCleanup(lookup.stop)
+        self.addCleanup(self._stop_heartbeats)
+
+    def _stop_heartbeats(self):
+        """Each acquire starts a heartbeat that outlives the test unless stopped."""
+        for worker in list(worker_slots.load_slots()):
+            lease_heartbeat.stop(worker)
+
+    def age(self, worker, seconds):
+        """Make a lease look `seconds` older: slot and tick lock alike."""
+        path = worker_slots.slots_path()
+        slots = worker_state.read_json(path)
+        slots[worker]["startedAt"] -= seconds
+        slots[worker]["renewedAt"] -= seconds
+        worker_state.atomic_write_json(path, slots)
+        lock = lease.lock_path(worker)
+        record = tick_lock.read(lock)
+        record["time"] -= seconds
+        record["renewedAt"] -= seconds
+        worker_state.atomic_write_json(lock, record)
+
+    def set_state(self, worker, state):
+        worker_state.atomic_write_json(worker_state.state_path(worker), state)
+
+    def gate(self, *args, env=None):
+        """tick_gate.py as a real process; return (exit code, stdout)."""
+        full_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **(env or {})}
+        result = subprocess.run(
+            [sys.executable, str(SCRIPTS / "tick_gate.py"), *args],
+            capture_output=True, text=True, env=full_env,
+        )
+        return result.returncode, result.stdout + result.stderr

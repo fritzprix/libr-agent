@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import json
 import sys
 import time
 from pathlib import Path
@@ -50,7 +49,7 @@ _LOOP_SHARED = Path(__file__).resolve().parents[2] / "loop-shared" / "scripts"
 if str(_LOOP_SHARED) not in sys.path:
     sys.path.insert(0, str(_LOOP_SHARED))
 
-import skills_freshness  # noqa: E402
+import loop_base  # noqa: E402
 
 
 def default_state_path() -> Path:
@@ -116,9 +115,9 @@ def main(argv: list[str] | None = None) -> int:
             print("BUSY (tick in progress)")
             return EXIT_BUSY
 
-        stale = skills_freshness.gate_skills_freshness()
-        if stale is not None:
-            return stale
+        stopped = loop_base.gate_sync()
+        if stopped is not None:
+            return stopped
 
         task = args.task or select_due_task(state, time.time())
         if task is None:

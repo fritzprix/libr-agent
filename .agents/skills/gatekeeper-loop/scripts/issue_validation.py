@@ -6,8 +6,7 @@ Usage:
       -> JSON of the oldest open `auto:producer` issue without `validated` or `rejected`,
          or `NONE` (exit 1).
   issue_validation.py judge N --verdict validated|rejected --reason-file F
-      -> add the verdict label, append the reason and evidence to the issue body, and
-         count the verdict per producer task in gatekeeper-loop state.
+      -> add the verdict label and append the reason and evidence to the issue body.
 
 The gatekeeper only judges validity. This script never adds `approved`, closes issues,
 comments, or changes any label other than `validated` / `rejected`.
@@ -19,8 +18,6 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-
-import review_queue
 
 PRODUCER_LABEL = "auto:producer"
 VERDICTS = ("validated", "rejected")
@@ -83,7 +80,7 @@ def next_issue() -> dict | None:
     }
 
 
-def judge(number: int, verdict: str, reason: str, state: dict) -> dict:
+def judge(number: int, verdict: str, reason: str) -> dict:
     if verdict not in VERDICTS:
         raise ValueError(f"verdict must be one of {VERDICTS}")
     if not reason.strip():
@@ -105,20 +102,11 @@ def judge(number: int, verdict: str, reason: str, state: dict) -> dict:
         gh("label", "create", verdict, "--description", "Set by gatekeeper-loop issue validation")
     gh("issue", "edit", str(number), "--add-label", verdict)
 
-    task = producer_task(labels)
-    counts = state.setdefault("issueValidation", {}).setdefault(task, {v: 0 for v in VERDICTS})
-    counts[verdict] = counts.get(verdict, 0) + 1
-    return {"issue": number, "task": task, "verdict": verdict, "counts": counts}
-
-
-def save_state(path: Path, state: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return {"issue": number, "task": producer_task(labels), "verdict": verdict}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--state-file", type=Path, default=None)
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("next")
     judge_parser = sub.add_parser("judge")
@@ -136,11 +124,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(issue, ensure_ascii=False, indent=2))
             return 0
 
-        state_path = args.state_file or review_queue.get_default_state_file()
-        state = review_queue.load_state(state_path)
         reason = args.reason_file.read_text(encoding="utf-8")
-        result = judge(args.number, args.verdict, reason, state)
-        save_state(state_path, state)
+        result = judge(args.number, args.verdict, reason)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except (GhError, ValueError, OSError) as e:
