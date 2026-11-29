@@ -149,8 +149,8 @@ fn read_stream_png(stream: &IStream) -> Result<Vec<u8>, String> {
 /// NSBitmapImageRep → PNG data.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 fn platform_snapshot(webview: PlatformWebview, tx: Sender<Result<Vec<u8>, String>>) {
-    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
-    use objc2_foundation::{NSDictionary, NSError};
+    use objc2_app_kit::NSImage;
+    use objc2_foundation::NSError;
     use objc2_web_kit::WKWebView;
 
     let ptr = webview.inner();
@@ -180,17 +180,22 @@ fn platform_snapshot(webview: PlatformWebview, tx: Sender<Result<Vec<u8>, String
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-fn nsimage_to_png(image: &NSImage) -> Result<Vec<u8>, String> {
+fn nsimage_to_png(image: &objc2_app_kit::NSImage) -> Result<Vec<u8>, String> {
+    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep};
+    use objc2_foundation::NSDictionary;
+
     let tiff = image
         .TIFFRepresentation()
         .ok_or_else(|| "WKWebView snapshot has no TIFF representation".to_string())?;
-    let rep = objc2_app_kit::NSBitmapImageRep::imageRepWithData(&tiff)
+    let rep = NSBitmapImageRep::imageRepWithData(&tiff)
         .ok_or_else(|| "cannot decode snapshot TIFF".to_string())?;
-    let png = unsafe {
-        rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
-    }
-    .ok_or_else(|| "cannot encode snapshot as PNG".to_string())?;
-    Ok(png.bytes().to_vec())
+    // `representationUsingType:properties:` accepts an empty property dict
+    // for the default PNG encoding.
+    let properties = NSDictionary::dictionary();
+    let png =
+        unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &properties) }
+            .ok_or_else(|| "cannot encode snapshot as PNG".to_string())?;
+    Ok(png.to_vec())
 }
 
 /// Apply Tauri-reported outer geometry to the facts of this process's own
