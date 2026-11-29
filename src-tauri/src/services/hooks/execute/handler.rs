@@ -38,8 +38,13 @@ pub(super) async fn run_matching_handler(
             }
             Some(output)
         }
-        // Claude Code blocks a model switch whose hook does not answer in time.
-        HookRunOutcome::TimedOut(reason) if event == HookEvent::PreModelSwitch => {
+        // Claude Code blocks a model switch whose hook does not answer in
+        // time. #3111 review G1.1: over-cap output is also "no answer" — a
+        // PreModelSwitch hook must not become more permissive because of
+        // the cap, so an over-limit run blocks the switch like a timeout.
+        HookRunOutcome::TimedOut(reason) | HookRunOutcome::OverLimit(reason)
+            if event == HookEvent::PreModelSwitch =>
+        {
             log::warn!(
                 "PreModelSwitch hook blocked the switch for session {}: {}",
                 session_id,
@@ -51,7 +56,9 @@ pub(super) async fn run_matching_handler(
                 ..HookOutput::default()
             })
         }
-        HookRunOutcome::Skipped(reason) | HookRunOutcome::TimedOut(reason) => {
+        HookRunOutcome::Skipped(reason)
+        | HookRunOutcome::TimedOut(reason)
+        | HookRunOutcome::OverLimit(reason) => {
             log::debug!(
                 "hook handler ({}) skipped for session {}: {}",
                 event.as_str(),
@@ -67,6 +74,9 @@ pub(super) enum HookRunOutcome {
     Applied(HookOutput),
     Skipped(String),
     TimedOut(String),
+    /// The hook emitted over the cap and was killed. Blocked like
+    /// `TimedOut` for `PreModelSwitch`, skipped like `Skipped` otherwise.
+    OverLimit(String),
 }
 
 /// Failure of a hook run. `OverLimit` means the hook emitted more than
@@ -197,7 +207,7 @@ async fn run_hook_handler(
         Ok(Err(RunFailure::OverLimit(reason))) => {
             log::warn!("hook output over limit, killing the hook process: {reason}");
             kill_hook_tree(pid).await;
-            return HookRunOutcome::Skipped(reason);
+            return HookRunOutcome::OverLimit(reason);
         }
         Ok(Err(RunFailure::Failed(reason))) => return HookRunOutcome::Skipped(reason),
         Err(_) => {
