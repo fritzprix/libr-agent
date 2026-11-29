@@ -175,14 +175,8 @@ pub(crate) fn find_whitespace_normalized_match(
         let start_idx = matches[0];
         let end_idx = start_idx + window_len;
 
-        // Build line start byte offsets in original content to slice exact on-disk text (preserving CRLF/LF)
-        let mut line_starts = Vec::with_capacity(content_lines.len() + 1);
-        line_starts.push(0);
-        for (pos, b) in content.bytes().enumerate() {
-            if b == b'\n' {
-                line_starts.push(pos + 1);
-            }
-        }
+        // Slice exact on-disk text using line start byte offsets (preserving CRLF/LF)
+        let line_starts = line_start_offsets(content);
 
         let start_byte = line_starts[start_idx];
         let needle_has_trailing_newline = needle.ends_with('\n');
@@ -207,6 +201,148 @@ pub(crate) fn find_whitespace_normalized_match(
     } else {
         None
     }
+}
+
+/// Byte offset of every line start in `content` (entry `i` = byte offset of
+/// line `i`). Shared by the whitespace-normalized and similar-block matchers
+/// to slice exact on-disk text, preserving CRLF/LF.
+fn line_start_offsets(content: &str) -> Vec<usize> {
+    let mut line_starts = Vec::with_capacity(content.lines().count() + 1);
+    line_starts.push(0);
+    for (pos, b) in content.bytes().enumerate() {
+        if b == b'\n' {
+            line_starts.push(pos + 1);
+        }
+    }
+    line_starts
+}
+
+/// Maximum bytes of on-disk text attached to a not-found error as a
+/// closest-similar snippet, so the error stays small (#3117).
+const SIMILAR_SNIPPET_MAX_BYTES: usize = 2000;
+
+/// Minimum average per-line similarity for a candidate block to be shown.
+const SIMILAR_BLOCK_MIN_SCORE: f32 = 0.5;
+
+/// If the runner-up window scores within this margin of the best window, the
+/// result is ambiguous and no block is shown — the caller keeps the generic
+/// recovery text.
+const SIMILAR_BLOCK_AMBIGUITY_MARGIN: f32 = 0.05;
+
+/// Character-bigram Dice similarity of two lines, in `[0, 1]`.
+/// Cheap and tolerant of identifier renames (`ctypes.memmove` vs
+/// `C.memmove`), which the whitespace-normalized matcher cannot reach.
+fn bigram_similarity(a: &str, b: &str) -> f32 {
+    let a_bigrams: Vec<(char, char)> = a.chars().zip(a.chars().skip(1)).collect();
+    let b_bigrams: Vec<(char, char)> = b.chars().zip(b.chars().skip(1)).collect();
+    if a_bigrams.is_empty() || b_bigrams.is_empty() {
+        return if a == b { 1.0 } else { 0.0 };
+    }
+    let mut counts: std::collections::HashMap<(char, char), u32> = std::collections::HashMap::new();
+    for bg in &a_bigrams {
+        *counts.entry(*bg).or_insert(0) += 1;
+    }
+    let mut common = 0u32;
+    for bg in &b_bigrams {
+        if let Some(c) = counts.get_mut(bg) {
+            if *c > 0 {
+                *c -= 1;
+                common += 1;
+            }
+        }
+    }
+    2.0 * common as f32 / (a_bigrams.len() + b_bigrams.len()) as f32
+}
+
+/// A bounded closest-similar block found in a file that does not contain the
+/// needle at all, even after whitespace normalization (#3117).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SimilarBlock {
+    pub start_line: usize,
+    pub end_line: usize,
+    pub exact_text: String,
+    pub truncated: bool,
+}
+
+/// Line-similarity fallback for the not-found error: slide a window of the
+/// needle's line count over the content and score each window by the average
+/// per-line [`bigram_similarity`]. Returns the block only when one window is
+/// clearly better than the runner-up; ties or near-ties return `None` so the
+/// caller does not guess. The snippet is capped at
+/// [`SIMILAR_SNIPPET_MAX_BYTES`] at a line boundary.
+pub(crate) fn find_similar_block(content: &str, needle: &str) -> Option<SimilarBlock> {
+    if needle.trim().is_empty() || content.is_empty() {
+        return None;
+    }
+
+    let raw_needle_lines: Vec<&str> = needle.lines().collect();
+    let first_non_empty = raw_needle_lines.iter().position(|l| !l.trim().is_empty())?;
+    let last_non_empty = raw_needle_lines
+        .iter()
+        .rposition(|l| !l.trim().is_empty())?;
+    let needle_lines: Vec<&str> = raw_needle_lines[first_non_empty..=last_non_empty]
+        .iter()
+        .map(|l| l.trim())
+        .collect();
+    let window_len = needle_lines.len();
+
+    let content_lines: Vec<&str> = content.lines().collect();
+    if content_lines.len() < window_len {
+        return None;
+    }
+
+    let mut best: Option<(f32, usize)> = None;
+    let mut runner_up: f32 = 0.0;
+    for i in 0..=content_lines.len() - window_len {
+        let mut score = 0.0f32;
+        for (needle_line, content_line) in
+            needle_lines.iter().zip(&content_lines[i..i + window_len])
+        {
+            score += bigram_similarity(needle_line, content_line.trim());
+        }
+        score /= window_len as f32;
+        match best {
+            Some((best_score, _)) if score > best_score => {
+                runner_up = best_score;
+                best = Some((score, i));
+            }
+            Some(_) if score > runner_up => runner_up = score,
+            Some(_) => {}
+            None => best = Some((score, i)),
+        }
+    }
+    let (best_score, start_idx) = best?;
+    if best_score < SIMILAR_BLOCK_MIN_SCORE
+        || runner_up >= best_score - SIMILAR_BLOCK_AMBIGUITY_MARGIN
+    {
+        return None;
+    }
+
+    let end_idx = start_idx + window_len;
+    let line_starts = line_start_offsets(content);
+    let start_byte = line_starts[start_idx];
+    let last_line_start = line_starts[end_idx - 1];
+    let end_byte = last_line_start + content_lines[end_idx - 1].len();
+    let mut exact_text = content[start_byte..end_byte].to_string();
+    let mut truncated = false;
+    if exact_text.len() > SIMILAR_SNIPPET_MAX_BYTES {
+        let mut cut = SIMILAR_SNIPPET_MAX_BYTES;
+        while cut > 0 && !exact_text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        if let Some(newline) = exact_text[..cut].rfind('\n') {
+            cut = newline;
+        }
+        exact_text.truncate(cut);
+        truncated = true;
+    }
+
+    Some(SimilarBlock {
+        start_line: start_idx + 1,
+        end_line: end_idx,
+        exact_text,
+        truncated,
+    })
 }
 
 impl WorkspaceServer {
@@ -361,6 +497,27 @@ impl WorkspaceServer {
                         ),
                         "Copy the exact snippet above into old_string to apply your edit immediately.".to_string(),
                         "Check whitespace, indentation, and line endings — matching is exact.".to_string(),
+                    ],
+                )
+            } else if let Some(block) = find_similar_block(&original_content, old_string) {
+                let truncation_note = if block.truncated {
+                    " (snippet truncated — read the file for the full block)"
+                } else {
+                    ""
+                };
+                (
+                    format!(
+                        "old_string was not found in '{path_str}'. The closest similar block is at lines {}-{} (it differs by content, not only whitespace; see guidance below).",
+                        block.start_line, block.end_line
+                    ),
+                    vec![
+                        format!(
+                            "Closest similar block in file (lines {}-{}){}:\n```\n{}\n```",
+                            block.start_line, block.end_line, truncation_note, block.exact_text
+                        ),
+                        "If this is the block you meant, copy the exact snippet above into old_string to apply your edit immediately.".to_string(),
+                        "Otherwise use workspace__readFile on the target path and copy the exact text CURRENTLY in the file — the file has changed since your last read".to_string(),
+                        "Do not reuse old_string from an earlier successful edit — that text is no longer on disk".to_string(),
                     ],
                 )
             } else {
@@ -564,6 +721,54 @@ mod tests {
         let content = "fn hello() {}\n";
         let needle = "fn goodbye() {}";
         assert!(super::find_whitespace_normalized_match(content, needle).is_none());
+    }
+
+    #[test]
+    fn find_similar_block_finds_unique_token_mismatch_neighbor() {
+        let content = "def get_wall():\n    buf = ctypes.create_unicode_buffer(256)\n    windll.user32.SystemParametersInfoW(0x0073, 0, C.memmove(buf), 0)\n    return buf.value\n";
+        let needle = "def get_wall():\n    buf = ctypes.create_unicode_buffer(256)\n    windll.user32.SystemParametersInfoW(0x0073, 0, ctypes.memmove(buf), 0)\n    return buf.value";
+        let block =
+            super::find_similar_block(content, needle).expect("unique token-mismatch block");
+        assert_eq!(block.start_line, 1);
+        assert_eq!(block.end_line, 4);
+        assert_eq!(
+            block.exact_text,
+            "def get_wall():\n    buf = ctypes.create_unicode_buffer(256)\n    windll.user32.SystemParametersInfoW(0x0073, 0, C.memmove(buf), 0)\n    return buf.value"
+        );
+        assert!(!block.truncated);
+    }
+
+    #[test]
+    fn find_similar_block_preserves_crlf_in_exact_text() {
+        let content = "alpha = compute(x)\r\nbeta = other(y)\r\n";
+        let needle = "alpha = compute(z)\nbeta = other(y)";
+        let block = super::find_similar_block(content, needle).expect("crlf similar block");
+        assert_eq!(block.exact_text, "alpha = compute(x)\r\nbeta = other(y)");
+        assert!(content.contains(&block.exact_text));
+    }
+
+    #[test]
+    fn find_similar_block_returns_none_when_ambiguous() {
+        let content = "alpha = compute(x)\nguard one\nalpha = compute(x)\nguard two\n";
+        let needle = "alpha = comput(x)";
+        assert!(super::find_similar_block(content, needle).is_none());
+    }
+
+    #[test]
+    fn find_similar_block_returns_none_for_unrelated_text() {
+        let content = "fn hello() {}\nfn world() {}\n";
+        let needle = "INSERT INTO users VALUES (1, 'x');";
+        assert!(super::find_similar_block(content, needle).is_none());
+    }
+
+    #[test]
+    fn find_similar_block_snippet_is_length_limited() {
+        let line = format!("wallpaper_get({})", "x".repeat(4000));
+        let content = format!("{line}\nnext line\n");
+        let needle = format!("wallpaper_get({})", "x".repeat(4000));
+        let block = super::find_similar_block(&content, &needle).expect("similar block found");
+        assert!(block.truncated);
+        assert!(block.exact_text.len() <= super::SIMILAR_SNIPPET_MAX_BYTES);
     }
 
     #[test]
