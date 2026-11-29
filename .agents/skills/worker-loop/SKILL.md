@@ -8,7 +8,7 @@ description: 'Autonomous worker loop for LibrAgent. Each tick fixes open PRs tha
 `S` = `.agents/skills/worker-loop/scripts`. `L` = `.agents/skills/loop-shared/scripts`. `B` = `python3 $L/loop_base.py`. Run every `*.py` below as `python3 $S/<script>`.
 The base is the current branch of the main checkout. Comment markers: [../gatekeeper-loop/references/comment-format.md](../gatekeeper-loop/references/comment-format.md).
 `LR` = `python3 $S/lease_run.py --worker NAME --token TOKEN --`. Run long commands, commits, and pushes through `LR`.
-The heartbeat renews a lease for at most 2 hours (`WORKER_LOOP_HEARTBEAT_MAX_SECONDS`); after that an app-scoped (PID-unbound) tick loses its slot ~30 min later even if it is still working. `LR` keeps renewing while its command runs, so anything that may outlive the heartbeat must run under `LR` (or be split).
+Nothing renews a lease after its heartbeat stops: the heartbeat renews for at most 2 hours (`WORKER_LOOP_HEARTBEAT_MAX_SECONDS`), and `LR` renews once before the command, then only watches and kills the command when the token is gone. After the heartbeat stops, the lease dies ~30 min later (`LEASE_TTL_SECONDS`) even if the tick is still working: every later `LR` command then fails or is killed with `LEASE LOST`. Keep a tick inside that window — split long work — and on exit 4 stop at once; the next tick resumes your `current` or takes the slot over.
 
 ## Procedure
 
