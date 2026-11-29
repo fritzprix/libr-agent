@@ -11,6 +11,12 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 use tokio::time::timeout;
 
+/// #3111: hard cap on the bytes the command-hook runner keeps from stdout
+/// and stderr, per stream. A hook that emits more is stopped, killed, and
+/// its run skipped. 1 MiB is far above any real hook decision, which is
+/// small JSON, so a legitimate hook never trips it.
+pub(super) const MAX_HOOK_OUTPUT_BYTES: usize = 1024 * 1024;
+
 pub(super) async fn run_matching_handler(
     session_id: &str,
     event: HookEvent,
@@ -32,8 +38,13 @@ pub(super) async fn run_matching_handler(
             }
             Some(output)
         }
-        // Claude Code blocks a model switch whose hook does not answer in time.
-        HookRunOutcome::TimedOut(reason) if event == HookEvent::PreModelSwitch => {
+        // Claude Code blocks a model switch whose hook does not answer in
+        // time. #3111 review G1.1: over-cap output is also "no answer" — a
+        // PreModelSwitch hook must not become more permissive because of
+        // the cap, so an over-limit run blocks the switch like a timeout.
+        HookRunOutcome::TimedOut(reason) | HookRunOutcome::OverLimit(reason)
+            if event == HookEvent::PreModelSwitch =>
+        {
             log::warn!(
                 "PreModelSwitch hook blocked the switch for session {}: {}",
                 session_id,
@@ -45,7 +56,9 @@ pub(super) async fn run_matching_handler(
                 ..HookOutput::default()
             })
         }
-        HookRunOutcome::Skipped(reason) | HookRunOutcome::TimedOut(reason) => {
+        HookRunOutcome::Skipped(reason)
+        | HookRunOutcome::TimedOut(reason)
+        | HookRunOutcome::OverLimit(reason) => {
             log::debug!(
                 "hook handler ({}) skipped for session {}: {}",
                 event.as_str(),
@@ -61,6 +74,61 @@ pub(super) enum HookRunOutcome {
     Applied(HookOutput),
     Skipped(String),
     TimedOut(String),
+    /// The hook emitted over the cap and was killed. Blocked like
+    /// `TimedOut` for `PreModelSwitch`, skipped like `Skipped` otherwise.
+    OverLimit(String),
+}
+
+/// Failure of a hook run. `OverLimit` means the hook emitted more than
+/// `MAX_HOOK_OUTPUT_BYTES` on one stream, so its process tree is killed
+/// instead of kept waiting (#3111).
+#[derive(Debug)]
+pub(super) enum RunFailure {
+    OverLimit(String),
+    Failed(String),
+}
+
+/// Read at most `MAX_HOOK_OUTPUT_BYTES` from a hook pipe. Once a chunk
+/// would cross the cap the read stops early and names the stream; the
+/// bytes already read are dropped, so kept memory never exceeds the cap.
+pub(super) async fn read_capped<R>(mut pipe: R, stream: &str) -> Result<Vec<u8>, RunFailure>
+where
+    R: tokio::io::AsyncRead + Unpin,
+{
+    use tokio::io::AsyncReadExt;
+    let mut buf = Vec::new();
+    // Heap-allocated on purpose: a stack array here is embedded in this
+    // future, and this future is awaited inline inside the session-manager
+    // futures that the warp route tree polls on tokio worker threads
+    // (2 MiB default stack). A 16 KiB inline array made those futures large
+    // enough to overflow the worker stack on macOS CI (#3111).
+    let mut chunk = vec![0u8; 16 * 1024];
+    loop {
+        let n = pipe
+            .read(&mut chunk)
+            .await
+            .map_err(|e| RunFailure::Failed(format!("{stream} read failed: {e}")))?;
+        if n == 0 {
+            return Ok(buf);
+        }
+        if buf.len() + n > MAX_HOOK_OUTPUT_BYTES {
+            return Err(RunFailure::OverLimit(format!(
+                "{stream} exceeded the {MAX_HOOK_OUTPUT_BYTES}-byte output cap"
+            )));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+}
+
+/// Best-effort kill of a hook's process tree, used for both timeouts and
+/// over-limit output (#3111).
+async fn kill_hook_tree(pid: Option<u32>) {
+    if let Some(pid) = pid {
+        let _ = tokio::task::spawn_blocking(move || {
+            crate::utils::process::force_kill_process_tree(pid)
+        })
+        .await;
+    }
 }
 
 async fn run_hook_handler(
@@ -102,47 +170,37 @@ async fn run_hook_handler(
     let mut stderr_pipe = child.stderr.take();
     let envelope_bytes = envelope_json.as_bytes().to_vec();
     let run_future = async {
-        use tokio::io::AsyncReadExt;
-
         let write_stdin = async {
             if let Some(mut pipe) = stdin.take() {
                 if let Err(e) = pipe.write_all(&envelope_bytes).await {
                     if e.kind() != std::io::ErrorKind::BrokenPipe {
-                        return Err(format!("stdin write failed: {e}"));
+                        return Err(RunFailure::Failed(format!("stdin write failed: {e}")));
                     }
                 }
             }
-            Ok::<(), String>(())
+            Ok::<(), RunFailure>(())
         };
         let read_stdout = async {
-            let mut buf = Vec::new();
-            if let Some(mut pipe) = stdout_pipe.take() {
-                pipe.read_to_end(&mut buf)
-                    .await
-                    .map_err(|e| format!("stdout read failed: {e}"))?;
+            match stdout_pipe.take() {
+                Some(pipe) => read_capped(pipe, "stdout").await,
+                None => Ok(Vec::new()),
             }
-            Ok::<Vec<u8>, String>(buf)
         };
         let read_stderr = async {
-            let mut buf = Vec::new();
-            if let Some(mut pipe) = stderr_pipe.take() {
-                pipe.read_to_end(&mut buf)
-                    .await
-                    .map_err(|e| format!("stderr read failed: {e}"))?;
+            match stderr_pipe.take() {
+                Some(pipe) => read_capped(pipe, "stderr").await,
+                None => Ok(Vec::new()),
             }
-            Ok::<Vec<u8>, String>(buf)
         };
 
-        let (stdin_res, stdout_res, stderr_res) =
-            tokio::join!(write_stdin, read_stdout, read_stderr);
-        stdin_res?;
-        let stdout = stdout_res?;
-        let stderr = stderr_res?;
+        // try_join!: the first failure (e.g. an over-cap stream) stops the
+        // other reads immediately instead of draining them to the end.
+        let (_, stdout, stderr) = tokio::try_join!(write_stdin, read_stdout, read_stderr)?;
         let status = child
             .wait()
             .await
-            .map_err(|e| format!("wait failed: {e}"))?;
-        Ok::<std::process::Output, String>(std::process::Output {
+            .map_err(|e| RunFailure::Failed(format!("wait failed: {e}")))?;
+        Ok::<std::process::Output, RunFailure>(std::process::Output {
             status,
             stdout,
             stderr,
@@ -151,14 +209,14 @@ async fn run_hook_handler(
 
     let output = match timeout(deadline, run_future).await {
         Ok(Ok(out)) => out,
-        Ok(Err(reason)) => return HookRunOutcome::Skipped(reason),
+        Ok(Err(RunFailure::OverLimit(reason))) => {
+            log::warn!("hook output over limit, killing the hook process: {reason}");
+            kill_hook_tree(pid).await;
+            return HookRunOutcome::OverLimit(reason);
+        }
+        Ok(Err(RunFailure::Failed(reason))) => return HookRunOutcome::Skipped(reason),
         Err(_) => {
-            if let Some(pid) = pid {
-                let _ = tokio::task::spawn_blocking(move || {
-                    crate::utils::process::force_kill_process_tree(pid)
-                })
-                .await;
-            }
+            kill_hook_tree(pid).await;
             return HookRunOutcome::TimedOut("hook timed out".to_string());
         }
     };
