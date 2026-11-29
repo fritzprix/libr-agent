@@ -690,19 +690,13 @@
         "portLabel": "Port",
         "tokenLabel": "Token",
         "modeLabel": "Connection mode",
-        "pathLabel": "Local folder",
         "refresh": "Refresh status",
-        "copyPath": "Copy local folder path",
-        "pathCopied": "Install folder path copied",
-        "pathCopyFailed": "Could not copy the path",
         "showAdvanced": "Show advanced",
         "hideAdvanced": "Hide advanced",
         "advancedNote": "Port and token are for support or local overrides. Most people only need the Store install and a running LibrAgent app.",
         "statusErrorTitle": "Chrome connection unavailable",
         "statusError": "Could not read the Chrome connection status.",
-        "pathError": "Could not find the local install folder.",
-        "openStore": "Install from Chrome Web Store",
-        "altInstallNote": "Developers can load the extension from a local folder instead of the Store. Copy the path below, then in Chrome open chrome://extensions, turn on Developer mode, and choose Load unpacked."
+        "openStore": "Install from Chrome Web Store"
       }
     },
     "about": {

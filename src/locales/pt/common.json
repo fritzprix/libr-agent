@@ -690,19 +690,13 @@
         "portLabel": "Porta",
         "tokenLabel": "Token",
         "modeLabel": "Modo de conexão",
-        "pathLabel": "Pasta local",
         "refresh": "Atualizar status",
-        "copyPath": "Copiar caminho da pasta local",
-        "pathCopied": "Caminho da pasta de instalação copiado",
-        "pathCopyFailed": "Não foi possível copiar o caminho",
         "showAdvanced": "Mostrar opções avançadas",
         "hideAdvanced": "Ocultar opções avançadas",
         "advancedNote": "Porta e token são para suporte ou ajustes locais. A maioria só precisa da instalação pela Loja e do LibrAgent em execução.",
         "statusErrorTitle": "Conexão do Chrome indisponível",
         "statusError": "Não foi possível ler o status da conexão do Chrome.",
-        "pathError": "Pasta de instalação local não encontrada.",
-        "openStore": "Instalar na Chrome Web Store",
-        "altInstallNote": "Desenvolvedores podem carregar a extensão de uma pasta local em vez da Loja. Copie o caminho abaixo, abra chrome://extensions no Chrome, ative o modo de desenvolvedor e escolha Carregar extensão descompactada."
+        "openStore": "Instalar na Chrome Web Store"
       }
     },
     "about": {

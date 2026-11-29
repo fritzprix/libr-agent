@@ -76,10 +76,3 @@ export type ExtensionBridgeStatus = {
 export async function getExtensionBridgeStatus(): Promise<ExtensionBridgeStatus> {
   return safeInvoke<ExtensionBridgeStatus>('get_extension_bridge_status');
 }
-
-/**
- * Absolute path to the Load unpacked chrome-extension/ folder.
- */
-export async function getExtensionUnpackedPath(): Promise<string> {
-  return safeInvoke<string>('get_extension_unpacked_path');
-}

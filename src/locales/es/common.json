@@ -690,19 +690,13 @@
         "portLabel": "Puerto",
         "tokenLabel": "Token",
         "modeLabel": "Modo de conexión",
-        "pathLabel": "Carpeta local",
         "refresh": "Actualizar estado",
-        "copyPath": "Copiar ruta de la carpeta local",
-        "pathCopied": "Ruta de la carpeta de instalación copiada",
-        "pathCopyFailed": "No se pudo copiar la ruta",
         "showAdvanced": "Mostrar opciones avanzadas",
         "hideAdvanced": "Ocultar opciones avanzadas",
         "advancedNote": "El puerto y el token son para soporte o ajustes locales. La mayoría solo necesita la instalación desde la Tienda y LibrAgent en ejecución.",
         "statusErrorTitle": "Conexión de Chrome no disponible",
         "statusError": "No se pudo leer el estado de la conexión de Chrome.",
-        "pathError": "No se encontró la carpeta de instalación local.",
-        "openStore": "Instalar desde Chrome Web Store",
-        "altInstallNote": "Los desarrolladores pueden cargar la extensión desde una carpeta local en lugar de la Tienda. Copie la ruta de abajo, abra chrome://extensions en Chrome, active el modo de desarrollador y elija Cargar extensión descomprimida."
+        "openStore": "Instalar desde Chrome Web Store"
       }
     },
     "about": {

@@ -690,19 +690,13 @@
         "portLabel": "端口",
         "tokenLabel": "令牌",
         "modeLabel": "连接方式",
-        "pathLabel": "本地文件夹",
         "refresh": "刷新状态",
-        "copyPath": "复制本地文件夹路径",
-        "pathCopied": "已复制安装文件夹路径",
-        "pathCopyFailed": "无法复制路径",
         "showAdvanced": "显示高级选项",
         "hideAdvanced": "隐藏高级选项",
         "advancedNote": "端口和令牌仅供支持或本地覆盖。大多数用户只需从商店安装并运行 LibrAgent。",
         "statusErrorTitle": "无法获取 Chrome 连接状态",
         "statusError": "无法读取 Chrome 连接状态。",
-        "pathError": "找不到本地安装文件夹。",
-        "openStore": "从 Chrome 应用商店安装",
-        "altInstallNote": "开发者也可从本地文件夹加载扩展，而不使用应用商店。复制下方路径，在 Chrome 打开 chrome://extensions，开启开发者模式，然后选择「加载已解压的扩展程序」。"
+        "openStore": "从 Chrome 应用商店安装"
       }
     },
     "about": {

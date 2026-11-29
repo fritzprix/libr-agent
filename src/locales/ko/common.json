@@ -690,19 +690,13 @@
         "portLabel": "포트",
         "tokenLabel": "토큰",
         "modeLabel": "연결 방식",
-        "pathLabel": "로컬 폴더",
         "refresh": "상태 새로고침",
-        "copyPath": "로컬 폴더 경로 복사",
-        "pathCopied": "설치 폴더 경로를 복사했습니다",
-        "pathCopyFailed": "경로를 복사하지 못했습니다",
         "showAdvanced": "고급 설정 보기",
         "hideAdvanced": "고급 설정 숨기기",
         "advancedNote": "포트와 토큰은 지원·로컬 설정용입니다. 대부분 사용자는 스토어 설치와 LibrAgent 실행만으로 충분합니다.",
         "statusErrorTitle": "Chrome 연결 상태를 확인할 수 없음",
         "statusError": "Chrome 연결 상태를 읽지 못했습니다.",
-        "pathError": "로컬 설치 폴더를 찾지 못했습니다.",
-        "openStore": "Chrome 웹 스토어에서 설치",
-        "altInstallNote": "개발자는 스토어 대신 로컬 폴더로 설치할 수 있습니다. 아래 경로를 복사한 뒤 Chrome에서 chrome://extensions를 열고 개발자 모드를 켠 다음 「압축해제된 확장 프로그램을 로드합니다」를 선택하세요."
+        "openStore": "Chrome 웹 스토어에서 설치"
       }
     },
     "about": {
