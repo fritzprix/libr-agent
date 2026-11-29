@@ -108,13 +108,14 @@ def gh(*args: str) -> str:
     return result.stdout
 
 
-# Application CI job names from LibrAgent CI/CD (matrix.os = macos-15).
-# Do not match Loop skill tests' `test (macos-latest)` (#3070 G1.2).
-REQUIRED_MACOS_CHECK_NAMES = ("Test (macos-15)", "Build (macos-15)")
+# Application CI job name from LibrAgent CI/CD (matrix.os = macos-15). The Build
+# job does not run on PRs (ci.yml `if: github.event_name != 'pull_request'`), so
+# only Test is required. Do not match Loop skill tests' `test (macos-latest)`.
+REQUIRED_MACOS_CHECK_NAMES = ("Test (macos-15)",)
 
 
 def has_passed_macos_check(checks: list[dict]) -> bool:
-    """True when both app-workflow macOS Test and Build checks succeeded (#3070)."""
+    """True when the app-workflow macOS Test check succeeded at the head."""
     passed = {
         (check.get("name") or check.get("context") or "")
         for check in effective_checks(checks)

@@ -222,10 +222,13 @@ class DetermineStatusTests(unittest.TestCase):
                 [{"name": "test (macos-latest)", "conclusion": "SUCCESS"}]
             )
         )
-        # Test without Build is incomplete.
-        self.assertFalse(
+        # PR CI skips Build, so Test alone is a pass.
+        self.assertTrue(
             review_queue.has_passed_macos_check(
-                [{"name": "Test (macos-15)", "conclusion": "SUCCESS"}]
+                [
+                    {"name": "Test (macos-15)", "conclusion": "SUCCESS"},
+                    {"name": "Build", "status": "COMPLETED", "conclusion": "SKIPPED"},
+                ]
             )
         )
         # Older cancelled/failed macOS run does not hide a newer green run.
@@ -1265,6 +1268,51 @@ class BlockedStatusTests(unittest.TestCase):
         with patch.object(review_queue, "gh", fake_gh):
             entry = summarize(3070, "fritzprix")
         self.assertEqual(entry["status"], "approved")
+        self.assertFalse(entry["reviewCleanLabelRemoved"])
+
+    def test_approve_stays_approved_when_pr_ci_skips_build(self) -> None:
+        # PR CI runs Test on every OS and skips Build (ci.yml). That is green.
+        def fake_gh(*args):
+            if args[:2] == ("pr", "view"):
+                return json.dumps({
+                    "number": 3119,
+                    "title": "CI PR",
+                    "body": "Fixes #3111",
+                    "url": "https://github.com/fritzprix/libr-agent/pull/3119",
+                    "headRefName": "fix/ci",
+                    "headRefOid": "head-same",
+                    "baseRefName": "dev/0.9.x",
+                    "isDraft": False,
+                    "mergeable": "MERGEABLE",
+                    "createdAt": "2026-11-27T00:00:00Z",
+                    "statusCheckRollup": [
+                        {"name": "Test (ubuntu-latest)", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                        {"name": "Test (windows-latest)", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                        {"name": "Test (macos-15)", "status": "COMPLETED", "conclusion": "SUCCESS"},
+                        {"name": "Build", "status": "COMPLETED", "conclusion": "SKIPPED"},
+                        {"name": "Build", "status": "COMPLETED", "conclusion": "SKIPPED"},
+                    ],
+                    "comments": [
+                        {
+                            "author": {"login": "fritzprix"},
+                            "createdAt": "2026-11-27T01:00:00Z",
+                            "body": "<!-- gatekeeper-loop: verdict=clean head=head-same base=dev/0.9.x -->",
+                        },
+                        {
+                            "author": {"login": "fritzprix"},
+                            "createdAt": "2026-11-27T01:30:00Z",
+                            "body": "<!-- gatekeeper-loop: round=1 verdict=approve head=head-same base=dev/0.9.x -->",
+                        },
+                    ],
+                    "labels": [{"name": "gatekeeper:review-clean"}, {"name": "gatekeeper:approved"}],
+                    "files": [{"path": "src/app.ts"}],
+                })
+            return json.dumps([])
+
+        with patch.object(review_queue, "gh", fake_gh):
+            entry = summarize(3119, "fritzprix")
+        self.assertEqual(entry["status"], "approved")
+        self.assertNotEqual(entry["reason"], review_queue.APPROVE_WITHOUT_GREEN_CI)
         self.assertFalse(entry["reviewCleanLabelRemoved"])
 
     def test_review_clean_label_not_stale_after_nopush_worker_response(self) -> None:
