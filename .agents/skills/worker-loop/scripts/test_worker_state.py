@@ -416,5 +416,63 @@ class StateRootTest(unittest.TestCase):
         self.assertFalse((self.repo / ".worker-loop").exists())
 
 
+class MigrationSafetyTest(unittest.TestCase):
+    """#3135 G1.4: migration reads and validates every legacy file first,
+    writes `shared.json` under its own mutex only after that, and keeps a
+    corrupt file instead of deleting it."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+        self._env = patch.dict(os.environ, {"LOOP_STATE_DIR": str(self.root)})
+        self._env.start()
+        self.addCleanup(self._env.stop)
+
+    def seed_legacy(self):
+        (self.root / "worker").mkdir()
+        (self.root / "worker" / "state.json").write_text(
+            json.dumps({"scheduler": {"kind": "cron", "id": "s1"}, "current": {"ref": "issue:1"}})
+        )
+        (self.root / "worker" / "tick.lock").write_text(json.dumps({"token": "t"}))
+        (self.root / "claims.json").write_text(json.dumps({"issue:1": {"worker": "worker", "at": 0}}))
+
+    def test_corrupt_tick_lock_refuses_migration_and_keeps_the_file(self):
+        self.seed_legacy()
+        (self.root / "worker" / "tick.lock").write_text("{corrupt")
+        with self.assertRaises(worker_state.StateFileCorrupt):
+            worker_slots.load_records()
+        self.assertTrue((self.root / "worker" / "tick.lock").is_file(),
+                        "a corrupt tick.lock must survive for the operator")
+        self.assertFalse((self.root / "slots.json").exists())
+        self.assertTrue((self.root / "worker" / "state.json").is_file())
+
+    def test_corrupt_late_state_file_writes_nothing(self):
+        self.seed_legacy()
+        (self.root / "worker-2").mkdir()
+        (self.root / "worker-2" / "state.json").write_text("{corrupt")
+        with self.assertRaises(worker_state.StateFileCorrupt):
+            worker_slots.load_records()
+        self.assertFalse((self.root / "shared.json").exists(),
+                         "no shared.json write before every legacy file validated")
+        self.assertFalse((self.root / "slots.json").exists())
+
+    def test_scheduler_merge_happens_under_shared_json_mutex(self):
+        self.seed_legacy()
+        seen_locks = []
+        real_exclusive = worker_slots.exclusive
+
+        def spy_exclusive(lock_path, *args, **kwargs):
+            seen_locks.append(Path(lock_path).name)
+            return real_exclusive(lock_path, *args, **kwargs)
+
+        with patch.object(worker_slots, "exclusive", spy_exclusive):
+            worker_slots.load_records()
+        self.assertIn("shared.json.lock", seen_locks,
+                      "shared.json must be merged under its own mutex, not the slots mutex")
+        shared = json.loads((self.root / "shared.json").read_text())
+        self.assertIn({"kind": "cron", "id": "s1"}, shared["schedulers"])
+
+
 if __name__ == "__main__":
     unittest.main()

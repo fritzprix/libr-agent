@@ -91,6 +91,15 @@ class StateFileCorrupt(RuntimeError):
     """
 
 
+class LeaseLost(RuntimeError):
+    """The slot record no longer belongs to this token.
+
+    Raised from inside the same mutex section as the write it guards, so a
+    takeover between an outside ownership check and the write cannot slip a
+    stale run's change into the new owner's record (#3135 G1.2).
+    """
+
+
 def worker_name(explicit: str | None = None) -> str:
     name = explicit or os.environ.get("WORKER_ID") or DEFAULT_WORKER
     if not WORKER_NAME.match(name):
@@ -695,17 +704,23 @@ def main() -> None:
                     "(the one printed by `tick_gate.py --lock`)"
                 )
                 sys.exit(2)
-            if not worker_slots.holds_token(worker, args.token):
+            # The ownership check runs inside the same mutex section as the
+            # write: a takeover between check and write cannot slip a stale
+            # run's change into the new owner's record (#3135 G1.2).
+            try:
+                if args.command == "clear-current":
+                    worker_slots.set_current(worker, None, token=args.token)
+                    print(f"CLEARED current for {worker}")
+                else:
+                    if not args.ref or not worker_claims.REF_FORMAT.match(args.ref):
+                        raise ValueError("--ref issue:N or pr:N is required")
+                    worker_slots.set_current(
+                        worker, {"ref": args.ref, "branch": args.branch}, token=args.token
+                    )
+                    print(f"SET current for {worker}: {args.ref} on {args.branch or '(no branch)'}")
+            except LeaseLost:
                 print(f"LEASE LOST: {worker} no longer holds this tick; stop working")
                 sys.exit(EXIT_LEASE_LOST)
-            if args.command == "clear-current":
-                worker_slots.set_current(worker, None)
-                print(f"CLEARED current for {worker}")
-            else:
-                if not args.ref or not worker_claims.REF_FORMAT.match(args.ref):
-                    raise ValueError("--ref issue:N or pr:N is required")
-                worker_slots.set_current(worker, {"ref": args.ref, "branch": args.branch})
-                print(f"SET current for {worker}: {args.ref} on {args.branch or '(no branch)'}")
         else:
             if not args.ref:
                 raise ValueError("--ref is required")
@@ -713,10 +728,13 @@ def main() -> None:
             if args.command == "release":
                 print("RELEASED" if worker_claims.release(worker, args.ref) else "NOT HELD")
                 return
-            if args.token and not worker_slots.holds_token(worker, args.token):
+            # With a token, the ownership check runs inside the same mutex
+            # section as the claim write (#3135 G1.2).
+            try:
+                holder = worker_claims.claim(worker, args.ref, token=args.token)
+            except LeaseLost:
                 print(f"LEASE LOST: {worker} no longer holds this tick; stop working")
                 sys.exit(EXIT_LEASE_LOST)
-            holder = worker_claims.claim(worker, args.ref)
             if holder:
                 print(f"HELD by {holder}")
                 sys.exit(1)

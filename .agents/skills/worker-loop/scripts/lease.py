@@ -62,10 +62,17 @@ def acquire(owner: Owner, requested: str | None = None) -> Lease:
     # there is no second record to retry past and no half-held state to undo.
     worker = worker_slots.acquire_slot(owner, token, requested)
     try:
-        lease_heartbeat.start(worker, token, owner.pid)
-    except OSError as e:
+        started = lease_heartbeat.start(worker, token, owner.pid)
+    except Exception as e:
+        # Any failure, not just OSError: a slot whose only renewer never
+        # started must never stay held (#3135 G1.3).
         worker_slots.release_lease(worker, token)
         raise HeartbeatFailed(f"heartbeat for {worker} did not start: {e}") from e
+    if started is None:
+        # `start` reports a failed recording by returning None; the lease
+        # would die mid-tick with nobody able to renew it (#3135 G1.3).
+        worker_slots.release_lease(worker, token)
+        raise HeartbeatFailed(f"heartbeat for {worker} could not be recorded on the slot")
     return Lease(worker, token)
 
 

@@ -12,14 +12,19 @@ inside the record mutex, together with `set-current`, so a claim decision and
 """
 from __future__ import annotations
 
-import re
 import time
 from pathlib import Path
 
 import worker_slots
-from worker_state import lease_is_live
+from worker_slots import REF_FORMAT, current_ref, survives_without_lease
+from worker_state import LeaseLost, lease_is_live
 
-REF_FORMAT = re.compile(r"^(issue|pr):\d+$")
+# The ref format and the survival rules live in worker_slots (#3135 G1.1):
+# both the claim view and slot acquisition need them, and only the record
+# mutex holder may decide what survives a takeover. Re-exported here for the
+# callers that reached them through this module.
+__all__ = ["REF_FORMAT", "current_ref", "claims_path", "load_claims", "claim",
+           "transfer", "release", "claimed_by_other", "release_finished"]
 
 
 def claims_path() -> Path:
@@ -27,27 +32,12 @@ def claims_path() -> Path:
     return worker_slots.slots_path()
 
 
-def current_ref(record: dict) -> object:
-    """The ref a record's `current` names; None when it names no ref."""
-    current = record.get("current")
-    return current.get("ref") if isinstance(current, dict) else current
-
-
-def _survives_without_lease(ref: str, current: object) -> bool:
-    """Does the record's saved `current` still need this claim?"""
-    if not current:
-        return False
-    named = current_ref({"current": current})
-    # A `current` that names no ref cannot be matched: keep rather than guess.
-    return named == ref or not (isinstance(named, str) and REF_FORMAT.match(named))
-
-
 def _claim_counts(ref: str, record: dict) -> bool:
     """Does this record's claim on `ref` still count?
 
     While the slot is live, or the ref is its `current`.
     """
-    return lease_is_live(record) or _survives_without_lease(ref, record.get("current"))
+    return lease_is_live(record) or survives_without_lease(ref, record.get("current"))
 
 
 def _valid_entries(records: dict) -> dict:
@@ -66,12 +56,22 @@ def load_claims(path: Path | None = None) -> dict:
     return _valid_entries(worker_slots.load_records(path))
 
 
-def claim(worker: str, ref: str, path: Path | None = None) -> str | None:
-    """Claim `ref` for `worker`. Returns None on success, else the worker holding it."""
+def claim(worker: str, ref: str, path: Path | None = None, token: str | None = None) -> str | None:
+    """Claim `ref` for `worker`. Returns None on success, else the worker holding it.
+
+    With `token`, the ownership check runs inside the same mutex section as
+    the write: a takeover between an outside check and here cannot let a
+    stale run claim on the new owner's record (#3135 G1.2). Raises
+    `LeaseLost` when the token no longer holds the slot.
+    """
     if not REF_FORMAT.match(ref):
         raise ValueError(f"invalid ref: {ref!r} (expected issue:N or pr:N)")
 
     def _claim(records: dict) -> str | None:
+        if token is not None:
+            record = records.get(worker)
+            if not record or record.get("token") != token:
+                raise LeaseLost(f"{worker} no longer holds this tick")
         for holder, record in records.items():
             if holder == worker or not isinstance(record, dict):
                 continue
@@ -123,14 +123,21 @@ def claimed_by_other(claims: dict, ref: str, worker: str) -> str | None:
     return holder if holder and holder != worker else None
 
 
-def release_finished(worker: str, path: Path | None = None) -> list[str]:
-    """End of tick: drop this worker's claims that its `current` does not need."""
+def release_finished(worker: str, path: Path | None = None, token: str | None = None) -> list[str]:
+    """End of tick: drop this worker's claims that its `current` does not need.
+
+    With `token`, the ownership check runs inside the same mutex section as
+    the write, so a stale run cannot drop the new owner's claims (#3135 G1.2).
+    Raises `LeaseLost` when the token no longer holds the slot.
+    """
     def _finish(records: dict) -> list[str]:
         record = records.get(worker)
+        if token is not None and (not record or record.get("token") != token):
+            raise LeaseLost(f"{worker} no longer holds this tick")
         entry = (record or {}).get("claims") or {}
         if not record or not entry:
             return []
-        dropped = [ref for ref in list(entry) if not _survives_without_lease(ref, record.get("current"))]
+        dropped = [ref for ref in list(entry) if not survives_without_lease(ref, record.get("current"))]
         for ref in dropped:
             del entry[ref]
         return dropped

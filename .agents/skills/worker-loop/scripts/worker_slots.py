@@ -26,6 +26,7 @@ import worker_state
 from worker_state import (
     MAX_AUTO_SLOTS,
     ORPHAN_AFTER_SECONDS,
+    LeaseLost,
     Owner,
     exclusive,
     lease_expired,
@@ -34,6 +35,7 @@ from worker_state import (
 )
 
 SLOT_NAME = re.compile(r"^worker(?:-\d+)?$")
+REF_FORMAT = re.compile(r"^(issue|pr):\d+$")
 
 # The fields that describe a held lease; clearing all of them ends it.
 _LEASE_KEYS = (
@@ -57,6 +59,38 @@ class SlotBusy(RuntimeError):
 
 def slots_path() -> Path:
     return worker_state.state_root() / "slots.json"
+
+
+def current_ref(record: dict) -> object:
+    """The ref a record's `current` names; None when it names no ref."""
+    current = record.get("current")
+    return current.get("ref") if isinstance(current, dict) else current
+
+
+def survives_without_lease(ref: str, current: object) -> bool:
+    """Does the record's saved `current` still need this claim?"""
+    if not current:
+        return False
+    named = current_ref({"current": current})
+    # A `current` that names no ref cannot be matched: keep rather than guess.
+    return named == ref or not (isinstance(named, str) and REF_FORMAT.match(named))
+
+
+def _claims_current_needs(record: dict) -> dict:
+    """Only the claims the record's `current` still needs (#3135 G1.1).
+
+    Claims of a run that died without unlocking stay in the record but count
+    nothing while the lease is dead. When a new tick takes the slot they would
+    count again and block the worker that legitimately holds the claim now, so
+    acquiring or fencing a slot keeps only what `current` needs — the job the
+    old `reclaim_abandoned` pass did.
+    """
+    claims = record.get("claims") or {}
+    return {
+        ref: entry
+        for ref, entry in claims.items()
+        if survives_without_lease(ref, record.get("current"))
+    }
 
 
 def _lock_path(path: Path) -> Path:
@@ -100,17 +134,22 @@ def _merge_claim(record: dict, ref: str, entry: object) -> None:
 def _migrate_legacy(path: Path) -> None:
     """Merge the pre-#3135 files into `path` once. Never drops a live claim or `current`.
 
-    Runs inside the record mutex, only while `path` does not exist yet. A legacy
-    file that cannot be read raises StateFileCorrupt and nothing is written, so
-    corrupt state is never overwritten. Once `slots.json` exists migration is
-    done for good, and the absorbed legacy files are removed.
+    Runs inside the record mutex, only while `path` does not exist yet. Every
+    legacy file is read and validated first: a corrupt one raises
+    StateFileCorrupt before any write, so nothing is written and every legacy
+    file — including the corrupt one — survives for the operator (#3135 G1.4,
+    #2612). `shared.json` is merged under its own mutex, not the slots mutex,
+    so a concurrent `scheduler add` cannot be lost. Once `slots.json` exists
+    migration is done for good, and the absorbed legacy files are removed.
     """
     if path.is_file():
         return
     root = path.parent
+    tick_locks = sorted(root.glob("*/tick.lock"))
+    state_files = sorted(root.glob("*/state.json"))
     legacy_slots = read_json(root / "checkins.json")
     legacy_claims = read_json(root / "claims.json")
-    if not legacy_slots and not legacy_claims and not any(root.glob("*/tick.lock")) and not any(root.glob("*/state.json")):
+    if not legacy_slots and not legacy_claims and not tick_locks and not state_files:
         return  # nothing old to absorb; the first update() creates slots.json
 
     records: dict = {}
@@ -118,12 +157,11 @@ def _migrate_legacy(path: Path) -> None:
         if isinstance(slot, dict):
             records[name] = {**slot, "claims": {}, "current": None}
 
-    for lock in sorted(root.glob("*/tick.lock")):
+    for lock in tick_locks:
         name = lock.parent.name
-        try:
-            record = read_json(lock)
-        except worker_state.StateFileCorrupt:
-            record = {}  # a corrupt lock is not live; nothing of it survives
+        # A corrupt tick.lock raises here: refusing to guess is safer than
+        # deleting evidence of a lease we cannot read (G1.4).
+        record = read_json(lock)
         if not isinstance(record, dict) or "token" not in record:
             continue
         held = records.setdefault(name, {"claims": {}, "current": None})
@@ -143,27 +181,36 @@ def _migrate_legacy(path: Path) -> None:
         held = records.setdefault(worker, {"claims": {}, "current": None})
         _merge_claim(held, ref, entry)
 
-    for slot_state in sorted(root.glob("*/state.json")):
+    schedulers = []
+    for slot_state in state_files:
         name = slot_state.parent.name
         state = read_json(slot_state)  # corrupt here raises: nothing is written
         if state.get("current") is not None:
             records.setdefault(name, {"claims": {}, "current": None})["current"] = state["current"]
         if state.get("scheduler"):
             # Schedulers describe the repo, not a slot: they belong in shared.json.
-            shared = root / "shared.json"
+            schedulers.append(state["scheduler"])
+
+    # Everything read and validated: now the writes. shared.json gets its own
+    # mutex so a concurrent `scheduler add`/`clear` is serialized against this
+    # merge, not lost under the slots mutex (G1.4).
+    if schedulers:
+        shared = root / "shared.json"
+        with exclusive(_lock_path(shared)):
             data = read_json(shared)
-            schedulers = data.setdefault("schedulers", data.get("schedulers") or [])
-            if state["scheduler"] not in schedulers:
-                schedulers.append(state["scheduler"])
-                worker_state.atomic_write_json(shared, data)
+            entries = data.setdefault("schedulers", data.get("schedulers") or [])
+            for scheduler in schedulers:
+                if scheduler not in entries:
+                    entries.append(scheduler)
+            worker_state.atomic_write_json(shared, data)
 
     for name, record in list(records.items()):
         if not lease_is_live(record) and not record.get("claims") and not record.get("current"):
             del records[name]  # a dead lease nobody needs again
     worker_state.atomic_write_json(path, records)
 
-    for stale in [root / "checkins.json", root / "claims.json", *root.glob("*/tick.lock"),
-                  *root.glob("*/tick.lock.guard"), *root.glob("*/state.json")]:
+    for stale in [root / "checkins.json", root / "claims.json", *tick_locks,
+                  *root.glob("*/tick.lock.guard"), *state_files]:
         stale.unlink(missing_ok=True)
 
 
@@ -186,10 +233,18 @@ def get_current(worker: str, path: Path | None = None) -> object:
     return (load_records(path).get(worker) or {}).get("current")
 
 
-def set_current(worker: str, current: dict | None, path: Path | None = None) -> None:
-    """Set or clear (None) the work a slot resumes after a crash, under the one mutex."""
+def set_current(worker: str, current: dict | None, path: Path | None = None, token: str | None = None) -> None:
+    """Set or clear (None) the work a slot resumes after a crash, under the one mutex.
+
+    With `token`, the ownership check runs inside the same mutex section as
+    the write: a takeover that lands between an outside check and here cannot
+    let a stale run touch the new owner's record (#3135 G1.2). Raises
+    `LeaseLost` when the token no longer holds the slot.
+    """
     def _set(records: dict) -> None:
         record = records.setdefault(worker, {})
+        if token is not None and record.get("token") != token:
+            raise LeaseLost(f"{worker} no longer holds this tick")
         if current is None:
             record.pop("current", None)
         else:
@@ -206,9 +261,20 @@ def iter_slot_names(existing: dict | None = None) -> list[str]:
 
 
 def _new_lease(owner: Owner, token: str, old: dict) -> dict:
-    """This tick's lease fields, over the record's durable fields."""
+    """This tick's lease fields, over the record's durable fields.
+
+    Claims the record's `current` does not need are dropped here: they
+    belonged to a run that died on this slot, and a new live lease must not
+    resurrect them and block the worker that legitimately holds the claim
+    now (#3135 G1.1).
+    """
     now = int(time.time())
     record = {k: v for k, v in old.items() if k not in _LEASE_KEYS}
+    kept_claims = _claims_current_needs(record)
+    if kept_claims:
+        record["claims"] = kept_claims
+    else:
+        record.pop("claims", None)
     record.update(owner.record())
     record["token"] = token
     record["startedAt"] = now
@@ -436,8 +502,14 @@ def fence_orphan(
             return None
         now = int(time.time())
         orphan_record = {**record, "token": handoff_token}
+        handed = {k: v for k, v in record.items() if k not in _LEASE_KEYS}
+        kept_claims = _claims_current_needs(handed)
+        if kept_claims:
+            handed["claims"] = kept_claims
+        else:
+            handed.pop("claims", None)
         records[name] = {
-            **{k: v for k, v in record.items() if k not in _LEASE_KEYS},
+            **handed,
             "owner": f"handoff:{taker}", "scope": "handoff", "host": record.get("host"),
             "token": handoff_token, "startedAt": now, "renewedAt": now,
         }

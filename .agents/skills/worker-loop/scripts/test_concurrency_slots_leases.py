@@ -486,5 +486,78 @@ class LeaseRunTest(StateDirCase):
         self.assertTrue(lease.is_held_by(running.worker, running.token))
 
 
+class DeadLeaseClaimsDoNotResurrectTest(StateDirCase):
+    """#3135 G1.1: a new tick on a dead slot must not resurrect its claims."""
+
+    def test_new_tick_drops_dead_claims_the_current_does_not_need(self):
+        first = lease.acquire(session("first"), requested="worker")
+        self.assertIsNone(worker_claims.claim("worker", "issue:5", token=first.token))
+        self.age("worker", worker_state.LEASE_TTL_SECONDS + 60)  # the run dies, claims stay
+
+        other = lease.acquire(session("other"), requested="worker-2")
+        self.assertIsNone(worker_claims.claim(other.worker, "issue:5", token=other.token))
+
+        # A new tick takes the dead slot; its old claims must not come back.
+        resumed = lease.acquire(session("resumed"), requested="worker")
+        self.assertEqual(resumed.worker, "worker")
+        self.assertEqual(worker_claims.load_claims()["issue:5"]["worker"], other.worker)
+        holder = worker_claims.claim("worker", "issue:5", token=resumed.token)
+        self.assertEqual(holder, other.worker)
+
+    def test_current_work_claim_survives_slot_takeover(self):
+        first = lease.acquire(session("first"), requested="worker")
+        worker_slots.set_current("worker", {"ref": "issue:9"}, token=first.token)
+        self.assertIsNone(worker_claims.claim("worker", "issue:9", token=first.token))
+        self.age("worker", worker_state.LEASE_TTL_SECONDS + 60)
+
+        lease.acquire(session("resumed"), requested="worker")
+        self.assertIn("issue:9", (worker_slots.load_records().get("worker") or {}).get("claims", {}))
+        self.assertEqual(worker_claims.load_claims()["issue:9"]["worker"], "worker")
+
+
+class StaleTokenCannotWriteTest(StateDirCase):
+    """#3135 G1.2: the token check runs inside the same mutex section as the write."""
+
+    def setUp(self):
+        super().setUp()
+        old = lease.acquire(session("old"), requested="worker")
+        self.stale_token = old.token
+        lease.release(old.worker, old.token)
+        self.new = lease.acquire(session("new"), requested="worker")
+
+    def test_stale_token_cannot_set_current(self):
+        with self.assertRaises(worker_state.LeaseLost):
+            worker_slots.set_current("worker", {"ref": "issue:7"}, token=self.stale_token)
+        self.assertIsNone(worker_slots.get_current("worker"))
+
+    def test_stale_token_cannot_claim(self):
+        with self.assertRaises(worker_state.LeaseLost):
+            worker_claims.claim("worker", "issue:7", token=self.stale_token)
+        self.assertNotIn("issue:7", (worker_slots.load_records().get("worker") or {}).get("claims", {}))
+
+    def test_stale_token_cannot_release_finished(self):
+        self.assertIsNone(worker_claims.claim("worker", "issue:9", token=self.new.token))
+        with self.assertRaises(worker_state.LeaseLost):
+            worker_claims.release_finished("worker", token=self.stale_token)
+        self.assertIn("issue:9", (worker_slots.load_records().get("worker") or {}).get("claims", {}))
+
+
+class HeartbeatStartFailureTest(StateDirCase):
+    """#3135 G1.3: a slot whose only renewer never started must not stay held."""
+
+    def test_acquire_releases_slot_when_heartbeat_raises(self):
+        with patch.object(lease.lease_heartbeat, "start",
+                          side_effect=worker_state.StateFileCorrupt("boom")):
+            with self.assertRaises(lease.HeartbeatFailed):
+                lease.acquire(anon())
+        self.assertFalse(worker_slots.is_live("worker"))
+
+    def test_acquire_releases_slot_when_heartbeat_reports_none(self):
+        with patch.object(lease.lease_heartbeat, "start", return_value=None):
+            with self.assertRaises(lease.HeartbeatFailed):
+                lease.acquire(anon())
+        self.assertFalse(worker_slots.is_live("worker"))
+
+
 if __name__ == "__main__":
     unittest.main()

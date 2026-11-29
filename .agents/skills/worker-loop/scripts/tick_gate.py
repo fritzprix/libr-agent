@@ -63,8 +63,14 @@ def _finish_tick(args: argparse.Namespace, token: str | None) -> int:
         return EXIT_LEASE_LOST
     try:
         if args.unlock:
-            worker_claims.release_finished(worker)
+            # The token is checked inside the same mutex section as the claim
+            # write: a takeover between the fast-fail above and here cannot
+            # let a stale run drop the new owner's claims (#3135 G1.2).
+            worker_claims.release_finished(worker, token=token)
         return EXIT_RUN
+    except worker_state.LeaseLost:
+        print(f"LEASE LOST: {worker} no longer holds this tick; nothing changed")
+        return EXIT_LEASE_LOST
     except GhError as e:
         sys.stderr.write(f"tick_gate GitHub CLI error: {e}\n")
         return EXIT_ERROR
