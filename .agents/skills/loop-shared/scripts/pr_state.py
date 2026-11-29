@@ -2,8 +2,8 @@
 """Who acts on each of my open PRs: one decider for worker-loop and gatekeeper-loop. Read-only.
 
 Rules, in this order:
-1. Failing CI on the head goes to the worker (`fix-ci`). The last verdict and
-   `needs-owner` do not stop it.
+1. Failing CI on the head goes to the worker (`fix-ci`). An open blocker,
+   `needs-owner`, and the last verdict do not stop it.
 2. When a PR has an update after the last gatekeeper verdict, the gatekeeper
    reviews it. An update is a new head commit, a worker `response` marker, or
    an owner comment. CI that passed after a `clean` verdict is also an update:
@@ -100,11 +100,11 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
     last = verdicts[-1] if verdicts else None
     checks = effective_checks(pr.get("statusCheckRollup") or [])
 
-    if open_blockers:
-        return "blocked", f"open blocker #{', #'.join(map(str, open_blockers))}"
     failing = failed(checks)
     if failing:
         return "fix-ci", f"CI failed on the head ({', '.join(failing)})"
+    if open_blockers:
+        return "blocked", f"open blocker #{', #'.join(map(str, open_blockers))}"
     if NEEDS_OWNER_LABEL in labels and owner_answer(comments, me) is None:
         return "wait-owner", f"{NEEDS_OWNER_LABEL}; the owner answers first"
     if pr.get("mergeable") == "CONFLICTING":

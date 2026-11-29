@@ -109,6 +109,9 @@ class FailingCiTest(unittest.TestCase):
         comments = [verdict(CLEAN_AT, "clean"), marker("2026-11-29T12:00:00Z", "worker-loop: needs-owner")]
         self.assertEqual(decide(pr(comments, rollup(3077), labels=["needs-owner"])), "fix-ci")
 
+    def test_open_blocker_does_not_hide_failing_ci(self):
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], rollup(3077)), blockers=[3124]), "fix-ci")
+
     def test_failing_ci_is_not_a_gatekeeper_update(self):
         # An owner comment after the verdict does not take failing CI away from the worker.
         comments = [verdict(CLEAN_AT, "clean"), plain("2026-11-29T12:00:00Z")]
