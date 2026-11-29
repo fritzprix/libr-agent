@@ -15,6 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
+mod command_limits;
 mod context_replace;
 mod dispatch;
 mod events;
