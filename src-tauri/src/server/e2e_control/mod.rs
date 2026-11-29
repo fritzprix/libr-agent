@@ -11,6 +11,7 @@ mod handlers;
 mod token;
 pub mod ui;
 pub mod ui_plan;
+mod ui_snapshot;
 
 use std::convert::Infallible;
 use std::sync::Arc;

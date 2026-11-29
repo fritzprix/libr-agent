@@ -32,13 +32,15 @@ use crate::agent::AgentSessionManager;
 use crate::e2e_ui_bridge::{dialog_open, register_request, take_report};
 use crate::mcp::builtin::app_control::handlers::APP_CONTROL_EVENT;
 pub use crate::mcp::builtin::desktop::handlers::handle_computer_control;
-use crate::mcp::builtin::media::{encode_png_base64, encode_rgba_png};
+use crate::mcp::builtin::media::encode_png_base64;
 use crate::mcp::types::MCPResult;
 use crate::server::e2e_control::circuit_break::{pending_circuit_break, PendingCircuitBreak};
 use crate::server::e2e_control::handlers::{json_error, json_ok, JsonReply};
 use crate::server::e2e_control::token::{explicit_data_dir, E2E_CONTROL_CAPABILITY_FILE};
 use crate::server::handlers::helpers::resolve_http_session_ref;
 use crate::state::get_app_handle;
+
+use super::ui_snapshot::{apply_own_window_rect, capture_webview_png, png_dimensions};
 
 pub use super::ui_plan::*;
 
@@ -48,6 +50,9 @@ const WINDOW_LABEL: &str = "main";
 /// How long to wait for the frontend bridge to answer one request.
 const BRIDGE_DEFAULT_TIMEOUT_MS: u64 = 5000;
 const BRIDGE_MAX_TIMEOUT_MS: u64 = 15000;
+
+/// How long to wait for the webview engine's snapshot callback (#3124).
+const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn clamp_ms(value: Option<u64>, default: u64, min: u64, max: u64) -> u64 {
     value.unwrap_or(default).clamp(min, max)
@@ -74,45 +79,16 @@ struct ScreenshotQuery {
     include_base64: bool,
 }
 
-/// Capture only this process's own window: enumerate windows, keep the ones
-/// whose PID is ours, encode the first visible one to PNG using the shared
-/// `media` PNG encoder.
-fn capture_own_window(own_pid: u32) -> Result<(Vec<u8>, u32, u32), String> {
-    let windows = xcap::Window::all().map_err(|e| format!("window enumeration failed: {e}"))?;
-    let facts: Vec<(u32, u32, bool)> = windows
-        .iter()
-        .filter_map(|w| {
-            let id = w.id().ok()?;
-            let pid = w.pid().ok()?;
-            let minimized = w.is_minimized().unwrap_or(false);
-            Some((id, pid, minimized))
-        })
-        .collect();
-    let id = pick_own_window(&facts, own_pid).ok_or_else(|| {
-        format!("no window is owned by pid {own_pid} (headless process or window gone)")
-    })?;
-    let window = windows
-        .iter()
-        .find(|w| w.id().ok() == Some(id))
-        .ok_or("window vanished mid-capture")?;
-    let width = window
-        .width()
-        .map_err(|e| format!("window width failed: {e}"))?;
-    let height = window
-        .height()
-        .map_err(|e| format!("window height failed: {e}"))?;
-    let frame = window
-        .capture_image()
-        .map_err(|e| format!("window capture failed: {e}"))?;
-    let png = encode_rgba_png(&frame)?;
-    Ok((png, width, height))
-}
-
 /// Snapshot z-ordered windows (front-to-back) from `xcap::Window::all()` for
-/// occlusion checks before pointer input (#2902 G1.1).
-fn z_ordered_window_facts() -> Result<Vec<ZOrderedWindowFact>, String> {
+/// occlusion checks before pointer input (#2902 G1.1). This process's own
+/// window geometry comes from Tauri's `outer_position`/`outer_size` when
+/// available (#3124) — xcap reports wrong or missing rects for own windows
+/// under some compositors — while foreign windows keep their xcap geometry.
+fn z_ordered_window_facts(
+    own_rect: Option<(i32, i32, u32, u32)>,
+) -> Result<Vec<ZOrderedWindowFact>, String> {
     let windows = xcap::Window::all().map_err(|e| format!("window enumeration failed: {e}"))?;
-    Ok(windows
+    let facts: Vec<ZOrderedWindowFact> = windows
         .iter()
         .filter_map(|w| {
             Some(ZOrderedWindowFact {
@@ -125,7 +101,11 @@ fn z_ordered_window_facts() -> Result<Vec<ZOrderedWindowFact>, String> {
                 height: w.height().ok()?,
             })
         })
-        .collect())
+        .collect();
+    Ok(match own_rect {
+        Some(rect) => apply_own_window_rect(facts, std::process::id(), rect),
+        None => facts,
+    })
 }
 
 async fn handle_screenshot(query: ScreenshotQuery) -> Result<JsonReply, Infallible> {
@@ -135,26 +115,34 @@ async fn handle_screenshot(query: ScreenshotQuery) -> Result<JsonReply, Infallib
             "no explicit LIBRAGENT_DATA_DIR for capture output",
         ));
     };
-    if get_app_handle().is_none() {
+    let Some(app) = get_app_handle() else {
         return Ok(json_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "no app handle: this process has no GUI window (headless)",
         ));
-    }
-    let own_pid = std::process::id();
-    let captured = tokio::task::spawn_blocking(move || capture_own_window(own_pid)).await;
-    let (png, width, height) = match captured {
-        Ok(Ok(captured)) => captured,
-        Ok(Err(error)) => {
+    };
+    let Some(window) = app.get_webview_window(WINDOW_LABEL) else {
+        return Ok(json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            format!("no '{WINDOW_LABEL}' webview window (headless)"),
+        ));
+    };
+    let png = match capture_webview_png(&window, SCREENSHOT_TIMEOUT).await {
+        Ok(png) => png,
+        Err(error) => {
             return Ok(json_error(StatusCode::SERVICE_UNAVAILABLE, error));
         }
+    };
+    let (width, height) = match png_dimensions(&png) {
+        Ok(dimensions) => dimensions,
         Err(error) => {
             return Ok(json_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                format!("capture task failed: {error}"),
+                format!("engine snapshot produced an undecodable PNG: {error}"),
             ));
         }
     };
+    let own_pid = std::process::id();
     let dir = data_dir.join("e2e_captures");
     if let Err(error) = std::fs::create_dir_all(&dir) {
         return Ok(json_error(
@@ -515,8 +503,13 @@ async fn handle_os_input(
     };
 
     let own_pid = std::process::id();
+    // Own-window geometry from the windowing layer, not xcap (#3124).
+    let own_rect = match (window.outer_position(), window.outer_size()) {
+        (Ok(position), Ok(size)) => Some((position.x, position.y, size.width, size.height)),
+        _ => None,
+    };
     let z_windows = if absolute.is_some() {
-        match tokio::task::spawn_blocking(z_ordered_window_facts).await {
+        match tokio::task::spawn_blocking(move || z_ordered_window_facts(own_rect)).await {
             Ok(Ok(facts)) => facts,
             Ok(Err(error)) => {
                 return Ok(json_error(StatusCode::SERVICE_UNAVAILABLE, error));
