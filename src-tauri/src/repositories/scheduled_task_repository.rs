@@ -65,6 +65,17 @@ pub trait ScheduledTaskRepository: Send + Sync {
     /// List enabled tasks whose next_run_at is <= the given epoch ms (due tasks)
     async fn list_due_tasks(&self, now_ms: i64) -> Result<Vec<scheduled_task::Model>, DbErr>;
 
+    /// List enabled tasks that carry a cron expression (#3125).
+    ///
+    /// One-shot tasks have no cron and keep an absolute `next_run_at`, so the
+    /// clock reconcile must not touch them.
+    async fn list_enabled_recurring_tasks(&self) -> Result<Vec<scheduled_task::Model>, DbErr>;
+
+    /// Pull `next_run_at` back to `next_run_at` when the stored value is later
+    /// (#3125). Never moves it forward, so a due task keeps its slot and no
+    /// missed occurrence is replayed. Returns true when the row changed.
+    async fn snap_next_run_at_back(&self, id: &str, next_run_at: i64) -> Result<bool, DbErr>;
+
     /// Update mutable fields of a scheduled task
     async fn update_scheduled_task(
         &self,
@@ -208,6 +219,33 @@ impl ScheduledTaskRepository for SqliteScheduledTaskRepository {
             .order_by_asc(scheduled_task::Column::Id)
             .all(&self.db)
             .await
+    }
+
+    async fn list_enabled_recurring_tasks(&self) -> Result<Vec<scheduled_task::Model>, DbErr> {
+        ScheduledTaskEntity::find()
+            .filter(scheduled_task::Column::Enabled.eq(true))
+            .filter(scheduled_task::Column::CronExpression.is_not_null())
+            .order_by_asc(scheduled_task::Column::CreatedAt)
+            .order_by_asc(scheduled_task::Column::Id)
+            .all(&self.db)
+            .await
+    }
+
+    async fn snap_next_run_at_back(&self, id: &str, next_run_at: i64) -> Result<bool, DbErr> {
+        let result = ScheduledTaskEntity::update_many()
+            .col_expr(scheduled_task::Column::NextRunAt, Expr::value(next_run_at))
+            .col_expr(
+                scheduled_task::Column::UpdatedAt,
+                Expr::value(chrono::Utc::now().timestamp_millis()),
+            )
+            .filter(scheduled_task::Column::Id.eq(id))
+            .filter(scheduled_task::Column::Enabled.eq(true))
+            // Backward only: another scheduler on this profile may have just
+            // advanced the row while we were computing the target.
+            .filter(scheduled_task::Column::NextRunAt.gt(next_run_at))
+            .exec(&self.db)
+            .await?;
+        Ok(result.rows_affected == 1)
     }
 
     async fn update_scheduled_task(
