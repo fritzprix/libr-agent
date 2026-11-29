@@ -62,12 +62,11 @@ MsgRepo --> DB
 SessRepo --> DB
 
 ' Frontend internal flow
-ChatCtx --> LLMCtx : triggers LLM execution
 SessCtx --> ChatCtx : provides session data
+LLMCtx --> ChatCtx : live stream state (streamingMessages)
 
 ' IPC communication
 ChatCtx --> Cmd : agent_send_message
-LLMCtx --> Cmd : agent_handle_llm_response
 ASM --> Evt : agent:event (llmStreamDelta / llmStreamCancelled ...)
 
 ' Event listeners
@@ -152,9 +151,12 @@ loop llmStreamDelta events (agent:event)
   ASM -> LLMCtx: llmStreamDelta\n(useRustStreamListener)
   LLMCtx -> ChatCtx: setStreamingMessages(\nlive message, isStreaming: true)
 end
-ASM -> MsgRepo: Persist the assistant message
-ASM -> ChatCtx: messageAdded (agent:event)\nreplaces the live message
-ASM -> LLMCtx: llmStreamCancelled (agent:event)\non cancel / recovery retry
+alt Completed normally
+  ASM -> MsgRepo: Persist the assistant message
+  ASM -> ChatCtx: messageAdded (agent:event)\nreplaces the live message
+else Cancel / recovery retry (#2788)
+  ASM -> LLMCtx: llmStreamCancelled (agent:event)\naborts the live message (toast when willRetry)
+end
 
 == Handle Assistant Response ==
 ASM -> ASM: Add assistant message to In-Memory Cache

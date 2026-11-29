@@ -360,7 +360,7 @@ describe('useRustStreamListener', () => {
     expect(hasStreaming()).toBe(false);
   });
 
-  // #3086 G1.2: the "Retrying…" recovery toast moved into this listener with
+  // #2788: the "Retrying…" recovery toast moved into this listener with
   // the WebView listener deletion. It must still fire for every recovery
   // reason, and only when the backend actually starts a fresh turn.
   it.each([
