@@ -112,8 +112,7 @@ def rescue_changes(wt: Path, worker: str) -> str | None:
 
 
 def reset(wt: Path, worker: str) -> str:
-    current = worker_state.read_json(worker_state.state_path(worker)).get("current")
-    if current:
+    if worker_slots.get_current(worker):
         return "READY (current work is set: resume it, nothing was reset)"
     stash = rescue_changes(wt, worker)
     git(wt, "reset", "--hard")
@@ -140,7 +139,7 @@ def _occupant_is_replaceable(occupant: Path, sibling_root: Path) -> bool:
         return False
     if slot in worker_slots.live_workers():
         return False
-    return not worker_state.read_json(worker_state.state_path(slot)).get("current")
+    return not worker_slots.get_current(slot)
 
 
 def _save_unpushed_commits(wt: Path, branch: str, remote_ref: str) -> str | None:
@@ -203,8 +202,9 @@ def _commit_wip(dead_wt: Path, dead: str) -> str | None:
     if not _is_dirty(dead_wt):
         return None
     git(dead_wt, "add", "--all")
-    # A snapshot of unfinished work must not be lost to hooks that check finished work.
-    git(dead_wt, *_commit_identity(dead_wt), "commit", "--quiet", "--no-verify",
+    # A snapshot of unfinished work must not be lost to hooks that check finished work,
+    # and automation must never block on an interactive GPG pinentry (#3135).
+    git(dead_wt, *_commit_identity(dead_wt), "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify",
         "-m", f"WIP: worker-loop takeover of {dead}")
     return git(dead_wt, "rev-parse", "HEAD")
 
@@ -213,7 +213,7 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
     """Resume the `current` work of a slot whose run died without unlocking."""
     if dead == worker or not worker_slots.SLOT_NAME.match(dead):
         return EXIT_ERROR, f"ERROR: {dead!r} is not another worker slot"
-    if worker_state.read_json(worker_state.state_path(worker)).get("current"):
+    if worker_slots.get_current(worker):
         return EXIT_ERROR, f"ERROR: {worker} already has current work; finish it before taking over"
     if _is_dirty(wt):
         return EXIT_ERROR, f"ERROR: {wt} has uncommitted changes; reset it first"
@@ -256,8 +256,8 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
         holder = worker_claims.transfer(ref, dead, worker)
         if holder:
             return EXIT_BRANCH_BUSY, f"CLAIMED {ref} by {holder} (slot {dead} stays orphaned)"
-        worker_state.set_current(worker, {"ref": ref, "branch": branch})
-        worker_state.set_current(dead, None)
+        worker_slots.set_current(worker, {"ref": ref, "branch": branch})
+        worker_slots.set_current(dead, None)
         handed_over = True
     finally:
         worker_slots.end_handoff(dead, fenced, handed_over)

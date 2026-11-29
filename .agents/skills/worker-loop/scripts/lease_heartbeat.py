@@ -39,8 +39,8 @@ import worker_state
 
 INTERVAL_ENV = "WORKER_LOOP_HEARTBEAT_SECONDS"
 MAX_LIFETIME_ENV = "WORKER_LOOP_HEARTBEAT_MAX_SECONDS"
-DEFAULT_INTERVAL_SECONDS = 300.0  # six renewals per 1800s TTL
-DEFAULT_MAX_LIFETIME_SECONDS = 2 * 3600.0
+DEFAULT_INTERVAL_SECONDS = worker_state.HEARTBEAT_INTERVAL_SECONDS
+DEFAULT_MAX_LIFETIME_SECONDS = worker_state.HEARTBEAT_MAX_LIFETIME_SECONDS
 _PID_KEY = "heartbeatPid"
 _START_KEY = "heartbeatStart"
 
@@ -83,7 +83,7 @@ def heartbeat(worker: str, token: str | None = None) -> tuple[int | None, str | 
     lost its lease cannot stop the heartbeat of the run that took it over
     (#3031 G1.4).
     """
-    record = worker_slots.load_slots().get(worker) or {}
+    record = worker_slots.load_records().get(worker) or {}
     if token is not None and record.get("token") != token:
         return (None, None)
     pid = record.get(_PID_KEY)
@@ -138,16 +138,12 @@ def _is_the_heartbeat(pid: int, start: str | None) -> bool:
     return start is None or worker_state.pid_start(pid) == start
 
 
-def start(
-    worker: str,
-    token: str,
-    watch_pid: int | None = None,
-    state_file: Path | None = None,
-) -> int | None:
+def start(worker: str, token: str, watch_pid: int | None = None) -> int | None:
     """Start the heartbeat for this lease, or reuse the one already running.
 
-    Returns its PID, or None when it could not be recorded: the caller keeps a
-    usable lease either way (`--renew` and `lease_run.py` still extend it).
+    Returns its PID, or None when it could not be recorded — the only renewer
+    this lease then has is gone, so `lease.acquire` releases the slot and fails
+    the tick (#3135).
     """
     existing = heartbeat_pid(worker)
     if existing and running(existing):
@@ -166,8 +162,6 @@ def start(
     ]
     if watch_pid:
         command += ["--watch-pid", str(watch_pid)]
-    if state_file:
-        command += ["--state-file", str(state_file)]
     proc = subprocess.Popen(
         command,
         stdin=subprocess.DEVNULL,
@@ -262,9 +256,11 @@ def run(
     watch_pid: int | None,
     interval: float,
     max_lifetime: float,
-    state_file: Path | None = None,
 ) -> int:
-    """The heartbeat loop itself: renew until the lease or the watch ends."""
+    """The heartbeat loop itself: renew until the lease or the watch ends.
+
+    This is the only renewer while a tick runs (#3135).
+    """
     import lease  # local import: lease imports this module at load time
 
     started = time.time()
@@ -274,7 +270,7 @@ def run(
             # directory — ends the heartbeat at once. Without this the wait
             # below would keep a heartbeat alive for one interval after its
             # lease stopped existing.
-            if not lease.is_held_by(worker, token, state_file):
+            if not lease.is_held_by(worker, token):
                 return 0
             if time.time() - started >= max_lifetime:
                 return 0
@@ -285,7 +281,7 @@ def run(
             time.sleep(interval)
             if watch_pid and not worker_state.pid_alive(watch_pid):
                 return 0
-            if not lease.renew(worker, token, state_file):
+            if not lease.renew(worker, token):
                 return 0
     finally:
         worker_slots.set_heartbeat_pid(worker, token, None)
@@ -298,7 +294,6 @@ def main() -> None:
     parser.add_argument("--watch-pid", type=int, default=None)
     parser.add_argument("--interval", type=float, default=None)
     parser.add_argument("--max-lifetime", type=float, default=None)
-    parser.add_argument("--state-file", type=Path, default=None)
     args = parser.parse_args()
     sys.exit(
         run(
@@ -307,7 +302,6 @@ def main() -> None:
             args.watch_pid,
             args.interval if args.interval is not None else interval_seconds(),
             args.max_lifetime if args.max_lifetime is not None else max_lifetime_seconds(),
-            args.state_file,
         )
     )
 

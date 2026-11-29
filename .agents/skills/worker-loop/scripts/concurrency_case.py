@@ -17,7 +17,6 @@ from unittest.mock import patch
 import lease
 import lease_heartbeat
 import tick_gate
-import tick_lock
 import worker_slots
 import worker_state
 from worker_state import Owner
@@ -64,24 +63,29 @@ class StateDirCase(unittest.TestCase):
 
     def _stop_heartbeats(self):
         """Each acquire starts a heartbeat that outlives the test unless stopped."""
-        for worker in list(worker_slots.load_slots()):
+        try:
+            workers = list(worker_slots.load_records())
+        except worker_state.StateFileCorrupt:
+            return  # corrupt-file tests leave the record file broken on purpose
+        for worker in workers:
             lease_heartbeat.stop(worker)
 
     def age(self, worker, seconds):
-        """Make a lease look `seconds` older: slot and tick lock alike."""
-        path = worker_slots.slots_path()
-        slots = worker_state.read_json(path)
-        slots[worker]["startedAt"] -= seconds
-        slots[worker]["renewedAt"] -= seconds
-        worker_state.atomic_write_json(path, slots)
-        lock = lease.lock_path(worker)
-        record = tick_lock.read(lock)
-        record["time"] -= seconds
-        record["renewedAt"] -= seconds
-        worker_state.atomic_write_json(lock, record)
+        """Make a lease look `seconds` older: the one record holds it all."""
+        def _age(records):
+            record = records[worker]
+            record["startedAt"] -= seconds
+            record["renewedAt"] -= seconds
+        worker_slots.update(_age)
 
     def set_state(self, worker, state):
-        worker_state.atomic_write_json(worker_state.state_path(worker), state)
+        """Seed a slot record's durable fields, as a run or a crash left them."""
+        def _seed(records):
+            records.setdefault(worker, {}).update(state)
+        worker_slots.update(_seed)
+
+    def current(self, worker):
+        return worker_slots.get_current(worker)
 
     def gate(self, *args, env=None):
         """tick_gate.py as a real process; return (exit code, stdout)."""
