@@ -112,12 +112,12 @@ pub async fn delete_session_with_dispatcher(
     let mut deleted_ids = vec![session_id.clone()];
     deleted_ids.extend(descendant_ids);
 
-    // 4. Keep the teardown fences of the deleted sessions (issue #2633 G2.1).
-    // A dispatch already in flight when delete started cannot be stopped by
-    // the deleted rows alone, so the fence must stay set: clearing it here
-    // would let that dispatch lazily recreate builtin instances for a
-    // session that no longer exists. The entries are tiny and bounded by the
-    // number of sessions in a local app.
+    // 4. Leave the session execution ids in place (#3131). A dispatch already
+    // in flight when delete started cannot be stopped by the deleted rows
+    // alone, but terminate_session_resources already bumped the execution id,
+    // so that stale dispatch is rejected before it can lazily recreate builtin
+    // instances for a session that no longer exists. The entries are tiny and
+    // bounded by the number of sessions in a local app.
 
     crate::agent::tauri_events::emit_resource_updated("session", "delete", Some(session_id));
 
@@ -172,10 +172,10 @@ pub async fn delete_session_only_with_dispatcher(
     let orphaned_ids =
         crate::services::SessionCleanupService::delete_session_data_only(&session_id).await?;
 
-    // Keep the teardown fence set (issue #2633 G2.1). A dispatch that
-    // started after the clear would lazily recreate builtin instances for
-    // a session whose rows are already gone; only an explicit lifecycle
-    // entry may lift the fence, and that can never happen for a deleted id.
+    // Leave the session execution id in place (#3131). A dispatch that
+    // started after the terminate would lazily recreate builtin instances for
+    // a session whose rows are already gone, but terminate already bumped the
+    // execution id, so it is rejected.
 
     log::info!(
         "✅ Deleted session only (children orphaned): {}",

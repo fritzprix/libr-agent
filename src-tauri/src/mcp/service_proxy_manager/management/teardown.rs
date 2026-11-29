@@ -1,5 +1,5 @@
-//! Force-stop teardown: the teardown-fence lifecycle, session resource cleanup,
-//! and the foreground-process cancellation markers.
+//! Force-stop teardown: the per-session workflow-execution ids, session
+//! resource cleanup, and the foreground-process cancellation markers.
 
 use super::MCPServiceProxyManager;
 
@@ -46,13 +46,15 @@ impl MCPServiceProxyManager {
 
     /// Force-stop cleanup for explicit terminate/delete (issue #2633).
     ///
-    /// Fences the session against late tool dispatches, marks its builtin
-    /// servers terminated so no new session-owned resource can be created, and
-    /// kills the resources that already exist — all while the proxy is still
-    /// alive, so ownership is available until cleanup completes. Idempotent;
-    /// safe to call when no proxy exists. Returns the killed resource count.
+    /// Invalidates the session's current workflow execution id so late tool
+    /// dispatches from the terminated execution are rejected before they can
+    /// lazily recreate instances, marks its builtin servers terminated so no
+    /// new session-owned resource can be created, and kills the resources that
+    /// already exist — all while the proxy is still alive, so ownership is
+    /// available until cleanup completes. Idempotent; safe to call when no
+    /// proxy exists. Returns the killed resource count.
     pub async fn terminate_session_resources(&self, session_id: &str) -> usize {
-        self.move_teardown_fence(session_id, true).await;
+        self.begin_session_execution(session_id).await;
 
         let Some(proxy) = self.get_proxy(session_id).await else {
             log::debug!(
@@ -81,104 +83,57 @@ impl MCPServiceProxyManager {
         report.killed
     }
 
-    /// Move the teardown fence for a session and bump its generation.
+    /// Start a new workflow execution for a session and return its id.
     ///
-    /// Both setting and clearing bump the generation so a `call_tool` that
-    /// captured the generation at entry detects the fence moving underneath
-    /// it even when the fence was cleared again before its dispatch
-    /// (issue #2633 G2.1). The entry is kept so generations stay monotonic.
-    async fn move_teardown_fence(&self, session_id: &str, fenced: bool) {
-        let mut fences = self.teardown_fenced.lock().await;
-        let state = fences.entry(session_id.to_string()).or_default();
-        state.generation += 1;
-        state.fenced = fenced;
+    /// Called when an explicit entry (a user/API message, a resume, reload,
+    /// regenerate, or a scheduled wake that starts a workflow) begins a new
+    /// execution, and by every terminate/delete to invalidate the current
+    /// one. Bumping here means a `call_tool` that captured the id at entry
+    /// cannot be validated by a later execution starting or by a terminate
+    /// landing mid-flight (issue #3131, replacing the #2633 fence). The entry
+    /// is kept so ids stay monotonic.
+    pub async fn begin_session_execution(&self, session_id: &str) -> u64 {
+        let mut executions = self.session_executions.lock().await;
+        let id = executions.entry(session_id.to_string()).or_insert(0);
+        *id += 1;
+        *id
     }
 
-    /// Whether a session is currently fenced by an explicit force-stop.
-    pub async fn is_teardown_fenced(&self, session_id: &str) -> bool {
-        self.teardown_fenced
-            .lock()
-            .await
-            .get(session_id)
-            .is_some_and(|state| state.fenced)
-    }
-
-    /// Snapshot the session's fence generation (`0` when never fenced).
+    /// The session's current workflow-execution id (`0` when never bumped).
     ///
     /// `call_tool` captures this at entry and compares it before dispatch via
-    /// [`Self::reject_if_teardown_fence_moved`] (issue #2633 G2.1).
-    pub async fn teardown_fence_generation(&self, session_id: &str) -> u64 {
-        self.teardown_fenced
+    /// [`Self::reject_if_execution_moved`] (issue #3131).
+    pub async fn session_execution(&self, session_id: &str) -> u64 {
+        self.session_executions
             .lock()
             .await
             .get(session_id)
-            .map(|state| state.generation)
+            .copied()
             .unwrap_or(0)
     }
 
-    /// Reject an operation on a force-terminated session (issue #2633).
-    ///
-    /// Used by proxy creation/ensure paths so neither a late tool dispatch nor
-    /// an automatic wake can lazily recreate builtin instances after teardown.
-    pub async fn reject_if_teardown_fenced(&self, session_id: &str) -> Result<(), String> {
-        if self.is_teardown_fenced(session_id).await {
-            return Err(format!(
-                "{} Session '{}' was terminated; its tool session is closed. Start a new workflow (or resume) before calling tools.",
-                Self::TEARDOWN_FENCE_REJECTION_MARKER, session_id
-            ));
-        }
-        Ok(())
-    }
-
-    /// Reject when the session is fenced now, or when its fence generation
-    /// moved since `generation` was captured at dispatch entry (issue #2633
-    /// G2.1). A later clear therefore cannot validate an older dispatch.
-    pub async fn reject_if_teardown_fence_moved(
+    /// Reject a dispatch whose captured execution id no longer matches the
+    /// session's live one (issue #3131): either the execution was terminated,
+    /// or a newer execution began while this dispatch was resolving. A newer
+    /// execution's own dispatches capture the current id and pass.
+    pub(crate) async fn reject_if_execution_moved(
         &self,
         session_id: &str,
-        generation: u64,
+        execution: u64,
     ) -> Result<(), String> {
-        let fences = self.teardown_fenced.lock().await;
-        if let Some(state) = fences.get(session_id) {
-            if state.fenced {
-                return Err(format!(
-                    "{} Session '{}' was terminated; its tool session is closed. Start a new workflow (or resume) before calling tools.",
-                    Self::TEARDOWN_FENCE_REJECTION_MARKER, session_id
-                ));
-            }
-            if state.generation != generation {
-                return Err(format!(
-                    "{} Session '{}' was force-stopped and reopened while this tool call was resolving; the late dispatch was rejected. Send a new message if needed.",
-                    Self::TEARDOWN_FENCE_REJECTION_MARKER, session_id
-                ));
-            }
+        let current = self
+            .session_executions
+            .lock()
+            .await
+            .get(session_id)
+            .copied();
+        match current {
+            Some(id) if id != execution => Err(format!(
+                "Session '{}' was terminated or restarted while this tool call was resolving; the late dispatch was rejected. Send a new message if needed.",
+                session_id
+            )),
+            _ => Ok(()),
         }
-        Ok(())
-    }
-
-    /// Stable marker embedded in every force-stop fence rejection message so
-    /// callers can tell a correct refusal apart from a real failure
-    /// (issue #2633).
-    pub const TEARDOWN_FENCE_REJECTION_MARKER: &'static str = "[force-stop]";
-
-    /// Whether a tool/ensure error is a force-stop fence refusal rather than
-    /// a real failure (issue #2633 G2.3: a correct refusal must not be
-    /// reported as a session error).
-    pub fn is_teardown_fence_rejection(error: &str) -> bool {
-        error.contains(Self::TEARDOWN_FENCE_REJECTION_MARKER)
-    }
-
-    /// Clear the force-stop fence for a session.
-    ///
-    /// Called only at explicit user/API entry points (session create, the
-    /// explicit resume command, a user or API message, UI message injection,
-    /// session reload) so a later valid message can work again after an
-    /// explicit terminate. Automatic wakes (MCP channel notifications,
-    /// scheduled jobs, compaction continuation, background resume,
-    /// agent-tool messages) must never call this. The generation is bumped so
-    /// dispatches captured before the clear stay rejected (issue #2633 G2.1).
-    pub async fn clear_teardown_fence(&self, session_id: &str) {
-        self.move_teardown_fence(session_id, false).await;
     }
 
     /// Mark that a user cancel stopped a foreground process. The result of the

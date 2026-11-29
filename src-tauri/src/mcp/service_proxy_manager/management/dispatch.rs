@@ -36,12 +36,12 @@ impl MCPServiceProxyManager {
         tool_name: &str,
         args: serde_json::Value,
     ) -> Result<MCPResponse, String> {
-        // Force-stop fence: capture the generation at entry so a terminate
-        // (and even a later clear) during proxy creation or readiness waits
-        // still rejects this dispatch before it can spawn resources
-        // (issue #2633 G2.1).
-        let fence_generation = self.teardown_fence_generation(session_id).await;
-        self.reject_if_teardown_fenced(session_id).await?;
+        // Per-execution check (#3131): capture the session's workflow-execution
+        // id at entry so a terminate (or a newer execution) during proxy
+        // creation or readiness waits still rejects this late dispatch before
+        // it can spawn resources. A dispatch from the execution that is still
+        // live when it reaches the re-check passes.
+        let execution = self.session_execution(session_id).await;
 
         let is_builtin = tool_name
             .split_once("__")
@@ -84,14 +84,7 @@ impl MCPServiceProxyManager {
                             error,
                             active_sessions
                         );
-                        // A force-stop fence refusal must reach the caller with
-                        // its marker so it is recognized as a correct refusal,
-                        // not a lost session context (issue #2633 G2.3).
-                        if Self::is_teardown_fence_rejection(&error) {
-                            error
-                        } else {
-                            format!("Session context not found or expired (ID: {})", session_id)
-                        }
+                        format!("Session context not found or expired (ID: {})", session_id)
                     })?
                 } else {
                     log::debug!(
@@ -122,11 +115,11 @@ impl MCPServiceProxyManager {
                 .map_err(|e| format!("Proxy not ready for external tool '{}': {}", tool_name, e))?;
         }
 
-        // Re-check after resolution and readiness waits: the fence can be set
-        // (or set and cleared again, bumping the generation) while this
-        // dispatch is still awaiting, and a proxy that was created during the
-        // fence must never be handed a tool call (issue #2633 G2.1).
-        self.reject_if_teardown_fence_moved(session_id, fence_generation)
+        // Re-check after resolution and readiness waits: a terminate (or a
+        // newer execution) can land while this dispatch is still awaiting, and
+        // a proxy that was created during the wait must never be handed a tool
+        // call from an execution that is no longer live (issue #3131).
+        self.reject_if_execution_moved(session_id, execution)
             .await?;
 
         proxy.call_tool(tool_name, args).await

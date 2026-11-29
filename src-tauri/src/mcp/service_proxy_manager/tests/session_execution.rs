@@ -1,48 +1,53 @@
+//! Per-session workflow-execution ids (issue #3131, replacing the #2633
+//! teardown fence): explicit terminate invalidates the session's current
+//! execution so late tool dispatches from the terminated execution are
+//! rejected, while the session itself stays usable — a new message starts a
+//! new execution whose dispatches pass.
+
 use super::*;
 use std::time::{Duration, Instant};
 
-/// Issue #2633: explicit terminate must fence a session against late tool
-/// dispatches even when no proxy exists yet, so a late callback can never
-/// lazily recreate builtin instances after teardown.
+/// Explicit terminate must bump the session's workflow-execution id so a
+/// dispatch that captured the id before teardown fails its re-check. The
+/// session itself is NOT fenced: a dispatch that starts after terminate
+/// captures the new id and must pass.
 #[tokio::test]
-async fn terminate_without_proxy_fences_late_call_tool() {
+async fn terminate_bumps_execution_id_and_new_dispatches_pass() {
     let harness = create_test_harness().await;
     let manager = &harness.manager;
-    let session_id = "terminate-fence-no-proxy";
+    let session_id = "terminate-exec-id-bump";
 
     insert_test_session(manager, session_id).await;
 
-    // No proxy exists yet: nothing to kill, but the fence must still be set.
+    let before = manager.session_execution(session_id).await;
     let killed = manager.terminate_session_resources(session_id).await;
     assert_eq!(killed, 0, "no proxy means no killable resources");
     assert!(
         manager.get_proxy(session_id).await.is_none(),
         "terminate must not create a proxy"
     );
+    let after = manager.session_execution(session_id).await;
+    assert!(
+        after > before,
+        "terminate must invalidate the current execution (before={before}, after={after})"
+    );
 
-    let error = manager
+    // A dispatch that starts after terminate belongs to a new execution and
+    // must work: terminate invalidates, it does not fence (issue #3131).
+    manager
         .call_tool(session_id, "playbook__listPlaybooks", json!({}))
         .await
-        .expect_err("fenced session must reject call_tool");
-    assert!(
-        error.contains("terminated"),
-        "unexpected fence error: {error}"
-    );
-    assert!(
-        manager.get_proxy(session_id).await.is_none(),
-        "rejected call_tool must not lazily recreate a proxy"
-    );
+        .expect("a post-terminate dispatch must succeed");
+    assert!(manager.get_proxy(session_id).await.is_some());
 }
 
-/// The fence rejects every late dispatch (no lazy revival), and only an
-/// explicit lifecycle entry point (`clear_teardown_fence`, called by proxy
-/// bootstrap, an explicit user/API message, and session reload) re-enables
-/// tool calls.
+/// Terminate is idempotent: repeating it keeps bumping invalidations and
+/// never leaves the session unusable.
 #[tokio::test]
-async fn fence_rejects_repeated_dispatch_until_lifecycle_entry_clears_it() {
+async fn terminate_is_idempotent_and_session_stays_usable() {
     let harness = create_test_harness().await;
     let manager = &harness.manager;
-    let session_id = "terminate-fence-recreate";
+    let session_id = "terminate-idempotent";
 
     insert_test_session(manager, session_id).await;
 
@@ -53,38 +58,32 @@ async fn fence_rejects_repeated_dispatch_until_lifecycle_entry_clears_it() {
         .expect("first call_tool should succeed");
     assert!(manager.get_proxy(session_id).await.is_some());
 
-    // Terminate force-stops resources (idempotent when called twice).
+    // Force-stop resources through the product terminate+teardown pair,
+    // twice (idempotent).
     let killed = manager.terminate_session_resources(session_id).await;
     assert_eq!(killed, 0, "playbook server owns no processes");
+    manager.destroy_proxy(session_id).await;
     let killed_again = manager.terminate_session_resources(session_id).await;
     assert_eq!(killed_again, 0, "terminate must be idempotent");
+    manager.destroy_proxy(session_id).await;
 
-    // Every late dispatch is rejected; no lazy revival happens.
+    // The session works again for new dispatches.
     for _ in 0..3 {
-        let error = manager
+        manager
             .call_tool(session_id, "playbook__listPlaybooks", json!({}))
             .await
-            .expect_err("fenced call must be rejected");
-        assert!(error.contains("terminated"), "unexpected error: {error}");
+            .expect("call_tool must keep working after terminate");
     }
-
-    // A new lifecycle entry (session create / explicit message / reload) clears
-    // the fence, and the session can work again.
-    manager.clear_teardown_fence(session_id).await;
-    manager
-        .call_tool(session_id, "playbook__listPlaybooks", json!({}))
-        .await
-        .expect("call_tool must work again after the fence is cleared");
 }
 
-/// The fence is keyed by session id: terminating one session must not fence a
-/// bystander session's tool calls.
+/// Execution ids are keyed by session id: terminating one session must not
+/// invalidate a bystander session's execution.
 #[tokio::test]
-async fn fence_is_session_scoped() {
+async fn execution_ids_are_session_scoped() {
     let harness = create_test_harness().await;
     let manager = &harness.manager;
-    let terminated = "fence-target";
-    let other = "fence-bystander";
+    let terminated = "exec-target";
+    let other = "exec-bystander";
 
     insert_test_session(manager, terminated).await;
     insert_test_session(manager, other).await;
@@ -93,26 +92,29 @@ async fn fence_is_session_scoped() {
         .call_tool(other, "playbook__listPlaybooks", json!({}))
         .await
         .expect("bystander call_tool should succeed");
+    let bystander_before = manager.session_execution(other).await;
 
     manager.terminate_session_resources(terminated).await;
 
-    assert!(manager
-        .call_tool(terminated, "playbook__listPlaybooks", json!({}))
-        .await
-        .is_err());
+    assert_eq!(
+        manager.session_execution(other).await,
+        bystander_before,
+        "terminating one session must not bump another session's execution id"
+    );
     manager
         .call_tool(other, "playbook__listPlaybooks", json!({}))
         .await
-        .expect("other session must not be fenced");
+        .expect("other session must be unaffected");
 }
 
-/// Soft cancel (Stop/cancel_workflow) must never fence: the workflow keeps
-/// running after a stopped tool, so its session stays usable.
+/// Soft cancel (Stop/cancel_workflow) must never invalidate the execution:
+/// the workflow keeps running after a stopped tool, so its session and its
+/// already-captured dispatches stay valid.
 #[tokio::test]
-async fn soft_cancel_never_fences_the_session() {
+async fn soft_cancel_does_not_bump_execution_id() {
     let harness = create_test_harness().await;
     let manager = &harness.manager;
-    let session_id = "cancel-never-fences";
+    let session_id = "cancel-never-invalidates";
 
     insert_test_session(manager, session_id).await;
 
@@ -120,15 +122,17 @@ async fn soft_cancel_never_fences_the_session() {
         .call_tool(session_id, "playbook__listPlaybooks", json!({}))
         .await
         .expect("setup call_tool should succeed");
+    let before = manager.session_execution(session_id).await;
 
     manager
         .kill_session_processes(session_id)
         .await
         .expect("soft cancel must succeed");
 
-    assert!(
-        !manager.is_teardown_fenced(session_id).await,
-        "soft cancel must not fence the session"
+    assert_eq!(
+        manager.session_execution(session_id).await,
+        before,
+        "soft cancel must not invalidate the running execution"
     );
     manager
         .call_tool(session_id, "playbook__listPlaybooks", json!({}))
@@ -136,56 +140,43 @@ async fn soft_cancel_never_fences_the_session() {
         .expect("tools must keep working after a soft cancel");
 }
 
-/// Automatic wakes (MCP channel notification, scheduled job, compaction
-/// continuation, background resume) all route through `ensure_proxy_ready` →
-/// `ensure_proxy_exists`, which refuses a fenced session. This drives the real
-/// product entry point (no AppHandle needed) rather than the manager helper.
-/// An explicit user or API message clears the fence first, so it is accepted.
+/// A terminated session must be wakeable again: automatic wakes route through
+/// `ensure_proxy_exists`, and #3131 removed the fence refusal there — stale
+/// dispatch rejection is the dispatch-time execution check's job, not the
+/// wake path's. This is what lets a recurring SESSION callback start a new
+/// workflow after the user terminated the session.
 #[tokio::test]
-async fn automatic_wake_is_rejected_until_an_explicit_message_clears_the_fence() {
+async fn wake_after_terminate_is_allowed() {
     use crate::agent::workflow::start::ensure_proxy_exists;
 
     let harness = create_test_harness().await;
     let manager = &harness.manager;
-    let session_id = "wake-rejection";
+    let session_id = "wake-after-terminate";
 
     insert_test_session(manager, session_id).await;
 
-    // Not fenced yet: an ordinary wake passes and may create the proxy.
+    // Not terminated yet: an ordinary wake passes and may create the proxy.
     ensure_proxy_exists(manager, None, session_id)
         .await
         .expect("a live session must be wakeable");
 
     // The real terminate path force-stops resources and then tears the proxy
-    // down; the fence stays set afterwards, so late wakes cannot revive it.
+    // down; a later wake must be able to recreate the proxy.
     manager.terminate_session_resources(session_id).await;
     manager.destroy_proxy(session_id).await;
+    assert!(manager.get_proxy(session_id).await.is_none());
 
-    let error = ensure_proxy_exists(manager, None, session_id)
-        .await
-        .expect_err("a terminated session must refuse automatic wakes");
-    assert!(error.contains("terminated"), "unexpected error: {error}");
-    assert!(
-        crate::mcp::MCPServiceProxyManager::is_teardown_fence_rejection(&error),
-        "wake refusal must carry the fence rejection marker"
-    );
-    assert!(
-        manager.get_proxy(session_id).await.is_none(),
-        "a refused wake must not recreate the proxy"
-    );
-
-    // The explicit message entry points clear the fence before starting work.
-    manager.clear_teardown_fence(session_id).await;
     ensure_proxy_exists(manager, None, session_id)
         .await
-        .expect("an explicit later message must be accepted");
+        .expect("a wake after terminate must start the new execution");
+    assert!(manager.get_proxy(session_id).await.is_some());
 }
 
 /// Deterministically parks one lazy builtin-proxy creation for `session_id`
 /// and starts a `call_tool` that reaches it. Waits until creation is parked
 /// inside the creation guard (after the double-check), then returns the
 /// dispatch task and the release signal, so the test can terminate while
-/// creation is in-flight (issue #2633 G2.1).
+/// creation is in-flight (issue #3131).
 async fn start_held_lazy_creation(
     manager: &Arc<MCPServiceProxyManager>,
     session_id: &'static str,
@@ -211,9 +202,10 @@ async fn start_held_lazy_creation(
     (task, release_tx)
 }
 
-/// Issue #2633 G2.1: explicit terminate while a lazy proxy creation is
+/// Issue #3131 acceptance: explicit terminate while a lazy proxy creation is
 /// in-flight must reject that dispatch when it resumes — the parked creation
-/// may not resurrect builtin instances after teardown.
+/// may not hand a tool call to instances after the execution it belongs to
+/// was terminated.
 #[tokio::test]
 async fn terminate_during_inflight_lazy_creation_rejects_the_dispatch() {
     let harness = create_test_harness().await;
@@ -226,56 +218,57 @@ async fn terminate_during_inflight_lazy_creation_rejects_the_dispatch() {
 
     let killed = manager.terminate_session_resources(session_id).await;
     assert_eq!(killed, 0, "no proxy finished yet, nothing to kill");
-    assert!(manager.is_teardown_fenced(session_id).await);
 
     release.send(()).expect("release the parked creation");
     let error = task
         .await
         .expect("creation task must not panic")
-        .expect_err("parked creation must be rejected after terminate");
+        .expect_err("in-flight dispatch must be rejected after terminate");
     assert!(
-        crate::mcp::MCPServiceProxyManager::is_teardown_fence_rejection(&error),
-        "rejection must carry the fence marker, got: {error}"
+        error.contains("terminated or restarted"),
+        "unexpected rejection: {error}"
     );
-    assert!(
-        manager.get_proxy(session_id).await.is_none(),
-        "a terminated session must not end up with a recreated proxy"
-    );
+
+    // The session itself stays usable: a NEW dispatch captures the current
+    // execution id and passes.
+    manager
+        .call_tool(session_id, "playbook__listPlaybooks", json!({}))
+        .await
+        .expect("new dispatch after terminate must succeed");
 }
 
-/// Issue #2633 G2.1: terminate followed by an explicit clear (resume/message)
-/// while creation is still parked must STILL reject that in-flight dispatch.
-/// Generation capture at entry detects the fence moving underneath it, so a
-/// later clear cannot validate a dispatch that started before teardown.
+/// A new execution beginning while the stale dispatch is still parked must
+/// STILL reject it: the captured id no longer matches the live one, and a
+/// later execution start cannot validate a dispatch from the terminated one.
 #[tokio::test]
-async fn clear_after_terminate_still_rejects_inflight_dispatch_by_generation() {
+async fn new_execution_after_terminate_still_rejects_inflight_dispatch() {
     let harness = create_test_harness().await;
     let manager = &harness.manager;
-    let session_id = "clear-after-terminate-during-creation";
+    let session_id = "new-exec-after-terminate-during-creation";
 
     insert_test_session(manager, session_id).await;
 
     let (task, release) = start_held_lazy_creation(manager, session_id).await;
 
     manager.terminate_session_resources(session_id).await;
-    // An explicit lifecycle entry clears the fence before creation resumes.
-    manager.clear_teardown_fence(session_id).await;
+    // An explicit message starts a new execution before creation resumes.
+    manager.begin_session_execution(session_id).await;
 
     release.send(()).expect("release the parked creation");
     let error = task
         .await
         .expect("creation task must not panic")
-        .expect_err("dispatch that captured the pre-terminate generation must be rejected");
+        .expect_err("dispatch that captured a stale execution id must be rejected");
     assert!(
-        crate::mcp::MCPServiceProxyManager::is_teardown_fence_rejection(&error),
-        "rejection must carry the fence marker, got: {error}"
+        error.contains("terminated or restarted"),
+        "unexpected rejection: {error}"
     );
 
-    // The session itself is usable again for NEW dispatches.
+    // The new execution's own dispatches pass.
     manager
         .call_tool(session_id, "playbook__listPlaybooks", json!({}))
         .await
-        .expect("new dispatch after explicit clear must succeed");
+        .expect("new execution's dispatch must succeed");
 }
 
 // ── Real process teardown (Linux + macOS + Windows) ────────────────────────
@@ -345,7 +338,7 @@ pub(super) async fn spawn_real_process(manager: &MCPServiceProxyManager, session
             "workspace__spawnProcess",
             json!({
                 "command": command,
-                "name": "fence-probe",
+                "name": "teardown-probe",
             }),
         ),
     )
@@ -374,10 +367,10 @@ pub(super) async fn spawn_real_process(manager: &MCPServiceProxyManager, session
 }
 
 /// Issue #2633 acceptance: explicit terminate must force-stop the session's
-/// real spawned processes through production code, fence late dispatches, and
-/// refuse automatic wakes.
+/// real spawned processes through production code. Issue #3131: afterwards
+/// the session is NOT fenced — the next execution's work passes normally.
 #[tokio::test]
-async fn terminate_kills_real_session_processes_and_refuses_late_work() {
+async fn terminate_kills_real_session_processes_and_session_stays_usable() {
     let harness = create_test_harness().await;
     let manager = &harness.manager;
     let session_id = "terminate-kills-real-process";
@@ -401,22 +394,12 @@ async fn terminate_kills_real_session_processes_and_refuses_late_work() {
         "process {child_pid} still alive after terminate"
     );
 
-    // A late dispatch is refused and must not recreate anything usable.
-    let error = manager
+    // The session is usable again for a new execution (#3131): a fresh
+    // dispatch passes instead of being fence-refused.
+    manager
         .call_tool(session_id, "playbook__listPlaybooks", json!({}))
         .await
-        .expect_err("fenced call must be rejected");
-    assert!(error.contains("terminated"), "unexpected error: {error}");
-
-    // And an automatic wake is refused too.
-    let wake_error = manager
-        .reject_if_teardown_fenced(session_id)
-        .await
-        .expect_err("fenced session must refuse automatic wakes");
-    assert!(
-        wake_error.contains("terminated"),
-        "unexpected wake error: {wake_error}"
-    );
+        .expect("a dispatch from after terminate must succeed");
 }
 
 /// Issue #2633: teardown is session-scoped for real processes too — another
@@ -561,41 +544,5 @@ async fn terminate_kills_spawn_process_descendants_not_only_the_wrapper() {
     assert!(
         !pid_alive(wrapper_pid),
         "wrapper {wrapper_pid} must stay dead"
-    );
-}
-
-/// Issue #2633 G3.1: `resume_session_and_workflow` (used by the explicit
-/// `agent_resume_workflow` command and `POST /api/sessions/:id/resume`) must
-/// lift a force-stop fence before resuming, so terminate followed by an
-/// explicit resume runs instead of being refused into `Error`. The runtime
-/// half — a fence refusal from `ensure_proxy_exists` that stops refusing once
-/// `clear_teardown_fence` (what `allow_explicit_message_after_terminate`
-/// calls) runs — is covered by
-/// [`automatic_wake_is_rejected_until_an_explicit_message_clears_the_fence`].
-/// A full `AgentSessionManager` harness needs a Tauri `AppHandle`, so the
-/// wiring itself is pinned at the source level.
-#[test]
-fn resume_session_and_workflow_lifts_the_fence_before_resuming() {
-    let source = include_str!("../../../agent/session_manager/workflow.rs");
-    let signature = source
-        .find("pub async fn resume_session_and_workflow")
-        .expect("resume_session_and_workflow must exist");
-    let body = &source[signature..];
-    let body = match body["pub async fn resume_session_and_workflow".len()..].find("pub async fn ")
-    {
-        Some(offset) => &body[..offset + "pub async fn resume_session_and_workflow".len()],
-        None => body,
-    };
-
-    let clear = body
-        .find("allow_explicit_message_after_terminate")
-        .expect("resume_session_and_workflow must lift the force-stop fence (G3.1)");
-    let resume = body
-        .find("self.resume_session(")
-        .expect("resume_session_and_workflow must still resume the session");
-    assert!(
-        clear < resume,
-        "the fence must be lifted before resume starts, or the background \
-         resume races the refusal"
     );
 }

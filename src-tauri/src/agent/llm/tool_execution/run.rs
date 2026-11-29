@@ -1017,6 +1017,10 @@ pub async fn stop_turn_from_hook<R: tauri::Runtime>(
             user_cancelled_before
         }
     };
+    // The turn is over and any continuation is a new workflow execution: bump
+    // the session execution id so stale dispatches from this execution are
+    // rejected (#3131).
+    proxy_manager.begin_session_execution(session_id).await;
     let dispatcher = TauriEventDispatcher::from_handle(app_handle);
     if user_cancelled {
         crate::services::hooks::reset_stop_hook_continuations(session_id);

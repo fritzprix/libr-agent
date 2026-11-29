@@ -20,19 +20,6 @@ impl AgentSessionManager {
         .await
     }
 
-    /// Re-open a force-terminated session for an explicit user or API message.
-    ///
-    /// The teardown fence (issue #2633) is cleared only here and at the other
-    /// explicit lifecycle entry points (the resume command, an explicit
-    /// user/API message, session create-and-start, session reload, and
-    /// regenerate). Background proxy bootstrap never clears it — it skips
-    /// creation while fenced. Automatic wakes — MCP channel notifications,
-    /// scheduled jobs, compaction continuation, background resume — must never
-    /// call this, so a terminated session cannot be resurrected by them.
-    pub async fn allow_explicit_message_after_terminate(&self, session_id: &str) {
-        self.proxy_manager.clear_teardown_fence(session_id).await;
-    }
-
     /// Pause a running workflow
     pub async fn pause_workflow(&self, session_id: String) -> Result<(), String> {
         crate::agent::workflow::pause_workflow(
@@ -50,12 +37,8 @@ impl AgentSessionManager {
     /// [`Self::resume_workflow`] alone skips the runtime when the session is already in memory.
     ///
     /// Both callers (`agent_resume_workflow`, `POST /api/sessions/:id/resume`) are
-    /// explicit user/API actions, so this entry lifts a force-stop fence before
-    /// anything else — otherwise the bootstrap skip would refuse the resume and
-    /// leave the session in `Error` (issue #2633 G3.1).
+    /// explicit user/API actions.
     pub async fn resume_session_and_workflow(&self, session_id: &str) -> Result<(), String> {
-        self.allow_explicit_message_after_terminate(session_id)
-            .await;
         self.resume_session(session_id)
             .await
             .map_err(|e| format!("Failed to resume session: {}", e))?;

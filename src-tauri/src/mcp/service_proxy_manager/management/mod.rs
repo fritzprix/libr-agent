@@ -4,7 +4,7 @@
 //! importing from `super::management::*` unchanged:
 //! - [`readiness`] — proxy readiness state machine, wait, timeout finalize
 //! - [`retry`] — failed-server retry engine (manual + automatic)
-//! - [`teardown`] — force-stop fence lifecycle + process cancel markers
+//! - [`teardown`] — session teardown + execution ids + process cancel markers
 //! - [`dispatch`] — `call_tool` + channel-server queries
 //!
 //! This module holds the small runtime-state accessors, the per-session

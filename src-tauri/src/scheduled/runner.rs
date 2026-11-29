@@ -380,16 +380,24 @@ async fn execute_global_task(
     )
     .await?;
 
-    inject_scheduled_message(manager, &session_id, task).await?;
+    let started = inject_scheduled_message(manager, &session_id, task).await?;
 
     let next_run_at =
         compute_next_run_for_schedule_timezone(cron_expression, now_ms, &task.schedule_timezone)?;
-    let new_session_id = is_new_session.then_some(session_id);
+    let new_session_id = is_new_session.then_some(session_id.clone());
     repo.record_run(&task.id, new_session_id, now_ms, next_run_at)
         .await
         .map_err(|e| format!("Failed to record run: {e}"))?;
 
-    log::info!("⏰ Triggered scheduled task '{}'", task.name);
+    if started {
+        log::info!("⏰ Triggered scheduled task '{}'", task.name);
+    } else {
+        log::info!(
+            "⏰ Scheduled task '{}' message queued for session {} without starting a workflow",
+            task.name,
+            session_id
+        );
+    }
     Ok(())
 }
 
@@ -476,11 +484,19 @@ async fn execute_session_callback(
     )
     .await?;
 
-    inject_scheduled_message(manager, session_id, task).await?;
+    let started = inject_scheduled_message(manager, session_id, task).await?;
 
     finalize_session_callback_schedule(repo, task, now_ms).await?;
 
-    log::info!("⏰ Triggered SESSION callback '{}'", task.name);
+    if started {
+        log::info!("⏰ Triggered SESSION callback '{}'", task.name);
+    } else {
+        log::info!(
+            "⏰ SESSION callback '{}' message queued for session {} without starting a workflow",
+            task.name,
+            session_id
+        );
+    }
     Ok(())
 }
 
@@ -568,7 +584,7 @@ async fn inject_scheduled_message(
     manager: &AgentSessionManager,
     session_id: &str,
     task: &crate::entity::scheduled_task::Model,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if task.reset_planning_state {
         clear_planning_state_only(session_id).await?;
     }
@@ -598,10 +614,11 @@ async fn inject_scheduled_message(
         metadata: None,
     };
 
+    // True only when the injection started a new workflow; false means the
+    // message was only queued (callers must not log "Triggered" then, #3131).
     manager
         .inject_messages(session_id.to_string(), vec![user_message])
-        .await?;
-    Ok(())
+        .await
 }
 
 /// Why `next_run_at` is later than the next cron occurrence, and where it

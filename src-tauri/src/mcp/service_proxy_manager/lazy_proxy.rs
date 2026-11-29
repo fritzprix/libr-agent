@@ -73,11 +73,6 @@ impl MCPServiceProxyManager {
             }
         }
 
-        // If an explicit terminate landed while this creation was queued or
-        // parked, this in-flight lazy creation must not resurrect builtin
-        // instances after teardown (issue #2633 G2.1).
-        self.reject_if_teardown_fenced(session_id).await?;
-
         log::debug!(
             "Lazily initialising builtin-only proxy for idle session: {}",
             session_id

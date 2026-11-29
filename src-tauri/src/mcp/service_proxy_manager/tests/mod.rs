@@ -16,7 +16,7 @@ mod process_retention;
 mod product_entry;
 mod readiness;
 mod scenarios;
-mod termination_fence;
+mod session_execution;
 
 /// Upper bound for one tool call or proxy step, so a stuck process fails the test
 /// with the step name instead of hanging the whole test binary. Shared by every
