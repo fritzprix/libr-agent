@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Who acts on each of my open PRs: one decider for worker-loop and gatekeeper-loop. Read-only.
+
+Rule: when a PR has an update after the last gatekeeper verdict, the gatekeeper
+reviews it. An update is a new head commit, a worker `response` marker, an
+owner comment, or a finished CI run. Without an update, the last verdict tells
+who acts next.
+
+`action` (each action belongs to one loop at most, so no PR goes to both):
+  review              gatekeeper  Not reviewed yet, or an update after the last verdict.
+  escalate            gatekeeper  The worker declined the same `G` item twice.
+  address-gatekeeper  worker      The last verdict is `changes-requested` at the head.
+  resolve-conflict    worker      The PR has a merge conflict.
+  wait-ci             -           CI runs on the head, or the last verdict is `clean`.
+  wait-owner          -           `needs-owner` without an owner answer, or an `escalate` verdict.
+  wait-human          -           Approved at the head. A human merges.
+  blocked             -           The linked issue has an open blocker.
+  error               -           A GitHub lookup failed for this PR. Both loops skip it.
+
+CI checks come from the latest run of each workflow; runs where every job was
+skipped (PR events other than the `gatekeeper:review-clean` label) are ignored
+(`ci_checks.effective_checks`). `ciRan` and `ciFailing` describe the head.
+
+Usage: pr_state.py [--pr N]   (prints one JSON entry per PR)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+
+from ci_checks import check_state, effective_checks
+from comment_markers import NEEDS_OWNER_LABEL, owner_answer, owner_comments, parse_markers
+from issue_deps import DepsError, pr_blockers
+
+GATEKEEPER_ACTIONS = frozenset({"review", "escalate"})
+WORKER_ACTIONS = frozenset({"address-gatekeeper", "resolve-conflict"})
+DONE = {"SUCCESS", "SKIPPED", "NEUTRAL", "FAILURE", "ERROR", "TIMED_OUT", "CANCELLED",
+        "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"}
+FAILED = DONE - {"SUCCESS", "SKIPPED", "NEUTRAL"}
+WAIT_AFTER = {
+    "changes-requested": ("address-gatekeeper", "changes requested; the worker answers"),
+    "clean": ("wait-ci", "reviewed clean; CI runs from the label"),
+    "approve": ("wait-human", "approved at the head; a human merges"),
+    "escalate": ("wait-owner", "escalated; the owner answers in a comment"),
+}
+PR_FIELDS = ("number,title,url,headRefName,headRefOid,baseRefName,isDraft,mergeable,"
+             "statusCheckRollup,comments,labels,body")
+GH_RETRY_DELAYS = (2.0, 5.0)
+DECLINED_ITEM = re.compile(r"\*\*(G\d+\.\d+)\*\*[^\n]*?\bdeclined\b", re.I)
+
+
+class GhError(RuntimeError):
+    pass
+
+
+def gh(*args: str, sleep=time.sleep) -> str:
+    """Run gh. Retry a failed call (GitHub returns 502/504 at times), then raise GhError."""
+    for delay in (*GH_RETRY_DELAYS, None):
+        result = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
+        if result.returncode == 0:
+            return result.stdout
+        if delay is None:
+            raise GhError(f"gh {' '.join(args[:3])} failed: {result.stderr.strip()}")
+        sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def _name(check: dict) -> str:
+    return check.get("name") or check.get("context") or ""
+
+
+def declined_twice(bodies: list[str]) -> list[str]:
+    """`G` items that two worker responses declined."""
+    counts: dict[str, int] = {}
+    for body in bodies:
+        for item in set(DECLINED_ITEM.findall(body)):
+            counts[item] = counts.get(item, 0) + 1
+    return sorted(item for item, n in counts.items() if n >= 2)
+
+
+def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
+    """Return (action, reason) for one PR. See the module docstring."""
+    comments = pr.get("comments") or []
+    labels = {label["name"] for label in pr.get("labels") or []}
+    verdicts, worker = parse_markers(comments, me)
+    last = verdicts[-1] if verdicts else None
+    checks = effective_checks(pr.get("statusCheckRollup") or [])
+
+    if open_blockers:
+        return "blocked", f"open blocker #{', #'.join(map(str, open_blockers))}"
+    if NEEDS_OWNER_LABEL in labels and owner_answer(comments, me) is None:
+        return "wait-owner", f"{NEEDS_OWNER_LABEL}; the owner answers first"
+    if pr.get("mergeable") == "CONFLICTING":
+        return "resolve-conflict", "merge conflict"
+    running = [_name(c) for c in checks if check_state(c) not in DONE]
+    if running:
+        return "wait-ci", f"CI runs on the head ({', '.join(running)})"
+    if last is None:
+        return "review", "not reviewed yet"
+    since = last["createdAt"]
+    if last.get("head") != pr["headRefOid"]:
+        return "review", "new head after the last verdict"
+    if owner_comments(comments, me, since):
+        return "review", "owner comment after the last verdict"
+    responses = [w for w in worker if w["kind"] == "response"]
+    if any(r["createdAt"] > since for r in responses):
+        escalated = max((v["createdAt"] for v in verdicts if v["verdict"] == "escalate"), default="")
+        declined = declined_twice([r["body"] for r in responses if r["createdAt"] > escalated])
+        if declined:
+            return "escalate", f"the worker declined {', '.join(declined)} twice"
+        return "review", "worker response after the last verdict"
+    if any((c.get("completedAt") or "") > since for c in checks):
+        return "review", "CI finished after the last verdict"
+    return WAIT_AFTER[last["verdict"]]
+
+
+def summarize(number: int, me: str) -> dict:
+    """One entry. A GitHub failure gives action `error` for this PR only."""
+    try:
+        pr = json.loads(gh("pr", "view", str(number), "--json", PR_FIELDS))
+        blockers = pr_blockers(pr, run_gh=gh)
+    except (GhError, DepsError, json.JSONDecodeError) as e:
+        return {"number": number, "action": "error", "reason": str(e)}
+    action, reason = decide(pr, me, [b["number"] for b in blockers if b["state"] == "open"])
+    verdicts, _ = parse_markers(pr.get("comments") or [], me)
+    escalated = max((v["createdAt"] for v in verdicts if v["verdict"] == "escalate"), default="")
+    reviewed = [v for v in verdicts if v["verdict"] != "escalate"]
+    checks = effective_checks(pr.get("statusCheckRollup") or [])
+    return {
+        "number": pr["number"],
+        "action": action,
+        "reason": reason,
+        "round": 1 + sum(1 for v in verdicts if v["verdict"] != "clean" and v["createdAt"] > escalated),
+        "head": pr["headRefName"],
+        "headSha": pr["headRefOid"],
+        "reviewedHead": reviewed[-1].get("head") if reviewed else None,
+        "base": pr["baseRefName"],
+        "ciRan": bool(checks),
+        "ciFailing": [_name(c) for c in checks if check_state(c) in FAILED],
+        "labels": sorted(label["name"] for label in pr.get("labels") or []),
+        "title": pr["title"],
+        "url": pr["url"],
+    }
+
+
+def me_login() -> str:
+    return gh("api", "user", "--jq", ".login").strip()
+
+
+def queue(me: str | None = None, only: int | None = None) -> list[dict]:
+    """Entries for my open non-draft PRs, oldest first."""
+    me = me or me_login()
+    if only:
+        numbers = [only]
+    else:
+        listed = json.loads(gh("pr", "list", "--author", "@me", "--state", "open",
+                               "--json", "number,isDraft", "--limit", "200"))
+        numbers = sorted(p["number"] for p in listed if not p["isDraft"])
+    return [summarize(n, me) for n in numbers]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--pr", type=int, help="Only this PR number")
+    args = parser.parse_args()
+    try:
+        entries = queue(only=args.pr)
+    except (GhError, json.JSONDecodeError) as e:
+        sys.stderr.write(f"pr_state GitHub CLI error: {e}\n")
+        return 3
+    print(json.dumps(entries, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

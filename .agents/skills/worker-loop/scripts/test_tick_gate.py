@@ -3,7 +3,6 @@
 import io
 import json
 import os
-import subprocess
 import tempfile
 import time
 import unittest
@@ -185,11 +184,13 @@ class TickGateTest(unittest.TestCase):
         self.assertNotIn("TOKEN", out)
         self.assertEqual(worker_slots.load_slots(), {})
 
-    def test_lock_errors_without_a_slot_when_no_base_is_recorded(self):
+    def test_lock_errors_without_a_slot_when_the_base_cannot_be_read(self):
         os.environ.pop(tick_gate.loop_base.SKIP_SYNC_ENV, None)
-        code, out = self._run("--lock")
+        error = tick_gate.loop_base.BaseError("the main checkout is on a detached HEAD")
+        with patch.object(tick_gate.loop_base, "sync", side_effect=error):
+            code, out = self._run("--lock")
         self.assertEqual(code, tick_gate.EXIT_ERROR)
-        self.assertIn("no base recorded for worker-loop", out)
+        self.assertIn("detached HEAD", out)
         self.assertNotIn("TOKEN", out)
         self.assertEqual(worker_slots.load_slots(), {})
 

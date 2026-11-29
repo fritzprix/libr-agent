@@ -7,7 +7,7 @@
   worker_worktree.py takeover --worker W --token T --wt PATH --from DEAD [--orphan-after SECONDS]
 
 `ensure` prints `WT <path>`: the slot's worktree `<repo>.worktrees/<worker>`,
-created detached at `origin/<loop base>` (`loop_base.py record`) when it does not exist yet.
+created detached at `origin/<loop base>` (`loop_base.py`) when it does not exist yet.
 A slot's worktree belongs to whoever holds the slot, so each command first renews
 the lease and refuses if it is lost or PATH is not this slot's worktree. `reset`
 saves uncommitted changes in a stash before discarding anything, so changes left
@@ -300,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"LEASE LOST: {args.worker} is not held by this token; nothing changed")
             return EXIT_LEASE_LOST
         if args.command == "ensure":
-            print(ensure(wt, main_checkout, loop_base.recorded("worker-loop")["branch"]))
+            print(ensure(wt, main_checkout, loop_base.base()[0]))
             return 0
         if args.command == "reset":
             print(reset(wt, args.worker))

@@ -28,19 +28,14 @@ if str(_LOOP_SHARED) not in sys.path:
 
 from comment_markers import NEEDS_OWNER_LABEL, owner_answer  # noqa: E402
 from issue_deps import (  # noqa: E402
-    BRANCH_REF_PATTERN,
-    CLOSING_PATTERN,
     DepsError,
     closing_refs,
 )
 from issue_deps import open_blockers as gh_open_blockers  # noqa: E402
+from pr_state import GhError  # noqa: E402  (one error class for every loop gh call)
 
 EXCLUDED_LABELS = {"wontfix", "duplicate", "invalid", "question", "epic", "auto:e2e", "rejected"}
 APPROVED_LABEL = "approved"
-
-
-class GhError(RuntimeError):
-    """Raised when GitHub CLI execution fails."""
 
 
 def _is_not_found(error: GhError) -> bool:

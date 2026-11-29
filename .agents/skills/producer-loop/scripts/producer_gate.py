@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import json
 import sys
 import time
 from pathlib import Path
@@ -116,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
             print("BUSY (tick in progress)")
             return EXIT_BUSY
 
-        stopped = loop_base.gate_sync("producer-loop")
+        stopped = loop_base.gate_sync()
         if stopped is not None:
             return stopped
 

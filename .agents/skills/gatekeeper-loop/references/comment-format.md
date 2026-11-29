@@ -1,9 +1,9 @@
 # Comment protocol
 
-Worker and gatekeeper share one GitHub account, and GitHub rejects Approve and Request changes on your own PR. Every loop comment starts with a hidden marker on its first line. `review_queue.py` (gatekeeper) and `pr_status.py` (worker) only read markers on comments by the authenticated user (`loop-shared/scripts/comment_markers.py`). A marker with an unknown kind or verdict is ignored.
+Worker and gatekeeper share one GitHub account, and GitHub rejects Approve and Request changes on your own PR. Every loop comment starts with a hidden marker on its first line. `loop-shared/scripts/pr_state.py` (both loops) only reads markers on comments by the authenticated user (`loop-shared/scripts/comment_markers.py`). A marker with an unknown kind or verdict is ignored.
 
 - Gatekeeper verdicts (`verdict=`): `changes-requested`, `approve`, `clean`, `escalate`.
-- Worker kinds (first word after `worker-loop:`): `response`, `needs-owner`, `ci-attempt`, `reply` (`reply-to=<comment id>`).
+- Worker kinds (first word after `worker-loop:`): `response`, `needs-owner`.
 
 ## Gatekeeper markers
 
@@ -51,7 +51,7 @@ CI passed at <short-sha> on every job.
 
 ### Checked
 
-<the Checked list of the clean marker at this head>
+<the Checked list of the review>
 ```
 
 ```markdown
@@ -64,7 +64,7 @@ CI passed at <short-sha> on every job.
 
 ## Worker response
 
-Posted after a `changes-requested` verdict, with the same round number. Answer every `G` item on its own line, in this form. The gatekeeper queue counts `declined` per item id.
+The worker posts one `response` for each `changes-requested` verdict, after its push, with the same round number. It is the only worker answer kind. Answer every `G` item on its own line, in this form. The queue counts `declined` per item id.
 
 ```markdown
 <!-- worker-loop: response round=2 head=<new-sha> -->
@@ -83,6 +83,6 @@ Posted after a `changes-requested` verdict, with the same round number. Answer e
 | `gatekeeper:review-clean`      | Review is clean at the head. Adding it starts PR CI. The gatekeeper removes and adds it again for each clean verdict. |
 | `gatekeeper:approved`          | Approved at the head. A human merges.                                                         |
 | `gatekeeper:needs-human`       | Loop-skill or security-sensitive PR. A human checks it before the merge.                      |
-| `gatekeeper:escalated`         | The owner decides. The queue skips the PR until the owner removes the label.                  |
+| `gatekeeper:escalated`         | The owner decides. The owner's next comment makes the PR `review`.                            |
 
-Unmarked comments from the owner (or the shared account) after the last gatekeeper marker make the PR `review`.
+Unmarked comments from the owner (or the shared account) after the last gatekeeper marker make the PR `review`. They never make work for the worker directly.

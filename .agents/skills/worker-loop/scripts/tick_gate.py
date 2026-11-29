@@ -125,7 +125,7 @@ def _gate(state: dict, worker: str) -> tuple[int, str]:
         message = f"RUN (orphaned work: {orphans[0]['ref']} in {orphans[0]['worker']})"
         return EXIT_RUN, "\n".join([message, *(_orphan_line(o) for o in orphans)])
     item = next_item.next_item(worker)
-    if item is None:
+    if item is None or item["kind"] == "none":
         return EXIT_NOOP, "NOOP (no PR needs the worker and no approved issue is free)"
     action = f" {item['action']}" if item.get("action") else ""
     return EXIT_RUN, f"RUN (next: {item['kind']} #{item['number']}{action})"
@@ -137,7 +137,7 @@ def _orphan_line(orphan: dict) -> str:
 
 
 def _lock_and_gate(args: argparse.Namespace) -> int:
-    stopped = loop_base.gate_sync("worker-loop")
+    stopped = loop_base.gate_sync()
     if stopped is not None:
         return stopped
 

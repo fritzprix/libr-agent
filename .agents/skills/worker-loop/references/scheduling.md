@@ -2,13 +2,13 @@
 
 | Command               | Behavior                                                                                                               |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `/worker-loop`        | Record the base, then run one tick now.                                                                                |
-| `/worker-loop 10m`    | Record the base, arm a recurring tick (10 minutes), then run one tick now.                                             |
-| `/worker-loop tick`   | Run one tick with the recorded base. The recurring tick sends this.                                                    |
+| `/worker-loop`        | Run one tick now.                                                                                                      |
+| `/worker-loop 10m`    | Arm a recurring tick (10 minutes), then run one tick now.                                                              |
+| `/worker-loop tick`   | Run one tick. The recurring tick sends this.                                                                           |
 | `/worker-loop status` | Print `worker_state.py status`, `gh issue list --label needs-owner`, and `gh pr list --label needs-owner`. Do no work. |
 | `/worker-loop stop`   | Run `worker_state.py scheduler clear`, then delete each schedule it prints. Running ticks finish.                      |
 
-Record the base at loop start, in the checkout where you start the loop: `python3 .agents/skills/loop-shared/scripts/loop_base.py record --loop worker-loop`. Its current branch is the base for new PRs. `tick` never records it again.
+Each tick reads the base again: the current branch of the main checkout (`python3 .agents/skills/loop-shared/scripts/loop_base.py show`). New PRs target it.
 
 ## LibrAgent
 

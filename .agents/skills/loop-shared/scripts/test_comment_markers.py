@@ -1,103 +1,70 @@
 #!/usr/bin/env python3
-"""Tests for the fixed loop marker kinds (issue #2994).
-
-Run: python3 .agents/skills/loop-shared/scripts/test_comment_markers.py
-"""
+"""Tests for the fixed loop marker kinds (issue #2994) and owner comments."""
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
-import sys
 
-SCRIPTS = Path(__file__).resolve().parent
-if str(SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS))
-
-from comment_markers import (  # noqa: E402
-    GATEKEEPER_VERDICTS,
-    WORKER_KINDS,
-    parse_markers,
-    reply_targets,
-)
+from comment_markers import GATEKEEPER_VERDICTS, WORKER_KINDS, owner_answer, owner_comments, parse_markers
 
 
-def comment(body: str, login: str = "me", created: str = "t1") -> dict:
-    return {"author": {"login": login}, "createdAt": created, "body": body, "url": "u"}
+def comment(body: str, login: str = "me", created: str = "t1", assoc: str = "NONE") -> dict:
+    return {"author": {"login": login}, "authorAssociation": assoc, "createdAt": created, "body": body, "url": "u"}
 
 
-class FixedKindListTests(unittest.TestCase):
-    def test_gatekeeper_verdicts_are_the_fixed_set(self):
-        self.assertEqual(
-            set(GATEKEEPER_VERDICTS),
-            {"changes-requested", "approve", "clean", "escalate"},
-        )
+class MarkerTests(unittest.TestCase):
+    def test_fixed_sets(self):
+        self.assertEqual(set(GATEKEEPER_VERDICTS), {"changes-requested", "approve", "clean", "escalate"})
+        self.assertEqual(set(WORKER_KINDS), {"response", "needs-owner"})
 
-    def test_worker_kinds_are_the_fixed_set(self):
-        self.assertEqual(
-            set(WORKER_KINDS),
-            {"response", "needs-owner", "ci-attempt", "reply"},
-        )
-
-
-class ParseMarkersFixedKindsTests(unittest.TestCase):
-    def test_unknown_gatekeeper_verdict_is_ignored(self):
-        comments = [comment("<!-- gatekeeper-loop: verdict=ci-report head=sha1 -->")]
-        verdicts, responses = parse_markers(comments, "me")
-        self.assertEqual(verdicts, [])
-        self.assertEqual(responses, [])
-
-    def test_unknown_worker_kind_is_ignored(self):
-        # Kinds used on PR #2990 before the fixed list existed.
+    def test_unknown_kinds_and_verdicts_are_ignored(self):
         comments = [
-            comment("<!-- worker-loop: ci-report round=1 head=sha1 -->"),
-            comment("<!-- worker-loop: ci-rerun round=1 head=sha1 -->"),
+            comment("<!-- gatekeeper-loop: verdict=ci-report head=sha1 -->"),
+            comment("<!-- worker-loop: ci-attempt n=1 -->"),
+            comment("<!-- worker-loop: reply reply-to=42 -->"),
         ]
-        verdicts, responses = parse_markers(comments, "me")
-        self.assertEqual(verdicts, [])
-        self.assertEqual(responses, [])
+        self.assertEqual(parse_markers(comments, "me"), ([], []))
 
-    def test_only_response_kind_counts_as_a_response(self):
+    def test_markers_from_other_authors_or_not_at_the_start_are_ignored(self):
         comments = [
-            comment("<!-- worker-loop: response round=1 head=sha2 -->", created="t2"),
+            comment("<!-- gatekeeper-loop: verdict=approve head=sha1 -->", login="other"),
+            comment("> <!-- gatekeeper-loop: verdict=approve head=sha1 -->"),
+            comment("Previous:\n<!-- worker-loop: response round=1 -->"),
+        ]
+        self.assertEqual(parse_markers(comments, "me"), ([], []))
+
+    def test_fields_and_kinds_are_parsed(self):
+        comments = [
+            comment("\ufeff<!-- gatekeeper-loop: round=2 verdict=changes-requested head=sha1 base=dev/1 -->"),
+            comment("<!-- worker-loop: response round=2 head=sha2 -->", created="t2"),
+        ]
+        verdicts, worker = parse_markers(comments, "me")
+        self.assertEqual((verdicts[0]["verdict"], verdicts[0]["head"], verdicts[0]["round"]),
+                         ("changes-requested", "sha1", "2"))
+        self.assertEqual((worker[0]["kind"], worker[0]["createdAt"]), ("response", "t2"))
+
+
+class OwnerCommentTests(unittest.TestCase):
+    def test_owner_comments_skip_markers_bots_and_outsiders(self):
+        comments = [
+            comment("<!-- worker-loop: response round=1 -->", created="t1"),
+            comment("lgtm", login="ci[bot]", created="t2"),
+            comment("drive-by", login="stranger", created="t3"),
+            comment("keep a", login="maintainer", created="t4", assoc="MEMBER"),
+            comment("shared account answer", created="t5"),
+        ]
+        self.assertEqual([c["createdAt"] for c in owner_comments(comments, "me")], ["t4", "t5"])
+        self.assertEqual([c["createdAt"] for c in owner_comments(comments, "me", "t4")], ["t5"])
+
+    def test_owner_answer_follows_the_latest_needs_owner_marker(self):
+        comments = [
+            comment("<!-- worker-loop: needs-owner -->", created="t1"),
+            comment("(a)", created="t2"),
             comment("<!-- worker-loop: needs-owner -->", created="t3"),
-            comment("<!-- worker-loop: ci-attempt n=1 -->", created="t4"),
-            comment("<!-- worker-loop: reply reply-to=42 -->", created="t5"),
         ]
-        _, responses = parse_markers(comments, "me")
-        self.assertEqual([r["createdAt"] for r in responses], ["t2"])
-        self.assertEqual(responses[0]["kind"], "response")
-
-    def test_clean_marker_accepts_no_blocked_by_field(self):
-        comments = [comment("<!-- gatekeeper-loop: verdict=clean head=sha1 blocked-by=2995 -->")]
-        verdicts, _ = parse_markers(comments, "me")
-        self.assertEqual(len(verdicts), 1)
-        self.assertNotIn("blocked-by", verdicts[0])
-        self.assertEqual(verdicts[0]["verdict"], "clean")
-
-    def test_fixed_gatekeeper_verdicts_are_parsed(self):
-        comments = [
-            comment(f"<!-- gatekeeper-loop: verdict={v} round=1 head=sha1 -->", created=f"c{i}")
-            for i, v in enumerate(sorted(GATEKEEPER_VERDICTS))
-        ]
-        verdicts, _ = parse_markers(comments, "me")
-        self.assertEqual(len(verdicts), len(GATEKEEPER_VERDICTS))
-
-
-class ReplyTargetsTests(unittest.TestCase):
-    def test_reply_marker_collects_reply_to_id(self):
-        comments = [
-            comment("<!-- worker-loop: reply reply-to=101 -->"),
-            comment("<!-- worker-loop: reply reply-to=202 -->", created="t2"),
-        ]
-        self.assertEqual(reply_targets(comments, "me"), {"101", "202"})
-
-    def test_reply_to_from_other_authors_and_other_kinds_is_ignored(self):
-        comments = [
-            comment("<!-- worker-loop: reply reply-to=101 -->", login="someone-else"),
-            comment("<!-- worker-loop: response reply-to=303 round=1 -->"),
-            comment("<!-- gatekeeper-loop: verdict=clean reply-to=404 -->"),
-        ]
-        self.assertEqual(reply_targets(comments, "me"), set())
+        self.assertIsNone(owner_answer(comments, "me"))
+        comments.append(comment("(b)", created="t4"))
+        self.assertEqual(owner_answer(comments, "me")["createdAt"], "t4")
+        self.assertIsNone(owner_answer([comment("no question", created="t1")], "me"))
 
 
 if __name__ == "__main__":

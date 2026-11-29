@@ -5,12 +5,13 @@ description: 'Autonomous worker loop for LibrAgent. Each tick fixes open PRs tha
 
 # Worker Loop
 
-`S` = `.agents/skills/worker-loop/scripts`. `B` = `python3 .agents/skills/loop-shared/scripts/loop_base.py`. Run every `*.py` below as `python3 $S/<script>` from the checkout where the loop started.
+`S` = `.agents/skills/worker-loop/scripts`. `L` = `.agents/skills/loop-shared/scripts`. `B` = `python3 $L/loop_base.py`. Run every `*.py` below as `python3 $S/<script>`.
+The base is the current branch of the main checkout. Comment markers: [../gatekeeper-loop/references/comment-format.md](../gatekeeper-loop/references/comment-format.md).
 `LR` = `python3 $S/lease_run.py --worker NAME --token TOKEN --`. Run long commands, commits, and pushes through `LR`.
 
 ## Procedure
 
-1. Look at PRs. When a PR has work to do (failing CI, changes requested, merge conflict, an owner answer on `needs-owner`), do it.
+1. Look at PRs. When the last gatekeeper verdict requests changes (code or failing CI) and nothing changed after it, or a PR has a merge conflict, do it. Owner comments go to the gatekeeper first.
 2. When no PR has work, work on issues (`approved`, blockers closed).
 3. Escalate security-sensitive parts or unclear intent with `needs-owner`, then go to the next item. Escalation is not idle.
 
@@ -25,19 +26,16 @@ description: 'Autonomous worker loop for LibrAgent. Each tick fixes open PRs tha
 3. `python3 $S/next_item.py --worker NAME` prints the next item.
    Claim it: `worker_state.py claim --worker NAME --token TOKEN --ref pr:N` (or `issue:N`). Exit 1: run `next_item.py` again.
 4. Do the item (see below). Then go back to step 3.
-5. When `next_item.py` prints `{"kind": "none"}`: run `$B sync --loop worker-loop` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
+5. When `next_item.py` prints `{"kind": "none"}`: run `$B sync` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
    Exit 4 or `LEASE LOST` from any command: stop at once. Do not push, comment, or unlock.
 
 ## Items
 
-- **PR** (`action` from `pr_status.py --pr N` has the details): `worker_worktree.py switch --worker NAME --token TOKEN --wt $WT --branch <head>`.
-  - `fix-ci`: read `gh run view <id> --log-failed` for every failing check first. Fix the cause, run that check locally if you can, push.
-  - `address-gatekeeper`: fix or decline each item with a reason from the code. Push. Post `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`.
-  - `resolve-conflict` / `rebase`: `LR git rebase origin/<base>` with the PR's own `base` (`baseRefName`), then `LR git push --force-with-lease`.
-  - `triage-comments`: fix valid comments; answer others with `<!-- worker-loop: reply reply-to=<newComments id> -->`.
-  - `follow-owner-answer`: `gh pr edit N --remove-label needs-owner`, then do what the answer says.
+- **PR** (`python3 $L/pr_state.py --pr N` has the details): `worker_worktree.py switch --worker NAME --token TOKEN --wt $WT --branch <head>`.
+  - `address-gatekeeper`: fix or decline each `G` item with a reason from the code. For a failing check, read `gh run view <id> --log-failed` first and run that check locally if you can. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`.
+  - `resolve-conflict`: `LR git rebase origin/<base>` with the PR's own `base` (`baseRefName`), then `LR git push --force-with-lease`.
 - **Issue**: `gh issue edit N --add-assignee @me`. If `ownerAnswer` is set, remove `needs-owner` and follow it.
-  - `BASE` = `$B show --loop worker-loop` (the branch recorded at loop start).
+  - `BASE` = `$B show`.
   - `git switch -c <type>/<slug>-N origin/$BASE`, then `worker_state.py set-current --worker NAME --token TOKEN --ref issue:N --branch <branch>`.
   - Implement the whole issue in one PR. Change only the files it needs. Run the checks in [references/verification.md](references/verification.md).
   - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan). Then `worker_state.py clear-current` and `worker_state.py release`.

@@ -2,12 +2,12 @@
 
 | Command                 | Behavior                                                                 |
 | ----------------------- | ------------------------------------------------------------------------ |
-| `/gatekeeper-loop`      | Record the base, then run one tick now.                                  |
-| `/gatekeeper-loop 10m`  | Record the base, arm a recurring tick (10 minutes), then run one tick.  |
-| `/gatekeeper-loop tick` | Run one tick with the recorded base. The recurring tick sends this.     |
+| `/gatekeeper-loop`      | Run one tick now.                                                        |
+| `/gatekeeper-loop 10m`  | Arm a recurring tick (10 minutes), then run one tick now.                |
+| `/gatekeeper-loop tick` | Run one tick. The recurring tick sends this.                             |
 | `/gatekeeper-loop stop` | Stop the recurring tick. Running ticks finish.                           |
 
-Record the base at loop start, in the checkout where you start the loop: `python3 .agents/skills/loop-shared/scripts/loop_base.py record --loop gatekeeper-loop`. Its current branch is the base for every tick. `tick` never records it again.
+Each tick reads the base again: the current branch of the main checkout (`python3 .agents/skills/loop-shared/scripts/loop_base.py show`).
 
 ## Shell harness (Cursor and similar)
 
