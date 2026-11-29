@@ -834,8 +834,13 @@ mod kill_on_close_job {
     };
 
     struct JobHandle(HANDLE);
-    // SAFETY: the handle stays valid for the life of the process and is only
-    // used with AssignProcessToJobObject, which is thread-safe.
+    // SAFETY: the handle is a process-wide kernel handle that stays valid for the
+    // life of the process, and every use (`AssignProcessToJobObject`, plus the
+    // implicit close when the last handle goes away) is a thread-safe Win32 call.
+    // `JOB` is a `OnceLock`, so the value is moved into it once and only read
+    // afterwards, which is why moving it between threads is sound too.
+    unsafe impl Send for JobHandle {}
+    // SAFETY: see above; `&JobHandle` is only used for AssignProcessToJobObject.
     unsafe impl Sync for JobHandle {}
 
     static JOB: OnceLock<Option<JobHandle>> = OnceLock::new();
