@@ -21,7 +21,7 @@ An agent that starts its own instance follows [nested-dev-instance.md](nested-de
 
 ```bash
 python3 .agents/skills/libr-e2e-verify/scripts/check_pr_build_containment.py \
-  --prs 2731,2740 --status-url http://127.0.0.1:3030/api/e2e-control/status \
+  --prs 2731,2740 --status-url "http://127.0.0.1:$PORT/api/e2e-control/status" \
   --e2e-cap "$(cat "$LIBRAGENT_DATA_DIR/e2e_control.cap")" \
   --repo /path/to/repo
 ```
