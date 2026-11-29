@@ -43,7 +43,8 @@ export interface WorkflowInactiveCleanupArgs {
  * legitimate turns (stale idle events / hydrate remounts) and drops the response
  * before Rust receives it. Frontend aborts must come from:
  * - manual `cancel()` / `cancelCompletionRequest`
- * - Rust `llm:completion-cancel` (cancel_workflow / terminate_session)
+ * - Rust `llmStreamCancelled` agent event (cancel_workflow /
+ *   terminate_session, #2788)
  *
  * `displayMessages` also refuses to render streaming placeholders while inactive,
  * so late chunks cannot resurrect ThinkingBubble after soft clear.

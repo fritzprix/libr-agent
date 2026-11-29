@@ -11,10 +11,7 @@ import type {
 import { providerSupportsReasoningBudgetCap } from '@/lib/ai-service/openai/reasoning-budget';
 import { getLogger } from '@/lib/logger';
 import type { Settings } from '@/lib/services/settings-service';
-import type {
-  CompletionCancelRequest,
-  MaxOutputTokensSource,
-} from '@/models/agent-ipc';
+import type { MaxOutputTokensSource } from '@/models/agent-ipc';
 import type { Message } from '@/models/chat';
 import { StreamAccumulator } from './execute-completion';
 import { buildStreamingMessage } from './streaming-message-utils';
@@ -239,8 +236,9 @@ export function createRustStreamHandler(
 }
 
 /**
- * Mounts the Rust stream handler on the `agent:event` and
- * `llm:completion-cancel` channels.
+ * Mounts the Rust stream handler on the `agent:event` channel (#2788: the
+ * WebView-era `llm:completion-cancel` channel is gone; stream cancellation
+ * arrives as the `llmStreamCancelled` agent event).
  */
 export function useRustStreamListener({
   settingsRef,
@@ -272,6 +270,19 @@ export function useRustStreamListener({
           ) {
             handler.handleReset(payload.sessionId, payload.responseMessageId);
           } else if (
+            payload.type === 'llmStreamCancelled' &&
+            payload.sessionId &&
+            payload.responseMessageId
+          ) {
+            // The "Retrying…" toast is true only when the backend starts a
+            // new turn. On the final failure the error bubble explains what
+            // happened (#2788: this moved off the banned
+            // `llm:completion-cancel` channel onto `agent:event`).
+            if (payload.willRetry) {
+              notifyRecoveryCancel(payload.reason, tRef.current);
+            }
+            handler.handleCancel(payload.sessionId, payload.responseMessageId);
+          } else if (
             payload.type === 'messageAdded' &&
             payload.message.role === 'assistant'
           ) {
@@ -279,24 +290,10 @@ export function useRustStreamListener({
           }
         },
       );
-      const unlistenCancel = await listen<CompletionCancelRequest>(
-        'llm:completion-cancel',
-        (event) => {
-          const { sessionId, responseMessageId, reason, willRetry } =
-            event.payload;
-          // The "Retrying…" toast is true only when the backend starts a new
-          // turn. On the final failure the error bubble explains what happened.
-          if (willRetry) {
-            notifyRecoveryCancel(reason, tRef.current);
-          }
-          handler.handleCancel(sessionId, responseMessageId);
-        },
-      );
       if (isMounted) {
-        unlisteners.push(unlistenDelta, unlistenCancel);
+        unlisteners.push(unlistenDelta);
       } else {
         unlistenDelta();
-        unlistenCancel();
       }
     };
 

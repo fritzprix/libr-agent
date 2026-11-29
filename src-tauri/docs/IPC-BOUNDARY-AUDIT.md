@@ -326,7 +326,7 @@ let host = parsed_url.host_str().unwrap_or("");
 | `agent:event` | `services/` (various) | `app_handle` | `GlobalEventPayload` (resourceUpdated) |
 | `oauth-callback` | `lifecycle/app_setup/mod.rs:352` | `app_handle` | `&str` URL string |
 | `llm:compact-state` | `agent/tauri_events.rs:52` | `app_handle` | Compact state event |
-| `llm:completion-cancel` | `agent/tauri_events.rs:106` | `app_handle` | Cancel request event |
+| `agent:event` (`LlmStreamCancelled`) | `agent/tauri_events.rs` (`emit_completion_cancel`) | `emit_to(app)` | Stream-cancel notification (`sessionId`, `responseMessageId`, `reason`, `willRetry`) — the old `llm:completion-cancel` channel was removed (#2788) |
 | `frontend-ready` | `lifecycle/app_setup/mod.rs:358` | `app_handle` | (empty) |
 
 ### 5.2 Frontend Event Subscription Analysis
@@ -356,7 +356,7 @@ const cleanup = await listen<GlobalEventPayload>(
 **Recommendation**: 
 1. Create a `src/lib/backend/events.ts` module that registers listeners for all backend events.
 2. Wire `migration:progress` to a progress state in the migration UI.
-3. `llm:compact-state` and `llm:completion-cancel` already have frontend listeners (`useLLMListener.ts`, `useRustStreamListener.ts`). The WebView LLM request events (`llm:completion-request`, `llm:compact-request`) are gone: the Rust executor answers every request (#3094, #2788).
+3. `llm:compact-state` already has a frontend listener (`useLLMListener.ts`). Stream-cancel notifications now ride `agent:event` as `LlmStreamCancelled` and are handled by `useRustStreamListener.ts`; the dedicated `llm:completion-cancel` channel was removed. The WebView LLM request events (`llm:completion-request`, `llm:compact-request`) are gone: the Rust executor answers every request (#3094, #2788).
 
 ### 5.4 Event Error Handling
 

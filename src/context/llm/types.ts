@@ -1,5 +1,4 @@
 import type { StreamingPhase } from '@/models/chat';
-import type { CompletionCancelRequest } from '@/models/agent-ipc';
 
 export function isWorkflowCancelledError(error: unknown): boolean {
   const orphanedUiToolResultMessage =
@@ -27,8 +26,6 @@ export function isWorkflowCancelledError(error: unknown): boolean {
     e['displayMessage'] === orphanedUiToolResultMessage
   );
 }
-
-export type { CompletionCancelRequest };
 
 export interface CompactedRange {
   toId: string;

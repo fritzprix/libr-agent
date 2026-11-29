@@ -246,9 +246,9 @@ pub async fn request_llm_completion(
         }
     }
 
-    // Every LLM request is answered in this process (#3094): a provider the
-    // executor does not support fails with a clear error instead of going to
-    // the WebView.
+    // Every LLM request is answered by the in-process Rust executor (#3094,
+    // #2788): a provider the executor does not support fails with a clear
+    // error here.
     crate::agent::llm::rust_executor::try_dispatch_completion(app_handle, &request)
         .await
         .map_err(|e| *e)?;

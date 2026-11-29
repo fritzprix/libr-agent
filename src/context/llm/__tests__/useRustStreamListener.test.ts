@@ -14,9 +14,22 @@ import {
 } from '../useRustStreamListener';
 
 const reportLLMStreamingIssue = vi.fn().mockResolvedValue(undefined);
+const toastMessage = vi.hoisted(() => vi.fn());
 
 vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn().mockResolvedValue(() => {}),
+}));
+
+vi.mock('sonner', () => ({
+  toast: { message: (...args: unknown[]) => toastMessage(...args) },
+}));
+
+// The recovery toast text comes from i18n; pin it to the default string so
+// the tests can assert the exact notice without an i18n runtime.
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, defaultValue?: string) => defaultValue ?? key,
+  }),
 }));
 
 vi.mock('@/lib/backend/agent-commands', () => ({
@@ -274,35 +287,60 @@ describe('Rust stream handler', () => {
   });
 });
 
+/** Mounts the hook and captures its single `agent:event` handler. */
+async function mountListener() {
+  const handlers = new Map<string, (event: { payload: unknown }) => void>();
+  vi.mocked(listen).mockImplementation(async (eventName, handler) => {
+    handlers.set(eventName, handler as (event: { payload: unknown }) => void);
+    return () => {};
+  });
+
+  let streaming = new Map<string, Partial<Message>>();
+  const setStreamingMessages = (
+    update: React.SetStateAction<Map<string, Partial<Message>>>,
+  ) => {
+    streaming = typeof update === 'function' ? update(streaming) : update;
+  };
+  const settingsRef = { current: { advanced: {} } as Settings };
+  renderHook(() =>
+    useRustStreamListener({ settingsRef, setStreamingMessages }),
+  );
+  // #2788: only the `agent:event` channel is mounted now — the WebView-era
+  // `llm:completion-cancel` listener is gone, cancellation is an agent event.
+  await waitFor(() => expect(handlers.size).toBe(1));
+
+  return {
+    hasStreaming: () => streaming.has(SESSION),
+    emit: (payload: AgentEventPayload) =>
+      handlers.get('agent:event')?.({ payload }),
+  };
+}
+
+function cancelled(
+  willRetry: boolean,
+  reason: string,
+  responseMessageId = RESPONSE,
+): AgentEventPayload {
+  return {
+    type: 'llmStreamCancelled',
+    sessionId: SESSION,
+    responseMessageId,
+    reason,
+    willRetry,
+  };
+}
+
 describe('useRustStreamListener', () => {
+  beforeEach(() => {
+    toastMessage.mockClear();
+  });
+
   it('clears the live message on the saved assistant message and on cancel', async () => {
-    const handlers = new Map<string, (event: { payload: unknown }) => void>();
-    vi.mocked(listen).mockImplementation(async (eventName, handler) => {
-      handlers.set(
-        eventName,
-        handler as (event: { payload: unknown }) => void,
-      );
-      return () => {};
-    });
+    const { hasStreaming, emit } = await mountListener();
 
-    let streaming = new Map<string, Partial<Message>>();
-    const setStreamingMessages = (
-      update: React.SetStateAction<Map<string, Partial<Message>>>,
-    ) => {
-      streaming = typeof update === 'function' ? update(streaming) : update;
-    };
-    const settingsRef = { current: { advanced: {} } as Settings };
-    renderHook(() =>
-      useRustStreamListener({ settingsRef, setStreamingMessages }),
-    );
-    await waitFor(() => expect(handlers.size).toBe(2));
-
-    const emitAgentEvent = (payload: AgentEventPayload) =>
-      handlers.get('agent:event')?.({ payload });
-
-    emitAgentEvent(delta({ content: 'hi' }));
-    expect(streaming.has(SESSION)).toBe(true);
-    emitAgentEvent({
+    emit(delta({ content: 'hi' }));
+    expect(hasStreaming()).toBe(true);
+    emit({
       type: 'messageAdded',
       sessionId: SESSION,
       message: {
@@ -314,19 +352,43 @@ describe('useRustStreamListener', () => {
         updatedAt: 1,
       },
     });
-    expect(streaming.has(SESSION)).toBe(false);
+    expect(hasStreaming()).toBe(false);
 
-    emitAgentEvent(
-      delta({ content: 'again' }, { responseMessageId: 'response-2' }),
-    );
-    expect(streaming.has(SESSION)).toBe(true);
-    handlers.get('llm:completion-cancel')?.({
-      payload: {
-        sessionId: SESSION,
-        responseMessageId: 'response-2',
-        reason: 'user',
-      },
-    });
-    expect(streaming.has(SESSION)).toBe(false);
+    emit(delta({ content: 'again' }, { responseMessageId: 'response-2' }));
+    expect(hasStreaming()).toBe(true);
+    emit(cancelled(false, 'user', 'response-2'));
+    expect(hasStreaming()).toBe(false);
+  });
+
+  // #3086 G1.2: the "Retrying…" recovery toast moved into this listener with
+  // the WebView listener deletion. It must still fire for every recovery
+  // reason, and only when the backend actually starts a fresh turn.
+  it.each([
+    ['reasoning-budget-exceeded', 'Reasoning ran too long. Retrying with a fresh turn…'],
+    ['repeated-thinking-loop', 'Detected a thinking loop. Retrying with a fresh turn…'],
+    ['repeated-text-loop', 'Detected a repeated-text loop. Retrying with a fresh turn…'],
+  ])(
+    'shows the recovery notice for willRetry=%s',
+    async (reason, expectedText) => {
+      const { hasStreaming, emit } = await mountListener();
+
+      emit(delta({ content: 'partial' }));
+      expect(hasStreaming()).toBe(true);
+      emit(cancelled(true, reason));
+
+      expect(toastMessage).toHaveBeenCalledTimes(1);
+      expect(toastMessage).toHaveBeenCalledWith(expectedText);
+      expect(hasStreaming()).toBe(false);
+    },
+  );
+
+  it('shows no recovery notice when the turn ends without a retry', async () => {
+    const { hasStreaming, emit } = await mountListener();
+
+    emit(delta({ content: 'partial' }));
+    emit(cancelled(false, 'user'));
+
+    expect(toastMessage).not.toHaveBeenCalled();
+    expect(hasStreaming()).toBe(false);
   });
 });

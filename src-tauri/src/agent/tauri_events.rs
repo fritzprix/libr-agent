@@ -39,9 +39,18 @@ impl AgentEventDispatcher for TauriEventDispatcher<'_> {
     fn emit_completion_cancel(&self, request: CompletionCancelRequest) -> Result<(), String> {
         // A call running in the Rust executor has no frontend stream to abort.
         crate::agent::llm::rust_executor::cancel(&request.session_id);
-        self.app_handle
-            .emit("llm:completion-cancel", request)
-            .map_err(|e| format!("Failed to emit llm:completion-cancel: {}", e))
+        // #2788: the WebView-era `llm:completion-cancel` channel is gone. The
+        // cancel rides the `agent:event` channel the stream listener already
+        // listens on, so no frontend code listens for or emits a banned event.
+        emit_agent_event(
+            self.app_handle,
+            AgentEvent::LlmStreamCancelled {
+                session_id: request.session_id,
+                response_message_id: request.response_message_id,
+                reason: request.reason,
+                will_retry: request.will_retry,
+            },
+        )
     }
 }
 

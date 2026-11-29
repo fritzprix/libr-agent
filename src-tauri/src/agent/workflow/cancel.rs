@@ -169,7 +169,8 @@ pub fn is_inactive_cancel_noop(status: &SessionStatus) -> bool {
 /// Abort any in-flight frontend LLM completion for this session.
 ///
 /// Status transitions alone must not cancel from the React side — that races with
-/// legitimate turns. Cancel/terminate own the abort via `llm:completion-cancel`.
+/// legitimate turns. Cancel/terminate own the abort via the
+/// `llmStreamCancelled` agent event (#2788).
 async fn cancel_frontend_completion_if_pending(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     dispatcher: &dyn AgentEventDispatcher,
@@ -196,7 +197,7 @@ async fn cancel_frontend_completion_if_pending(
         will_retry: false,
     }) {
         log::warn!(
-            "Failed to emit llm:completion-cancel for session {}: {}",
+            "Failed to emit llmStreamCancelled for session {}: {}",
             session_id,
             error
         );

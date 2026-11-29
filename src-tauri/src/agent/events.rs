@@ -266,6 +266,21 @@ pub enum AgentEvent {
         session_id: String,
         response_message_id: String,
     },
+
+    /// A Rust-routed completion was aborted (workflow cancel/terminate) or
+    /// dropped for a recovery retry (#2788).
+    ///
+    /// Replaces the WebView-era `llm:completion-cancel` channel: listeners
+    /// drop the live streaming message of `response_message_id`, and the GUI
+    /// shows its recovery notice only when `will_retry` is true (a final
+    /// failure is explained by the error bubble instead).
+    #[serde(rename_all = "camelCase")]
+    LlmStreamCancelled {
+        session_id: String,
+        response_message_id: String,
+        reason: String,
+        will_retry: bool,
+    },
 }
 
 pub trait AgentEventDispatcher: Send + Sync {
@@ -475,6 +490,13 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
             session_id,
             response_message_id,
         } => format!("LlmStreamReset(session={session_id}, response={response_message_id})"),
+        AgentEvent::LlmStreamCancelled {
+            session_id,
+            response_message_id,
+            ..
+        } => format!(
+            "LlmStreamCancelled(session={session_id}, response={response_message_id})"
+        ),
     }
 }
 
