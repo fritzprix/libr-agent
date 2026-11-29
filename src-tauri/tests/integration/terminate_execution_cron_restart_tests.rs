@@ -129,7 +129,7 @@ impl Harness {
         // permit acquisition, so the test never reaches a real LLM request and
         // stays fully deterministic.
         init_concurrency_gate(ConcurrencyGate::new(
-            0,
+            1,
             0,
             DEFAULT_MAX_ACTIVE_PROCESSES,
             DEFAULT_MAX_SUSPENDED_PROCESSES,
@@ -437,5 +437,80 @@ async fn inject_outcome_reports_started_and_busy_deferral() {
         outcome.deferred_reason,
         Some(MessageInjectionDeferral::Busy),
         "the deferral must name the Busy guard"
+    );
+}
+
+/// G2.1: after a terminate, a frontend/UI tool entry on the Idle session
+/// (`handle_llm_response` -> `enter_idle_tool_execution_with_dispatcher`)
+/// begins a fresh workflow execution id and records it on the session, so its
+/// tool dispatch succeeds while the pre-terminate execution id is still
+/// rejected.
+#[tokio::test]
+async fn ui_tool_entry_after_terminate_starts_fresh_execution_and_rejects_stale_id() {
+    let session_id = "terminate-ui-tool-entry";
+    let harness = Harness::new(session_id, SessionStatus::Idle).await;
+    let dispatcher = NoopDispatcher;
+
+    // 1. Start an initial workflow execution (E1).
+    let outcome = harness
+        .inject_messages(vec![user_message(session_id, "first")])
+        .await
+        .expect("inject must succeed");
+    assert!(outcome.workflow_started);
+    let e1 = harness.proxy_manager.session_execution(session_id).await;
+    assert_eq!(harness.workflow_execution().await, e1);
+
+    // 2. Terminate the session.
+    terminate_session_with_dispatcher(
+        &harness.session_repo,
+        &harness.active_sessions,
+        &harness.proxy_manager,
+        &dispatcher,
+        session_id.to_string(),
+    )
+    .await
+    .expect("terminate must succeed");
+    let after_terminate = harness.proxy_manager.session_execution(session_id).await;
+    assert!(after_terminate > e1);
+    assert_eq!(harness.in_memory_status().await, SessionStatus::Idle);
+
+    // 3. A UI tool entry arrives on the Idle session (same path as
+    //    `handle_llm_response` when `admission.should_mark_busy` is true).
+    let e2 = tauri_mcp_agent_lib::agent::llm::response::enter_idle_tool_execution_with_dispatcher(
+        &harness.session_repo,
+        &harness.active_sessions,
+        &harness.proxy_manager,
+        &dispatcher,
+        session_id,
+    )
+    .await
+    .expect("UI tool entry must succeed after terminate");
+    assert!(
+        e2 > after_terminate,
+        "UI tool entry must begin a fresh execution id (after_terminate={after_terminate}, e2={e2})"
+    );
+    assert_eq!(
+        harness.workflow_execution().await,
+        e2,
+        "session must record the new execution id for its tool batch"
+    );
+    assert_eq!(harness.in_memory_status().await, SessionStatus::Busy);
+
+    // 4. The new execution's tool dispatch succeeds.
+    harness
+        .proxy_manager
+        .call_tool_with_execution(session_id, e2, "playbook__listPlaybooks", json!({}))
+        .await
+        .expect("UI tool entry's fresh execution must dispatch successfully");
+
+    // 5. A stale dispatch carrying the pre-terminate id E1 is still rejected.
+    let error = harness
+        .proxy_manager
+        .call_tool_with_execution(session_id, e1, "playbook__listPlaybooks", json!({}))
+        .await
+        .expect_err("stale pre-terminate id must still be rejected");
+    assert!(
+        error.contains("terminated or restarted"),
+        "unexpected rejection: {error}"
     );
 }

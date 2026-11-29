@@ -39,6 +39,23 @@ pub async fn reset_session_execution_state(session: &mut AgentSession) {
     session.tool_poll_trackers.write().await.clear();
 }
 
+/// Begin a new workflow execution for `session_id`: bump the proxy manager's
+/// per-session execution counter and record the returned id on the in-memory
+/// session so tool batches carry it to `call_tool_with_execution` (#3131).
+pub async fn begin_workflow_execution(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    proxy_manager: &Arc<MCPServiceProxyManager>,
+    session_id: &str,
+) -> u64 {
+    let execution = proxy_manager.begin_session_execution(session_id).await;
+    if let Some(session) = active_sessions.read().await.get(session_id) {
+        session
+            .workflow_execution
+            .store(execution, std::sync::atomic::Ordering::SeqCst);
+    }
+    execution
+}
+
 pub async fn start_workflow<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -142,12 +159,7 @@ pub async fn start_workflow<R: tauri::Runtime>(
     // id so dispatch carried from the previous execution is rejected, and record
     // the id on the session so this execution's tool batches carry it to
     // `call_tool_with_execution`.
-    let execution = proxy_manager.begin_session_execution(&session_id).await;
-    if let Some(session) = active_sessions.read().await.get(&session_id) {
-        session
-            .workflow_execution
-            .store(execution, std::sync::atomic::Ordering::SeqCst);
-    }
+    begin_workflow_execution(active_sessions, proxy_manager, &session_id).await;
     proxy_manager
         .clear_process_cancel_pending(&session_id)
         .await;

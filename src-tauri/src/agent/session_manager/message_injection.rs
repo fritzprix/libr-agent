@@ -130,12 +130,12 @@ pub async fn inject_messages_with_dispatcher(
         // execution id so dispatch carried from the previous execution is
         // rejected, and record the id on the session so this execution's tool
         // batches carry it to `call_tool_with_execution`.
-        let execution = proxy_manager.begin_session_execution(&session_id).await;
-        if let Some(session) = active_sessions.read().await.get(&session_id) {
-            session
-                .workflow_execution
-                .store(execution, std::sync::atomic::Ordering::SeqCst);
-        }
+        crate::agent::workflow::start::begin_workflow_execution(
+            active_sessions,
+            proxy_manager,
+            &session_id,
+        )
+        .await;
 
         // Update status to Queued immediately
         crate::agent::lifecycle::update_session_status_with_dispatcher(

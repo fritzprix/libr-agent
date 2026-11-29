@@ -145,6 +145,46 @@ async fn busy_session_awaits_reply(
     })
 }
 
+/// Transition an Idle/Paused session into Busy for a frontend-initiated tool
+/// entry (e.g. `handleUserToolCall`, `resumeCircuitBreak`): clears any stale
+/// cancel-pending flag, begins a fresh workflow execution id so tool batches
+/// do not carry a pre-terminate id (#3131 G2.1), sets status to `Busy`, and
+/// emits `WorkflowStarted`.
+pub async fn enter_idle_tool_execution_with_dispatcher(
+    session_repo: &Arc<dyn SessionRepository>,
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    proxy_manager: &Arc<MCPServiceProxyManager>,
+    dispatcher: &dyn AgentEventDispatcher,
+    session_id: &str,
+) -> Result<u64, String> {
+    response_admission::clear_cancel_pending_flag(active_sessions, session_id).await;
+
+    let execution = crate::agent::workflow::start::begin_workflow_execution(
+        active_sessions,
+        proxy_manager,
+        session_id,
+    )
+    .await;
+
+    crate::agent::lifecycle::update_session_status_with_dispatcher(
+        session_repo,
+        active_sessions,
+        dispatcher,
+        session_id,
+        SessionStatus::Busy,
+    )
+    .await?;
+
+    let event = crate::agent::events::AgentEvent::WorkflowStarted {
+        session_id: session_id.to_string(),
+    };
+    dispatcher
+        .emit_agent_event(event)
+        .map_err(|e| format!("Failed to emit WorkflowStarted event: {}", e))?;
+
+    Ok(execution)
+}
+
 /// Handle an LLM response from the frontend
 pub async fn handle_llm_response<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
@@ -216,23 +256,15 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
     .await?;
 
     if admission.should_mark_busy {
-        response_admission::clear_cancel_pending_flag(active_sessions, &session_id).await;
-
-        crate::agent::lifecycle::update_session_status(
+        let dispatcher = TauriEventDispatcher::from_handle(app_handle);
+        enter_idle_tool_execution_with_dispatcher(
             session_repo,
             active_sessions,
-            app_handle,
+            proxy_manager,
+            &dispatcher,
             &session_id,
-            SessionStatus::Busy,
         )
         .await?;
-
-        let event = crate::agent::events::AgentEvent::WorkflowStarted {
-            session_id: session_id.clone(),
-        };
-        TauriEventDispatcher::from_handle(app_handle)
-            .emit_agent_event(event)
-            .map_err(|e| format!("Failed to emit WorkflowStarted event: {}", e))?;
     }
 
     // [Message ID Matching] Use pre-generated ID if available
