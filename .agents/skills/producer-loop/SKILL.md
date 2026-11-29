@@ -13,6 +13,8 @@ Pipeline: `producer-loop` files an issue (`auto:producer`) -> `gatekeeper-loop` 
 
 Same grammar as `worker-loop`. Arming and disarming use the adapters in [../worker-loop/references/scheduling.md](../worker-loop/references/scheduling.md); use the prompt shown below instead of `/worker-loop`, and record the scheduler under `scheduler` in this loop's `state.json`.
 
+When you arm the loop (or before the first tick), record its base once in the checkout where you start it: `python3 .agents/skills/loop-shared/scripts/loop_base.py record --loop producer-loop`. Ticks do not record it again.
+
 | Command | Behavior |
 | --- | --- |
 | `/producer-loop` | Run one tick: the task that is most overdue. Print `NOOP` if no task is due. |
@@ -47,7 +49,7 @@ Tasks: `security`, `e2e`, `uiux`, `regression`, `usage-logs`, `doc-drift`, `clea
 
 ## Tick procedure
 
-1. Gate and lock: `python3 .agents/skills/producer-loop/scripts/producer_gate.py --lock` (or `--task <task> --lock`). When `.agents/skills` differs from `origin/<dev base>`, the gate fast-forwards the checkout if it is on the dev base, clean, and fast-forwardable. Exit 5 means it could not (dirty, other branch, or diverged); stop and report the printed cause.
+1. Gate and lock: `python3 .agents/skills/producer-loop/scripts/producer_gate.py --lock` (or `--task <task> --lock`). The gate fetches the recorded base and fast-forwards the checkout. Exit 5 means it could not (other branch or diverged); stop and report the printed cause. Exit 3 with `no base recorded`: run the `record` command above.
    - `BUSY`: another tick runs. Stop. Do not unlock; the lock is not yours.
    - `NOOP`: print `NOOP` and stop.
    - `RUN <task>`: continue. The lock has the same TTL (30 min) and PID rules as `tick_gate.py`.

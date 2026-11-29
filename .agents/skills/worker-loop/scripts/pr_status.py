@@ -37,7 +37,6 @@ from comment_markers import (  # noqa: E402
     reply_targets,
 )
 from issue_deps import DepsError, pr_blockers  # noqa: E402
-from pr_turn import decide_pr_turn, format_turn_report, rebase_ready  # noqa: E402
 from issue_candidates import GhError  # noqa: E402
 
 THREADS_QUERY = """
@@ -104,6 +103,21 @@ def gatekeeper_state(comments: list[dict], me: str, head_sha: str) -> dict | Non
     return verdict
 
 
+def rebase_ready(blockers: list[dict], comments: list[dict], me: str, head_sha: str) -> bool:
+    """True when a blocker closed after the latest `clean` marker at the head.
+
+    The PR must have blocker links, none of them open, a `clean` marker as the
+    latest gatekeeper marker at `head_sha`, and a blocker closed after it.
+    """
+    if not blockers or any(b["state"] == "open" for b in blockers):
+        return False
+    verdicts, _ = parse_markers(comments, me)
+    if not verdicts or verdicts[-1].get("verdict") != "clean" or verdicts[-1].get("head") != head_sha:
+        return False
+    clean_at = verdicts[-1].get("createdAt") or ""
+    return any((b.get("closed_at") or "") > clean_at for b in blockers)
+
+
 def fetch_until_mergeable_known(
     fetch: Callable[[], dict],
     sleep: Callable[[float], None] = time.sleep,
@@ -121,7 +135,6 @@ def fetch_until_mergeable_known(
 
 def select_next_action(
     *,
-    turn: str,
     conflicting: bool,
     gatekeeper: dict | None,
     has_comments: bool,
@@ -133,6 +146,7 @@ def select_next_action(
     rebase_ready: bool = False,
     behind: bool = False,
     blocker_lookup_error: str | None = None,
+    head_sha: str | None = None,
 ) -> str:
     if blocker_lookup_error:
         # Fail closed (#2995 G3.1): never push on a guess; the lookup is retried.
@@ -148,7 +162,7 @@ def select_next_action(
         return "rebase"
     if owner_answered:
         return "follow-owner-answer"
-    if turn == "worker" and gatekeeper and gatekeeper["awaitingWorker"]:
+    if gatekeeper and gatekeeper["awaitingWorker"]:
         return "address-gatekeeper"
     if failing:
         return "fix-ci"
@@ -156,9 +170,10 @@ def select_next_action(
         return "triage-comments"
     if pending:
         return "wait-ci"
-    if turn in ("gatekeeper", "human"):
-        return f"wait-{turn}"
-    return "none"
+    at_head = bool(gatekeeper and head_sha and gatekeeper.get("head") == head_sha)
+    if at_head and gatekeeper.get("verdict") in ("approve", "escalate"):
+        return "wait-human"
+    return "wait-gatekeeper"
 
 
 def new_triage_comments(
@@ -204,16 +219,6 @@ def summarize(number: int, owner: str, name: str, me: str, claimed_by: str | Non
         blocker_error = str(e)
     open_dep = [b["number"] for b in blockers if b["state"] == "open"]
     ready_to_rebase = rebase_ready(blockers, comments, me, head_sha)
-    turn = decide_pr_turn(
-        head_sha=head_sha,
-        mergeable=pr.get("mergeable"),
-        comments=comments,
-        me=me,
-        labels=labels,
-        open_blockers=open_dep,
-        rebase_ready=ready_to_rebase,
-        blocker_lookup_error=blocker_error,
-    )
     checks = effective_checks(pr.get("statusCheckRollup") or [])
     failing = [c.get("name") or c.get("context") for c in checks if check_state(c) in FAILED]
     pending = [c.get("name") or c.get("context") for c in checks if check_state(c) in PENDING]
@@ -256,7 +261,6 @@ def summarize(number: int, owner: str, name: str, me: str, claimed_by: str | Non
 
     answer = owner_answer(comments, me) if NEEDS_OWNER_LABEL in labels else None
     next_action = select_next_action(
-        turn=turn.turn,
         conflicting=pr.get("mergeable") == "CONFLICTING",
         gatekeeper=gatekeeper,
         has_comments=bool(threads or new_comments),
@@ -268,12 +272,10 @@ def summarize(number: int, owner: str, name: str, me: str, claimed_by: str | Non
         rebase_ready=ready_to_rebase,
         behind=pr.get("mergeStateStatus") == "BEHIND",
         blocker_lookup_error=blocker_error,
+        head_sha=head_sha,
     )
     if claimed_by:
         next_action = "claimed"
-    turn_report = format_turn_report(turn, pr_number=pr["number"])
-    if mergeable_unknown:
-        turn_report += "; mergeable still UNKNOWN after retries, recheck next tick"
 
     return {
         "number": pr["number"],
@@ -293,12 +295,7 @@ def summarize(number: int, owner: str, name: str, me: str, claimed_by: str | Non
         "gatekeeper": gatekeeper,
         "openBlockers": open_dep,
         "blockerLookupError": blocker_error,
-        "whoseTurn": turn.turn,
-        "currentVerdict": turn.currentVerdict,
-        "verdictHeadSha": turn.verdictHead,
         "currentHeadSha": head_sha,
-        "labelMismatch": turn.labelMismatch,
-        "turnReport": turn_report,
         "ownerAnswer": answer,
         "claimedBy": claimed_by,
         "nextAction": next_action,

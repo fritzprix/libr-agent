@@ -55,10 +55,9 @@ class StateDirCase(unittest.TestCase):
         self.root = Path(self._tmp.name).resolve()
         env = patch.dict(os.environ, {
             "LOOP_STATE_DIR": str(self.root),
-            # The skills-freshness gate runs real git; these tests are about
-            # leases and slots, so the gate is skipped here (its own behavior
-            # is covered in test_tick_gate.py).
-            tick_gate.skills_freshness.SKIP_GATE_ENV: "1",
+            # The base sync gate runs real git; these tests are about leases
+            # and slots, so the gate is skipped here (see test_tick_gate.py).
+            tick_gate.loop_base.SKIP_SYNC_ENV: "1",
         })
         env.start()
         self.addCleanup(env.stop)

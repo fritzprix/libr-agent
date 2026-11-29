@@ -7,7 +7,7 @@
   worker_worktree.py takeover --worker W --token T --wt PATH --from DEAD [--orphan-after SECONDS]
 
 `ensure` prints `WT <path>`: the slot's worktree `<repo>.worktrees/<worker>`,
-created detached at `origin/<dev base>` when it does not exist yet.
+created detached at `origin/<loop base>` (`loop_base.py record`) when it does not exist yet.
 A slot's worktree belongs to whoever holds the slot, so each command first renews
 the lease and refuses if it is lost or PATH is not this slot's worktree. `reset`
 saves uncommitted changes in a stash before discarding anything, so changes left
@@ -39,6 +39,12 @@ import lease
 import worker_claims
 import worker_slots
 import worker_state
+
+_LOOP_SHARED = Path(__file__).resolve().parents[2] / "loop-shared" / "scripts"
+if str(_LOOP_SHARED) not in sys.path:
+    sys.path.insert(0, str(_LOOP_SHARED))
+
+import loop_base  # noqa: E402
 
 EXIT_BRANCH_BUSY = 2
 EXIT_ERROR = 3
@@ -260,12 +266,6 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
     return 0, f"{line}; uncommitted changes committed as {wip}" if wip else line
 
 
-def resolve_dev_base() -> str:
-    script = Path(__file__).resolve().parents[2] / "create-pr" / "scripts" / "resolve_dev_base.py"
-    out = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True)
-    return out.stdout.strip()
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["ensure", "reset", "switch", "takeover"])
@@ -300,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"LEASE LOST: {args.worker} is not held by this token; nothing changed")
             return EXIT_LEASE_LOST
         if args.command == "ensure":
-            print(ensure(wt, main_checkout, resolve_dev_base()))
+            print(ensure(wt, main_checkout, loop_base.recorded("worker-loop")["branch"]))
             return 0
         if args.command == "reset":
             print(reset(wt, args.worker))
@@ -311,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
             code, line = switch(wt, args.branch)
         print(line)
         return code
-    except (WorktreeError, worker_state.StateFileCorrupt, TimeoutError, OSError, ValueError,
+    except (WorktreeError, loop_base.BaseError, worker_state.StateFileCorrupt, TimeoutError, OSError, ValueError,
             subprocess.CalledProcessError) as e:
         print(f"ERROR: {e}")
         return EXIT_ERROR

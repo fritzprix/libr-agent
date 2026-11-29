@@ -5,7 +5,7 @@ description: 'Autonomous worker loop for LibrAgent. Each tick fixes open PRs tha
 
 # Worker Loop
 
-`S` = `.agents/skills/worker-loop/scripts`. Run every `*.py` below as `python3 $S/<script>` from the main checkout.
+`S` = `.agents/skills/worker-loop/scripts`. `B` = `python3 .agents/skills/loop-shared/scripts/loop_base.py`. Run every `*.py` below as `python3 $S/<script>` from the checkout where the loop started.
 `LR` = `python3 $S/lease_run.py --worker NAME --token TOKEN --`. Run long commands, commits, and pushes through `LR`.
 
 ## Procedure
@@ -16,7 +16,8 @@ description: 'Autonomous worker loop for LibrAgent. Each tick fixes open PRs tha
 
 ## Tick
 
-1. `python3 $S/tick_gate.py --lock`. It prints `WORKER NAME` and `TOKEN TOKEN`. Pass both to every later command.
+1. `python3 $S/tick_gate.py --lock`. It syncs the base, then prints `WORKER NAME` and `TOKEN TOKEN`. Pass both to every later command.
+   Exit 5 (`BASE SYNC STOPPED`): the base cannot fast-forward. Report the line to the owner and stop; do not merge, rebase, or reset the base.
    `BUSY`, `NOOP`, or another exit code: report the line and stop.
 2. `python3 $S/worker_worktree.py ensure --worker NAME --token TOKEN` prints `WT <path>`. Do all edits, tests, and commits in `$WT`.
    If the output has `ORPHANED <slot>`, run `worker_worktree.py takeover --worker NAME --token TOKEN --wt $WT --from <slot>` and continue that work.
@@ -24,22 +25,22 @@ description: 'Autonomous worker loop for LibrAgent. Each tick fixes open PRs tha
 3. `python3 $S/next_item.py --worker NAME` prints the next item.
    Claim it: `worker_state.py claim --worker NAME --token TOKEN --ref pr:N` (or `issue:N`). Exit 1: run `next_item.py` again.
 4. Do the item (see below). Then go back to step 3.
-5. When `next_item.py` prints `{"kind": "none"}`: report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
+5. When `next_item.py` prints `{"kind": "none"}`: run `$B sync --loop worker-loop` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
    Exit 4 or `LEASE LOST` from any command: stop at once. Do not push, comment, or unlock.
 
 ## Items
 
 - **PR** (`action` from `pr_status.py --pr N` has the details): `worker_worktree.py switch --worker NAME --token TOKEN --wt $WT --branch <head>`.
   - `fix-ci`: read `gh run view <id> --log-failed` for every failing check first. Fix the cause, run that check locally if you can, push.
-  - `address-gatekeeper`: fix or decline each item with a reason from the code. Push. Post `<!-- worker-loop: response round=R head=SHA -->`.
-  - `resolve-conflict` / `rebase`: `LR git rebase origin/<base>`, then `LR git push --force-with-lease`.
+  - `address-gatekeeper`: fix or decline each item with a reason from the code. Push. Post `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`.
+  - `resolve-conflict` / `rebase`: `LR git rebase origin/<base>` with the PR's own `base` (`baseRefName`), then `LR git push --force-with-lease`.
   - `triage-comments`: fix valid comments; answer others with `<!-- worker-loop: reply reply-to=<newComments id> -->`.
   - `follow-owner-answer`: `gh pr edit N --remove-label needs-owner`, then do what the answer says.
 - **Issue**: `gh issue edit N --add-assignee @me`. If `ownerAnswer` is set, remove `needs-owner` and follow it.
-  - `BASE` = the issue's `Target branch:` line, else `python3 .agents/skills/create-pr/scripts/resolve_dev_base.py`.
+  - `BASE` = `$B show --loop worker-loop` (the branch recorded at loop start).
   - `git switch -c <type>/<slug>-N origin/$BASE`, then `worker_state.py set-current --worker NAME --token TOKEN --ref issue:N --branch <branch>`.
   - Implement the whole issue in one PR. Change only the files it needs. Run the checks in [references/verification.md](references/verification.md).
-  - Push and open the PR with the `create-pr` skill (`Fixes #N`, test plan). Then `worker_state.py clear-current` and `worker_state.py release`.
+  - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan). Then `worker_state.py clear-current` and `worker_state.py release`.
 - **Escalate**: post `<!-- worker-loop: needs-owner -->` with the question and options (a)/(b) and your pick. Add the `needs-owner` label. Release the claim, clear `current` if it was this item, and go to step 3.
 
 ## Hard rules

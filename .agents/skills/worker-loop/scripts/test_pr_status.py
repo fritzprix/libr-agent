@@ -10,7 +10,6 @@ import pr_status
 
 class SelectNextActionTest(unittest.TestCase):
     base = dict(
-        turn="none",
         conflicting=False, gatekeeper=None,
         has_comments=False, failing=[], pending=[],
         blockers=None, rebase_ready=False, owner_answered=False,
@@ -21,7 +20,6 @@ class SelectNextActionTest(unittest.TestCase):
 
     def test_priority_order(self):
         everything = dict(
-            turn="worker",
             conflicting=True, gatekeeper={"awaitingWorker": True},
             has_comments=True, failing=["ci"], pending=["ci"],
             blockers=[9], rebase_ready=True, owner_answered=True,
@@ -39,24 +37,23 @@ class SelectNextActionTest(unittest.TestCase):
         for key, action in expected:
             self.assertEqual(self.action(**everything), action)
             everything[key] = self.base[key]
-        self.assertEqual(self.action(**everything), "none")
+        self.assertEqual(self.action(**everything), "wait-gatekeeper")
 
     def test_gatekeeper_verdict_that_does_not_await_the_worker_is_not_an_action(self):
         settled = {"verdict": "approve", "awaitingWorker": False}
-        self.assertEqual(self.action(gatekeeper=settled), "none")
+        self.assertEqual(self.action(gatekeeper=settled), "wait-gatekeeper")
         self.assertEqual(self.action(gatekeeper=settled, pending=["ci"]), "wait-ci")
 
-    def test_a_clean_pr_needs_no_action(self):
-        self.assertEqual(self.action(), "none")
+    def test_without_work_the_pr_waits_for_gatekeeper_or_human(self):
+        self.assertEqual(self.action(), "wait-gatekeeper")
+        approved = {"verdict": "approve", "head": "sha1", "awaitingWorker": False}
+        self.assertEqual(self.action(gatekeeper=approved, head_sha="sha1"), "wait-human")
+        self.assertEqual(self.action(gatekeeper=approved, head_sha="sha2"), "wait-gatekeeper")
 
-    def test_gatekeeper_turn_without_work_waits(self):
-        self.assertEqual(self.action(turn="gatekeeper"), "wait-gatekeeper")
-        self.assertEqual(self.action(turn="human"), "wait-human")
-
-    def test_failing_ci_is_worker_work_in_any_turn(self):
-        # #3123: a clean verdict at head (gatekeeper or human turn) never hides failing CI.
-        for turn in ("gatekeeper", "human", "worker", "none"):
-            self.assertEqual(self.action(turn=turn, failing=["Test"]), "fix-ci", turn)
+    def test_failing_ci_is_worker_work_after_any_verdict(self):
+        for verdict in ("clean", "approve", "changes-requested", None):
+            gk = {"verdict": verdict, "head": "sha1", "awaitingWorker": False} if verdict else None
+            self.assertEqual(self.action(gatekeeper=gk, failing=["Test"], head_sha="sha1"), "fix-ci", verdict)
 
     def test_every_work_action_is_listed(self):
         for action in ("resolve-conflict", "rebase", "follow-owner-answer", "address-gatekeeper",
@@ -73,7 +70,7 @@ class SelectNextActionTest(unittest.TestCase):
             "awaitingWorker": False,
         }
         self.assertEqual(
-            self.action(turn="gatekeeper", gatekeeper=gk),
+            self.action(gatekeeper=gk),
             "wait-gatekeeper",
         )
 
@@ -83,14 +80,14 @@ class WaitBlockerTest(unittest.TestCase):
         self.assertEqual(self.action(blockers=[9]), "wait-blocker")
 
     def test_no_blockers_is_not_wait_blocker(self):
-        self.assertEqual(self.action(blockers=[]), "none")
+        self.assertEqual(self.action(blockers=[]), "wait-gatekeeper")
 
     def test_open_blocker_outranks_owner_question(self):
         self.assertEqual(self.action(blockers=[9], waiting_owner=True), "wait-blocker")
 
     def action(self, **overrides):
         return pr_status.select_next_action(
-            turn="worker", conflicting=False, gatekeeper=None,
+            conflicting=False, gatekeeper=None,
             has_comments=False, failing=[], pending=[], **overrides,
         )
 
@@ -100,7 +97,7 @@ class BlockerLookupErrorTest(unittest.TestCase):
 
     def action(self, **overrides):
         args = dict(
-            turn="error", conflicting=False, gatekeeper=None, has_comments=False,
+            conflicting=False, gatekeeper=None, has_comments=False,
             failing=[], pending=[], blocker_lookup_error="gh api -> HTTP 403",
         )
         args.update(overrides)
@@ -108,7 +105,7 @@ class BlockerLookupErrorTest(unittest.TestCase):
 
     def test_lookup_error_reports_and_skips(self):
         self.assertEqual(self.action(), "report-lookup-error")
-        self.assertNotEqual(self.action(), "none", "an unread blocker list is never 'not blocked'")
+        self.assertNotIn(self.action(), pr_status.WORK_ACTIONS, "an unread blocker list is never 'not blocked'")
 
     def test_lookup_error_outranks_every_push_action(self):
         for overrides in (
@@ -116,7 +113,7 @@ class BlockerLookupErrorTest(unittest.TestCase):
             {"conflicting": True},
             {"rebase_ready": True},
             {"behind": True},
-            {"gatekeeper": {"awaitingWorker": True}, "turn": "worker"},
+            {"gatekeeper": {"awaitingWorker": True}},
             {"has_comments": True, "failing": ["Test"], "pending": ["Test"]},
         ):
             self.assertEqual(self.action(**overrides), "report-lookup-error", overrides)
@@ -281,7 +278,7 @@ class MarkerAndGatekeeperStateTest(unittest.TestCase):
             self.assertTrue(state["awaitingWorker"], body)
             self.assertEqual(
                 pr_status.select_next_action(
-                    turn="worker", conflicting=False, gatekeeper=state,
+                    conflicting=False, gatekeeper=state,
                     has_comments=False, failing=[], pending=[],
                 ),
                 "address-gatekeeper",
@@ -351,7 +348,7 @@ class NewTriageCommentsTest(unittest.TestCase):
 
 class OwnerQuestionTest(unittest.TestCase):
     def action(self, **overrides):
-        args = dict(turn="worker", conflicting=False, gatekeeper=None, has_comments=False,
+        args = dict(conflicting=False, gatekeeper=None, has_comments=False,
                     failing=[], pending=[])
         args.update(overrides)
         return pr_status.select_next_action(**args)
@@ -373,7 +370,7 @@ class OwnerQuestionTest(unittest.TestCase):
 
     def test_behind_triggers_rebase(self):
         behind_action = pr_status.select_next_action(
-            turn="gatekeeper", conflicting=False, gatekeeper=None,
+            conflicting=False, gatekeeper=None,
             has_comments=False, failing=[], pending=[], behind=True,
         )
         self.assertEqual(behind_action, "rebase")
