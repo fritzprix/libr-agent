@@ -39,11 +39,11 @@ pub async fn reset_session_execution_state(session: &mut AgentSession) {
     session.tool_poll_trackers.write().await.clear();
 }
 
-pub async fn start_workflow(
+pub async fn start_workflow<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: String,
     user_message: Message,
 ) -> Result<(), String> {
@@ -125,6 +125,9 @@ pub async fn start_workflow(
         // Do NOT emit MessageAdded (it will be emitted when drained).
         return Ok(());
     }
+
+    let app_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+        .ok_or_else(|| "start_workflow requires the Wry runtime".to_string())?;
 
     // Explicit new workflow start: reset all cancellation state.
     // Uses a write lock to also reset the cancellation_token, which cancel_workflow

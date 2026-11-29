@@ -10,10 +10,10 @@ use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Update session status in database and emit event
-pub async fn update_session_status(
+pub async fn update_session_status<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: &str,
     status: SessionStatus,
 ) -> Result<(), String> {
@@ -29,10 +29,10 @@ pub async fn update_session_status(
 }
 
 /// Like [`update_session_status`], and stores why the session has the new status.
-pub async fn update_session_status_with_reason(
+pub async fn update_session_status_with_reason<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: &str,
     status: SessionStatus,
     reason: &str,

@@ -146,11 +146,11 @@ async fn busy_session_awaits_reply(
 }
 
 /// Handle an LLM response from the frontend
-pub async fn handle_llm_response(
+pub async fn handle_llm_response<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: String,
     mut assistant_message: Message,
 ) -> Result<(), String> {
@@ -261,11 +261,15 @@ pub async fn handle_llm_response(
     )
     .await
     {
+        let wry_handle =
+            crate::agent::tauri_events::downcast_wry_handle(app_handle).ok_or_else(|| {
+                "resample_after_invalid_tool_args requires the Wry runtime".to_string()
+            })?;
         return resample_after_invalid_tool_args(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            wry_handle,
             &session_id,
             &tool_name,
             attempt,
@@ -303,10 +307,14 @@ pub async fn handle_llm_response(
                 "The AI model returned an empty response with no content, tool calls, or thinking. This may indicate a model inference issue, context overflow, or generation failure. Please try again.",
             )
             .with_code("EMPTY_LLM_RESPONSE");
+            let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+                .ok_or_else(|| {
+                    "settle_session_and_finalize_error requires the Wry runtime".to_string()
+                })?;
             crate::agent::workflow::settle_session_and_finalize_error(
                 session_repo,
                 active_sessions,
-                app_handle,
+                wry_handle,
                 &session_id,
                 None,
                 runtime_error,
@@ -316,11 +324,15 @@ pub async fn handle_llm_response(
         }
 
         if assistant_shape.is_thinking_only_completion() {
+            let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+                .ok_or_else(|| {
+                    "handle_thinking_only_completion requires the Wry runtime".to_string()
+                })?;
             return crate::agent::llm::stream_recovery::handle_thinking_only_completion(
                 session_repo,
                 active_sessions,
                 proxy_manager,
-                app_handle,
+                wry_handle,
                 session_id.clone(),
                 assistant_message.id.clone(),
             )
@@ -405,11 +417,15 @@ pub async fn handle_llm_response(
 
         // Queued user messages are promoted inside request_llm_completion
         // (process_pending_messages → claim_all_pending_messages).
+        let wry_handle =
+            crate::agent::tauri_events::downcast_wry_handle(app_handle).ok_or_else(|| {
+                "request_llm_completion_with_recovery requires the Wry runtime".to_string()
+            })?;
         if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            wry_handle,
             session_id.clone(),
         )
         .await
@@ -529,7 +545,11 @@ pub async fn handle_llm_response(
         // (e.g., writeFile followed by editFile on the same file)
         let session_repo_clone = session_repo.clone();
         let active_sessions_clone = active_sessions.clone();
-        let app_handle_clone = app_handle.clone();
+        let app_handle_clone = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+            .ok_or_else(|| {
+                "handle_llm_response tool execution requires the Wry runtime".to_string()
+            })?
+            .clone();
         let proxy_manager_clone = proxy_manager.clone();
         let session_id_clone = session_id.clone();
 

@@ -197,13 +197,13 @@ struct PendingDrainRestart {
     expected_session: String,
 }
 
-impl WorkflowRestart for PendingDrainRestart {
+impl WorkflowRestart<MockRuntime> for PendingDrainRestart {
     fn restart<'a>(
         &'a self,
         _session_repo: &'a Arc<dyn SessionRepository>,
         _active_sessions: &'a Arc<tokio::sync::RwLock<HashMap<String, AgentSession>>>,
         _proxy_manager: &'a Arc<MCPServiceProxyManager>,
-        _app_handle: &'a tauri::AppHandle,
+        _app_handle: &'a tauri::AppHandle<MockRuntime>,
         session_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         assert_eq!(
@@ -231,13 +231,13 @@ impl WorkflowRestart for PendingDrainRestart {
 /// restart request panics, so a stray pending event cannot pass unnoticed.
 struct NeverRestart;
 
-impl WorkflowRestart for NeverRestart {
+impl WorkflowRestart<MockRuntime> for NeverRestart {
     fn restart<'a>(
         &'a self,
         _session_repo: &'a Arc<dyn SessionRepository>,
         _active_sessions: &'a Arc<tokio::sync::RwLock<HashMap<String, AgentSession>>>,
         _proxy_manager: &'a Arc<MCPServiceProxyManager>,
-        _app_handle: &'a tauri::AppHandle,
+        _app_handle: &'a tauri::AppHandle<MockRuntime>,
         _session_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         panic!("this settlement must not restart the workflow")
@@ -256,11 +256,8 @@ struct SettlementHarness {
 }
 
 impl SettlementHarness {
-    fn app_handle(&self) -> &tauri::AppHandle {
-        unsafe {
-            &*(self.mock_app.handle() as *const tauri::AppHandle<MockRuntime>
-                as *const tauri::AppHandle)
-        }
+    fn app_handle(&self) -> &tauri::AppHandle<MockRuntime> {
+        self.mock_app.handle()
     }
 
     async fn new(session_id: &str, status: SessionStatus) -> Self {

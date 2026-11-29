@@ -56,11 +56,11 @@ pub fn plan_truncate_last_turn(messages: &[Message]) -> Result<TruncateLastTurnP
 }
 
 /// Discard the last completed assistant turn (idle only) and re-trigger LLM completion.
-pub async fn regenerate_last_turn(
+pub async fn regenerate_last_turn<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: String,
 ) -> Result<TruncateLastTurnPlan, String> {
     {
@@ -92,6 +92,9 @@ pub async fn regenerate_last_turn(
     }
 
     crate::agent::lifecycle::ensure_cache_initialized(active_sessions, &session_id).await?;
+
+    let app_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+        .ok_or_else(|| "regenerate_last_turn requires the Wry runtime".to_string())?;
 
     let plan = {
         let active = active_sessions.read().await;

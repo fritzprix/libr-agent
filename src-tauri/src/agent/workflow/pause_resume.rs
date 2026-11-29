@@ -50,11 +50,11 @@ fn has_completed_assistant_tail(messages: &[Message]) -> bool {
 /// turn has nothing to continue: the resume settles back to `Idle` without
 /// starting an LLM turn (issue #2898). The caller is still responsible for
 /// reloading the runtime (`resume_session`).
-pub async fn resume_workflow(
+pub async fn resume_workflow<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: String,
 ) -> Result<(), String> {
     {
@@ -95,6 +95,9 @@ pub async fn resume_workflow(
             }
         }
     }
+
+    let app_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+        .ok_or_else(|| "resume_workflow requires the Wry runtime".to_string())?;
 
     {
         let mut active = active_sessions.write().await;

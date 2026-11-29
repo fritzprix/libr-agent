@@ -14,11 +14,11 @@ use tokio::sync::{oneshot, RwLock};
 /// A plugin groups these with `"matcher": "permission_prompt"`.
 pub(crate) const NOTIFICATION_PERMISSION_PROMPT: &str = "permission_prompt";
 
-pub(super) struct ToolExecutionContext<'a> {
+pub(super) struct ToolExecutionContext<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) session_repo: &'a Arc<dyn SessionRepository>,
     pub(super) active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
     pub(super) proxy_manager: &'a Arc<MCPServiceProxyManager>,
-    pub(super) app_handle: &'a AppHandle,
+    pub(super) app_handle: &'a AppHandle<R>,
     pub(super) session_id: &'a str,
 }
 
@@ -81,7 +81,7 @@ pub(super) fn build_pending_approval(
     (data, event)
 }
 
-impl ToolExecutionContext<'_> {
+impl<R: tauri::Runtime> ToolExecutionContext<'_, R> {
     pub(super) fn emit_tool_execution_started(&self, tool_name: &str) {
         let event = crate::agent::events::AgentEvent::ToolExecutionStarted {
             session_id: self.session_id.to_string(),

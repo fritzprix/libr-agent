@@ -304,9 +304,9 @@ impl MessageService {
 
     /// Queues a user message for a busy session.
     /// Persists to DB + durable pending_queue index without touching `session.messages`.
-    pub async fn queue_user_message(
+    pub async fn queue_user_message<R: tauri::Runtime>(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-        app_handle: &AppHandle,
+        app_handle: &AppHandle<R>,
         session_id: &str,
         user_message: &Message,
     ) -> Result<(), String> {
@@ -383,9 +383,9 @@ impl MessageService {
     }
 
     /// Append messages into a session cache and DB without triggering workflow or touching pending_queue.
-    pub async fn append_messages_without_workflow(
+    pub async fn append_messages_without_workflow<R: tauri::Runtime>(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-        app_handle: &AppHandle,
+        app_handle: &AppHandle<R>,
         session_id: &str,
         messages: Vec<Message>,
     ) -> Result<(), String> {
@@ -395,9 +395,9 @@ impl MessageService {
 
     /// Injects messages into a session cache, optionally triggering events immediately
     /// or queueing them for a running workflow.
-    pub async fn inject_messages_to_session(
+    pub async fn inject_messages_to_session<R: tauri::Runtime>(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-        app_handle: &AppHandle,
+        app_handle: &AppHandle<R>,
         session_id: &str,
         mut messages: Vec<Message>,
         emit_events_immediately: bool,

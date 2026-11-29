@@ -5,7 +5,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use tauri::test::MockRuntime;
 use tauri_mcp_agent_lib::agent::compact_recovery::handle_compact_error_state;
 use tauri_mcp_agent_lib::agent::concurrency::{
     ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
@@ -176,11 +175,6 @@ fn build_agent_session(
     }
 }
 
-fn mock_app_handle(mock_app: &tauri::App<MockRuntime>) -> &tauri::AppHandle {
-    let mock_handle = mock_app.handle();
-    unsafe { &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle) }
-}
-
 #[test]
 fn preflight_resume_always_continues_even_without_pending() {
     assert_eq!(
@@ -287,7 +281,7 @@ async fn resume_workflow_rejects_while_compaction_in_flight() {
     )])));
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -355,7 +349,7 @@ async fn resume_workflow_is_noop_for_idle_completed_session() {
     )])));
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -439,7 +433,7 @@ async fn resume_workflow_is_noop_for_cold_idle_completed_session() {
     let active_sessions = Arc::new(RwLock::new(HashMap::from([(session_id.clone(), session)])));
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -507,7 +501,7 @@ async fn user_message_during_manual_compaction_is_enqueued_without_clearing_infl
     );
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(

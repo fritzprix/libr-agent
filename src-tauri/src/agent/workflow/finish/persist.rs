@@ -77,12 +77,12 @@ pub async fn persist_terminal_assistant_sync(
 /// path still performs a second pending scan in
 /// [`settle_session_and_go_idle_with_dispatcher`] to close the finish-window
 /// race that can occur after this function returns.
-pub async fn settle_before_terminal_transition(
+pub async fn settle_before_terminal_transition<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    restart: &dyn WorkflowRestart,
+    app_handle: &AppHandle<R>,
+    restart: &dyn WorkflowRestart<R>,
     session_id: &str,
     terminal_message: Option<&Message>,
 ) -> Result<bool, String> {
