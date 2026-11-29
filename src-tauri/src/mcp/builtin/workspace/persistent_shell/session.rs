@@ -254,8 +254,11 @@ impl PersistentShell {
 
         // Windows #3113: put the shell in a kill-on-close job so its whole tree
         // dies with the app process, even if no explicit cleanup runs.
+        // `Child::id()` is None only for a reaped child, which cannot happen here.
         #[cfg(windows)]
-        kill_on_close_job::assign_process(child.id());
+        if let Some(pid) = child.id() {
+            kill_on_close_job::assign_process(pid);
+        }
 
         #[allow(unused_mut)]
         let mut stdin = child
