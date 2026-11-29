@@ -284,4 +284,41 @@ describe('fetch-dynamic-provider-models', () => {
       }),
     );
   });
+
+  it('a second refresh returns the changed list (#3092 G1.1)', async () => {
+    // The native command calls the provider live on every request, so a
+    // second refresh must see models the provider added in between — the
+    // TS-side service cache this path replaced (#3091) is gone.
+    mockedListModels
+      .mockResolvedValueOnce([{ id: 'alpha', name: 'Alpha', description: '' }])
+      .mockResolvedValueOnce([
+        { id: 'alpha', name: 'Alpha', description: '' },
+        { id: 'beta', name: 'Beta', description: '' },
+      ]);
+
+    const settings = settingsWith({
+      [AIServiceProvider.Ollama]: {
+        baseUrl: 'http://127.0.0.1:11434',
+      },
+    });
+    const options = {
+      timeoutMs: BACKGROUND_LIST_MODELS_TIMEOUT_MS,
+      notifyUser: false,
+    };
+
+    const first = await fetchDynamicProviderModels(
+      AIServiceProvider.Ollama,
+      settings,
+      options,
+    );
+    expect(Object.keys(first)).toEqual(['alpha']);
+
+    const second = await fetchDynamicProviderModels(
+      AIServiceProvider.Ollama,
+      settings,
+      options,
+    );
+    expect(Object.keys(second).sort()).toEqual(['alpha', 'beta']);
+    expect(mockedListModels).toHaveBeenCalledTimes(2);
+  });
 });

@@ -216,7 +216,6 @@ describe('useGroupedAgentModels', () => {
       await result.current.refreshModels();
     });
 
-    expect(mockedFactory.invalidateService).toHaveBeenCalled();
     expect(mockState.mutate).toHaveBeenCalledWith(expect.any(Function), {
       revalidate: false,
     });
