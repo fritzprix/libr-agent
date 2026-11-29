@@ -120,6 +120,12 @@ fn platform_snapshot(webview: PlatformWebview, tx: Sender<Result<Vec<u8>, String
 
 #[cfg(windows)]
 fn read_stream_png(stream: &IStream) -> Result<Vec<u8>, String> {
+    use windows::Win32::System::Com::STREAM_SEEK_SET;
+
+    // `CapturePreview` wrote the PNG up to the stream's current end; reading
+    // from there would return the empty tail, so rewind to the start first.
+    unsafe { stream.Seek(0, STREAM_SEEK_SET, None) }
+        .map_err(|e| format!("WebView2 preview stream rewind failed: {e}"))?;
     let mut png = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
@@ -202,8 +208,12 @@ fn nsimage_to_png(image: &objc2_app_kit::NSImage) -> Result<Vec<u8>, String> {
 /// windows (#3124): xcap's own-window rect can be wrong or missing under
 /// some compositors, while the windowing layer reports it exactly. Foreign
 /// windows keep their xcap geometry untouched. When xcap did not enumerate
-/// this process's window at all (e.g. Wayland), synthesize it so the
-/// occlusion check still has an own-window fact to consider.
+/// this process's window at all (Windows always skips it; Wayland may miss
+/// it), synthesize it at the front of the list: the caller has already
+/// verified the instance window holds focus, and a focused window sits above
+/// normal windows. Known limitation: a foreign always-on-top window that
+/// covers the target point while the instance window is focused is treated
+/// as below the own window, so occlusion by such windows is not detected.
 pub(crate) fn apply_own_window_rect(
     mut facts: Vec<crate::server::e2e_control::ui_plan::ZOrderedWindowFact>,
     own_pid: u32,
@@ -221,15 +231,18 @@ pub(crate) fn apply_own_window_rect(
         }
     }
     if !found {
-        facts.push(crate::server::e2e_control::ui_plan::ZOrderedWindowFact {
-            id: 0,
-            pid: own_pid,
-            minimized: false,
-            x,
-            y,
-            width,
-            height,
-        });
+        facts.insert(
+            0,
+            crate::server::e2e_control::ui_plan::ZOrderedWindowFact {
+                id: 0,
+                pid: own_pid,
+                minimized: false,
+                x,
+                y,
+                width,
+                height,
+            },
+        );
     }
     facts
 }
@@ -270,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn own_window_rect_replaces_xcap_geometry_and_appends_when_missing() {
+    fn own_window_rect_replaces_xcap_geometry_and_prepends_when_missing() {
         let facts = vec![
             ZOrderedWindowFact {
                 id: 1,
@@ -299,5 +312,56 @@ mod tests {
         let missing = apply_own_window_rect(vec![], 42, (1, 2, 3, 4));
         assert_eq!(missing.len(), 1);
         assert_eq!((missing[0].pid, missing[0].width), (42, 3));
+    }
+
+    /// G1.2 (#3124): on Windows xcap always skips the current process, so the
+    /// own fact is always synthesized. It must sit at the front, otherwise a
+    /// foreign window that merely covers the point — even one behind the
+    /// focused instance window — made `verify_window_input_safety` answer 409.
+    #[test]
+    fn synthesized_own_fact_beats_a_foreign_window_behind_the_instance() {
+        // A foreign window covering everything (e.g. the desktop or a
+        // background window), enumerated front-to-back without our own pid.
+        let facts = vec![ZOrderedWindowFact {
+            id: 7,
+            pid: 999,
+            minimized: false,
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        }];
+        let facts = apply_own_window_rect(facts, 42, (100, 100, 800, 600));
+        // The own window is first, so the safety check sees it as topmost.
+        assert_eq!(facts[0].pid, 42);
+        let point = (400, 400);
+        crate::server::e2e_control::ui_plan::verify_window_input_safety(
+            true,
+            &facts,
+            42,
+            Some(point),
+        )
+        .expect("focused own window at the front must accept the point");
+    }
+
+    /// G1.1 (#3124): `CapturePreview` leaves the `IStream` position at the
+    /// end of the written PNG; `read_stream_png` must rewind, or the read
+    /// would return the empty-tail error.
+    #[cfg(windows)]
+    #[test]
+    fn read_stream_png_rewinds_a_freshly_written_stream() {
+        use windows::Win32::Foundation::HGLOBAL;
+        use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
+
+        let png_bytes: Vec<u8> = (0..40_000u32).map(|i| (i % 256) as u8).collect();
+        let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }.unwrap();
+        unsafe {
+            stream
+                .Write(png_bytes.as_ptr().cast(), png_bytes.len() as u32, None)
+                .ok()
+        }
+        .unwrap();
+        let read = read_stream_png(&stream).unwrap();
+        assert_eq!(read, png_bytes, "must read from the stream start");
     }
 }
