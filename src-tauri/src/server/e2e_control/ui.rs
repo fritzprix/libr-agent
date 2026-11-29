@@ -74,8 +74,8 @@ struct ScreenshotQuery {
     include_base64: bool,
 }
 
-/// Capture only this process's own window and encode it to PNG with the
-/// shared `media` PNG encoder.
+/// Capture this process's own window and encode it to PNG with the shared
+/// `media` PNG encoder.
 ///
 /// Non-Windows: enumerate windows, keep the ones whose PID is ours, and
 /// encode the first visible one.
@@ -86,6 +86,12 @@ struct ScreenshotQuery {
 /// (#3115). Instead, crop-capture the monitor region covering the Tauri
 /// window's outer bounds — an in-process monitor capture that never touches
 /// `GetWindowText`. `own_rect` carries those bounds and is required there.
+///
+/// Scope caveat (Windows): the PNG is the monitor region covering the
+/// window, including any other app's content that overlaps it — not a
+/// pixel-exact isolation of this window alone. The route is dev-only and
+/// capability-guarded. A window spanning two monitors is cropped to the
+/// monitor covering its top-left corner only.
 fn capture_own_window(
     own_pid: u32,
     own_rect: Option<(i32, i32, u32, u32)>,
@@ -186,6 +192,12 @@ fn z_ordered_window_facts(
     Ok(facts)
 }
 
+/// `GET /api/e2e-control/ui/screenshot`: capture this process's own window
+/// to a PNG under `<data_dir>/e2e_captures/`.
+///
+/// On Windows the result is the monitor region covering the window —
+/// overlapping windows from other apps are included. See
+/// [`capture_own_window`] for why (#3115).
 async fn handle_screenshot(query: ScreenshotQuery) -> Result<JsonReply, Infallible> {
     let Some(data_dir) = explicit_data_dir() else {
         return Ok(json_error(
@@ -641,6 +653,9 @@ async fn handle_os_input(
     // window (#3115), so supply the Tauri-derived fact. The focus gate above
     // has already verified this window holds focus, so it is frontmost.
     let own_front = cfg!(target_os = "windows").then(|| ZOrderedWindowFact {
+        // Sentinel id: the occlusion check in `verify_window_input_safety`
+        // matches on `pid` only, so this synthetic fact needs no real window
+        // id (the enumerator cannot give us one for our own process, #3115).
         id: 0,
         pid: own_pid,
         minimized: false,
