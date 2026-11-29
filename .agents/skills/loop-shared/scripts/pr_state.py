@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """Who acts on each of my open PRs: one decider for worker-loop and gatekeeper-loop. Read-only.
 
-Rule: when a PR has an update after the last gatekeeper verdict, the gatekeeper
-reviews it. An update is a new head commit, a worker `response` marker, an
-owner comment, or a finished CI run. Without an update, the last verdict tells
-who acts next.
+Rules, in this order:
+1. Failing CI on the head goes to the worker (`fix-ci`). The last verdict and
+   `needs-owner` do not stop it.
+2. When a PR has an update after the last gatekeeper verdict, the gatekeeper
+   reviews it. An update is a new head commit, a worker `response` marker, or
+   an owner comment. CI that passed after a `clean` verdict is also an update:
+   the gatekeeper can approve only then.
+3. Without an update, the last verdict tells who acts next.
 
 `action` (each action belongs to one loop at most, so no PR goes to both):
   review              gatekeeper  Not reviewed yet, or an update after the last verdict.
   escalate            gatekeeper  The worker declined the same `G` item twice.
   address-gatekeeper  worker      The last verdict is `changes-requested` at the head.
   resolve-conflict    worker      The PR has a merge conflict.
+  fix-ci              worker      A CI check failed on the head.
   wait-ci             -           CI runs on the head, or the last verdict is `clean`.
   wait-owner          -           `needs-owner` without an owner answer, or an `escalate` verdict.
   wait-human          -           Approved at the head. A human merges.
@@ -37,7 +42,7 @@ from comment_markers import NEEDS_OWNER_LABEL, owner_answer, owner_comments, par
 from issue_deps import DepsError, pr_blockers
 
 GATEKEEPER_ACTIONS = frozenset({"review", "escalate"})
-WORKER_ACTIONS = frozenset({"address-gatekeeper", "resolve-conflict"})
+WORKER_ACTIONS = frozenset({"address-gatekeeper", "resolve-conflict", "fix-ci"})
 DONE = {"SUCCESS", "SKIPPED", "NEUTRAL", "FAILURE", "ERROR", "TIMED_OUT", "CANCELLED",
         "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"}
 FAILED = DONE - {"SUCCESS", "SKIPPED", "NEUTRAL"}
@@ -73,6 +78,11 @@ def _name(check: dict) -> str:
     return check.get("name") or check.get("context") or ""
 
 
+def failed(checks: list[dict]) -> list[str]:
+    """Names of the failed head checks."""
+    return [_name(c) for c in checks if check_state(c) in FAILED]
+
+
 def declined_twice(bodies: list[str]) -> list[str]:
     """`G` items that two worker responses declined."""
     counts: dict[str, int] = {}
@@ -92,6 +102,9 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
 
     if open_blockers:
         return "blocked", f"open blocker #{', #'.join(map(str, open_blockers))}"
+    failing = failed(checks)
+    if failing:
+        return "fix-ci", f"CI failed on the head ({', '.join(failing)})"
     if NEEDS_OWNER_LABEL in labels and owner_answer(comments, me) is None:
         return "wait-owner", f"{NEEDS_OWNER_LABEL}; the owner answers first"
     if pr.get("mergeable") == "CONFLICTING":
@@ -113,8 +126,8 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
         if declined:
             return "escalate", f"the worker declined {', '.join(declined)} twice"
         return "review", "worker response after the last verdict"
-    if any((c.get("completedAt") or "") > since for c in checks):
-        return "review", "CI finished after the last verdict"
+    if last["verdict"] == "clean" and checks:
+        return "review", "CI passed after the clean verdict"
     return WAIT_AFTER[last["verdict"]]
 
 
@@ -140,7 +153,7 @@ def summarize(number: int, me: str) -> dict:
         "reviewedHead": reviewed[-1].get("head") if reviewed else None,
         "base": pr["baseRefName"],
         "ciRan": bool(checks),
-        "ciFailing": [_name(c) for c in checks if check_state(c) in FAILED],
+        "ciFailing": failed(checks),
         "labels": sorted(label["name"] for label in pr.get("labels") or []),
         "title": pr["title"],
         "url": pr["url"],

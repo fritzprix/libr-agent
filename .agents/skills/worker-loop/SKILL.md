@@ -11,7 +11,7 @@ The base is the current branch of the main checkout. Comment markers: [../gateke
 
 ## Procedure
 
-1. Look at PRs. When the last gatekeeper verdict requests changes (code or failing CI) and nothing changed after it, or a PR has a merge conflict, do it. Owner comments go to the gatekeeper first.
+1. Look at PRs. Fix failing CI at once. Also do the work when the last gatekeeper verdict requests changes and nothing changed after it, or when a PR has a merge conflict. Owner comments go to the gatekeeper first.
 2. When no PR has work, work on issues (`approved`, blockers closed).
 3. Escalate security-sensitive parts or unclear intent with `needs-owner`, then go to the next item. Escalation is not idle.
 
@@ -32,7 +32,8 @@ The base is the current branch of the main checkout. Comment markers: [../gateke
 ## Items
 
 - **PR** (`python3 $L/pr_state.py --pr N` has the details): `worker_worktree.py switch --worker NAME --token TOKEN --wt $WT --branch <head>`.
-  - `address-gatekeeper`: fix or decline each `G` item with a reason from the code. For a failing check, read `gh run view <id> --log-failed` first and run that check locally if you can. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`.
+  - `fix-ci`: read `gh run view <id> --log-failed` for each check in `ciFailing` first. Fix the cause, run that check locally if you can, and push. The new head goes to the gatekeeper.
+  - `address-gatekeeper`: fix or decline each `G` item with a reason from the code. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`.
   - `resolve-conflict`: `LR git rebase origin/<base>` with the PR's own `base` (`baseRefName`), then `LR git push --force-with-lease`.
 - **Issue**: `gh issue edit N --add-assignee @me`. If `ownerAnswer` is set, remove `needs-owner` and follow it.
   - `BASE` = `$B show`.

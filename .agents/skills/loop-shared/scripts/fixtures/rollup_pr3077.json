@@ -1,0 +1,152 @@
+[
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T10:25:28Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45981958543/job/140447827660",
+  "name": "close-linked-issues",
+  "startedAt": "2026-11-27T10:25:23Z",
+  "status": "COMPLETED",
+  "workflowName": "Close linked issues on merge"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T06:45:18Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45953700067/job/140355188118",
+  "name": "Resolve OS matrix",
+  "startedAt": "2026-11-27T06:45:15Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T07:09:45Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45956262844/job/140363405942",
+  "name": "Resolve OS matrix",
+  "startedAt": "2026-11-27T07:09:40Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T07:35:18Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45953700029/job/140355188097",
+  "name": "test (ubuntu-latest)",
+  "startedAt": "2026-11-27T07:34:02Z",
+  "status": "COMPLETED",
+  "workflowName": "Loop skill tests"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T07:21:13Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45953700029/job/140355188193",
+  "name": "test (macos-latest)",
+  "startedAt": "2026-11-27T07:19:01Z",
+  "status": "COMPLETED",
+  "workflowName": "Loop skill tests"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T07:09:37Z",
+  "conclusion": "FAILURE",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45953700029/job/140355187928",
+  "name": "test (windows-latest)",
+  "startedAt": "2026-11-27T07:08:25Z",
+  "status": "COMPLETED",
+  "workflowName": "Loop skill tests"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T07:07:07Z",
+  "conclusion": "CANCELLED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45953700067/job/140355771213",
+  "name": "Test (ubuntu-latest)",
+  "startedAt": "2026-11-27T06:45:18Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T08:02:49Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45956262844/job/140364266776",
+  "name": "Test (ubuntu-latest)",
+  "startedAt": "2026-11-27T07:27:46Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T07:07:19Z",
+  "conclusion": "CANCELLED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45953700067/job/140355771240",
+  "name": "Test (windows-latest)",
+  "startedAt": "2026-11-27T06:56:58Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T08:07:58Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45956262844/job/140364266779",
+  "name": "Test (windows-latest)",
+  "startedAt": "2026-11-27T07:12:51Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T08:17:35Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45956262844/job/140364266786",
+  "name": "Test (macos-15)",
+  "startedAt": "2026-11-27T07:40:45Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T07:07:20Z",
+  "conclusion": "CANCELLED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45953700067/job/140363405806",
+  "name": "Build",
+  "startedAt": "2026-11-27T07:07:20Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T09:01:15Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45956262844/job/140389961781",
+  "name": "Build (ubuntu-latest)",
+  "startedAt": "2026-11-27T08:17:38Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T09:00:55Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45956262844/job/140389961740",
+  "name": "Build (windows-latest)",
+  "startedAt": "2026-11-27T08:17:38Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-27T09:08:31Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/45956262844/job/140389961832",
+  "name": "Build (macos-15)",
+  "startedAt": "2026-11-27T08:38:24Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ }
+]

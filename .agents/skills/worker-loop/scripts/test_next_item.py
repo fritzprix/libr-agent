@@ -32,7 +32,7 @@ class NextItemTest(unittest.TestCase):
         self.assertEqual((item["kind"], item["number"]), ("issue", 9))
 
     def test_failed_lookup_is_reported_and_skipped(self):
-        item = self.pick([{"number": 1, "action": "error", "reason": "HTTP 504"}, pr(2, "resolve-conflict")], [])
+        item = self.pick([{"number": 1, "action": "error", "reason": "HTTP 504"}, pr(2, "fix-ci")], [])
         self.assertEqual((item["number"], item["errors"]), (2, [{"number": 1, "reason": "HTTP 504"}]))
 
     def test_none_when_nothing_is_actionable(self):

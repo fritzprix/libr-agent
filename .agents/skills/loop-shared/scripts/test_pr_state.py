@@ -4,7 +4,8 @@
 CI fixtures in fixtures/ are real `gh pr view N --json statusCheckRollup`
 output from this repository. On PRs the `Build` job is skipped, and opened,
 synchronize, and other label events add runs where every job is skipped.
-#3129 and #3130 were recorded while CI ran.
+#3129 and #3130 were recorded while CI ran. #3077 has a failed check
+(`Loop skill tests`, windows) in its latest run.
 """
 import copy
 import json
@@ -81,26 +82,43 @@ class UpdateRuleTest(unittest.TestCase):
         comments.append(plain("2026-11-29T11:00:00Z", "(a)"))
         self.assertEqual(decide(pr(comments, labels=["needs-owner"])), "review")
 
-    def test_ci_finished_after_clean_is_review(self):
+    def test_ci_passed_after_clean_is_review(self):
         self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], rollup(3122))), "review")
 
-    def test_ci_finished_before_the_verdict_is_not_an_update(self):
+    def test_ci_finished_alone_is_not_an_update_after_other_verdicts(self):
         # #3122 live: green CI at 12:52Z, then changes-requested at 13:15Z.
         comments = [verdict("2026-11-29T13:15:51Z", "changes-requested", rnd=3)]
         self.assertEqual(decide(pr(comments, rollup(3122))), "address-gatekeeper")
-
-    def test_ci_failure_is_an_update_for_the_gatekeeper_not_the_worker(self):
-        checks = rollup(3122)
-        next(c for c in checks if c["name"] == "Test (macos-15)")["conclusion"] = "FAILURE"
-        data = pr([verdict(CLEAN_AT, "clean")], checks)
-        self.assertEqual(decide(data), "review")
-        entry_checks = pr_state.effective_checks(checks)
-        self.assertEqual([c["name"] for c in entry_checks if pr_state.check_state(c) in pr_state.FAILED],
-                         ["Test (macos-15)"])
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "approve")], rollup(3122))), "wait-human")
 
     def test_label_runs_where_every_job_skipped_are_not_updates(self):
         # #3133: three all-skipped runs from label and push events, after the verdict.
         self.assertEqual(decide(pr([verdict("2026-11-29T12:00:00Z", "clean")], rollup(3133))), "wait-ci")
+
+
+class FailingCiTest(unittest.TestCase):
+    """Failing CI on the head goes straight to the worker."""
+
+    def test_failing_ci_goes_to_the_worker_after_any_verdict(self):
+        for kind in ("clean", "approve", "changes-requested", "escalate"):
+            with self.subTest(kind=kind):
+                self.assertEqual(decide(pr([verdict(CLEAN_AT, kind)], rollup(3077))), "fix-ci")
+        self.assertEqual(decide(pr([], rollup(3077))), "fix-ci")
+
+    def test_needs_owner_does_not_hide_failing_ci(self):
+        comments = [verdict(CLEAN_AT, "clean"), marker("2026-11-29T12:00:00Z", "worker-loop: needs-owner")]
+        self.assertEqual(decide(pr(comments, rollup(3077), labels=["needs-owner"])), "fix-ci")
+
+    def test_failing_ci_is_not_a_gatekeeper_update(self):
+        # An owner comment after the verdict does not take failing CI away from the worker.
+        comments = [verdict(CLEAN_AT, "clean"), plain("2026-11-29T12:00:00Z")]
+        self.assertEqual(decide(pr(comments, rollup(3077))), "fix-ci")
+
+    def test_entry_lists_the_failed_check(self):
+        data = {**pr([verdict(CLEAN_AT, "clean")], rollup(3077)), "body": ""}
+        with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
+            entry = pr_state.summarize(3122, ME)
+        self.assertEqual((entry["action"], entry["ciFailing"]), ("fix-ci", ["test (windows-latest)"]))
 
 
 class NoUpdateTest(unittest.TestCase):

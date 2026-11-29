@@ -21,7 +21,7 @@ class NextItemTest(unittest.TestCase):
         self.assertEqual((item["kind"], item["number"], item["action"]), ("pr", 7, "review"))
 
     def test_worker_and_waiting_prs_are_skipped(self):
-        others = [pr(1, "address-gatekeeper"), pr(2, "resolve-conflict"), pr(3, "wait-owner"),
+        others = [pr(1, "address-gatekeeper"), pr(2, "resolve-conflict"), pr(7, "fix-ci"), pr(3, "wait-owner"),
                   pr(4, "wait-human"), pr(5, "blocked"), pr(6, "wait-ci")]
         self.assertEqual(self.pick(others, {"number": 9, "title": "t"}), {"kind": "issue", "number": 9, "title": "t"})
 
