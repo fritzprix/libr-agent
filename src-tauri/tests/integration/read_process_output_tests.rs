@@ -695,3 +695,93 @@ async fn wait_for_process_timeout_attaches_recent_output_tail() {
         "timeout guidance should list reading output, waiting again, and stopping: {text}"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn wait_for_process_timeout_reports_tail_read_failure() {
+    use std::os::unix::fs::PermissionsExt;
+
+    ensure_settings_repository().await;
+
+    let temp_dir = tempdir().expect("temp dir");
+    let session_id = "wait-timeout-tail-read-failure";
+    let server = build_workspace_server(temp_dir.path(), session_id);
+
+    // Silent process: the in-memory tails stay empty so the timeout tail
+    // falls back to the on-disk stream file, where the read failure is forced.
+    let spawn_result = server
+        .handle_spawn_process(json!({ "command": "exec sleep 300" }), session_id)
+        .await
+        .expect("spawnProcess should succeed");
+    let process_id = spawn_result
+        .structured_content
+        .as_ref()
+        .and_then(|data| data.get("process_id"))
+        .and_then(|value| value.as_str())
+        .expect("spawnProcess should return process_id")
+        .to_string();
+
+    let read_result = server
+        .call_tool(
+            "readProcessOutput",
+            json!({
+                "processId": process_id,
+                "stream": "stdout",
+                "mode": "tail",
+                "lines": 1
+            }),
+            Some(session_id.to_string()),
+        )
+        .await
+        .expect("readProcessOutput should succeed");
+    let stdout_path = read_result
+        .structured_content
+        .as_ref()
+        .and_then(|data| data.get("output_paths"))
+        .and_then(|paths| paths.get("stdout"))
+        .and_then(|value| value.as_str())
+        .expect("readProcessOutput should return the stdout output path")
+        .to_string();
+
+    // The streaming task creates the file asynchronously; wait for it.
+    let path = std::path::Path::new(&stdout_path);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !path.exists() && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(
+        path.exists(),
+        "stdout stream file was not created: {stdout_path}"
+    );
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o000))
+        .expect("should make the stdout stream file unreadable");
+
+    let timeout_result = server
+        .call_tool(
+            "waitForProcess",
+            json!({ "processId": process_id, "timeout": 2 }),
+            Some(session_id.to_string()),
+        )
+        .await
+        .expect("waitForProcess should return MCP result");
+
+    // Restore permissions and stop the never-exit child regardless of assertions.
+    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644));
+    let _ = server
+        .call_tool(
+            "stopProcess",
+            json!({ "processId": process_id }),
+            Some(session_id.to_string()),
+        )
+        .await;
+
+    let text = extract_text_content(&timeout_result);
+    assert!(
+        text.contains("Recent stdout could not be read:"),
+        "timeout response must name the failed stdout tail read: {text}"
+    );
+    assert!(
+        !text.contains("No output captured yet"),
+        "a read failure must not be reported as the genuinely-empty case: {text}"
+    );
+}

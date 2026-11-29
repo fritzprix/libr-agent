@@ -201,8 +201,7 @@ impl WorkspaceServer {
                         "tail",
                         TIMEOUT_TAIL_LINES,
                     )
-                    .await
-                    .unwrap_or_default();
+                    .await;
                     let stderr = super::read_output::read_stream_prefer_live(
                         streaming.as_ref(),
                         &stderr_path,
@@ -210,8 +209,7 @@ impl WorkspaceServer {
                         "tail",
                         TIMEOUT_TAIL_LINES,
                     )
-                    .await
-                    .unwrap_or_default();
+                    .await;
                     (stdout, stderr)
                 };
 
@@ -219,22 +217,27 @@ impl WorkspaceServer {
                     "Timeout waiting for process {} ({}s). The process keeps running in the background; the timeout does not stop it.",
                     process_id, timeout_secs
                 );
-                if stdout_tail.is_empty() && stderr_tail.is_empty() {
+                // Keep read failures visible: a failed tail must never be
+                // reported as the genuinely-empty "No output captured yet." case.
+                let mut tail_sections: Vec<String> = Vec::new();
+                for (stream_label, tail) in [("stdout", &stdout_tail), ("stderr", &stderr_tail)] {
+                    match tail {
+                        Ok(lines) if !lines.is_empty() => tail_sections.push(format!(
+                            "\n\nRecent {stream_label} (last {} lines):\n{}",
+                            TIMEOUT_TAIL_LINES,
+                            lines.join("\n")
+                        )),
+                        Ok(_) => {}
+                        Err(error) => tail_sections.push(format!(
+                            "\n\nRecent {stream_label} could not be read: {error}"
+                        )),
+                    }
+                }
+                if tail_sections.is_empty() {
                     message.push_str("\nNo output captured yet.");
                 } else {
-                    if !stdout_tail.is_empty() {
-                        message.push_str(&format!(
-                            "\n\nRecent stdout (last {} lines):\n{}",
-                            TIMEOUT_TAIL_LINES,
-                            stdout_tail.join("\n")
-                        ));
-                    }
-                    if !stderr_tail.is_empty() {
-                        message.push_str(&format!(
-                            "\n\nRecent stderr (last {} lines):\n{}",
-                            TIMEOUT_TAIL_LINES,
-                            stderr_tail.join("\n")
-                        ));
+                    for section in tail_sections {
+                        message.push_str(&section);
                     }
                 }
 
