@@ -669,6 +669,34 @@ mod tests {
         assert!(text.contains("LibrAgent's own database"), "{text}");
     }
 
+    /// A `script`-only `runPowerShell` call must reach the shell policy (#3116):
+    /// the policy reads the script text before the dialect wrapper is built, so
+    /// a sensitive path inside a script is blocked exactly like in `command`.
+    #[tokio::test]
+    async fn script_only_powershell_call_is_evaluated_by_shell_policy() {
+        let temp_dir = tempdir().expect("temp dir");
+        let session_id = "workspace-shell-script-policy";
+        let session_manager = Arc::new(
+            SessionManager::new_with_base_dir(temp_dir.path().to_path_buf())
+                .expect("session manager"),
+        );
+        let server = WorkspaceServer::new(session_id.to_string(), session_manager);
+
+        let result = server
+            .handle_run_shell(
+                serde_json::json!({ "script": "Get-Content ~/.ssh/id_rsa\n" }),
+                session_id,
+                "runPowerShell",
+            )
+            .await
+            .expect("guided result");
+        let text = format!("{result:?}");
+        assert!(
+            text.contains("blocked by policy"),
+            "a script-only call must be checked by the shell policy: {text}"
+        );
+    }
+
     /// `asRoot` values that are not exactly `false`; each one must take the root path.
     fn non_false_as_root_values() -> [serde_json::Value; 4] {
         [
