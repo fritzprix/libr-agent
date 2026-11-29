@@ -6,42 +6,59 @@ use crate::mcp::builtin::service_id::BuiltinServiceId;
 use crate::mcp::types::MCPResponse;
 
 impl MCPServiceProxyManager {
-    /// Call a tool via the appropriate session proxy
-    ///
-    /// This is the primary entry point for tool execution from agent workflows.
-    /// It routes both builtin and external tools through the session proxy so that
-    /// tool availability, guided recovery, and session-scoped MCP dispatch share one path.
-    ///
-    /// # Arguments
-    /// * `session_id` - The session making the tool call
-    /// * `tool_name` - Name of the tool to invoke (e.g., "attachments__addAttachment" or "filesystem__read_file")
-    /// * `args` - JSON arguments for the tool
-    ///
-    /// # Returns
-    /// * `Ok(MCPResponse)` - Tool execution result
-    /// * `Err(String)` - Error if proxy not found or tool execution fails
-    ///
-    /// # Example
-    /// ```rust,ignore
-    /// // Example needs DatabaseConnection and SessionManager initialized, so we use ignore
-    /// let result = manager.call_tool(
-    ///     "session-123",
-    ///     "attachments__addAttachment",
-    ///     serde_json::json!({"title": "My Note", "content": "Content"})
-    /// ).await?;
-    /// ```
+    /// Session-level tool dispatch (UI `agent_call_builtin_tool`, MCP handler
+    /// pass-through). These calls are not owned by a workflow execution, so
+    /// they carry no execution id of their own: they capture the current id
+    /// at entry only to guard their own await windows (proxy creation,
+    /// readiness), and are rejected if the session's execution moves while
+    /// they are resolving. Workflow tool batches must use
+    /// [`Self::call_tool_with_execution`] instead, which carries the id
+    /// captured when the execution started and therefore also rejects a
+    /// stale dispatch that enters after the terminate (#3131 G1.1).
     pub async fn call_tool(
         &self,
         session_id: &str,
         tool_name: &str,
         args: serde_json::Value,
     ) -> Result<MCPResponse, String> {
-        // Per-execution check (#3131): capture the session's workflow-execution
-        // id at entry so a terminate (or a newer execution) during proxy
-        // creation or readiness waits still rejects this late dispatch before
-        // it can spawn resources. A dispatch from the execution that is still
-        // live when it reaches the re-check passes.
         let execution = self.session_execution(session_id).await;
+        self.call_tool_with_execution(session_id, execution, tool_name, args)
+            .await
+    }
+
+    /// Call a tool with the workflow-execution id its caller belongs to.
+    ///
+    /// This is the entry point for tool execution from agent workflows. The
+    /// caller captures `workflow_execution` when its execution starts (the id
+    /// `begin_session_execution` returned) and carries it through the tool
+    /// batch and any approval or hook awaits; this function compares that
+    /// carried value against the session's live execution at entry and again
+    /// after readiness waits. A terminate (or a newer execution) invalidates
+    /// the carried id no matter when the dispatch reaches this point, so a
+    /// stale call cannot lazily recreate proxies or spawn resources
+    /// (#3131 G1.1, replacing the #2633 fence).
+    ///
+    /// # Arguments
+    /// * `session_id` - The session making the tool call
+    /// * `workflow_execution` - The execution id this dispatch belongs to
+    /// * `tool_name` - Name of the tool to invoke (e.g., "attachments__addAttachment" or "filesystem__read_file")
+    /// * `args` - JSON arguments for the tool
+    ///
+    /// # Returns
+    /// * `Ok(MCPResponse)` - Tool execution result
+    /// * `Err(String)` - Error if the execution moved, the proxy was not
+    ///   found, or tool execution fails
+    pub async fn call_tool_with_execution(
+        &self,
+        session_id: &str,
+        workflow_execution: u64,
+        tool_name: &str,
+        args: serde_json::Value,
+    ) -> Result<MCPResponse, String> {
+        // Reject at entry: a stale execution that reaches this point after
+        // the terminate never reads the new id, because it carries its own.
+        self.reject_if_execution_moved(session_id, workflow_execution)
+            .await?;
 
         let is_builtin = tool_name
             .split_once("__")
@@ -119,7 +136,7 @@ impl MCPServiceProxyManager {
         // newer execution) can land while this dispatch is still awaiting, and
         // a proxy that was created during the wait must never be handed a tool
         // call from an execution that is no longer live (issue #3131).
-        self.reject_if_execution_moved(session_id, execution)
+        self.reject_if_execution_moved(session_id, workflow_execution)
             .await?;
 
         proxy.call_tool(tool_name, args).await

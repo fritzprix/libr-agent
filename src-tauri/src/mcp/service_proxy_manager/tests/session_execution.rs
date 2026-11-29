@@ -1,8 +1,8 @@
-//! Per-session workflow-execution ids (issue #3131, replacing the #2633
-//! teardown fence): explicit terminate invalidates the session's current
-//! execution so late tool dispatches from the terminated execution are
-//! rejected, while the session itself stays usable — a new message starts a
-//! new execution whose dispatches pass.
+//! Per-session workflow-execution ids (issue #3131): explicit terminate
+//! invalidates the session's current execution so late tool dispatches
+//! carrying the terminated execution's id are rejected no matter when they
+//! reach dispatch, while the session itself stays usable — a new message
+//! starts a new execution whose dispatches pass.
 
 use super::*;
 use std::time::{Duration, Instant};
@@ -269,6 +269,52 @@ async fn new_execution_after_terminate_still_rejects_inflight_dispatch() {
         .call_tool(session_id, "playbook__listPlaybooks", json!({}))
         .await
         .expect("new execution's dispatch must succeed");
+}
+
+/// G1.1 (gatekeeper round 1): the stale dispatch must be rejected even when
+/// it ENTERS only after the terminate. Entry-capture semantics would read
+/// the post-terminate id here and pass; carrying the id captured at
+/// execution start rejects it at entry instead. The harder variant is also
+/// covered: entering after a NEW execution has already started — the new
+/// execution's live id must not validate the old execution's dispatch, and
+/// the rejected dispatch must not recreate the proxy.
+#[tokio::test]
+async fn stale_execution_carrying_id_is_rejected_when_it_enters_after_terminate() {
+    let harness = create_test_harness().await;
+    let manager = &harness.manager;
+    let session_id = "stale-carry-enters-after-terminate";
+
+    insert_test_session(manager, session_id).await;
+
+    // Execution E1 begins: an explicit entry stores this id on the session
+    // and the execution's tool batch carries it to dispatch.
+    let e1 = manager.begin_session_execution(session_id).await;
+
+    // Terminate lands while the batch is parked in a hook/approval await,
+    // then a new execution starts. Only NOW does the stale batch's dispatch
+    // reach dispatch, still carrying E1.
+    manager.terminate_session_resources(session_id).await;
+    let e2 = manager.begin_session_execution(session_id).await;
+    assert!(e2 > e1, "a new execution must bump the id");
+
+    let error = manager
+        .call_tool_with_execution(session_id, e1, "playbook__listPlaybooks", json!({}))
+        .await
+        .expect_err("a dispatch carrying the terminated execution's id must be rejected on entry");
+    assert!(
+        error.contains("terminated or restarted"),
+        "unexpected rejection: {error}"
+    );
+    assert!(
+        manager.get_proxy(session_id).await.is_none(),
+        "the rejected stale dispatch must not recreate the proxy"
+    );
+
+    // The new execution's own dispatch carries E2 and passes.
+    manager
+        .call_tool_with_execution(session_id, e2, "playbook__listPlaybooks", json!({}))
+        .await
+        .expect("the live execution's dispatch must succeed");
 }
 
 // ── Real process teardown (Linux + macOS + Windows) ────────────────────────

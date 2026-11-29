@@ -36,9 +36,10 @@ pub async fn agent_inject_messages(
     manager: State<'_, AgentSessionManager>,
     request: InjectMessagesRequest,
 ) -> Result<AgentResponse, String> {
-    let triggered = manager
+    let outcome = manager
         .inject_messages(request.session_id.clone(), request.messages)
         .await?;
+    let triggered = outcome.workflow_started;
 
     Ok(AgentResponse {
         success: true,

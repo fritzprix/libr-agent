@@ -172,10 +172,12 @@ pub async fn delete_session_only_with_dispatcher(
     let orphaned_ids =
         crate::services::SessionCleanupService::delete_session_data_only(&session_id).await?;
 
-    // Leave the session execution id in place (#3131). A dispatch that
-    // started after the terminate would lazily recreate builtin instances for
-    // a session whose rows are already gone, but terminate already bumped the
-    // execution id, so it is rejected.
+    // Leave the session execution id in place (#3131). Workflow dispatches
+    // carry the execution id their run started with, so a dispatch from the
+    // pre-terminate execution is rejected at dispatch even when it enters
+    // only after the rows are gone — it can never lazily recreate builtin
+    // instances for a deleted session. The entries are tiny and bounded by
+    // the number of sessions in a local app.
 
     log::info!(
         "✅ Deleted session only (children orphaned): {}",

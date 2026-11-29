@@ -88,10 +88,13 @@ impl MCPServiceProxyManager {
     /// Called when an explicit entry (a user/API message, a resume, reload,
     /// regenerate, or a scheduled wake that starts a workflow) begins a new
     /// execution, and by every terminate/delete to invalidate the current
-    /// one. Bumping here means a `call_tool` that captured the id at entry
-    /// cannot be validated by a later execution starting or by a terminate
-    /// landing mid-flight (issue #3131, replacing the #2633 fence). The entry
-    /// is kept so ids stay monotonic.
+    /// one. The entry points store the returned id on their `AgentSession`
+    /// (`workflow_execution`), and that execution's tool batches carry it to
+    /// [`Self::call_tool_with_execution`], so a terminate (or a newer
+    /// execution) rejects the old execution's dispatches whenever they reach
+    /// dispatch — even if they enter only after the terminate (issue #3131
+    /// G1.1, replacing the #2633 fence). The entry is kept so ids stay
+    /// monotonic.
     pub async fn begin_session_execution(&self, session_id: &str) -> u64 {
         let mut executions = self.session_executions.lock().await;
         let id = executions.entry(session_id.to_string()).or_insert(0);
@@ -101,8 +104,10 @@ impl MCPServiceProxyManager {
 
     /// The session's current workflow-execution id (`0` when never bumped).
     ///
-    /// `call_tool` captures this at entry and compares it before dispatch via
-    /// [`Self::reject_if_execution_moved`] (issue #3131).
+    /// Execution entries store this on their `AgentSession`; dispatch paths
+    /// compare their carried id against it via
+    /// [`Self::reject_if_execution_moved`], and session-level `call_tool`
+    /// captures it at entry for its own await windows (issue #3131).
     pub async fn session_execution(&self, session_id: &str) -> u64 {
         self.session_executions
             .lock()

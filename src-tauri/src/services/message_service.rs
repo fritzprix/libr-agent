@@ -399,6 +399,25 @@ impl MessageService {
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
         app_handle: &AppHandle<R>,
         session_id: &str,
+        messages: Vec<Message>,
+        emit_events_immediately: bool,
+    ) -> Result<(), String> {
+        let dispatcher = TauriEventDispatcher::from_handle(app_handle);
+        Self::inject_messages_to_session_with_dispatcher(
+            active_sessions,
+            &dispatcher,
+            session_id,
+            messages,
+            emit_events_immediately,
+        )
+        .await
+    }
+
+    /// Dispatcher-injected core of [`Self::inject_messages_to_session`].
+    pub async fn inject_messages_to_session_with_dispatcher(
+        active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        dispatcher: &dyn AgentEventDispatcher,
+        session_id: &str,
         mut messages: Vec<Message>,
         emit_events_immediately: bool,
     ) -> Result<(), String> {
@@ -426,7 +445,7 @@ impl MessageService {
             for msg in user_messages {
                 crate::agent::pending_queue::enqueue_pending_user_message(
                     active_sessions,
-                    &TauriEventDispatcher::from_handle(app_handle),
+                    dispatcher,
                     session_id,
                     &msg,
                 )
@@ -586,7 +605,7 @@ impl MessageService {
                 session_id: session_id.to_string(),
                 message: Box::new(msg.clone()),
             };
-            if let Err(e) = TauriEventDispatcher::from_handle(app_handle).emit_agent_event(event) {
+            if let Err(e) = dispatcher.emit_agent_event(event) {
                 // Headless / mock app contexts may not have a live event loop.
                 log::warn!("Failed to emit MessageAdded event: {e}");
             }

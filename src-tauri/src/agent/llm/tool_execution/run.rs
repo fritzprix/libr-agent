@@ -50,10 +50,21 @@ pub async fn execute_tool_calls(
     tool_calls: Vec<ToolCall>,
     loop_prevention_short_circuits: HashMap<String, LoopPreventionShortCircuit>,
 ) {
-    let cancellation_token = {
+    let (cancellation_token, workflow_execution) = {
         let active = active_sessions.read().await;
         match active.get(&session_id) {
-            Some(session) => session.cancellation_token.clone(),
+            Some(session) => (
+                session.cancellation_token.clone(),
+                // Capture the id this batch's execution was started with
+                // (#3131 G1.1): every dispatch in this batch carries it to
+                // `call_tool_with_execution`, so a terminate (or a newer
+                // execution) that lands during hook/approval awaits rejects
+                // the batch's remaining calls even when they reach dispatch
+                // only after the terminate.
+                session
+                    .workflow_execution
+                    .load(std::sync::atomic::Ordering::SeqCst),
+            ),
             None => {
                 log::warn!(
                     "execute_tool_calls: session {} not found; skipping tool batch",
@@ -70,6 +81,7 @@ pub async fn execute_tool_calls(
         proxy_manager: &proxy_manager,
         app_handle: &app_handle,
         session_id: &session_id,
+        workflow_execution,
     };
 
     // Index-based loop (not `for tool_calls`) so a mid-batch cancel can
@@ -980,12 +992,23 @@ pub async fn stop_turn_from_hook<R: tauri::Runtime>(
         })
     };
 
+    // Same execution id as the stopped batch: this context only submits
+    // tombstone results (#3131 G1.1).
+    let workflow_execution = {
+        let sessions = active_sessions.read().await;
+        sessions
+            .get(session_id)
+            .map(|session| session.workflow_execution.load(Ordering::SeqCst))
+            .unwrap_or(0)
+    };
+
     let context = ToolExecutionContext {
         session_repo,
         active_sessions,
         proxy_manager,
         app_handle,
         session_id,
+        workflow_execution,
     };
     for tool_call in remaining {
         context
@@ -1017,10 +1040,15 @@ pub async fn stop_turn_from_hook<R: tauri::Runtime>(
             user_cancelled_before
         }
     };
-    // The turn is over and any continuation is a new workflow execution: bump
-    // the session execution id so stale dispatches from this execution are
-    // rejected (#3131).
-    proxy_manager.begin_session_execution(session_id).await;
+    // No execution-id bump here (#3131 G1.1 refinement): a hook-stopped turn's
+    // continuation (pending drain → `LlmCompletionRestart`) does not pass
+    // through an explicit entry point, so bumping the manager id without
+    // updating the session's `workflow_execution` would reject the
+    // continuation's own dispatches. The workflow execution id changes only
+    // at explicit entries (start / resume / message inject, which also record
+    // it on the session) and at terminate/delete (which deliberately leave the
+    // session's field stale so the terminated execution's carried dispatches
+    // are rejected).
     let dispatcher = TauriEventDispatcher::from_handle(app_handle);
     if user_cancelled {
         crate::services::hooks::reset_stop_hook_continuations(session_id);

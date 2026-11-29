@@ -30,10 +30,14 @@ impl AgentService {
         );
         let message_id = message.id.clone();
 
-        let triggered = manager
+        let outcome = manager
             .inject_messages(session_id.to_string(), vec![message])
             .await?;
-        let status = if triggered { "processed" } else { "queued" };
+        let status = if outcome.workflow_started {
+            "processed"
+        } else {
+            "queued"
+        };
 
         Ok(SendSessionMessageResponse {
             message_id,

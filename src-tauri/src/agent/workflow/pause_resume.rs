@@ -106,8 +106,15 @@ pub async fn resume_workflow<R: tauri::Runtime>(
         }
     }
     // A new workflow execution begins here (#3131): bump the session's execution
-    // id so dispatch captured from the previous execution is rejected.
-    proxy_manager.begin_session_execution(&session_id).await;
+    // id so dispatch carried from the previous execution is rejected, and record
+    // the id on the session so this execution's tool batches carry it to
+    // `call_tool_with_execution`.
+    let execution = proxy_manager.begin_session_execution(&session_id).await;
+    if let Some(session) = active_sessions.read().await.get(&session_id) {
+        session
+            .workflow_execution
+            .store(execution, std::sync::atomic::Ordering::SeqCst);
+    }
 
     // Transition status to Queued immediately
     crate::agent::lifecycle::update_session_status(

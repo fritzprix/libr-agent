@@ -120,6 +120,7 @@ pub mod teamwork_scaffold_script_tests;
 pub mod teamwork_scaffold_status_tests;
 pub mod teamwork_symlink_tests;
 pub mod teamwork_workspace_provision_tests;
+pub mod terminate_execution_cron_restart_tests;
 pub mod tool_contract_tests;
 pub mod tool_discovery_guidance_tests;
 pub mod tool_list_tools_tests;
