@@ -40,7 +40,6 @@ PORT=$(python3 -c "import glob,json; print(json.load(open(glob.glob('$D/libragen
 - Smoke matrix:
 
   ```bash
-  echo $PORT > $D/http_port   # smoke_matrix.cjs reads the port from this file
   mkdir -p $D/ws
   curl -s http://127.0.0.1:$PORT/api/assistants   # pick an assistant id
   node .agents/skills/libr-e2e-verify/scripts/smoke_matrix.cjs \
