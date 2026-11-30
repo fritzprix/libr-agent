@@ -10,8 +10,12 @@ permissions:
 
 jobs:
   snapshot:
-    name: Snapshot (ubuntu-latest)
-    runs-on: ubuntu-latest
+    name: Snapshot (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
     timeout-minutes: 60
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -20,6 +24,11 @@ jobs:
       - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
+
+      - name: Ensure Cargo bin on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -37,6 +46,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Install Tauri and Xvfb packages
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -46,83 +56,28 @@ jobs:
             xvfb xauth dbus-x11
           echo "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
 
+      - name: Fix macOS SDKROOT for Rust linker
+        if: runner.os == 'macOS'
+        run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+
       # Debug build: the E2E control plane only exists with debug_assertions.
       - name: Build Tauri app (debug, no bundle)
+        shell: bash
         run: |
           start=$(date +%s)
           pnpm tauri build --debug --no-bundle
           echo "Build took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
           df -h .
 
-      - name: Launch under Xvfb and capture UI
-        run: |
-          set -euo pipefail
-          out="$RUNNER_TEMP/ui-snapshot"
-          mkdir -p "$out"
-          root=$(mktemp -d "$RUNNER_TEMP/iso.XXXXXX")
-          export HOME="$root/home"
-          export XDG_DATA_HOME="$root/data" XDG_CONFIG_HOME="$root/config"
-          export XDG_CACHE_HOME="$root/cache" XDG_STATE_HOME="$root/state"
-          export XDG_RUNTIME_DIR="$root/run"
-          export LIBRAGENT_DATA_DIR="$root/libragent"
-          export LIBRAGENT_E2E_CONTROL=1
-          export LIBRAGENT_E2E_MOCK_KEYCHAIN=succeed
-          mkdir -p "$HOME" "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" \
-            "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR" "$LIBRAGENT_DATA_DIR"
-          chmod 700 "$XDG_RUNTIME_DIR"
-
-          setsid dbus-run-session -- \
-            xvfb-run -a -f "$root/Xauthority" -s '-screen 0 1280x1024x24' \
-            "$PWD/src-tauri/target/debug/libragent" > "$out/app.log" 2>&1 &
-          launcher=$!
-          trap 'kill -TERM -- -"$launcher" 2>/dev/null || true' EXIT
-
-          alive() {
-            kill -0 "$launcher" 2>/dev/null || { echo "::error::app exited early"; tail -n 100 "$out/app.log"; exit 1; }
-          }
-          fail() { echo "::error::$1"; tail -n 100 "$out/app.log"; exit 1; }
-
-          launched=$(date +%s)
-          port=''
-          for _ in $(seq 120); do
-            alive
-            file=$(compgen -G "$LIBRAGENT_DATA_DIR/libragent_v2.dev.db.backend.*.json" | head -n1 || true)
-            if [ -n "$file" ]; then
-              port=$(jq -r .port "$file")
-              curl -fsS "http://127.0.0.1:$port/api/health" 2>/dev/null | jq -e '.ready == true' >/dev/null && break
-            fi
-            sleep 2
-          done
-          [ -n "$port" ] || fail "no backend port file"
-          curl -fsS "http://127.0.0.1:$port/api/health" | tee "$out/health.json"
-          base="http://127.0.0.1:$port/api/e2e-control"
-          cap=$(cat "$LIBRAGENT_DATA_DIR/e2e_control.cap")
-          auth="X-LibrAgent-E2E-Control: $cap"
-
-          count=0
-          for _ in $(seq 60); do
-            alive
-            count=$(curl -sS -H "$auth" -H 'Content-Type: application/json' -d '{}' "$base/ui/elements" | jq -r '.count // 0')
-            [ "$count" -gt 0 ] && break
-            sleep 2
-          done
-          [ "$count" -gt 0 ] || fail "UI never reported elements"
-          sleep 5
-
-          status=$(curl -sS -o "$out/screenshot.json" -w '%{http_code}' -H "$auth" "$base/ui/screenshot")
-          cat "$out/screenshot.json"
-          [ "$status" = 200 ] || fail "screenshot returned HTTP $status"
-          cp "$(jq -r .path "$out/screenshot.json")" "$out/libragent-ui.png"
-          {
-            echo "Ready after $(( $(date +%s) - launched ))s, $count UI elements"
-            echo "Screenshot: $(jq -c '{width,height,bytes}' "$out/screenshot.json")"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Launch in an isolated profile and capture UI
+        timeout-minutes: 10
+        run: node scripts/ci-ui-snapshot-probe.mjs "${{ runner.temp }}/ui-snapshot"
 
       - name: Upload snapshot
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: libragent-ui-snapshot-ubuntu
+          name: libragent-ui-snapshot-${{ matrix.os }}
           path: ${{ runner.temp }}/ui-snapshot/
           if-no-files-found: warn
           retention-days: 7
