@@ -16,6 +16,12 @@
 //!    `xcap::Window::all()` list to ensure the topmost visible window at the
 //!    target coordinate belongs to `std::process::id()` (refusing with
 //!    `409 Conflict` if a foreign window overlaps the target point).
+//!    Known limitation (#3124): when the enumerator does not list this
+//!    process's own window (xcap always skips it on Windows; Wayland may
+//!    miss it), [`apply_own_window_rect`] synthesizes it at the front of
+//!    the list, so only the focus gate protects there — a foreign
+//!    always-on-top window covering the target point while the instance
+//!    window is focused is not detected as occlusion.
 
 use std::convert::Infallible;
 use std::sync::Arc;
