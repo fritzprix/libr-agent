@@ -5,7 +5,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use tauri::test::MockRuntime;
 use tauri_mcp_agent_lib::agent::concurrency::{
     ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
     DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
@@ -136,11 +135,6 @@ fn build_agent_session(metadata: SessionMetadata, messages: Vec<Message>) -> Age
     }
 }
 
-fn mock_app_handle(mock_app: &tauri::App<MockRuntime>) -> &tauri::AppHandle {
-    let mock_handle = mock_app.handle();
-    unsafe { &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle) }
-}
-
 #[tokio::test]
 async fn regenerate_rejects_when_session_is_busy() {
     let _guard = TEST_GUARD.lock().await;
@@ -164,7 +158,7 @@ async fn regenerate_rejects_when_session_is_busy() {
     )])));
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(

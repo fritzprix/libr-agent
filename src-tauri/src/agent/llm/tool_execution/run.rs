@@ -958,12 +958,12 @@ fn hook_stopped_remaining_tool_result(stop_reason: &str) -> ToolExecutionResult 
 ///
 /// `pub` so the integration test can drive the production stop path (#3004 G2.2).
 #[allow(clippy::too_many_arguments)]
-pub async fn stop_turn_from_hook(
+pub async fn stop_turn_from_hook<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    restart: &dyn crate::agent::workflow::WorkflowRestart,
+    app_handle: &AppHandle<R>,
+    restart: &dyn crate::agent::workflow::WorkflowRestart<R>,
     session_id: &str,
     remaining: &[ToolCall],
     stop_reason: &str,

@@ -15,11 +15,11 @@ use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
 /// Helper to handle tool result and trigger next steps if valid
-pub async fn continue_workflow_after_tool(
+pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: String,
     tool_call_id: String,
     result: crate::commands::agent_commands::ToolExecutionResult,
@@ -195,11 +195,15 @@ pub async fn continue_workflow_after_tool(
                     "UI interaction detected for session {}. Stopping loop.",
                     session_id
                 );
+                let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+                    .ok_or_else(|| {
+                        "continue_workflow_after_tool requires the Wry runtime".to_string()
+                    })?;
                 match crate::agent::workflow::settle_session_and_go_idle(
                     session_repo,
                     active_sessions,
                     proxy_manager,
-                    app_handle,
+                    wry_handle,
                     &crate::agent::workflow::LlmCompletionRestart,
                     &session_id,
                     None,
@@ -269,11 +273,15 @@ pub async fn continue_workflow_after_tool(
                 if batch_outcome.stops_processing {
                     let stop_reason =
                         batch_outcome.stop_message("PostToolBatch hook stopped processing.");
+                    let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+                        .ok_or_else(|| {
+                            "continue_workflow_after_tool requires the Wry runtime".to_string()
+                        })?;
                     Box::pin(crate::agent::llm::tool_execution::stop_turn_from_hook(
                         session_repo,
                         active_sessions,
                         proxy_manager,
-                        app_handle,
+                        wry_handle,
                         &crate::agent::workflow::LlmCompletionRestart,
                         &session_id,
                         &[],
@@ -306,11 +314,15 @@ pub async fn continue_workflow_after_tool(
                 }
 
                 // Request next LLM completion
+                let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+                    .ok_or_else(|| {
+                        "continue_workflow_after_tool requires the Wry runtime".to_string()
+                    })?;
                 if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
                     session_repo,
                     active_sessions,
                     proxy_manager,
-                    app_handle,
+                    wry_handle,
                     session_id,
                 )
                 .await
@@ -339,16 +351,18 @@ pub async fn continue_workflow_after_tool(
             }
 
             log::error!("Error handling tool result: {}", e);
-            if let Err(err) = crate::agent::llm::handle_llm_error(
-                session_repo,
-                active_sessions,
-                app_handle,
-                session_id,
-                e.clone().into(),
-            )
-            .await
-            {
-                log::error!("Failed to handle LLM error: {}", err);
+            if let Some(wry_handle) = crate::agent::tauri_events::downcast_wry_handle(app_handle) {
+                if let Err(err) = crate::agent::llm::handle_llm_error(
+                    session_repo,
+                    active_sessions,
+                    wry_handle,
+                    session_id,
+                    e.clone().into(),
+                )
+                .await
+                {
+                    log::error!("Failed to handle LLM error: {}", err);
+                }
             }
             return Err(e);
         }

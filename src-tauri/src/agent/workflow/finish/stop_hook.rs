@@ -132,12 +132,12 @@ pub(super) enum StopHookTransition {
 
 /// Dispatch `Stop` (top-level session) or `SubagentStop` (child session) before
 /// settling to Idle (#2925, #3004 G1.3).
-pub(super) async fn maybe_continue_from_stop_hook(
+pub(super) async fn maybe_continue_from_stop_hook<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    restart: &dyn WorkflowRestart,
+    app_handle: &AppHandle<R>,
+    restart: &dyn WorkflowRestart<R>,
     session_id: &str,
 ) -> Result<StopHookTransition, String> {
     let (parent_session_id, assistant_id, session_name) = {
