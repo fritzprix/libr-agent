@@ -25,7 +25,10 @@ _JOB_OBJECT_TERMINATE = 0x0010
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 # Access rights AssignProcessToJobObject requires on the process handle.
 _PROCESS_SET_QUOTA = 0x0100
-_PROCESS_TERMINATE = 0x0020
+# PROCESS_TERMINATE is 0x0001 in the Win32 headers; 0x0020 is PROCESS_VM_WRITE,
+# which does not carry the terminate right, so AssignProcessToJobObject fails
+# with error 5 when the handle is opened with it (#3114 review G2.1).
+_PROCESS_TERMINATE = 0x0001
 _STILL_ACTIVE = 259
 
 
