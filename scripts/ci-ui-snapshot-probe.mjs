@@ -38,6 +38,8 @@ if (isWindows) {
   env.LOCALAPPDATA = dir('profile', 'AppData', 'Local');
 } else {
   env.HOME = dir('home');
+  // CoreFoundation resolves the home directory without reading HOME.
+  if (isMac) env.CFFIXED_USER_HOME = env.HOME;
 }
 if (process.platform === 'linux') {
   env.XDG_DATA_HOME = dir('data');
@@ -222,6 +224,11 @@ try {
   summary(
     `New libragent entries in the runner's real profile: ${created.join(', ') || 'none'}`,
   );
+  const isolated = fs
+    .readdirSync(root, { recursive: true })
+    .filter((entry) => /libragent[^\\/]*$/i.test(entry))
+    .filter((entry) => entry.split(/[\\/]/).length <= 5);
+  summary(`libragent entries in the isolated root: ${isolated.join(', ')}`);
   killTree();
   fs.closeSync(logFd);
   child.unref();
