@@ -12,9 +12,10 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 
 ## Procedure
 
-1. Look at PRs. Fix failing CI at once. Also do the work when the last gatekeeper verdict requests changes at the head and you did not respond yet, or when a PR has a merge conflict. CI that still runs does not stop you: a `changes-requested` verdict replaces the `clean` verdict that started it.
+1. Look at PRs. Fix failing CI at once. Also do the work when the last gatekeeper verdict requests changes at the head and the PR does not have `worker:done`, or when a PR has a merge conflict. CI that still runs does not stop you: a `changes-requested` verdict replaces the `clean` verdict that started it.
 2. When no PR has work, work on issues (`approved`, blockers closed).
 3. Escalate security-sensitive parts or unclear intent with `needs-owner`, then go to the next item. Escalation is not idle.
+4. Each time you push to a PR or answer on it, add `worker:done`: `gh pr edit N --add-label worker:done`.
 
 ## Tick
 
@@ -33,19 +34,19 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 ## Items
 
 - **PR** (`python3 $L/pr_state.py --pr N` has the details): `worker_worktree.py switch --worker NAME --token TOKEN --wt $WT --branch <head>`.
-  - `fix-ci`: read `gh run view <id> --log-failed` for each check in `ciFailing` first. Fix the cause, run that check locally if you can, and push. The new head goes to the gatekeeper.
-  - `address-gatekeeper`: read the owner comments after the verdict and follow them. Fix or decline each `G` item with a reason from the code. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`.
-  - `resolve-conflict`: `LR git rebase origin/<base>` with the PR's own `base` (`baseRefName`), then `LR git push --force-with-lease`.
+  - `fix-ci`: read `gh run view <id> --log-failed` for each check in `ciFailing` first. Fix the cause, run that check locally if you can, push, and add `worker:done`. The new head goes to the gatekeeper.
+  - `address-gatekeeper`: read the owner comments after the verdict and follow them. Fix or decline each `G` item with a reason from the code. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`. Then add `worker:done`. Without it, the PR stays with you.
+  - `resolve-conflict`: `LR git rebase origin/<base>` with the PR's own `base` (`baseRefName`), then `LR git push --force-with-lease` and add `worker:done`.
 - **Issue**: `gh issue edit N --add-assignee @me`. If `ownerAnswer` is set, remove `needs-owner` and follow it.
   - `BASE` = `$B show`.
   - `git switch -c <type>/<slug>-N origin/$BASE`, then `worker_state.py set-current --worker NAME --token TOKEN --ref issue:N --branch <branch>`.
   - Implement the whole issue in one PR. Change only the files it needs. Run the checks in [references/verification.md](references/verification.md).
-  - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan). Then `worker_state.py clear-current --worker NAME --token TOKEN` and `worker_state.py release --worker NAME --token TOKEN --ref issue:N`.
+  - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan), and add `worker:done`. Then `worker_state.py clear-current --worker NAME --token TOKEN` and `worker_state.py release --worker NAME --token TOKEN --ref issue:N`.
 - **Escalate**: post `<!-- worker-loop: needs-owner -->` with the question and options (a)/(b) and your pick. Add the `needs-owner` label. Release the claim (`worker_state.py release --worker NAME --token TOKEN --ref <ref>`), clear `current` (`worker_state.py clear-current --worker NAME --token TOKEN`) if it was this item, and go to step 3.
 
 ## Hard rules
 
-- The `approved` label is the only approval. Never add or remove `approved`, `gatekeeper:*` labels, or gatekeeper markers.
+- The `approved` label is the only approval. Never add or remove `approved`, `gatekeeper:*` labels, or gatekeeper markers. Never remove `worker:done`; the gatekeeper removes it.
 - Never kill a process you did not start. Tests use an isolated profile (`LIBRAGENT_DATA_DIR`).
 - When an outside defect blocks an item, find or open its issue, link it with `python3 .agents/skills/loop-shared/scripts/issue_deps.py add <issue> <blocker>`, and go to the next item.
 - Never merge. Never push to `main` or `dev/*`. Never force-push, except `--force-with-lease` on your own PR branch.

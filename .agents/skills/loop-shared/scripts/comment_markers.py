@@ -9,6 +9,7 @@ START_MARKER = re.compile(
 )
 
 NEEDS_OWNER_LABEL = "needs-owner"
+WORKER_DONE_LABEL = "worker:done"
 # Besides `me` (the owner and the loops may share one account), only a
 # repository owner, member, or collaborator counts as the owner.
 OWNER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})

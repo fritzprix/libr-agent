@@ -5,20 +5,23 @@ Rules, in this order:
 1. Failing CI on the head goes to the worker (`fix-ci`). An open blocker,
    `needs-owner`, and the last verdict do not stop it.
 2. A `changes-requested` verdict at the head goes to the worker
-   (`address-gatekeeper`) until the worker posts a `response` marker. CI runs
+   (`address-gatekeeper`) until the PR has the `worker:done` label. CI runs
    only after a `clean` verdict. A later `changes-requested` replaces that
    `clean`, so CI that still runs is ignored. The worker reads owner comments
    when it addresses the verdict.
 3. When a PR has an update after the last gatekeeper verdict, the gatekeeper
-   reviews it. An update is a new head commit, a worker `response` marker, or
-   an owner comment. CI that passed after a `clean` verdict is also an update:
-   the gatekeeper can approve only then.
+   reviews it. An update is a new head commit, `worker:done` after
+   `changes-requested`, an owner comment, or CI that passed after `clean`
+   (the gatekeeper can approve only then).
 4. Without an update, the last verdict tells who acts next.
+
+Labels: the worker adds `worker:done` each time it pushes or answers. The
+gatekeeper removes it with each `changes-requested` verdict.
 
 `action` (each action belongs to one loop at most, so no PR goes to both):
   review              gatekeeper  Not reviewed yet, or an update after the last verdict.
   escalate            gatekeeper  The worker declined the same `G` item twice.
-  address-gatekeeper  worker      The last verdict is `changes-requested` at the head, without a worker response.
+  address-gatekeeper  worker      The last verdict is `changes-requested` at the head, without `worker:done`.
   resolve-conflict    worker      The PR has a merge conflict.
   fix-ci              worker      A CI check failed on the head.
   wait-ci             -           CI runs on the head, or the last verdict is `clean`.
@@ -43,7 +46,7 @@ import sys
 import time
 
 from ci_checks import check_state, effective_checks
-from comment_markers import NEEDS_OWNER_LABEL, owner_answer, owner_comments, parse_markers
+from comment_markers import NEEDS_OWNER_LABEL, WORKER_DONE_LABEL, owner_answer, owner_comments, parse_markers
 from issue_deps import DepsError, pr_blockers
 
 GATEKEEPER_ACTIONS = frozenset({"review", "escalate"})
@@ -52,7 +55,6 @@ DONE = {"SUCCESS", "SKIPPED", "NEUTRAL", "FAILURE", "ERROR", "TIMED_OUT", "CANCE
         "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE"}
 FAILED = DONE - {"SUCCESS", "SKIPPED", "NEUTRAL"}
 WAIT_AFTER = {
-    "changes-requested": ("address-gatekeeper", "changes requested; the worker answers"),
     "clean": ("wait-ci", "reviewed clean; CI runs from the label"),
     "approve": ("wait-human", "approved at the head; a human merges"),
     "escalate": ("wait-owner", "escalated; the owner answers in a comment"),
@@ -114,12 +116,10 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
         return "wait-owner", f"{NEEDS_OWNER_LABEL}; the owner answers first"
     if pr.get("mergeable") == "CONFLICTING":
         return "resolve-conflict", "merge conflict"
-    since = last["createdAt"] if last else ""
-    responses = [w for w in worker if w["kind"] == "response"]
-    answered = any(r["createdAt"] > since for r in responses)
-    if (last and last["verdict"] == "changes-requested" and last.get("head") == pr["headRefOid"]
-            and not answered):
-        return WAIT_AFTER["changes-requested"]
+    changes_at_head = (last is not None and last["verdict"] == "changes-requested"
+                       and last.get("head") == pr["headRefOid"])
+    if changes_at_head and WORKER_DONE_LABEL not in labels:
+        return "address-gatekeeper", "changes requested; the worker answers"
     running = [_name(c) for c in checks if check_state(c) not in DONE]
     if running:
         return "wait-ci", f"CI runs on the head ({', '.join(running)})"
@@ -127,14 +127,15 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
         return "review", "not reviewed yet"
     if last.get("head") != pr["headRefOid"]:
         return "review", "new head after the last verdict"
-    if owner_comments(comments, me, since):
+    if owner_comments(comments, me, last["createdAt"]):
         return "review", "owner comment after the last verdict"
-    if answered:
+    if changes_at_head:
         escalated = max((v["createdAt"] for v in verdicts if v["verdict"] == "escalate"), default="")
-        declined = declined_twice([r["body"] for r in responses if r["createdAt"] > escalated])
+        declined = declined_twice([w["body"] for w in worker
+                                   if w["kind"] == "response" and w["createdAt"] > escalated])
         if declined:
             return "escalate", f"the worker declined {', '.join(declined)} twice"
-        return "review", "worker response after the last verdict"
+        return "review", f"{WORKER_DONE_LABEL} after changes requested"
     if last["verdict"] == "clean" and checks:
         return "review", "CI passed after the clean verdict"
     return WAIT_AFTER[last["verdict"]]

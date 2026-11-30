@@ -66,9 +66,9 @@ class UpdateRuleTest(unittest.TestCase):
     def test_new_head(self):
         self.assertEqual(decide(pr([verdict("2026-11-29T10:00:00Z", "changes-requested", OLD)])), "review")
 
-    def test_worker_response(self):
+    def test_worker_done(self):
         comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
-        self.assertEqual(decide(pr(comments)), "review")
+        self.assertEqual(decide(pr(comments, labels=["worker:done"])), "review")
 
     def test_owner_comment_after_clean_goes_to_the_gatekeeper(self):
         comments = [verdict("2026-11-29T10:00:00Z", "clean"), plain("2026-11-29T11:00:00Z")]
@@ -112,9 +112,45 @@ class ChangesRequestedTest(unittest.TestCase):
         self.assertEqual(decide(pr(comments)), "address-gatekeeper")
         self.assertEqual(decide(pr(comments, rollup(3129))), "address-gatekeeper")
 
-    def test_worker_response_then_running_ci_waits(self):
+    def test_worker_done_then_running_ci_waits(self):
         comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
-        self.assertEqual(decide(pr(comments, rollup(3129))), "wait-ci")
+        self.assertEqual(decide(pr(comments, rollup(3129), labels=["worker:done"])), "wait-ci")
+
+    def test_response_without_worker_done_stays_with_the_worker(self):
+        # The label, not the response comment, gives the PR back to the gatekeeper.
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
+        self.assertEqual(decide(pr(comments)), "address-gatekeeper")
+
+    def test_worker_done_before_the_verdict_is_ignored(self):
+        # The gatekeeper removes worker:done with changes-requested; a later add is the answer.
+        comments = [verdict("2026-11-29T10:00:00Z", "clean"), verdict("2026-11-29T11:00:00Z", "changes-requested")]
+        self.assertEqual(decide(pr(comments)), "address-gatekeeper")
+        self.assertEqual(decide(pr(comments, labels=["worker:done"])), "review")
+
+    def test_worker_done_does_not_matter_after_other_verdicts(self):
+        at = "2026-11-29T13:00:00Z"
+        expected = {"clean": "wait-ci", "approve": "wait-human", "escalate": "wait-owner"}
+        for kind, action in expected.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(decide(pr([verdict(at, kind)], rollup(3133), labels=["worker:done"])), action)
+
+
+class WorkerDoneLabelDocsTest(unittest.TestCase):
+    """The loops set the label through gh in their skills; check those commands are there."""
+
+    SKILLS = Path(__file__).resolve().parents[2]
+
+    def test_worker_adds_worker_done(self):
+        text = (self.SKILLS / "worker-loop" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("gh pr edit N --add-label worker:done", text)
+        for action in ("`fix-ci`", "`address-gatekeeper`", "`resolve-conflict`", "create-pr"):
+            line = next(l for l in text.splitlines() if action in l and l.lstrip().startswith("- "))
+            self.assertIn("worker:done", line, action)
+
+    def test_gatekeeper_removes_worker_done_with_changes_requested(self):
+        text = (self.SKILLS / "gatekeeper-loop" / "SKILL.md").read_text(encoding="utf-8")
+        line = next(l for l in text.splitlines() if "--add-label gatekeeper:changes-requested" in l)
+        self.assertIn("worker:done", line.split("--remove-label", 1)[1])
 
     def test_failing_ci_still_comes_first(self):
         self.assertEqual(decide(pr([verdict(CLEAN_AT, "changes-requested")], rollup(3077))), "fix-ci")
@@ -182,14 +218,14 @@ class EscalateTest(unittest.TestCase):
                     response("2026-11-29T10:10:00Z", 1, "- **G1.1** declined — out of scope"),
                     verdict("2026-11-29T10:20:00Z", "changes-requested", rnd=2),
                     response("2026-11-29T10:30:00Z", 2, "- **G1.1** declined — still out of scope")]
-        self.assertEqual(decide(pr(comments)), "escalate")
+        self.assertEqual(decide(pr(comments, labels=["worker:done"])), "escalate")
 
     def test_declines_before_the_last_escalate_do_not_count(self):
         comments = [response("2026-11-29T09:00:00Z", 1, "- **G1.1** declined — a"),
                     verdict("2026-11-29T09:30:00Z", "escalate"),
                     verdict("2026-11-29T10:00:00Z", "changes-requested", rnd=1),
                     response("2026-11-29T10:10:00Z", 1, "- **G1.1** declined — b")]
-        self.assertEqual(decide(pr(comments)), "review")
+        self.assertEqual(decide(pr(comments, labels=["worker:done"])), "review")
 
 
 class ExclusiveTest(unittest.TestCase):
