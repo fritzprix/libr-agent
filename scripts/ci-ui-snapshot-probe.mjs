@@ -1,11 +1,57 @@
 // CI-only probe: launch the debug build in an isolated profile, wait for the
-// UI, capture it through /api/e2e-control/ui/screenshot, then kill only the
-// process tree started here. Usage: node <this> <output-dir>
+// UI, drive it to each entry of SCREENS through /api/e2e-control, capture one
+// PNG per entry, then kill only the process tree started here.
+// Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+
+const PANEL = '[role="tabpanel"][data-state="active"]';
+// The extension is never connected on CI, so the install steps list appears
+// once the Agent browser section has loaded its status.
+const BRIDGE_LOADED = `${PANEL} ol`;
+const BRIDGE_ADVANCED = `${PANEL} button[aria-controls][aria-expanded]:not([role])`;
+const CLEAR_BROWSER_DATA = `${PANEL} div.mt-8.border-t button`;
+
+// Screens to capture, saved as <name>.png. Add an entry to cover a new screen.
+// Every entry starts from the home route. Steps run in order:
+//   { goto: path }        router navigation
+//   { waitFor: selector } until a matching element has a size
+//   { click: selector }   DOM click
+//   { reveal: selector }  scroll the element into view
+const SCREENS = [
+  { name: 'home', steps: [{ waitFor: '[data-app-scroll-root] button' }] },
+  {
+    name: 'settings',
+    steps: [{ goto: '/settings' }, { waitFor: PANEL }],
+  },
+  {
+    name: 'settings-agent-browser-advanced-closed',
+    steps: [
+      { goto: '/settings?tab=system' },
+      { waitFor: BRIDGE_LOADED },
+      { waitFor: `${BRIDGE_ADVANCED}[aria-expanded="false"]` },
+      { reveal: CLEAR_BROWSER_DATA },
+      { waitFor: BRIDGE_LOADED },
+    ],
+  },
+  {
+    name: 'settings-agent-browser-advanced-open',
+    steps: [
+      { goto: '/settings?tab=system' },
+      { waitFor: BRIDGE_LOADED },
+      { click: BRIDGE_ADVANCED },
+      { waitFor: `${BRIDGE_ADVANCED}[aria-expanded="true"]` },
+      { reveal: CLEAR_BROWSER_DATA },
+      { waitFor: BRIDGE_LOADED },
+    ],
+  },
+];
+// Logical pixels. The default 800x600 window cuts off most of a settings
+// section; the OS may clamp this to the runner's screen.
+const WINDOW_SIZE = { width: 1000, height: 900 };
 
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
@@ -184,35 +230,67 @@ try {
     'Content-Type': 'application/json',
   };
 
-  let lastReply = '';
-  const count = await poll('UI elements', 60, async () => {
-    const reply = await request(`${base}/api/e2e-control/ui/elements`, {
-      method: 'POST',
+  async function control(route, body) {
+    const reply = await request(`${base}/api/e2e-control/${route}`, {
+      method: body ? 'POST' : 'GET',
       headers,
-      body: '{}',
+      body: body && JSON.stringify(body),
     });
-    lastReply = `HTTP ${reply.status} ${reply.body.slice(0, 500)}`;
-    return JSON.parse(reply.body).count || null;
-  }).catch((error) => {
-    throw new Error(`${error.message}; last reply: ${lastReply}`);
-  });
-  await sleep(5000);
-  alive();
-
-  const shot = await request(`${base}/api/e2e-control/ui/screenshot`, {
-    headers,
-  });
-  fs.writeFileSync(path.join(out, 'screenshot.json'), shot.body);
-  console.log(shot.body);
-  if (shot.status !== 200) {
-    throw new Error(`screenshot returned HTTP ${shot.status}: ${shot.body}`);
+    if (reply.status !== 200) {
+      throw new Error(`${route} returned HTTP ${reply.status}: ${reply.body}`);
+    }
+    return JSON.parse(reply.body);
   }
-  const { path: pngPath, width, height, bytes } = JSON.parse(shot.body);
-  fs.copyFileSync(pngPath, path.join(out, 'libragent-ui.png'));
-  summary(
-    `Ready after ${Math.round((Date.now() - launched) / 1000)}s, ${count} UI elements`,
-  );
-  summary(`Screenshot: ${JSON.stringify({ width, height, bytes })}`);
+
+  async function elements(selector) {
+    return (await control('ui/elements', { selector })).elements;
+  }
+
+  const runStep = {
+    goto: (route) => control('ui/navigate', { path: route }),
+    waitFor: (selector) =>
+      poll(`visible ${selector}`, 30, async () =>
+        (await elements(selector)).some((element) => element.visible),
+      ),
+    click: (selector) => control('ui/input', { action: 'click', selector }),
+    // ui/input scrolls its target into view before dispatching the action.
+    reveal: (selector) => control('ui/input', { action: 'move', selector }),
+  };
+
+  await poll('UI elements', 60, async () => (await elements()).length);
+  const size = await control('window', WINDOW_SIZE);
+  summary(`Window resize reply: ${JSON.stringify(size)}`);
+  await sleep(5000);
+
+  const failed = [];
+  for (const { name, steps } of SCREENS) {
+    try {
+      // Leaving the page resets component state left by the previous screen.
+      await runStep.goto('/agent');
+      await poll('home route', 30, async () => !(await elements(PANEL)).length);
+      for (const step of steps) {
+        const [[kind, value]] = Object.entries(step);
+        await runStep[kind](value);
+      }
+      await sleep(1500);
+      const {
+        path: pngPath,
+        width,
+        height,
+        bytes,
+      } = await control('ui/screenshot');
+      fs.copyFileSync(pngPath, path.join(out, `${name}.png`));
+      summary(`${name}: captured ${width}x${height}, ${bytes} bytes`);
+    } catch (error) {
+      alive();
+      failed.push(name);
+      summary(`${name}: FAILED ${error.message}`);
+    }
+  }
+  if (failed.length) {
+    throw new Error(`screens not captured: ${failed.join(', ')}`);
+  }
+  summary(`Done after ${Math.round((Date.now() - launched) / 1000)}s`);
 } catch (error) {
   console.log(`::error::${error.message}`);
   console.log(
