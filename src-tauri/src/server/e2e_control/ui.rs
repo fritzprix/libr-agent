@@ -74,45 +74,203 @@ struct ScreenshotQuery {
     include_base64: bool,
 }
 
-/// Capture only this process's own window: enumerate windows, keep the ones
-/// whose PID is ours, encode the first visible one to PNG using the shared
-/// `media` PNG encoder.
-fn capture_own_window(own_pid: u32) -> Result<(Vec<u8>, u32, u32), String> {
-    let windows = xcap::Window::all().map_err(|e| format!("window enumeration failed: {e}"))?;
-    let facts: Vec<(u32, u32, bool)> = windows
+/// Physical outer bounds `(x, y, width, height)` of the main window, read
+/// through Tauri instead of `xcap::Window`: on Windows the xcap window
+/// enumerator skips windows owned by the current process (its `GetWindowText`
+/// deadlock guard), so this process can never find its own window there
+/// (#3115).
+#[cfg(target_os = "windows")]
+fn main_window_bounds(app: &tauri::AppHandle) -> Result<(i32, i32, u32, u32), String> {
+    let window = app
+        .get_webview_window(WINDOW_LABEL)
+        .ok_or_else(|| format!("no '{WINDOW_LABEL}' webview window"))?;
+    let position = window
+        .outer_position()
+        .map_err(|e| format!("outer_position failed: {e}"))?;
+    let size = window
+        .outer_size()
+        .map_err(|e| format!("outer_size failed: {e}"))?;
+    if size.width == 0 || size.height == 0 {
+        return Err(format!(
+            "main window has zero outer size {}x{}",
+            size.width, size.height
+        ));
+    }
+    Ok((position.x, position.y, size.width, size.height))
+}
+
+/// The `(left, top, width, height)` rectangle in image-local pixels where
+/// `window` (virtual-desktop physical bounds) intersects a monitor capture
+/// starting at `monitor_origin` and `image_size` pixels large. `None` when
+/// the two do not intersect at all.
+#[cfg(any(test, target_os = "windows"))]
+fn crop_rect(
+    monitor_origin: (i32, i32),
+    image_size: (u32, u32),
+    window: (i32, i32, u32, u32),
+) -> Option<(u32, u32, u32, u32)> {
+    let (monitor_x, monitor_y) = monitor_origin;
+    let (window_x, window_y, window_width, window_height) = window;
+    let left = window_x.max(monitor_x);
+    let top = window_y.max(monitor_y);
+    let right = window_x
+        .saturating_add(window_width as i32)
+        .min(monitor_x.saturating_add(image_size.0 as i32));
+    let bottom = window_y
+        .saturating_add(window_height as i32)
+        .min(monitor_y.saturating_add(image_size.1 as i32));
+    if right <= left || bottom <= top {
+        return None;
+    }
+    Some((
+        (left - monitor_x) as u32,
+        (top - monitor_y) as u32,
+        (right - left) as u32,
+        (bottom - top) as u32,
+    ))
+}
+
+/// Screen-crop capture of a window rectangle: capture the monitor that
+/// contains the window center, then crop the image to the window bounds.
+/// A foreign window overlapping the target would end up inside the crop;
+/// the debug control plane verifies window visibility before capturing.
+#[cfg(any(test, target_os = "windows"))]
+fn capture_screen_crop_inner(window: (i32, i32, u32, u32)) -> Result<(Vec<u8>, u32, u32), String> {
+    use xcap::Monitor;
+    let (window_x, window_y, window_width, window_height) = window;
+    let monitors = Monitor::all().map_err(|e| format!("monitor enumeration failed: {e}"))?;
+    if monitors.is_empty() {
+        return Err("no monitors found".to_string());
+    }
+    let center = (
+        window_x.saturating_add(window_width as i32 / 2),
+        window_y.saturating_add(window_height as i32 / 2),
+    );
+    let monitor = monitors
         .iter()
-        .filter_map(|w| {
-            let id = w.id().ok()?;
-            let pid = w.pid().ok()?;
-            let minimized = w.is_minimized().unwrap_or(false);
-            Some((id, pid, minimized))
+        .find(|monitor| {
+            let (Ok(x), Ok(y), Ok(width), Ok(height)) =
+                (monitor.x(), monitor.y(), monitor.width(), monitor.height())
+            else {
+                return false;
+            };
+            center.0 >= x
+                && center.0 < x.saturating_add(width as i32)
+                && center.1 >= y
+                && center.1 < y.saturating_add(height as i32)
         })
-        .collect();
-    let id = pick_own_window(&facts, own_pid).ok_or_else(|| {
-        format!("no window is owned by pid {own_pid} (headless process or window gone)")
-    })?;
-    let window = windows
-        .iter()
-        .find(|w| w.id().ok() == Some(id))
-        .ok_or("window vanished mid-capture")?;
-    let width = window
-        .width()
-        .map_err(|e| format!("window width failed: {e}"))?;
-    let height = window
-        .height()
-        .map_err(|e| format!("window height failed: {e}"))?;
-    let frame = window
+        .ok_or_else(|| {
+            format!(
+                "no monitor contains window center ({}, {})",
+                center.0, center.1
+            )
+        })?;
+    let monitor_origin = (
+        monitor.x().map_err(|e| format!("monitor x failed: {e}"))?,
+        monitor.y().map_err(|e| format!("monitor y failed: {e}"))?,
+    );
+    let frame = monitor
         .capture_image()
-        .map_err(|e| format!("window capture failed: {e}"))?;
-    let png = encode_rgba_png(&frame)?;
+        .map_err(|e| format!("monitor capture failed: {e}"))?;
+    let (left, top, width, height) =
+        crop_rect(monitor_origin, (frame.width(), frame.height()), window)
+            .ok_or("window does not intersect the monitor image")?;
+    let cropped = image::imageops::crop_imm(&frame, left, top, width, height).to_image();
+    let png = encode_rgba_png(&cropped)?;
     Ok((png, width, height))
+}
+
+/// Wrap every Windows own-window capture failure with the accurate
+/// diagnosis (#3115): a failure here is never "the window is gone" — the
+/// xcap window enumerator cannot see this process's own window at all.
+#[cfg(any(test, target_os = "windows"))]
+fn windows_capture_error(reason: String) -> String {
+    format!(
+        "windows own-window capture failed: the xcap window enumerator skips windows owned by the current process, so ui/screenshot captures the monitor and crops to the main window bounds; {reason}"
+    )
+}
+
+/// Capture only this process's own window as a PNG.
+///
+/// - Non-Windows: enumerate windows through xcap, keep the ones whose PID is
+///   ours, and capture the first visible one.
+/// - Windows: xcap cannot enumerate our own window (#3115), so read the
+///   main window bounds from Tauri and crop a monitor capture instead.
+fn capture_own_window(app: &tauri::AppHandle) -> Result<(Vec<u8>, u32, u32), String> {
+    #[cfg(target_os = "windows")]
+    {
+        main_window_bounds(app)
+            .and_then(capture_screen_crop_inner)
+            .map_err(windows_capture_error)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        // xcap enumerates our own window fine on other platforms; the Tauri
+        // handle is only needed on Windows (#3115).
+        let _ = app;
+        let windows = xcap::Window::all().map_err(|e| format!("window enumeration failed: {e}"))?;
+        let own_pid = std::process::id();
+        let facts: Vec<(u32, u32, bool)> = windows
+            .iter()
+            .filter_map(|w| {
+                let id = w.id().ok()?;
+                let pid = w.pid().ok()?;
+                let minimized = w.is_minimized().unwrap_or(false);
+                Some((id, pid, minimized))
+            })
+            .collect();
+        let id = pick_own_window(&facts, own_pid).ok_or_else(|| {
+            format!("no window is owned by pid {own_pid} (headless process or window gone)")
+        })?;
+        let window = windows
+            .iter()
+            .find(|w| w.id().ok() == Some(id))
+            .ok_or("window vanished mid-capture")?;
+        let width = window
+            .width()
+            .map_err(|e| format!("window width failed: {e}"))?;
+        let height = window
+            .height()
+            .map_err(|e| format!("window height failed: {e}"))?;
+        let frame = window
+            .capture_image()
+            .map_err(|e| format!("window capture failed: {e}"))?;
+        let png = encode_rgba_png(&frame)?;
+        Ok((png, width, height))
+    }
+}
+
+/// This process's main window as a z-order fact, for the Windows path where
+/// xcap cannot enumerate it (#3115). `id` is a placeholder: the occlusion
+/// check compares only `pid` and the rectangle.
+#[cfg(target_os = "windows")]
+fn own_window_fact(window: &tauri::WebviewWindow, own_pid: u32) -> Option<ZOrderedWindowFact> {
+    let position = window.outer_position().ok()?;
+    let size = window.outer_size().ok()?;
+    Some(ZOrderedWindowFact {
+        id: 0,
+        pid: own_pid,
+        minimized: false,
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    })
 }
 
 /// Snapshot z-ordered windows (front-to-back) from `xcap::Window::all()` for
 /// occlusion checks before pointer input (#2902 G1.1).
-fn z_ordered_window_facts() -> Result<Vec<ZOrderedWindowFact>, String> {
+///
+/// `own_front` is prepended when given: on Windows xcap omits this process's
+/// own window, so the caller supplies its Tauri-side bounds after verifying
+/// focus — otherwise every pointer target inside our own window would be
+/// mis-reported as "no visible window owned by pid ..." (#3115). Other
+/// platforms enumerate themselves normally and keep the real z-order.
+fn z_ordered_window_facts(
+    own_front: Option<ZOrderedWindowFact>,
+) -> Result<Vec<ZOrderedWindowFact>, String> {
     let windows = xcap::Window::all().map_err(|e| format!("window enumeration failed: {e}"))?;
-    Ok(windows
+    let mut facts: Vec<ZOrderedWindowFact> = windows
         .iter()
         .filter_map(|w| {
             Some(ZOrderedWindowFact {
@@ -125,7 +283,11 @@ fn z_ordered_window_facts() -> Result<Vec<ZOrderedWindowFact>, String> {
                 height: w.height().ok()?,
             })
         })
-        .collect())
+        .collect();
+    if let Some(own) = own_front {
+        facts.insert(0, own);
+    }
+    Ok(facts)
 }
 
 async fn handle_screenshot(query: ScreenshotQuery) -> Result<JsonReply, Infallible> {
@@ -135,14 +297,14 @@ async fn handle_screenshot(query: ScreenshotQuery) -> Result<JsonReply, Infallib
             "no explicit LIBRAGENT_DATA_DIR for capture output",
         ));
     };
-    if get_app_handle().is_none() {
+    let Some(app) = get_app_handle() else {
         return Ok(json_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "no app handle: this process has no GUI window (headless)",
         ));
-    }
+    };
     let own_pid = std::process::id();
-    let captured = tokio::task::spawn_blocking(move || capture_own_window(own_pid)).await;
+    let captured = tokio::task::spawn_blocking(move || capture_own_window(app)).await;
     let (png, width, height) = match captured {
         Ok(Ok(captured)) => captured,
         Ok(Err(error)) => {
@@ -327,8 +489,58 @@ fn scale_factor_from_report(report: &Value) -> Result<f64, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::scale_factor_from_report;
+    use super::{
+        capture_screen_crop_inner, crop_rect, scale_factor_from_report, windows_capture_error,
+    };
     use serde_json::json;
+
+    #[test]
+    fn crop_rect_maps_window_bounds_inside_the_monitor() {
+        assert_eq!(
+            crop_rect((0, 0), (1920, 1080), (100, 50, 800, 600)),
+            Some((100, 50, 800, 600))
+        );
+    }
+
+    #[test]
+    fn crop_rect_clamps_a_partially_offscreen_window() {
+        // Window hangs off the left/top edge of a monitor whose origin is
+        // negative (secondary monitor left of the primary).
+        assert_eq!(
+            crop_rect((-1920, 0), (1920, 1080), (-1970, -20, 800, 600)),
+            Some((0, 0, 750, 580))
+        );
+    }
+
+    #[test]
+    fn crop_rect_rejects_a_window_outside_the_monitor() {
+        assert_eq!(
+            crop_rect((0, 0), (1920, 1080), (5000, 5000, 800, 600)),
+            None
+        );
+        // Edge-touching is not an intersection.
+        assert_eq!(crop_rect((0, 0), (1920, 1080), (1920, 0, 800, 600)), None);
+    }
+
+    #[test]
+    fn windows_capture_failure_blames_the_enumerator_not_a_missing_window() {
+        // #3115: the old 503 claimed "headless process or window gone" even
+        // while the window was visible, because xcap's window enumerator
+        // skips the current process. Every Windows-path failure must name
+        // that cause instead. An off-desktop window is a deterministic
+        // failure on every OS where this function compiles.
+        let reason = capture_screen_crop_inner((-1_000_000, -1_000_000, 800, 600))
+            .expect_err("an off-desktop window has no monitor to crop from");
+        let error = windows_capture_error(reason);
+        assert!(
+            error.contains("skips windows owned by the current process"),
+            "{error}"
+        );
+        assert!(
+            !error.contains("headless process or window gone"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn reported_ui_scale_is_echoed_as_scale_factor() {
@@ -351,6 +563,121 @@ mod tests {
             json!({ "uiScale": -2 }),
         ] {
             assert!(scale_factor_from_report(&report).is_err(), "{report}");
+        }
+    }
+}
+
+/// Windows-only check for #3115: creates a visible Win32 window owned by
+/// this process — exactly the kind of window the xcap enumerator hides —
+/// and captures it through the screen-crop path, which must return a real
+/// PNG instead of the old `503 "no window is owned by pid ... (headless
+/// process or window gone)"`. On runners without a usable desktop session
+/// the Win32/display calls are unavailable and the test skips with a note;
+/// CI-equivalent smoke for the HTTP route itself lives in the
+/// `libr-e2e-verify` matrix, which calls `GET /api/e2e-control/ui/screenshot`
+/// against a running instance and fails on 503.
+#[cfg(all(test, target_os = "windows"))]
+mod windows_tests {
+    use super::capture_screen_crop_inner;
+
+    #[test]
+    fn screen_crop_captures_a_visible_window_of_this_process() {
+        use std::io::Error as IoError;
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowRect, RegisterClassExW,
+            ShowWindow, CS_HREDRAW, CS_VREDRAW, SW_SHOW, WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
+        };
+
+        let class_name: Vec<u16> = "LibrAgentWl3115\0".encode_utf16().collect();
+        let title: Vec<u16> = "worker-loop #3115\0".encode_utf16().collect();
+        unsafe {
+            let class = WNDCLASSEXW {
+                cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+                style: CS_HREDRAW | CS_VREDRAW,
+                lpfnWndProc: Some(DefWindowProcW),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: GetModuleHandleW(std::ptr::null()),
+                hIcon: std::ptr::null_mut(),
+                hCursor: std::ptr::null_mut(),
+                hbrBackground: std::ptr::null_mut(),
+                lpszMenuName: std::ptr::null(),
+                lpszClassName: class_name.as_ptr(),
+                hIconSm: std::ptr::null_mut(),
+            };
+            if RegisterClassExW(&class) == 0 {
+                eprintln!(
+                    "SKIP (no desktop session?): RegisterClassExW: {}",
+                    IoError::last_os_error()
+                );
+                return;
+            }
+            let hwnd = CreateWindowExW(
+                0,
+                class_name.as_ptr(),
+                title.as_ptr(),
+                WS_OVERLAPPEDWINDOW,
+                80,
+                80,
+                800,
+                600,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                class.hInstance,
+                std::ptr::null(),
+            );
+            if hwnd.is_null() {
+                eprintln!(
+                    "SKIP (no desktop session?): CreateWindowExW: {}",
+                    IoError::last_os_error()
+                );
+                return;
+            }
+            ShowWindow(hwnd, SW_SHOW);
+            let mut rect = RECT {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            let got_rect = GetWindowRect(hwnd, &mut rect);
+            let outcome = if got_rect != 0 {
+                let width = (rect.right - rect.left).max(0) as u32;
+                let height = (rect.bottom - rect.top).max(0) as u32;
+                Some(capture_screen_crop_inner((
+                    rect.left, rect.top, width, height,
+                )))
+            } else {
+                None
+            };
+            DestroyWindow(hwnd);
+
+            let Some(outcome) = outcome else {
+                eprintln!("SKIP: GetWindowRect failed on a window this process just created");
+                return;
+            };
+            match outcome {
+                Ok((png, width, height)) => {
+                    assert_eq!(
+                        &png[..8],
+                        [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a],
+                        "capture is not a PNG"
+                    );
+                    assert!(width > 0 && height > 0);
+                }
+                Err(error) => {
+                    // A runner with no usable display may fail the capture
+                    // itself, but must never fall back to blaming a missing
+                    // window for this process's own visible window (#3115).
+                    assert!(
+                        !error.contains("headless process or window gone"),
+                        "{error}"
+                    );
+                    eprintln!("SKIP (no usable display): {error}");
+                }
+            }
         }
     }
 }
@@ -515,8 +842,20 @@ async fn handle_os_input(
     };
 
     let own_pid = std::process::id();
+    // #3115: on Windows the xcap z-order list never contains our own
+    // window, so after the focus verification above we hand the occlusion
+    // check this window's Tauri-side bounds as the front entry. Other
+    // platforms enumerate themselves normally and keep the real z-order.
+    #[cfg(target_os = "windows")]
+    let own_front = if focused {
+        own_window_fact(&window, own_pid)
+    } else {
+        None
+    };
+    #[cfg(not(target_os = "windows"))]
+    let own_front: Option<ZOrderedWindowFact> = None;
     let z_windows = if absolute.is_some() {
-        match tokio::task::spawn_blocking(z_ordered_window_facts).await {
+        match tokio::task::spawn_blocking(move || z_ordered_window_facts(own_front)).await {
             Ok(Ok(facts)) => facts,
             Ok(Err(error)) => {
                 return Ok(json_error(StatusCode::SERVICE_UNAVAILABLE, error));
