@@ -24,8 +24,9 @@ pub use circuit_break::{pending_circuit_break, resume_circuit_break_message, Pen
 pub use handlers::{
     capability_guard, e2e_control_routes, e2e_control_routes_with_capability,
     plan_circuit_break_resume, plan_picker_override, plan_user_prompt_action, plan_window,
-    tool_approval_error_status, window_state_reply, E2eControlStatus, PickerBody,
-    PlannedPromptAction, SessionInteractionsSnapshot, UserPromptBody, WindowBody, WindowPlan,
+    resize_and_read_back, tool_approval_error_status, window_state_reply, E2eControlStatus,
+    PickerBody, PlannedPromptAction, ResizeWindow, SessionInteractionsSnapshot, UserPromptBody,
+    WindowBody, WindowPlan,
 };
 pub use token::{
     capability_token, constant_time_eq, e2e_control_enabled, explicit_data_dir, header_matches,

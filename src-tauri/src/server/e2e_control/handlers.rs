@@ -25,6 +25,7 @@
 //! the whole module behind `#[cfg(debug_assertions)]`.
 
 use std::convert::Infallible;
+use std::sync::mpsc;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -302,9 +303,118 @@ pub fn plan_window(body: &WindowBody) -> WindowPlan {
     }
 }
 
+/// How long `POST /window` waits for the window system to confirm it applied
+/// a requested resize before it reads the size back anyway (#3158).
+const RESIZE_SETTLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// The window operations the resize protocol needs, behind one seam so
+/// integration tests drive the production sequence with a fake window that
+/// applies sizes asynchronously — a real Tauri window cannot be constructed
+/// outside a running app (#3160 G1.2).
+pub trait ResizeWindow {
+    /// Current inner (content) size in physical pixels. The no-op pre-check
+    /// compares against this, never the outer size: outer includes window
+    /// decorations, so a request can equal the outer size while the content
+    /// still needs to change (#3160 G1.1).
+    fn inner_size(&self) -> Result<(u32, u32), String>;
+    fn scale_factor(&self) -> Result<f64, String>;
+    /// Subscribe to the window system's next `Resized` signal. The token
+    /// ends the subscription through [`Self::unwatch`].
+    fn watch_resized(&self) -> Result<(u32, mpsc::Receiver<()>), String>;
+    fn unwatch(&self, token: u32);
+    /// Apply a size in logical pixels.
+    fn set_size(&self, width: f64, height: f64) -> Result<(), String>;
+    /// Current outer (with decorations) size in physical pixels.
+    fn outer_size(&self) -> Result<(u32, u32), String>;
+}
+
+impl<R: tauri::Runtime> ResizeWindow for tauri::WebviewWindow<R> {
+    fn inner_size(&self) -> Result<(u32, u32), String> {
+        self.inner_size()
+            .map(|size| (size.width, size.height))
+            .map_err(|error| format!("inner_size failed: {error}"))
+    }
+    fn scale_factor(&self) -> Result<f64, String> {
+        self.scale_factor()
+            .map_err(|error| format!("scale_factor failed: {error}"))
+    }
+    fn watch_resized(&self) -> Result<(u32, mpsc::Receiver<()>), String> {
+        use tauri::Listener;
+        let (sender, receiver) = mpsc::channel();
+        let id = self.listen("tauri://resize", move |_| {
+            let _ = sender.send(());
+        });
+        Ok((id, receiver))
+    }
+    fn unwatch(&self, token: u32) {
+        use tauri::Listener;
+        self.unlisten(token);
+    }
+    fn set_size(&self, width: f64, height: f64) -> Result<(), String> {
+        self.set_size(tauri::LogicalSize::new(width, height))
+            .map_err(|error| format!("set_size failed: {error}"))
+    }
+    fn outer_size(&self) -> Result<(u32, u32), String> {
+        self.outer_size()
+            .map(|size| (size.width, size.height))
+            .map_err(|error| format!("outer_size failed: {error}"))
+    }
+}
+
+/// Apply a resize in logical pixels and read back the applied outer size in
+/// physical pixels (#3158). `set_size` only queues the request on the window
+/// system, so the sequence is: skip the wait when the request already
+/// matches the current inner size (#3160 G1.1), subscribe to the window's
+/// `Resized` signal before applying, drop signals queued by earlier resizes
+/// (#3160 S1.1), apply, wait bounded for the confirmation, end the
+/// subscription (#3160 S1.2), then read back. The wait never compares the
+/// applied size with the requested one: window managers can clamp a request,
+/// and the reply must show the size the window system applied, not the size
+/// that was asked for. On timeout the read-back still yields the applied
+/// size — the window system kept the size and fired no event at all.
+pub fn resize_and_read_back(
+    window: &impl ResizeWindow,
+    width: f64,
+    height: f64,
+    settle_timeout: std::time::Duration,
+) -> Result<(u32, u32), String> {
+    let already_applied = match (window.inner_size(), window.scale_factor()) {
+        (Ok((inner_width, inner_height)), Ok(scale)) => {
+            (width * scale).round() as u32 == inner_width
+                && (height * scale).round() as u32 == inner_height
+        }
+        _ => false,
+    };
+    let (token, resized) = window.watch_resized()?;
+    let result: Result<(), String> = (|| {
+        while resized.try_recv().is_ok() {}
+        window.set_size(width, height)?;
+        if !already_applied {
+            match resized.recv_timeout(settle_timeout) {
+                Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // No `Resized` signal: the window system kept the size
+                    // (no-op or clamp to current). Reading back now yields
+                    // the applied size either way.
+                    log::debug!(
+                        "e2e-control window: resize not signalled within {settle_timeout:?}; reading back"
+                    );
+                }
+            }
+        }
+        Ok(())
+    })();
+    window.unwatch(token);
+    result?;
+    window.outer_size()
+}
+
 /// Show/hide and resize the main window of the isolated instance (#2903).
 /// Replies with the actual post-apply state — window managers clamp size
-/// requests, so the read-back is what the harness should trust.
+/// requests, so the read-back is what the harness should trust. A resize
+/// waits for the window system to signal that it applied the new size before
+/// reading it back, because `set_size` returns before the apply lands and an
+/// immediate read-back can report the previous size (#3158).
 async fn handle_window(body: WindowBody) -> Result<JsonReply, Infallible> {
     use tauri::Manager;
 
@@ -339,12 +449,29 @@ async fn handle_window(body: WindowBody) -> Result<JsonReply, Infallible> {
         }
     }
     if let (Some(width), Some(height)) = (width, height) {
-        if let Err(error) = window.set_size(tauri::LogicalSize::new(width, height)) {
-            return Ok(json_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                format!("set_size failed: {error}"),
-            ));
-        }
+        // The wait for the window system's `Resized` signal blocks; keep the
+        // async runtime thread free.
+        let resize_window = window.clone();
+        let applied = tokio::task::spawn_blocking(move || {
+            resize_and_read_back(&resize_window, width, height, RESIZE_SETTLE_TIMEOUT)
+        })
+        .await
+        .map_err(|_| "resize task panicked".to_string());
+        let applied = match applied {
+            Ok(applied) => applied,
+            Err(message) => {
+                return Ok(json_error(StatusCode::INTERNAL_SERVER_ERROR, message));
+            }
+        };
+        let reply = window_state_reply(
+            window.is_visible().map_err(|error| error.to_string()),
+            applied,
+            window.scale_factor().map_err(|error| error.to_string()),
+        );
+        return Ok(match reply {
+            Ok(state) => json_ok(&state),
+            Err(message) => json_error(StatusCode::INTERNAL_SERVER_ERROR, message),
+        });
     }
     let reply = window_state_reply(
         window.is_visible(),
