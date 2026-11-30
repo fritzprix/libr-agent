@@ -33,13 +33,25 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import win_process
+from . import bench_auth, win_process
+from .bench_auth import (
+    BenchAuthError,
+    ENV_KEY_FILE_VAR,
+    ENV_KEY_VAR,
+    read_env_api_key,
+    resolve_env_auth_headers,
+)
+from .llm_settings import json_or_none, sync_llm_settings
+from .win_profile import (
+    APP_IDENTIFIER,
+    ensure_windows_profile_dirs,
+    real_profile_libragent_fingerprint,
+    windows_user_profile,
+)
 
-APP_IDENTIFIER = "com.fritzprix.libragent"
 DB_FILE_NAME = "libragent_v2.db"
 DEFAULT_PORT = 3031
 IS_WINDOWS = sys.platform == "win32"
@@ -59,15 +71,13 @@ def safe_print(*args: object, **kwargs: object) -> None:
         print(*args, **kwargs)  # type: ignore[call-overload]
     except (OSError, ValueError):
         pass
+
+
 DEFAULT_ROOT = Path(".libragent/work/bench-instance")
 # Set by `run-harbor-bench.cjs --isolated`; the Harbor adapter relaunches the
 # instance from the seed before every trial when the app binary is given.
 INSTANCE_APP_BIN_ENV = "LIBRAGENT_BENCH_INSTANCE_APP_BIN"
 INSTANCE_ROOT_ENV = "LIBRAGENT_BENCH_INSTANCE_ROOT"
-# The app's own key variables (src-tauri/src/server/api_key.rs). A non-isolated
-# run has no per-launch key file, so it reads the key from these instead.
-ENV_KEY_VAR = "LIBRAGENT_SESSION_API_KEY"
-ENV_KEY_FILE_VAR = "LIBRAGENT_SESSION_API_KEY_FILE"
 # "1" means the instance is isolated against host-workspace sessions. Linux:
 # a bubblewrap sandbox - filesystem read-only except the run dir, HOME and
 # /tmp throwaway, the run dir's app/ mounted at /app (the workdir host-mode
@@ -283,116 +293,10 @@ def build_seed(source_db: Path, layout: InstanceLayout, *, assistant_id: str, po
     return summary
 
 
-# Settings rows that decide which model or endpoint a session calls. They follow the
-# primary profile on every launch instead of staying frozen at seed time.
-LLM_SETTING_KEYS = (
-    "serviceConfigs",
-    "customProviders",
-    "preferredModel",
-    "fallbackModel",
-    "complexityModelMapping",
-    "temperatureOverrideEnabled",
-    "temperature",
-)
-
-
-def _json_or_none(raw: object) -> object:
-    if not isinstance(raw, str):
-        return None
-    try:
-        return json.loads(raw)
-    except ValueError:
-        return None
-
-
-def sync_llm_settings(source_db: Path, run_db: Path) -> dict[str, object]:
-    """Copy LLM settings rows from the primary DB (read-only) into the run copy.
-
-    Rows the primary profile does not have are removed from the run copy, so the seed's
-    old values never survive. Returns the effective settings with API keys reduced to
-    ``has_api_key`` flags.
-    """
-    source = sqlite3.connect(f"file:{source_db}?mode=ro", uri=True)
-    try:
-        rows = {
-            key: value
-            for key, value in source.execute(
-                f"SELECT key, value FROM settings WHERE key IN ({','.join('?' for _ in LLM_SETTING_KEYS)})",
-                LLM_SETTING_KEYS,
-            )
-        }
-    finally:
-        source.close()
-
-    now_ms = int(time.time() * 1000)
-    dest = sqlite3.connect(run_db)
-    try:
-        for key in LLM_SETTING_KEYS:
-            if key in rows:
-                dest.execute(
-                    "INSERT INTO settings(key, value, created_at, updated_at) VALUES (?, ?, ?, ?) "
-                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                    (key, rows[key], now_ms, now_ms),
-                )
-            else:
-                dest.execute("DELETE FROM settings WHERE key = ?", (key,))
-        dest.commit()
-    finally:
-        dest.close()
-
-    return describe_llm_settings({key: _json_or_none(rows.get(key)) for key in LLM_SETTING_KEYS})
-
-
-def describe_llm_settings(values: dict[str, object]) -> dict[str, object]:
-    """Summarize LLM settings for run output. Never includes API keys."""
-
-    def choice(value: object) -> str | None:
-        if isinstance(value, dict) and value.get("provider") and value.get("model"):
-            return f"{value['provider']}/{value['model']}"
-        return None
-
-    mapping = values.get("complexityModelMapping")
-    complexity = {
-        level: choice(mapping.get(level)) if isinstance(mapping, dict) else None
-        for level in ("low", "normal", "high")
-    }
-    services = values.get("serviceConfigs")
-    configured_services = {
-        name: {"base_url": cfg.get("baseUrl") or None, "has_api_key": bool(cfg.get("apiKey"))}
-        for name, cfg in (services.items() if isinstance(services, dict) else [])
-        if isinstance(cfg, dict) and (cfg.get("apiKey") or cfg.get("baseUrl"))
-    }
-    custom = values.get("customProviders")
-    custom_providers = [
-        {
-            "id": item.get("id"),
-            "name": item.get("name"),
-            "base_url": item.get("baseUrl"),
-            "has_api_key": bool(item.get("apiKey")),
-        }
-        for item in (custom if isinstance(custom, list) else [])
-        if isinstance(item, dict)
-    ]
-    preferred = choice(values.get("preferredModel"))
-    fallback = choice(values.get("fallbackModel"))
-    in_effect = sorted({m for m in [preferred, fallback, *complexity.values()] if m})
-    return {
-        "preferred_model": preferred,
-        "fallback_model": fallback,
-        "complexity_model_mapping": complexity,
-        "models_in_effect": in_effect,
-        "mixed_models": len(in_effect) > 1,
-        "service_configs": configured_services,
-        "custom_providers": custom_providers,
-        "temperature_override_enabled": values.get("temperatureOverrideEnabled"),
-        "temperature": values.get("temperature"),
-    }
-
-
 def _llm_source_db(layout: InstanceLayout) -> Path:
     """Primary DB the LLM settings follow: the seed's recorded source, else the default."""
     if layout.seed_meta.is_file():
-        recorded = _json_or_none(layout.seed_meta.read_text(encoding="utf-8"))
+        recorded = json_or_none(layout.seed_meta.read_text(encoding="utf-8"))
         if isinstance(recorded, dict) and recorded.get("source_db"):
             return Path(str(recorded["source_db"]))
     return default_source_db()
@@ -424,21 +328,6 @@ def _ensure_not_primary_profile(layout: InstanceLayout) -> None:
         raise InstanceError(f"Refusing to use the primary data dir as a bench instance: {primary}")
 
 
-def _windows_user_profile(layout: InstanceLayout) -> Path:
-    """Redirected ``USERPROFILE``/``HOME`` for a Windows bench instance (#3114)."""
-    return layout.run_dir / "user-profile"
-
-
-def _ensure_windows_profile_dirs(layout: InstanceLayout) -> tuple[Path, Path]:
-    """Create ``AppData\\Roaming`` and ``AppData\\Local`` under the redirected profile."""
-    profile = _windows_user_profile(layout)
-    roaming = profile / "AppData" / "Roaming"
-    local = profile / "AppData" / "Local"
-    roaming.mkdir(parents=True, exist_ok=True)
-    local.mkdir(parents=True, exist_ok=True)
-    return roaming, local
-
-
 def reset_run_dir(layout: InstanceLayout) -> None:
     _ensure_not_primary_profile(layout)
     if layout.run_dir.exists():
@@ -448,7 +337,7 @@ def reset_run_dir(layout: InstanceLayout) -> None:
         directory.mkdir()
     if IS_WINDOWS:
         # instance_env may have created these earlier; recreate after the wipe.
-        _ensure_windows_profile_dirs(layout)
+        ensure_windows_profile_dirs(layout.run_dir)
     shutil.copy2(layout.seed_db, layout.db_path)
 
 
@@ -551,8 +440,8 @@ def instance_env(layout: InstanceLayout, base: dict[str, str] | None = None) -> 
         # (#3114 amended criterion 3). LIBRAGENT_DATA_DIR / LIBRAGENT_DB_PATH
         # still own the app's DB; real_profile_libragent_fingerprint() proves
         # a start/stop cycle writes nothing into the host profile.
-        roaming, local = _ensure_windows_profile_dirs(layout)
-        profile = _windows_user_profile(layout).resolve()
+        roaming, local = ensure_windows_profile_dirs(layout.run_dir)
+        profile = windows_user_profile(layout.run_dir).resolve()
         env["USERPROFILE"] = str(profile)
         env["HOME"] = str(profile)
         env["APPDATA"] = str(roaming.resolve())
@@ -562,146 +451,23 @@ def instance_env(layout: InstanceLayout, base: dict[str, str] | None = None) -> 
     return env
 
 
-def _dir_fingerprint(target: Path) -> tuple[int, int, int]:
-    """``(files, total_bytes, newest_mtime_ns)`` of ``target``; ``(0, 0, 0)`` when absent."""
-    if not target.is_dir():
-        return (0, 0, 0)
-    files = 0
-    total_bytes = 0
-    newest = 0
-    for path in target.rglob("*"):
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        if path.is_file():
-            files += 1
-            total_bytes += stat.st_size
-            newest = max(newest, stat.st_mtime_ns)
-    return (files, total_bytes, newest)
-
-
-def libragent_home_fingerprint(home: Path | None = None) -> tuple[int, int, int]:
-    """``(files, total_bytes, newest_mtime_ns)`` of ``~/.libragent``; ``(0, 0, 0)`` when absent.
-
-    When ``home`` is omitted this fingerprints ``Path.home() / ".libragent"`` —
-    the caller's process home, which on Windows may already be redirected if
-    ``instance_env`` mutated the environment. Prefer
-    :func:`real_profile_libragent_fingerprint` for before/after smoke checks
-    against the unredirected host profile (#3114).
-    """
-    target = home if home is not None else Path.home() / ".libragent"
-    return _dir_fingerprint(target)
-
-
-def real_profile_libragent_fingerprint(
-    env: Mapping[str, str] | None = None,
-) -> dict[str, tuple[int, int, int]]:
-    """Fingerprint LibrAgent dirs under the *unredirected* user profile.
-
-    Resolves paths from ``env`` (or ``os.environ``) **before** any
-    :func:`instance_env` redirect: ``~/.libragent``,
-    ``%APPDATA%\\com.fritzprix.libragent``, and
-    ``%LOCALAPPDATA%\\com.fritzprix.libragent``. Smoke tests compare the
-    returned dict before and after a start/stop cycle (#3114).
-    """
-    base = dict(os.environ if env is None else env)
-    home = Path(base.get("USERPROFILE") or base.get("HOME") or Path.home())
-    appdata = Path(base["APPDATA"]) if base.get("APPDATA") else home / "AppData" / "Roaming"
-    local = (
-        Path(base["LOCALAPPDATA"])
-        if base.get("LOCALAPPDATA")
-        else home / "AppData" / "Local"
-    )
-    return {
-        "dot_libragent": _dir_fingerprint(home / ".libragent"),
-        "roaming": _dir_fingerprint(appdata / APP_IDENTIFIER),
-        "local": _dir_fingerprint(local / APP_IDENTIFIER),
-    }
-
-
 def _port_in_use(port: int) -> bool:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         return sock.connect_ex(("127.0.0.1", port)) == 0
 
 
-_KEY_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-
-
-def _write_private(path: Path, text: str) -> None:
-    path.unlink(missing_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(text)
-
-
 def issue_api_key(layout: InstanceLayout) -> str:
-    """A fresh Session API key for one launch (same format as the app's generated keys).
-
-    The instance requires it on every main-API request; the app never hands it to
-    containers. The harness reads its copy through :func:`auth_headers`.
-    """
-    key = "libr_" + "".join(secrets.choice(_KEY_ALPHABET) for _ in range(43))
-    _write_private(layout.api_key_file, key)
-    _write_private(layout.api_header_file, f"Authorization: Bearer {key}\n")
-    _write_private(layout.app_key_input, key)
-    return key
+    """A fresh Session API key for one launch (same format as the app's generated keys)."""
+    return bench_auth.issue_api_key(
+        api_key_file=layout.api_key_file,
+        api_header_file=layout.api_header_file,
+        app_key_input=layout.app_key_input,
+    )
 
 
 def auth_headers(layout: InstanceLayout) -> dict[str, str]:
     """``Authorization`` header for the running instance, or none if it has no key."""
-    try:
-        key = layout.api_key_file.read_text(encoding="utf-8").strip()
-    except OSError:
-        return {}
-    return {"Authorization": f"Bearer {key}"} if key else {}
-
-
-class BenchAuthError(RuntimeError):
-    """No usable Session API key was supplied, so a key-protected API will return 401."""
-
-
-def read_env_api_key(environ: Mapping[str, str] | None = None) -> str:
-    """Session API key supplied through the environment, or ``""`` when there is none.
-
-    ``LIBRAGENT_SESSION_API_KEY_FILE`` wins over ``LIBRAGENT_SESSION_API_KEY``, matching
-    the app's own precedence (``src-tauri/src/server/api_key.rs::resolve_env_key``), so a
-    launcher that sets both sends the key the app actually enforces.
-
-    The path is only a pointer. The app reads and deletes that file at startup, so the
-    bench must not consume it: it has to stay available for the next launch.
-    """
-    env = os.environ if environ is None else environ
-
-    file_path = (env.get(ENV_KEY_FILE_VAR) or "").strip()
-    if file_path:
-        try:
-            key = Path(file_path).read_text(encoding="utf-8").strip()
-        except OSError as exc:
-            raise BenchAuthError(
-                f"{ENV_KEY_FILE_VAR} points at {file_path!r}, which could not be read "
-                f"({exc.strerror or exc}). Point it at a readable file that holds the key."
-            ) from exc
-        if not key:
-            raise BenchAuthError(
-                f"{ENV_KEY_FILE_VAR} ({file_path}) is empty. Write the key to it, or set "
-                f"{ENV_KEY_VAR} instead."
-            )
-        return key
-
-    return (env.get(ENV_KEY_VAR) or "").strip()
-
-
-def resolve_env_auth_headers(
-    environ: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-    """``Authorization`` header for a live key-protected API, or ``{}`` when no key is set.
-
-    Used when the bench talks to an app it did not launch (the non-isolated path), where
-    there is no per-launch ``auth_headers`` file to read.
-    """
-    key = read_env_api_key(environ)
-    return {"Authorization": f"Bearer {key}"} if key else {}
+    return bench_auth.auth_headers(layout.api_key_file)
 
 
 def _wait_healthy(
@@ -873,6 +639,22 @@ def _spawn_app(layout: InstanceLayout, command: list[str], env: dict[str, str]) 
     )
 
 
+def reclaim_windows_instance(layout: InstanceLayout) -> str | None:
+    """Terminate the job named in an existing Windows manifest before a new launch.
+
+    When the app root exits on its own, the job holder and any sidecars stay
+    alive. A second ``launch``/``_start`` without ``stop`` would overwrite the
+    manifest and lose the job name, orphaning those processes (#3126 G2.1).
+    Returns the terminated job name, or ``None`` when there was none.
+    """
+    job_name = _job_name(layout)
+    if job_name:
+        win_process.terminate_job_by_name(job_name)
+    layout.pid_file.unlink(missing_ok=True)
+    layout.instance_meta.unlink(missing_ok=True)
+    return job_name
+
+
 def _start(
     layout: InstanceLayout, app_bin: Path, *, timeout_sec: float, reset_run: bool
 ) -> int:
@@ -881,6 +663,10 @@ def _start(
     existing = _read_pid(layout)
     if existing is not None and _pid_alive(existing):
         raise InstanceError(f"Bench instance already running (pid {existing}). Run 'stop' first.")
+    if IS_WINDOWS:
+        stale = reclaim_windows_instance(layout)
+        if stale:
+            safe_print(f"Reclaimed leftover Windows job before launch: {stale}")
     if _port_in_use(port):
         raise InstanceError(f"Port {port} is already in use; the bench instance would fall back to another port.")
     if not app_bin.is_file():
@@ -999,11 +785,14 @@ def _stop_windows(layout: InstanceLayout, *, grace_sec: float) -> None:
         if stopped_graceful:
             safe_print(f"Stopped bench instance (pid {pid}, graceful taskkill).")
     if stopped_graceful:
-        # The root died gracefully; sweep the job anyway for detached sidecars.
+        # The root died gracefully; sweep the job for the holder and any sidecars.
+        # The holder is still in the job after a graceful root exit, so Terminate
+        # usually succeeds even when no sidecar remained (S2.2).
         if job_name:
             swept = win_process.terminate_job_by_name(job_name)
             safe_print(
-                f"Job object {job_name}: {'swept (a sidecar or leftover was still alive)' if swept else 'no job (nothing left to sweep)'}."
+                f"Job object {job_name}: "
+                f"{'terminated (holder and/or sidecars)' if swept else 'already gone'}."
             )
         else:
             safe_print("No job object name in the instance meta; no sidecar sweep performed.")

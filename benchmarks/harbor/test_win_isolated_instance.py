@@ -24,6 +24,7 @@ from benchmarks.harbor.isolated_instance import (
     instance_pids,
     instance_running,
     read_instance_meta,
+    reclaim_windows_instance,
 )
 
 
@@ -231,6 +232,20 @@ def test_stop_windows_no_instance_is_noop(tmp_path: Path, win: object) -> None:
     _stop_windows(layout, grace_sec=0.0)
     assert win["terminated"] == []  # type: ignore[index]
     assert win["taskkill"] == []  # type: ignore[index]
+
+
+def test_reclaim_windows_instance_terminates_stale_job(tmp_path: Path, win: object) -> None:
+    """Before a second launch overwrites the manifest, reclaim the prior job (#3126 G2.1)."""
+    layout = _layout(tmp_path)
+    _write_manifest(layout, pid=42, created=111, job_name="Local\\libragent-bench-stale")
+    # Root already dead; only the job (holder/sidecars) would remain.
+    win["alive"] = False  # type: ignore[index]
+    assert reclaim_windows_instance(layout) == "Local\\libragent-bench-stale"
+    assert win["terminated"] == ["Local\\libragent-bench-stale"]  # type: ignore[index]
+    assert not layout.pid_file.exists()
+    assert not layout.instance_meta.exists()
+    assert reclaim_windows_instance(layout) is None
+    assert win["terminated"] == ["Local\\libragent-bench-stale"]  # type: ignore[index]
 
 
 def test_instance_pids_empty_on_windows(tmp_path: Path, win: object) -> None:

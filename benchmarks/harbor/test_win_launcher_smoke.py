@@ -30,9 +30,13 @@ from benchmarks.harbor.isolated_instance import (
     _spawn_app,
     _stop_windows,
     instance_running,
-    libragent_home_fingerprint,
-    real_profile_libragent_fingerprint,
     read_instance_meta,
+    reclaim_windows_instance,
+)
+from benchmarks.harbor.win_profile import (
+    APP_IDENTIFIER,
+    dir_fingerprint,
+    real_profile_libragent_fingerprint,
 )
 
 # Stub "app": records the PID of a background child (the sidecar stand-in) and
@@ -67,6 +71,14 @@ def _wait_until(predicate, timeout_sec: float) -> bool:
     return False
 
 
+def _job_gone(job_name: str) -> bool:
+    handle = isolated_instance.win_process.open_job(job_name)
+    if handle is None:
+        return True
+    isolated_instance.win_process.close_handle(handle)
+    return False
+
+
 def test_process_creation_time_real_process() -> None:
     """#3114 regression: GetProcessTimes must not crash on NULL out-parameters."""
     proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -86,14 +98,25 @@ def test_spawn_and_stop_cycle(tmp_path: Path) -> None:
     layout = InstanceLayout(tmp_path / "bench")
     layout.root.mkdir(parents=True)
     child_file = tmp_path / "child_pid"
-    # Fingerprint the host profile *before* instance_env redirects USERPROFILE.
+    # Disposable stand-in for the unredirected profile (same role as a CI runner
+    # home). Fingerprint this tree — not the live developer %APPDATA% — so a full
+    # triple compare is stable: equality detects launcher writes, renames, and
+    # log rotation. On a live host the installed app may churn Roaming/Local on
+    # its own; attribute those mismatches only when the profile is disposable.
+    real_home = tmp_path / "host-profile"
+    roaming = real_home / "AppData" / "Roaming"
+    local = real_home / "AppData" / "Local"
+    (roaming / APP_IDENTIFIER).mkdir(parents=True)
+    (local / APP_IDENTIFIER).mkdir(parents=True)
+    (real_home / ".libragent").mkdir()
     host_env = {
-        key: value
-        for key, value in os.environ.items()
-        if key in {"USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA"}
+        "USERPROFILE": str(real_home),
+        "HOME": str(real_home),
+        "APPDATA": str(roaming),
+        "LOCALAPPDATA": str(local),
     }
     before = real_profile_libragent_fingerprint(host_env)
-    env = isolated_instance.instance_env(layout, base={})
+    env = isolated_instance.instance_env(layout, base=dict(host_env))
 
     process = _spawn_app(layout, [sys.executable, "-c", _STUB_APP, str(child_file)], env)
     job_name = ""
@@ -132,13 +155,8 @@ def test_spawn_and_stop_cycle(tmp_path: Path) -> None:
         if process.poll() is None:
             process.kill()
 
-    # Redirected profile must not grow the host LibrAgent trees. `~/.libragent`
-    # is compared fully; Roaming/Local AppData may churn from the live host app
-    # (mtime/bytes), so only file counts are required to stay flat.
-    after = real_profile_libragent_fingerprint(host_env)
-    assert after["dot_libragent"] == before["dot_libragent"]
-    assert after["roaming"][0] == before["roaming"][0]
-    assert after["local"][0] == before["local"][0]
+        after = real_profile_libragent_fingerprint(host_env)
+        assert after == before
 
 
 def test_stop_kills_orphan_after_root_exits_first(tmp_path: Path) -> None:
@@ -225,38 +243,115 @@ def test_job_not_openable_without_holder_leaves_orphan(tmp_path: Path) -> None:
         child.wait(timeout=10)
 
 
-def test_libragent_home_fingerprint_detects_writes(tmp_path: Path) -> None:
-    """The before/after guard must notice a new file, a changed size, and a new mtime."""
-    assert libragent_home_fingerprint(tmp_path) == (0, 0, 0)
-    target = tmp_path / ".libragent"
-    target.mkdir()
-    assert libragent_home_fingerprint(target) == (0, 0, 0)
-    (target / "a.txt").write_text("hi", encoding="utf-8")
-    first = libragent_home_fingerprint(target)
-    assert first[0] == 1 and first[1] == 2 and first[2] > 0
-    (target / "a.txt").write_text("hi!", encoding="utf-8")
-    assert libragent_home_fingerprint(target)[1] == 3
-
-
-def test_real_profile_fingerprint_covers_appdata(tmp_path: Path) -> None:
-    """real_profile_libragent_fingerprint reads unredirected profile paths from env."""
+def test_real_profile_fingerprint_detects_writes_and_renames(tmp_path: Path) -> None:
+    """Full fingerprint notices new files, in-place writes, and renames in all three trees."""
     home = tmp_path / "real-home"
     roaming = home / "AppData" / "Roaming"
     local = home / "AppData" / "Local"
-    (roaming / isolated_instance.APP_IDENTIFIER).mkdir(parents=True)
-    (local / isolated_instance.APP_IDENTIFIER).mkdir(parents=True)
-    (home / ".libragent").mkdir()
-    (home / ".libragent" / "x").write_text("a", encoding="utf-8")
-    (roaming / isolated_instance.APP_IDENTIFIER / "r").write_text("bb", encoding="utf-8")
-    (local / isolated_instance.APP_IDENTIFIER / "l").write_text("ccc", encoding="utf-8")
-    fp = real_profile_libragent_fingerprint(
-        {
-            "USERPROFILE": str(home),
-            "HOME": str(home),
-            "APPDATA": str(roaming),
-            "LOCALAPPDATA": str(local),
-        }
+    dot = home / ".libragent"
+    roam_app = roaming / APP_IDENTIFIER
+    local_app = local / APP_IDENTIFIER
+    for path in (dot, roam_app, local_app):
+        path.mkdir(parents=True)
+    env = {
+        "USERPROFILE": str(home),
+        "HOME": str(home),
+        "APPDATA": str(roaming),
+        "LOCALAPPDATA": str(local),
+    }
+    assert real_profile_libragent_fingerprint(env) == {
+        "dot_libragent": (0, 0, 0),
+        "roaming": (0, 0, 0),
+        "local": (0, 0, 0),
+    }
+
+    (dot / "a.txt").write_text("hi", encoding="utf-8")
+    (roam_app / "r.log").write_text("bb", encoding="utf-8")
+    (local_app / "l.db").write_text("ccc", encoding="utf-8")
+    baseline = real_profile_libragent_fingerprint(env)
+    assert baseline["dot_libragent"][0] == 1 and baseline["dot_libragent"][1] == 2
+    assert baseline["roaming"][0] == 1 and baseline["roaming"][1] == 2
+    assert baseline["local"][0] == 1 and baseline["local"][1] == 3
+
+    # In-place write: file count stays 1, bytes/mtime must move.
+    (roam_app / "r.log").write_text("bbbb", encoding="utf-8")
+    after_write = real_profile_libragent_fingerprint(env)
+    assert after_write["roaming"] != baseline["roaming"]
+    assert after_write["roaming"][0] == baseline["roaming"][0]
+
+    # Rename / log rotation: same bytes possible, path set changes the triple.
+    (roam_app / "r.log").rename(roam_app / "r.log.1")
+    (roam_app / "r.log").write_text("new", encoding="utf-8")
+    after_rename = real_profile_libragent_fingerprint(env)
+    assert after_rename["roaming"] != after_write["roaming"]
+    assert after_rename["roaming"][0] == 2
+
+    # Shared helper also fingerprints a bare tree (covers former libragent_home_fingerprint).
+    alone = dir_fingerprint(dot)
+    assert alone == baseline["dot_libragent"]
+
+
+def test_respawn_without_stop_reclaims_stale_job(tmp_path: Path) -> None:
+    """Root exits; relaunch without stop must kill the old holder/orphan (#3126 G2.1)."""
+    layout = InstanceLayout(tmp_path / "bench")
+    layout.root.mkdir(parents=True)
+    child_file = tmp_path / "child_pid"
+    env = isolated_instance.instance_env(layout, base={})
+
+    first = _spawn_app(
+        layout, [sys.executable, "-c", _STUB_ROOT_EXITS_FIRST, str(child_file)], env
     )
-    assert fp["dot_libragent"][0] == 1 and fp["dot_libragent"][1] == 1
-    assert fp["roaming"][0] == 1 and fp["roaming"][1] == 2
-    assert fp["local"][0] == 1 and fp["local"][1] == 3
+    old_job = ""
+    second = None
+    second_job = ""
+    try:
+        layout.pid_file.write_text(str(first.pid), encoding="utf-8")
+        assert _wait_until(child_file.exists, 15.0), "stub did not record child pid"
+        child_pid = int(child_file.read_text(encoding="utf-8"))
+        assert _wait_until(lambda: first.poll() is not None, 15.0), "root did not exit"
+        assert isolated_instance.win_process.pid_alive(child_pid), "child died with root"
+
+        meta = read_instance_meta(layout)
+        assert meta is not None
+        old_job = str(meta["job"])
+        probe = isolated_instance.win_process.open_job(old_job)
+        assert probe is not None, f"job {old_job!r} not openable after root exit"
+        isolated_instance.win_process.close_handle(probe)
+
+        # Simulate `_start` reclaim before a second spawn (no stop in between).
+        reclaimed = reclaim_windows_instance(layout)
+        assert reclaimed == old_job
+        assert _wait_until(
+            lambda: not isolated_instance.win_process.pid_alive(child_pid), 15.0
+        ), f"orphan child {child_pid} survived reclaim"
+        assert _wait_until(lambda: _job_gone(old_job), 15.0), (
+            f"stale job {old_job!r} remained openable after reclaim"
+        )
+        assert read_instance_meta(layout) is None
+
+        second = _spawn_app(
+            layout, [sys.executable, "-c", _STUB_APP, str(tmp_path / "child2")], env
+        )
+        layout.pid_file.write_text(str(second.pid), encoding="utf-8")
+        second_meta = read_instance_meta(layout)
+        assert second_meta is not None
+        second_job = str(second_meta["job"])
+        assert second_job != old_job
+        assert isolated_instance.win_process.open_job(second_job) is not None
+    finally:
+        if second_job:
+            isolated_instance.win_process.terminate_job_by_name(second_job)
+        if old_job:
+            isolated_instance.win_process.terminate_job_by_name(old_job)
+        if second is not None and second.poll() is None:
+            second.kill()
+        if first.poll() is None:
+            first.kill()
+        if child_file.exists():
+            orphan = int(child_file.read_text(encoding="utf-8"))
+            if isolated_instance.win_process.pid_alive(orphan):
+                subprocess.run(
+                    ["taskkill", "/F", "/PID", str(orphan)],
+                    capture_output=True,
+                    check=False,
+                )

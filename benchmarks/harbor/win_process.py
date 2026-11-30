@@ -21,6 +21,7 @@ import contextlib
 import ctypes
 import subprocess
 import sys
+import threading
 from ctypes import wintypes
 
 # Win32 JOB_OBJECT_* access rights (winnt.h). 0x0010 is SET_SECURITY_ATTRIBUTES —
@@ -196,6 +197,9 @@ def terminate_job_by_name(name: str) -> bool:
     return True
 
 
+_HOLDER_READY_TIMEOUT_SEC = 10.0
+
+
 def hold_job_open(name: str, job: int) -> subprocess.Popen[bytes]:
     """Spawn a process that keeps ``name`` openable until the job is terminated.
 
@@ -209,6 +213,7 @@ def hold_job_open(name: str, job: int) -> subprocess.Popen[bytes]:
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     process = subprocess.Popen(
         [sys.executable, "-c", _HOLD_JOB_SCRIPT, name],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         creationflags=creationflags,
@@ -219,8 +224,23 @@ def hold_job_open(name: str, job: int) -> subprocess.Popen[bytes]:
         assign_process(job, handle)
         assert process.stdout is not None
         # The child's OpenJobObject must complete while our CreateJobObject
-        # handle still keeps the name in the namespace.
-        ready = process.stdout.readline()
+        # handle still keeps the name in the namespace. readline has no native
+        # timeout on Windows pipes, so wait in a thread (S2.1).
+        ready_box: list[bytes | None] = [None]
+
+        def _read_ready() -> None:
+            assert process.stdout is not None
+            ready_box[0] = process.stdout.readline()
+
+        reader = threading.Thread(target=_read_ready, daemon=True)
+        reader.start()
+        reader.join(timeout=_HOLDER_READY_TIMEOUT_SEC)
+        if reader.is_alive():
+            raise WinProcessError(
+                f"job holder for {name!r} timed out waiting for ready "
+                f"(>{_HOLDER_READY_TIMEOUT_SEC}s)"
+            )
+        ready = ready_box[0] or b""
         if b"ready" not in ready:
             stderr = b""
             if process.stderr is not None:
