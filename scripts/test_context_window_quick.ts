@@ -80,12 +80,12 @@ async function testContextWindow() {
     console.log('⚠️  Ollama not running or not accessible');
   }
 
-  // Test 3: estimateContextWindow fallback
+  // Test 3: estimateContextWindowForModel fallback
   console.log('\n🧪 Test 3: Fallback Heuristics');
   console.log('─────────────────────────────────────────────────────');
 
-  const { estimateContextWindow } = await import(
-    '../src/lib/ai-service/model-capabilities'
+  const { estimateContextWindowForModel } = await import(
+    '../src/lib/ai-service/model-capability-rules'
   );
 
   const testCases = [
@@ -105,7 +105,7 @@ async function testContextWindow() {
   ];
 
   for (const test of testCases) {
-    const result = estimateContextWindow(test.model, test.provider);
+    const result = estimateContextWindowForModel(test.provider, test.model);
     const match = result === test.expected ? '✅' : '⚠️';
     console.log(
       `   ${match} ${test.provider}/${test.model}: ${result.toLocaleString()} (expected: ${test.expected.toLocaleString()})`,

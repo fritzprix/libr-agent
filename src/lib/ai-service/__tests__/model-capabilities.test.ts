@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { estimateContextWindow, supportsTools } from '../model-capabilities';
-import { supportsToolsForModel } from '../model-capability-rules';
+import {
+  estimateContextWindowForModel,
+  supportsToolsForModel,
+} from '../model-capability-rules';
 import { AIServiceProvider } from '../types';
 
 vi.mock('../../logger', () => ({
@@ -78,10 +80,12 @@ const CAPABILITY_TABLE: CapabilityCase[] = [
 
 describe('model-capabilities', () => {
   it.each(CAPABILITY_TABLE)(
-    'supportsTools/estimateContextWindow for $provider + $modelName',
+    'supportsToolsForModel/estimateContextWindowForModel for $provider + $modelName',
     ({ provider, modelName, tools, contextWindow }) => {
-      expect(supportsTools(modelName, provider)).toBe(tools);
-      expect(estimateContextWindow(modelName, provider)).toBe(contextWindow);
+      expect(supportsToolsForModel(provider, modelName)).toBe(tools);
+      expect(estimateContextWindowForModel(provider, modelName)).toBe(
+        contextWindow,
+      );
     },
   );
 

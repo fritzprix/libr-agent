@@ -4,10 +4,7 @@ import {
   supportsReasoningViaOpenRouter,
   getContextLengthViaOpenRouter,
 } from './openrouter-metadata';
-import {
-  supportsToolsForModel,
-  estimateContextWindowForModel,
-} from './model-capability-rules';
+import { estimateContextWindowForModel } from './model-capability-rules';
 
 const logger = getLogger('ModelCapabilities');
 
@@ -212,7 +209,7 @@ export async function getContextWindow(
     }
   }
 
-  contextWindow = estimateContextWindow(modelName, provider);
+  contextWindow = estimateContextWindowForModel(provider, modelName);
 
   const cacheKey = getCacheKey(provider, modelName);
   const existing = capabilityCache.get(cacheKey);
@@ -224,28 +221,6 @@ export async function getContextWindow(
   });
 
   return contextWindow;
-}
-
-/**
- * Checks if a model supports tool use based on its name and provider.
- * Uses the static capability rules lookup (no service instances).
- */
-export function supportsTools(
-  modelName: string,
-  provider: AIServiceProvider | string,
-): boolean {
-  return supportsToolsForModel(provider, modelName);
-}
-
-/**
- * Estimates context window size based on model name and provider.
- * Uses the static capability rules lookup (no service instances).
- */
-export function estimateContextWindow(
-  modelName: string,
-  provider: AIServiceProvider | string,
-): number {
-  return estimateContextWindowForModel(provider, modelName);
 }
 
 /**

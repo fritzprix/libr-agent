@@ -1,6 +1,5 @@
 //! MediaAssist fallback for multimodal capability rejection on the Rust LLM path (#3090).
 //!
-//! Mirrors `src/lib/ai-service/media-assist-fallback.ts`:
 //! - Detects multimodal capability rejections (400 / 415 / 422 with multimodal hint,
 //!   or 5xx with explicit capability-reject hint). Never triggers on context-limit,
 //!   429, or opaque 5xx.
@@ -207,8 +206,8 @@ pub fn should_attempt_media_assist_fallback(error: &LlmError, messages: &[Messag
         Some(415) => true,
         Some(400 | 422) => MULTIMODAL_ERROR_HINT.is_match(blob),
         // Stream or transport errors carry no HTTP status but still describe a
-        // modality rejection in their message; the TypeScript port applies the
-        // multimodal hint to any error without an HTTP status, so do the same.
+        // modality rejection in their message; apply the multimodal hint to any
+        // error without an HTTP status.
         None => MULTIMODAL_ERROR_HINT.is_match(blob),
         _ => false,
     }
@@ -615,8 +614,7 @@ mod tests {
 
     #[test]
     fn status_less_multimodal_rejection_still_triggers_fallback() {
-        // G1.3: stream/transport errors carry no HTTP status; the TypeScript
-        // port applies the multimodal hint to them, so the Rust port must too.
+        // Stream/transport errors carry no HTTP status; multimodal hint still applies.
         let msgs = vec![image_msg()];
         let stream_error = LlmError::new(
             ErrorKind::Service,

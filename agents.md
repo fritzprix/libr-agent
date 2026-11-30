@@ -252,7 +252,6 @@ docs/
 ├── architecture/
 │   ├── agent-workflow-architecture.md
 │   ├── media-assist-architecture.md # Host multimodal plugin engine
-│   ├── gemini-caching-implementation.md
 │   ├── session-lineage-and-tree-ui.md
 │   ├── agent-vibe-charter.md
 │   ├── ai-soul-manifesto.md
