@@ -6,7 +6,7 @@
 
 export type { AIServiceConfig } from './types';
 
-export { AIServiceProvider, AIServiceError } from './types';
+export { AIServiceProvider } from './types';
 
 export {
   CUSTOM_PROVIDER_PREFIX,
