@@ -263,9 +263,11 @@ pub async fn terminate_session_with_dispatcher(
 
     // 2. Force-stop session-owned resources (persistent shell, spawnProcess
     // trees) through the still-alive proxy BEFORE destroying it, so ownership
-    // is available until cleanup completes (issue #2633). The fence inserted
-    // here rejects late tool dispatches that would lazily recreate instances.
-    // Soft cancel keeps the proxy alive and uses kill_session_processes only.
+    // is available until cleanup completes (issue #2633). Bumping the
+    // execution id here rejects every late tool dispatch carried by the
+    // terminated execution, whenever it reaches dispatch — it cannot lazily
+    // recreate instances. Soft cancel keeps the proxy alive and uses
+    // kill_session_processes only.
     let killed = proxy_manager.terminate_session_resources(&session_id).await;
     log::info!(
         "Force-stopped {} session-owned resource(s) before teardown for session: {}",

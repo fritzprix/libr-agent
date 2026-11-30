@@ -108,6 +108,7 @@ fn build_agent_session(metadata: SessionMetadata, messages: Vec<Message>) -> Age
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
         cancel_pending: Arc::new(AtomicBool::new(false)),
+        workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         pending_execution: None,
         messages: Arc::new(RwLock::new(messages)),
         cache_initialized: Arc::new(AtomicBool::new(true)),

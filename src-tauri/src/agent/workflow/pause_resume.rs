@@ -105,6 +105,16 @@ pub async fn resume_workflow<R: tauri::Runtime>(
             crate::agent::workflow::start::reset_session_execution_state(session).await;
         }
     }
+    // A new workflow execution begins here (#3131): bump the session's execution
+    // id so dispatch carried from the previous execution is rejected, and record
+    // the id on the session so this execution's tool batches carry it to
+    // `call_tool_with_execution`.
+    crate::agent::workflow::start::begin_workflow_execution(
+        active_sessions,
+        proxy_manager,
+        &session_id,
+    )
+    .await;
 
     // Transition status to Queued immediately
     crate::agent::lifecycle::update_session_status(
@@ -243,29 +253,6 @@ pub async fn resume_workflow<R: tauri::Runtime>(
         )
         .await
         {
-            // A force-stop fence refusal is a correct outcome, not a failure:
-            // undo the Busy promotion and emit no WorkflowError (#2633 G4.1).
-            if crate::mcp::MCPServiceProxyManager::is_teardown_fence_rejection(&e) {
-                log::info!(
-                    "Background resume for session {} aborted by force-stop fence; no workflow error emitted",
-                    session_id_clone
-                );
-                if let Err(err) = crate::agent::lifecycle::end_fence_refused_wake(
-                    &session_repo,
-                    &active_sessions,
-                    &app_handle,
-                    &session_id_clone,
-                )
-                .await
-                {
-                    log::warn!(
-                        "Failed to end refused background resume for session {}: {}",
-                        session_id_clone,
-                        err
-                    );
-                }
-                return;
-            }
             log::error!(
                 "Proxy check failed during background resume for session {}: {}",
                 session_id_clone,

@@ -39,6 +39,23 @@ pub async fn reset_session_execution_state(session: &mut AgentSession) {
     session.tool_poll_trackers.write().await.clear();
 }
 
+/// Begin a new workflow execution for `session_id`: bump the proxy manager's
+/// per-session execution counter and record the returned id on the in-memory
+/// session so tool batches carry it to `call_tool_with_execution` (#3131).
+pub async fn begin_workflow_execution(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    proxy_manager: &Arc<MCPServiceProxyManager>,
+    session_id: &str,
+) -> u64 {
+    let execution = proxy_manager.begin_session_execution(session_id).await;
+    if let Some(session) = active_sessions.read().await.get(session_id) {
+        session
+            .workflow_execution
+            .store(execution, std::sync::atomic::Ordering::SeqCst);
+    }
+    execution
+}
+
 pub async fn start_workflow<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -138,6 +155,11 @@ pub async fn start_workflow<R: tauri::Runtime>(
             reset_session_execution_state(session).await;
         }
     }
+    // A new workflow execution begins here (#3131): bump the session's execution
+    // id so dispatch carried from the previous execution is rejected, and record
+    // the id on the session so this execution's tool batches carry it to
+    // `call_tool_with_execution`.
+    begin_workflow_execution(active_sessions, proxy_manager, &session_id).await;
     proxy_manager
         .clear_process_cancel_pending(&session_id)
         .await;
@@ -333,29 +355,6 @@ pub async fn start_workflow<R: tauri::Runtime>(
         )
         .await
         {
-            // A force-stop fence refusal is a correct outcome, not a failure:
-            // undo the Busy promotion and emit no WorkflowError (#2633 G4.1).
-            if crate::mcp::MCPServiceProxyManager::is_teardown_fence_rejection(&e) {
-                log::info!(
-                    "Background start for session {} aborted by force-stop fence; no workflow error emitted",
-                    session_id_clone
-                );
-                if let Err(err) = crate::agent::lifecycle::end_fence_refused_wake(
-                    &session_repo,
-                    &active_sessions,
-                    &app_handle,
-                    &session_id_clone,
-                )
-                .await
-                {
-                    log::warn!(
-                        "Failed to end refused background start for session {}: {}",
-                        session_id_clone,
-                        err
-                    );
-                }
-                return;
-            }
             log::error!(
                 "Proxy check failed during background start for session {}: {}",
                 session_id_clone,
@@ -422,10 +421,8 @@ pub(crate) async fn ensure_proxy_exists(
 ) -> Result<(), String> {
     // This function is shared by every workflow entry, including automatic
     // wakes (MCP channel notification, scheduled job, compaction continuation,
-    // background resume). It must therefore never clear the force-stop fence:
-    // a terminated session is woken only by an explicit user or API message,
-    // which clears the fence at its own entry point (issue #2633).
-    proxy_manager.reject_if_teardown_fenced(session_id).await?;
+    // background resume). Stale dispatches from a terminated execution are
+    // rejected by the per-session execution id (#3131), not by a fence.
 
     if proxy_manager.get_proxy(session_id).await.is_some() {
         return Ok(());

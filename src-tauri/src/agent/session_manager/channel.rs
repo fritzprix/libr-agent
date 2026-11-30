@@ -23,9 +23,9 @@ pub async fn inject_channel_notification(
     );
     let message_id = message.id.clone();
 
-    let should_trigger_workflow = manager.inject_messages(session_id, vec![message]).await?;
+    let outcome = manager.inject_messages(session_id, vec![message]).await?;
 
-    Ok((message_id, should_trigger_workflow))
+    Ok((message_id, outcome.workflow_started))
 }
 
 pub async fn resolve_channel_notification_target(

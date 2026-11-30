@@ -22,6 +22,9 @@ pub mod user_prompt;
 mod workflow;
 
 pub use approvals::PendingApprovalSummary;
+pub use message_injection::{
+    inject_messages_with_dispatcher, MessageInjectionDeferral, MessageInjectionOutcome,
+};
 pub use user_prompt::pending_user_prompt_in;
 
 pub use channel::format_channel_payload_for_test;
@@ -163,6 +166,10 @@ impl AgentSessionManager {
     /// `DelegatedWaitDeps`) instead of the full manager (#3086 G2.2).
     pub fn session_repo_arc(&self) -> Arc<dyn SessionRepository> {
         self.session_repo.clone()
+    }
+
+    pub fn proxy_manager_arc(&self) -> Arc<MCPServiceProxyManager> {
+        self.proxy_manager.clone()
     }
 
     /// Clone self for use in async tasks

@@ -20,6 +20,9 @@ pub(super) struct ToolExecutionContext<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) proxy_manager: &'a Arc<MCPServiceProxyManager>,
     pub(super) app_handle: &'a AppHandle<R>,
     pub(super) session_id: &'a str,
+    /// The workflow-execution id captured when this batch's execution started
+    /// (#3131 G1.1). Carried through approval/hook awaits to every dispatch.
+    pub(super) workflow_execution: u64,
 }
 
 pub(super) enum ApprovalOutcome {
@@ -315,7 +318,7 @@ impl<R: tauri::Runtime> ToolExecutionContext<'_, R> {
     ) -> ToolExecutionResult {
         match self
             .proxy_manager
-            .call_tool(self.session_id, tool_name, args)
+            .call_tool_with_execution(self.session_id, self.workflow_execution, tool_name, args)
             .await
         {
             Ok(response) => {

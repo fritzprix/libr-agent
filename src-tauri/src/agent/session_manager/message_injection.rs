@@ -6,13 +6,72 @@ use crate::models::chat::Message;
 use crate::repositories::SessionStatus;
 use std::sync::Arc;
 
-pub async fn inject_messages(
-    manager: &AgentSessionManager,
+/// Why a message injection was queued instead of starting a workflow
+/// (#3131 G1.3). The scheduled runner logs this so an operator can tell
+/// which guard deferred the wake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageInjectionDeferral {
+    /// The session is currently running a turn.
+    Busy,
+    /// The session already holds a queued workflow.
+    Queued,
+    /// A status transition into Busy/Queued is mid-flight.
+    StatusTransition,
+    /// Compaction (Manual or Preflight) is in flight.
+    CompactionInFlight,
+}
+
+impl MessageInjectionDeferral {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Busy => "session is Busy",
+            Self::Queued => "session is Queued",
+            Self::StatusTransition => "a status transition to Busy/Queued is in progress",
+            Self::CompactionInFlight => "compaction is in flight",
+        }
+    }
+}
+
+/// Result of a message injection: whether a workflow started, and if not,
+/// which guard deferred it (#3131 G1.3).
+#[derive(Debug, Clone, Copy)]
+pub struct MessageInjectionOutcome {
+    pub workflow_started: bool,
+    pub deferred_reason: Option<MessageInjectionDeferral>,
+}
+
+impl MessageInjectionOutcome {
+    fn started() -> Self {
+        Self {
+            workflow_started: true,
+            deferred_reason: None,
+        }
+    }
+
+    fn deferred(reason: MessageInjectionDeferral) -> Self {
+        Self {
+            workflow_started: false,
+            deferred_reason: Some(reason),
+        }
+    }
+}
+
+/// Dispatcher-injected core of [`inject_messages`]: evaluates the deferral
+/// guards, persists/enqueues the messages, and (when starting a workflow)
+/// resets execution state, bumps the per-session workflow-execution id,
+/// transitions to `Queued`, and emits `WorkflowStarted`.
+pub async fn inject_messages_with_dispatcher(
+    session_repo: &Arc<dyn crate::repositories::SessionRepository>,
+    active_sessions: &Arc<
+        tokio::sync::RwLock<std::collections::HashMap<String, crate::agent::state::AgentSession>>,
+    >,
+    proxy_manager: &Arc<crate::mcp::MCPServiceProxyManager>,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     messages: Vec<Message>,
-) -> Result<bool, String> {
-    let should_trigger_workflow = {
-        let sessions = manager.active_sessions.read().await;
+) -> Result<MessageInjectionOutcome, String> {
+    let (should_trigger_workflow, deferred) = {
+        let sessions = active_sessions.read().await;
         let session = sessions
             .get(&session_id)
             .ok_or_else(|| format!("Session not found: {}", session_id))?;
@@ -30,23 +89,25 @@ pub async fn inject_messages(
         // the in-flight compact.
         let compaction_in_flight = session.compaction.snapshot().await.is_in_flight();
 
-        session.metadata.status != SessionStatus::Busy
-            && session.metadata.status != SessionStatus::Queued
-            && !is_transitioning_to_busy_or_queued
-            && !compaction_in_flight
-            // A force-terminated session accepts automatic messages (channel
-            // notifications, scheduled callbacks, agent-tool follow-ups) into
-            // its history, but they must never start a workflow. Only an
-            // explicit user/API entry clears the fence first, and that entry
-            // has already passed the fence check by the time it gets here
-            // (issue #2633 G2.3).
-            && !manager.proxy_manager.is_teardown_fenced(&session_id).await
+        // Evaluate the guards in fixed order so the reported deferral reason is
+        // deterministic (#3131 G1.3).
+        if session.metadata.status == SessionStatus::Busy {
+            (false, Some(MessageInjectionDeferral::Busy))
+        } else if session.metadata.status == SessionStatus::Queued {
+            (false, Some(MessageInjectionDeferral::Queued))
+        } else if is_transitioning_to_busy_or_queued {
+            (false, Some(MessageInjectionDeferral::StatusTransition))
+        } else if compaction_in_flight {
+            (false, Some(MessageInjectionDeferral::CompactionInFlight))
+        } else {
+            (true, None)
+        }
     };
 
     // Delegate message persistence, caching, and event emission to MessageService
-    crate::services::MessageService::inject_messages_to_session(
-        &manager.active_sessions,
-        &manager.app_handle,
+    crate::services::MessageService::inject_messages_to_session_with_dispatcher(
+        active_sessions,
+        dispatcher,
         &session_id,
         messages,
         should_trigger_workflow,
@@ -60,17 +121,27 @@ pub async fn inject_messages(
         );
 
         {
-            let mut sessions = manager.active_sessions.write().await;
+            let mut sessions = active_sessions.write().await;
             if let Some(session) = sessions.get_mut(&session_id) {
                 crate::agent::workflow::start::reset_session_execution_state(session).await;
             }
         }
+        // A new workflow execution begins here (#3131): bump the session's
+        // execution id so dispatch carried from the previous execution is
+        // rejected, and record the id on the session so this execution's tool
+        // batches carry it to `call_tool_with_execution`.
+        crate::agent::workflow::start::begin_workflow_execution(
+            active_sessions,
+            proxy_manager,
+            &session_id,
+        )
+        .await;
 
         // Update status to Queued immediately
-        crate::agent::lifecycle::update_session_status(
-            &manager.session_repo,
-            &manager.active_sessions,
-            &manager.app_handle,
+        crate::agent::lifecycle::update_session_status_with_dispatcher(
+            session_repo,
+            active_sessions,
+            dispatcher,
             &session_id,
             crate::repositories::SessionStatus::Queued,
         )
@@ -80,15 +151,38 @@ pub async fn inject_messages(
         let event = crate::agent::events::AgentEvent::WorkflowStarted {
             session_id: session_id.clone(),
         };
-        if let Err(e) =
-            TauriEventDispatcher::from_handle(&manager.app_handle).emit_agent_event(event)
-        {
+        if let Err(e) = dispatcher.emit_agent_event(event) {
             log::error!(
                 "Failed to emit WorkflowStarted event during injection: {}",
                 e
             );
         }
 
+        Ok(MessageInjectionOutcome::started())
+    } else {
+        Ok(MessageInjectionOutcome::deferred(
+            deferred.expect("deferral reason set when not triggering"),
+        ))
+    }
+}
+
+pub async fn inject_messages(
+    manager: &AgentSessionManager,
+    session_id: String,
+    messages: Vec<Message>,
+) -> Result<MessageInjectionOutcome, String> {
+    let dispatcher = TauriEventDispatcher::from_handle(&manager.app_handle);
+    let outcome = inject_messages_with_dispatcher(
+        &manager.session_repo,
+        &manager.active_sessions,
+        &manager.proxy_manager,
+        &dispatcher,
+        session_id.clone(),
+        messages,
+    )
+    .await?;
+
+    if outcome.workflow_started {
         let session_repo = Arc::clone(&manager.session_repo);
         let active_sessions = Arc::clone(&manager.active_sessions);
         let proxy_manager = Arc::clone(&manager.proxy_manager);
@@ -215,30 +309,6 @@ pub async fn inject_messages(
             )
             .await
             {
-                if crate::mcp::MCPServiceProxyManager::is_teardown_fence_rejection(&e) {
-                    // A force-stop fence refusal is a correct outcome, not a failure:
-                    // undo the Busy promotion and emit no WorkflowError (#2633 G4.1).
-                    log::info!(
-                        "Background injection for session {} aborted by force-stop fence; no workflow error emitted",
-                        session_id_clone
-                    );
-                    if let Err(err) = crate::agent::lifecycle::end_fence_refused_wake(
-                        &session_repo,
-                        &active_sessions,
-                        &app_handle,
-                        &session_id_clone,
-                    )
-                    .await
-                    {
-                        log::warn!(
-                            "Failed to end refused background injection for session {}: {}",
-                            session_id_clone,
-                            err
-                        );
-                    }
-                    return;
-                }
-
                 log::error!(
                     "Proxy check failed during background injection for session {}: {}",
                     session_id_clone,
@@ -292,16 +362,17 @@ pub async fn inject_messages(
         });
     }
 
-    Ok(should_trigger_workflow)
+    Ok(outcome)
 }
 
 impl AgentSessionManager {
-    /// Inject messages into the session
+    /// Inject messages into the session. See [`MessageInjectionOutcome`] for
+    /// whether a workflow started and which guard deferred it otherwise.
     pub async fn inject_messages(
         &self,
         session_id: String,
         messages: Vec<Message>,
-    ) -> Result<bool, String> {
+    ) -> Result<MessageInjectionOutcome, String> {
         self.ensure_session_active(&session_id).await?;
         inject_messages(self, session_id, messages).await
     }
