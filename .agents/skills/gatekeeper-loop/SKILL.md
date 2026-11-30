@@ -11,7 +11,7 @@ Run the gatekeeper in a different agent chat from the worker. The chat that wrot
 
 ## Procedure
 
-1. Look at PRs. When a PR has an update after your last verdict (new head, worker response, owner comment, or CI passed after `clean`), review it and post a verdict. Failing CI goes to the worker, not to you.
+1. Look at PRs. When a PR has an update after your last verdict (new head, worker response, owner comment, or CI passed after `clean`), review it and post a verdict. Failing CI goes to the worker, not to you. After your `changes-requested` at the head, the worker acts first, also when CI runs or the owner comments.
 2. When no PR needs review, validate `auto:producer` issues (`validated` or `rejected`).
 3. Escalate when the worker and the gatekeeper do not agree (the worker declined the same `G` item twice), or when the decision is about security or unclear intent.
 

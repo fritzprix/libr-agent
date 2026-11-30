@@ -70,17 +70,17 @@ class UpdateRuleTest(unittest.TestCase):
         comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
         self.assertEqual(decide(pr(comments)), "review")
 
-    def test_owner_comment_goes_to_the_gatekeeper_only(self):
-        # #3112: a changes-requested verdict, then an owner decision. Only the gatekeeper acts.
-        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), plain("2026-11-29T11:00:00Z")]
+    def test_owner_comment_after_clean_goes_to_the_gatekeeper(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "clean"), plain("2026-11-29T11:00:00Z")]
         self.assertEqual(decide(pr(comments)), "review")
 
-    def test_owner_answer_to_needs_owner_goes_to_the_gatekeeper(self):
+    def test_owner_answer_to_needs_owner_goes_back_to_the_worker(self):
+        # The worker asked during changes-requested; it reads the owner answer and continues.
         comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"),
                     marker("2026-11-29T10:10:00Z", "worker-loop: needs-owner")]
         self.assertEqual(decide(pr(comments, labels=["needs-owner"])), "wait-owner")
         comments.append(plain("2026-11-29T11:00:00Z", "(a)"))
-        self.assertEqual(decide(pr(comments, labels=["needs-owner"])), "review")
+        self.assertEqual(decide(pr(comments, labels=["needs-owner"])), "address-gatekeeper")
 
     def test_ci_passed_after_clean_is_review(self):
         self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], rollup(3122))), "review")
@@ -94,6 +94,30 @@ class UpdateRuleTest(unittest.TestCase):
     def test_label_runs_where_every_job_skipped_are_not_updates(self):
         # #3133: three all-skipped runs from label and push events, after the verdict.
         self.assertEqual(decide(pr([verdict("2026-11-29T12:00:00Z", "clean")], rollup(3133))), "wait-ci")
+
+
+class ChangesRequestedTest(unittest.TestCase):
+    """CI runs only after `clean`. A later `changes-requested` replaces it: the worker acts at once."""
+
+    def test_running_ci_from_the_replaced_clean_is_ignored(self):
+        # #3162: clean at 10:05Z started CI, changes-requested at 10:28Z on the same head.
+        comments = [verdict("2026-11-30T10:05:00Z", "clean"), verdict("2026-11-30T10:28:00Z", "changes-requested")]
+        for number in (3129, 3130):
+            with self.subTest(pr=number):
+                self.assertEqual(decide(pr(comments, rollup(number))), "address-gatekeeper")
+
+    def test_owner_comment_after_changes_requested_goes_to_the_worker(self):
+        # #3112 and #3162: the worker reads the owner decision when it addresses the verdict.
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), plain("2026-11-29T11:00:00Z")]
+        self.assertEqual(decide(pr(comments)), "address-gatekeeper")
+        self.assertEqual(decide(pr(comments, rollup(3129))), "address-gatekeeper")
+
+    def test_worker_response_then_running_ci_waits(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
+        self.assertEqual(decide(pr(comments, rollup(3129))), "wait-ci")
+
+    def test_failing_ci_still_comes_first(self):
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "changes-requested")], rollup(3077))), "fix-ci")
 
 
 class FailingCiTest(unittest.TestCase):

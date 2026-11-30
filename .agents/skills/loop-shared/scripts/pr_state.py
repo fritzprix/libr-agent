@@ -4,16 +4,21 @@
 Rules, in this order:
 1. Failing CI on the head goes to the worker (`fix-ci`). An open blocker,
    `needs-owner`, and the last verdict do not stop it.
-2. When a PR has an update after the last gatekeeper verdict, the gatekeeper
+2. A `changes-requested` verdict at the head goes to the worker
+   (`address-gatekeeper`) until the worker posts a `response` marker. CI runs
+   only after a `clean` verdict. A later `changes-requested` replaces that
+   `clean`, so CI that still runs is ignored. The worker reads owner comments
+   when it addresses the verdict.
+3. When a PR has an update after the last gatekeeper verdict, the gatekeeper
    reviews it. An update is a new head commit, a worker `response` marker, or
    an owner comment. CI that passed after a `clean` verdict is also an update:
    the gatekeeper can approve only then.
-3. Without an update, the last verdict tells who acts next.
+4. Without an update, the last verdict tells who acts next.
 
 `action` (each action belongs to one loop at most, so no PR goes to both):
   review              gatekeeper  Not reviewed yet, or an update after the last verdict.
   escalate            gatekeeper  The worker declined the same `G` item twice.
-  address-gatekeeper  worker      The last verdict is `changes-requested` at the head.
+  address-gatekeeper  worker      The last verdict is `changes-requested` at the head, without a worker response.
   resolve-conflict    worker      The PR has a merge conflict.
   fix-ci              worker      A CI check failed on the head.
   wait-ci             -           CI runs on the head, or the last verdict is `clean`.
@@ -109,18 +114,22 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
         return "wait-owner", f"{NEEDS_OWNER_LABEL}; the owner answers first"
     if pr.get("mergeable") == "CONFLICTING":
         return "resolve-conflict", "merge conflict"
+    since = last["createdAt"] if last else ""
+    responses = [w for w in worker if w["kind"] == "response"]
+    answered = any(r["createdAt"] > since for r in responses)
+    if (last and last["verdict"] == "changes-requested" and last.get("head") == pr["headRefOid"]
+            and not answered):
+        return WAIT_AFTER["changes-requested"]
     running = [_name(c) for c in checks if check_state(c) not in DONE]
     if running:
         return "wait-ci", f"CI runs on the head ({', '.join(running)})"
     if last is None:
         return "review", "not reviewed yet"
-    since = last["createdAt"]
     if last.get("head") != pr["headRefOid"]:
         return "review", "new head after the last verdict"
     if owner_comments(comments, me, since):
         return "review", "owner comment after the last verdict"
-    responses = [w for w in worker if w["kind"] == "response"]
-    if any(r["createdAt"] > since for r in responses):
+    if answered:
         escalated = max((v["createdAt"] for v in verdicts if v["verdict"] == "escalate"), default="")
         declined = declined_twice([r["body"] for r in responses if r["createdAt"] > escalated])
         if declined:
