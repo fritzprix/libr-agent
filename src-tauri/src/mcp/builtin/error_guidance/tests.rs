@@ -105,6 +105,33 @@ fn test_tool_group_isolation_planning() {
 }
 
 #[test]
+fn empty_guidance_omits_suggested_recovery_section() {
+    let result = guided_error(
+        ErrorCategory::OperationFailed,
+        "Command failed with exit code: 1\n\nError output:\nboom",
+        ToolGroup::Workspace,
+    )
+    .guidance(Vec::new())
+    .to_mcp_result();
+
+    let content = result.content.expect("Expected MCPResult.content");
+    let MCPContent::Text { text, .. } = content
+        .first()
+        .expect("Expected at least one content item")
+        .clone()
+    else {
+        panic!("Expected Text content");
+    };
+
+    assert!(text.contains("✗"));
+    assert!(text.contains("boom"));
+    assert!(
+        !text.contains("Suggested Recovery"),
+        "empty guidance must not render a recovery header: {text}"
+    );
+}
+
+#[test]
 fn test_guided_error_builder_uses_default_guidance() {
     let result = guided_error(
         ErrorCategory::ResourceNotFound,
