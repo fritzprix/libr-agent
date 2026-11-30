@@ -84,6 +84,6 @@ The worker posts one `response` for each `changes-requested` verdict, after its 
 | `gatekeeper:approved`          | Approved at the head. A human merges.                                                         |
 | `gatekeeper:needs-human`       | Loop-skill or security-sensitive PR. A human checks it before the merge.                      |
 | `gatekeeper:escalated`         | The owner decides. The owner's next comment makes the PR `review`.                            |
-| `worker:done`                  | The worker pushed or answered. The gatekeeper removes it with each `changes-requested`.       |
+| `worker:done`                  | The worker pushed or answered after the last verdict. The gatekeeper removes it with every verdict. |
 
 Unmarked comments from the owner (or the shared account) after the last gatekeeper marker make the PR `review`, except after `changes-requested` at the head without `worker:done`: then the worker reads them while it addresses the verdict.

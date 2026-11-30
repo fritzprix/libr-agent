@@ -127,12 +127,18 @@ class ChangesRequestedTest(unittest.TestCase):
         self.assertEqual(decide(pr(comments)), "address-gatekeeper")
         self.assertEqual(decide(pr(comments, labels=["worker:done"])), "review")
 
-    def test_worker_done_does_not_matter_after_other_verdicts(self):
+    def test_worker_done_after_any_verdict_is_review(self):
         at = "2026-11-29T13:00:00Z"
-        expected = {"clean": "wait-ci", "approve": "wait-human", "escalate": "wait-owner"}
-        for kind, action in expected.items():
+        for kind in ("changes-requested", "clean", "approve", "escalate"):
             with self.subTest(kind=kind):
-                self.assertEqual(decide(pr([verdict(at, kind)], rollup(3133), labels=["worker:done"])), action)
+                self.assertEqual(decide(pr([verdict(at, kind)], rollup(3133), labels=["worker:done"])), "review")
+
+    def test_clean_ci_approve_does_not_loop(self):
+        # Each verdict removes worker:done, so clean -> CI passes -> approve -> wait-human.
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], rollup(3133))), "wait-ci")
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], rollup(3122))), "review")
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean"), verdict("2026-11-29T13:00:00Z", "approve")],
+                                   rollup(3122))), "wait-human")
 
 
 class WorkerDoneLabelDocsTest(unittest.TestCase):
@@ -147,10 +153,12 @@ class WorkerDoneLabelDocsTest(unittest.TestCase):
             line = next(l for l in text.splitlines() if action in l and l.lstrip().startswith("- "))
             self.assertIn("worker:done", line, action)
 
-    def test_gatekeeper_removes_worker_done_with_changes_requested(self):
+    def test_gatekeeper_removes_worker_done_with_every_verdict(self):
         text = (self.SKILLS / "gatekeeper-loop" / "SKILL.md").read_text(encoding="utf-8")
-        line = next(l for l in text.splitlines() if "--add-label gatekeeper:changes-requested" in l)
-        self.assertIn("worker:done", line.split("--remove-label", 1)[1])
+        for label in ("changes-requested", "review-clean", "approved", "escalated"):
+            with self.subTest(label=label):
+                line = next(l for l in text.splitlines() if f"--add-label gatekeeper:{label} " in l)
+                self.assertIn("worker:done", line.split(f"--add-label gatekeeper:{label} ", 1)[1].split("`", 1)[0])
 
     def test_failing_ci_still_comes_first(self):
         self.assertEqual(decide(pr([verdict(CLEAN_AT, "changes-requested")], rollup(3077))), "fix-ci")

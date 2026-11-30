@@ -10,13 +10,13 @@ Rules, in this order:
    `clean`, so CI that still runs is ignored. The worker reads owner comments
    when it addresses the verdict.
 3. When a PR has an update after the last gatekeeper verdict, the gatekeeper
-   reviews it. An update is a new head commit, `worker:done` after
-   `changes-requested`, an owner comment, or CI that passed after `clean`
-   (the gatekeeper can approve only then).
+   reviews it. An update is a new head commit, `worker:done`, an owner
+   comment, or CI that passed after `clean` (the gatekeeper can approve only
+   then).
 4. Without an update, the last verdict tells who acts next.
 
 Labels: the worker adds `worker:done` each time it pushes or answers. The
-gatekeeper removes it with each `changes-requested` verdict.
+gatekeeper removes it with every verdict.
 
 `action` (each action belongs to one loop at most, so no PR goes to both):
   review              gatekeeper  Not reviewed yet, or an update after the last verdict.
@@ -118,7 +118,8 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
         return "resolve-conflict", "merge conflict"
     changes_at_head = (last is not None and last["verdict"] == "changes-requested"
                        and last.get("head") == pr["headRefOid"])
-    if changes_at_head and WORKER_DONE_LABEL not in labels:
+    done = WORKER_DONE_LABEL in labels
+    if changes_at_head and not done:
         return "address-gatekeeper", "changes requested; the worker answers"
     running = [_name(c) for c in checks if check_state(c) not in DONE]
     if running:
@@ -129,13 +130,13 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
         return "review", "new head after the last verdict"
     if owner_comments(comments, me, last["createdAt"]):
         return "review", "owner comment after the last verdict"
-    if changes_at_head:
+    if done:
         escalated = max((v["createdAt"] for v in verdicts if v["verdict"] == "escalate"), default="")
         declined = declined_twice([w["body"] for w in worker
                                    if w["kind"] == "response" and w["createdAt"] > escalated])
         if declined:
             return "escalate", f"the worker declined {', '.join(declined)} twice"
-        return "review", f"{WORKER_DONE_LABEL} after changes requested"
+        return "review", f"{WORKER_DONE_LABEL} after the last verdict"
     if last["verdict"] == "clean" and checks:
         return "review", "CI passed after the clean verdict"
     return WAIT_AFTER[last["verdict"]]
