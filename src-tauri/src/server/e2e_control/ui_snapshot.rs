@@ -19,6 +19,10 @@ use std::time::Duration;
 
 use tauri::webview::PlatformWebview;
 use tauri::WebviewWindow;
+// `read_stream_png` takes an `IStream` outside `platform_snapshot`, so the
+// type must be visible at module level on Windows.
+#[cfg(windows)]
+use windows::Win32::System::Com::IStream;
 
 /// Await the engine snapshot callback; a UI thread that never answers
 /// (wedged event loop, destroyed window) must fail with a timeout, not hang.
@@ -87,21 +91,27 @@ fn platform_snapshot(webview: PlatformWebview, tx: Sender<Result<Vec<u8>, String
 /// `IStream`, drained on the engine's completion callback.
 #[cfg(windows)]
 fn platform_snapshot(webview: PlatformWebview, tx: Sender<Result<Vec<u8>, String>>) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        CapturePreviewCompletedHandler, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
-    };
+    // `CapturePreviewCompletedHandler` is re-exported at the webview2_com
+    // crate root in the locked 0.38.2; the nested Win32 path does not
+    // declare it (round-2 review G2.1).
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG;
     use windows::Win32::Foundation::HGLOBAL;
-    use windows::Win32::System::Com::IStream;
     use windows::Win32::System::Com::StructuredStorage::CreateStreamOnHGlobal;
 
     let started = (|| -> windows::core::Result<()> {
-        let core = webview.controller().CoreWebView2()?;
+        let core = unsafe { webview.controller().CoreWebView2() }?;
         let stream: IStream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }?;
+        // `CapturePreview` takes the stream reference while the completion
+        // handler must also hold it; the COM clone shares the same stream
+        // object via AddRef. The handler gets its own `Sender` clone.
+        let handler_stream = stream.clone();
+        let handler_tx = tx.clone();
         let handler = CapturePreviewCompletedHandler::create(Box::new(move |completion| {
             let out = completion
                 .map_err(|e| format!("WebView2 CapturePreview failed: {e}"))
-                .and_then(|()| read_stream_png(&stream));
-            let _ = tx.send(out);
+                .and_then(|()| read_stream_png(&handler_stream));
+            let _ = handler_tx.send(out);
             Ok(())
         }));
         unsafe {
