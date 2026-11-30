@@ -43,7 +43,9 @@ def live_session(name="a"):
 
 class StateDirCase(unittest.TestCase):
     def setUp(self):
-        self._tmp = tempfile.TemporaryDirectory()
+        # A heartbeat that a racer process started can still hold the record file
+        # for a moment on Windows after it is signalled, so cleanup may not fail.
+        self._tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name).resolve()
         env = patch.dict(os.environ, {
