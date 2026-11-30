@@ -374,10 +374,8 @@ impl Drop for ProcessTreeAppExitWatch {
         match std::thread::Builder::new()
             .name("shell-tree-watch-reaper".into())
             .spawn(move || {
-                let Some((write_end, mut watcher)) = for_thread
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .take()
+                let Some((write_end, mut watcher)) =
+                    for_thread.lock().unwrap_or_else(|e| e.into_inner()).take()
                 else {
                     return;
                 };
@@ -413,10 +411,15 @@ pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<ProcessTreeA
     // Portable across macOS bash 3.2 and bash 4+: `cat` exits on pipe EOF
     // (app death); `kill -0 -<pgid>` is empty-group detection without ps/awk.
     // Do not use `read -t` status (>128 is bash 4+ only).
+    // `cat` must get the pipe explicitly: without job control bash gives a
+    // background command /dev/null as stdin, so a bare `cat &` would hit EOF
+    // at once and be misread as app death, SIGKILLing a healthy group
+    // (#3156 G4.1). `exec 3<&0` pins the pipe read end to fd 3 first.
     let script = format!(
         r#"
 shell_pid={shell_pid}
-cat >/dev/null &
+exec 3<&0
+cat <&3 >/dev/null &
 cat_pid=$!
 while kill -0 -"$shell_pid" 2>/dev/null; do
   if ! kill -0 "$cat_pid" 2>/dev/null; then
