@@ -13,7 +13,6 @@ import { reportListModelsFallback } from '@/lib/ai-service/list-models-errors';
 import { getDynamicModelFetchPolicy } from '@/lib/ai-service/model-fetch-policy';
 import { setStoredModelCache } from '@/lib/ai-service/model-cache-storage';
 import { getContextWindow } from '@/lib/ai-service/model-capabilities';
-import { getModelToolSupport } from '@/lib/ai-service/ollama-model-utils';
 import {
   resolveProviderModels,
   type ProviderModelMap,
@@ -111,7 +110,7 @@ async function modelInfoFromListedModel(
         apiBase: ollamaApiBase,
       }),
       supportReasoning: true,
-      supportTools: getModelToolSupport(id),
+      supportTools: true,
       supportStreaming: true,
       cost: { input: 0, output: 0 },
       description: entry.description || id || 'Ollama model',
@@ -180,7 +179,7 @@ async function modelInfoFromListedModel(
       staticModel?.supportReasoning ??
       (id.toLowerCase().includes('gpt-4') ||
         id.toLowerCase().includes('gpt-3.5')),
-    supportTools: staticModel?.supportTools ?? false,
+    supportTools: staticModel?.supportTools ?? true,
     supportStreaming: staticModel?.supportStreaming ?? true,
     cost: staticModel?.cost || { input: 0, output: 0 },
     description: staticModel?.description || entry.description || id,

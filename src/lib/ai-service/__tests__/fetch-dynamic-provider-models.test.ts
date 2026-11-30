@@ -148,12 +148,12 @@ describe('fetch-dynamic-provider-models', () => {
     );
 
     // `gpt-4o` is in the static catalog; `plain-model` falls back to the
-    // service defaults (no tools, no reasoning).
+    // service defaults (tools on by default; no reasoning heuristic).
     expect(models['gpt-4o'].id).toBe('gpt-4o');
     expect(models['plain-model']).toMatchObject({
       name: 'plain-model',
       contextWindow: 32768,
-      supportTools: false,
+      supportTools: true,
       supportStreaming: true,
       description: 'plain-model',
     });

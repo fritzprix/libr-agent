@@ -3,7 +3,6 @@ import {
   fetchOpenRouterModels,
   clearMetadataCache,
   findModelMetadata,
-  supportsReasoningViaOpenRouter,
   getContextLengthViaOpenRouter,
 } from '../openrouter-metadata';
 
@@ -110,8 +109,5 @@ describe('openrouter-metadata', () => {
 
     const contextLength = await getContextLengthViaOpenRouter('claude-3.5-sonnet', 'anthropic');
     expect(contextLength).toBe(200000);
-
-    const reasoning = await supportsReasoningViaOpenRouter('claude-3.5-sonnet', 'anthropic');
-    expect(reasoning).toBe(true);
   });
 });

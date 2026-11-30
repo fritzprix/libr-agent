@@ -178,32 +178,6 @@ export async function findModelMetadata(
 }
 
 /**
- * Check if a model supports reasoning/thinking mode based on OpenRouter metadata.
- *
- * @param modelId - Model identifier
- * @param provider - Provider hint
- * @returns True if model supports reasoning
- */
-export async function supportsReasoningViaOpenRouter(
-  modelId: string,
-  provider?: string,
-): Promise<boolean> {
-  const metadata = await findModelMetadata(modelId, provider);
-
-  if (!metadata) {
-    return false;
-  }
-
-  // Check if "reasoning" is in supported_parameters
-  const hasReasoningParam = metadata.supported_parameters.includes('reasoning');
-
-  // Check if internal_reasoning pricing exists (indicates reasoning capability)
-  const hasReasoningPricing = !!metadata.pricing.internal_reasoning;
-
-  return hasReasoningParam || hasReasoningPricing;
-}
-
-/**
  * Get context window size from OpenRouter metadata.
  *
  * @param modelId - Model identifier
