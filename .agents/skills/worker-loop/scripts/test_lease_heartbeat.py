@@ -15,7 +15,6 @@ from unittest.mock import patch
 
 import lease
 import lease_heartbeat
-import tick_lock
 import worker_slots
 import worker_state
 from worker_state import Owner
@@ -47,12 +46,9 @@ class HeartbeatTest(unittest.TestCase):
         self.addCleanup(self._kill_leftovers)
         self.worker = "worker-2"
         self.token = "tok-heartbeat"
-        # A lease is a slot *and* its tick lock; `lease.renew` extends both, so a
-        # heartbeat over a bare slot would only ever report "lease lost".
+        # One record per slot (#3135): the slot lease is the whole lease, so a
+        # heartbeat over an acquired slot renews it directly.
         worker_slots.acquire_slot(OWNER, self.token, self.worker)
-        self.lock = lease.lock_path(self.worker)
-        self.assertTrue(tick_lock.acquire(self.lock, OWNER, self.token))
-        self.addCleanup(tick_lock.release, self.lock, self.token)
 
     def _kill_leftovers(self):
         pid = lease_heartbeat.heartbeat_pid(self.worker)
@@ -60,7 +56,7 @@ class HeartbeatTest(unittest.TestCase):
             lease_heartbeat.stop(self.worker)
 
     def record(self) -> dict:
-        return worker_slots.load_slots().get(self.worker) or {}
+        return worker_slots.load_records().get(self.worker) or {}
 
     def test_start_records_a_live_pid_on_the_slot_record(self):
         pid = lease_heartbeat.start(self.worker, self.token, os.getpid())
@@ -70,10 +66,11 @@ class HeartbeatTest(unittest.TestCase):
 
     def test_the_heartbeat_renews_the_slot_without_the_tick_asking(self):
         # An old renewedAt is exactly the state a quiet tick is in after 30 min.
-        with worker_slots.exclusive(worker_slots.slots_path().with_name("checkins.json.lock")):
-            slots = worker_slots.read_json(worker_slots.slots_path())
+        path = worker_slots.slots_path()
+        with worker_state.exclusive(path.with_name(path.name + ".lock")):
+            slots = worker_state.read_json(path)
             slots[self.worker]["renewedAt"] = int(time.time()) - worker_state.LEASE_TTL_SECONDS + 30
-            worker_state.atomic_write_json(worker_slots.slots_path(), slots)
+            worker_state.atomic_write_json(path, slots)
         stale = self.record()["renewedAt"]
 
         lease_heartbeat.start(self.worker, self.token, os.getpid())
@@ -112,7 +109,7 @@ class HeartbeatTest(unittest.TestCase):
         pid = lease_heartbeat.start(self.worker, self.token, os.getpid())
         self.assertTrue(lease_heartbeat.running(pid))
 
-        worker_slots.release_slot(self.worker, self.token)
+        worker_slots.release_lease(self.worker, self.token)
 
         self.assertTrue(
             wait_for(lambda: not lease_heartbeat.running(pid), timeout=10),
@@ -197,7 +194,7 @@ class LeaseReleaseTest(unittest.TestCase):
         lease.release(held.worker, held.token)
 
         self.assertTrue(wait_for(lambda: not lease_heartbeat.running(pid), timeout=10))
-        self.assertFalse(worker_slots.holds_slot(held.worker, held.token))
+        self.assertFalse(worker_slots.holds_token(held.worker, held.token))
 
     def test_a_stale_token_does_not_stop_the_new_owners_heartbeat(self):
         """`release` frees nothing for a stale token; it must also signal nothing."""
@@ -212,7 +209,7 @@ class LeaseReleaseTest(unittest.TestCase):
         self.assertTrue(
             lease_heartbeat.running(pid), "a stale token stopped the owner's heartbeat"
         )
-        self.assertTrue(worker_slots.holds_slot(held.worker, held.token))
+        self.assertTrue(worker_slots.holds_token(held.worker, held.token))
 
 
 class TokenRequiredTest(unittest.TestCase):
@@ -239,7 +236,7 @@ class TokenRequiredTest(unittest.TestCase):
         proc = self.run_cli("set-current", "--worker", "worker-2", "--ref", "issue:7")
         self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
         self.assertIn("require --token", proc.stdout)
-        self.assertFalse(worker_state.read_json(worker_state.state_path("worker-2")).get("current"))
+        self.assertFalse(worker_slots.get_current("worker-2"))
 
     def test_clear_current_without_a_token_is_refused(self):
         proc = self.run_cli("clear-current", "--worker", "worker-2")
@@ -255,7 +252,7 @@ class TokenRequiredTest(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(
-            worker_state.read_json(worker_state.state_path("worker-2")).get("current"),
+            worker_slots.get_current("worker-2"),
             {"ref": "issue:7", "branch": "feat/x"},
         )
 

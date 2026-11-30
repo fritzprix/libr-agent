@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Concurrency tests: claims, `current` work, status, and slot worktrees (reset, switch, takeover).
 
+Claims and `current` live in the slot record (#3135); these scenarios read and
+write them through `worker_slots`/`worker_claims` exactly as a tick does.
+
 Shared setup: concurrency_case.py.
 """
 import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from unittest.mock import patch
 
@@ -24,21 +28,25 @@ from concurrency_case import (
 )
 
 
+def _aged_record(token="deadbeef", age=9 * 24 * 3600):
+    now = int(time.time()) - age
+    return {"token": token, "startedAt": now, "renewedAt": now}
+
+
 class ClaimRecoveryTest(StateDirCase):
     def test_malformed_claims_do_not_stop_a_tick(self):
-        worker_state.atomic_write_json(worker_claims.claims_path(), {
-            "issue:1": {"at": 1},
-            "issue:2": "not-an-object",
-            "issue:3": {"worker": "../outside"},
-        })
+        worker_state.atomic_write_json(worker_slots.slots_path(), {"worker-9": {
+            **_aged_record(),
+            "claims": {"issue:1": {"at": 1}, "issue:2": "not-an-object", "issue:3": None},
+        }})
         held = lease.acquire(anon())
         self.assertTrue(lease.is_held_by(held.worker, held.token))
         self.assertEqual(worker_claims.load_claims(), {})
 
     def test_unlock_releases_claims_except_current(self):
         held = lease.acquire(anon())
-        worker_claims.claim(held.worker, "pr:1")
-        worker_claims.claim(held.worker, "issue:2")
+        worker_claims.claim(held.worker, "pr:1", token=held.token)
+        worker_claims.claim(held.worker, "issue:2", token=held.token)
         self.set_state(held.worker, {"current": {"ref": "issue:2", "branch": "fix/x-2"}})
         code, _ = self.gate("--worker", held.worker, "--token", held.token, "--unlock")
         self.assertEqual(code, 0)
@@ -46,29 +54,30 @@ class ClaimRecoveryTest(StateDirCase):
 
     def test_pr_conversion_frees_the_issue(self):
         held = lease.acquire(anon())
-        worker_claims.claim(held.worker, "issue:2")
+        worker_claims.claim(held.worker, "issue:2", token=held.token)
         self.set_state(held.worker, {"current": None})  # the PR is open; current was cleared
         self.gate("--worker", held.worker, "--token", held.token, "--unlock")
         self.assertEqual(worker_claims.load_claims(), {})
 
     def test_crashed_workers_claim_is_recovered_at_the_next_tick(self):
         crashed = lease.acquire(anon("crashed"), requested="worker-2")
-        worker_claims.claim(crashed.worker, "pr:9")
+        worker_claims.claim(crashed.worker, "pr:9", token=crashed.token)
         self.age(crashed.worker, worker_state.LEASE_TTL_SECONDS + 60)
         lease.acquire(anon("solo"))
         self.assertEqual(worker_claims.load_claims(), {})
 
     def test_live_workers_claim_is_never_taken(self):
         running = lease.acquire(live_session("running"), requested="worker-2")
-        worker_claims.claim(running.worker, "pr:9")
+        worker_claims.claim(running.worker, "pr:9", token=running.token)
         self.age(running.worker, 7 * 24 * 3600)
         other = lease.acquire(anon("other"))
-        self.assertEqual(worker_claims.claim(other.worker, "pr:9"), "worker-2")
+        self.assertEqual(worker_claims.claim(other.worker, "pr:9", token=other.token), "worker-2")
 
     def test_abandoned_current_keeps_its_claim_and_is_resumed_first(self):
-        self.set_state("worker-3", {"current": {"ref": "issue:4", "branch": "fix/x-4"}})
-        worker_claims.claim("worker-3", "issue:4")
-        worker_claims.claim("worker-3", "pr:5")  # current does not need this one
+        self.set_state("worker-3", {
+            "current": {"ref": "issue:4", "branch": "fix/x-4"},
+            "claims": {"issue:4": {"at": 1}, "pr:5": {"at": 1}},  # current does not need pr:5
+        })
         held = lease.acquire(anon("solo"))
         self.assertEqual(held.worker, "worker-3")
         # The slot's new owner holds both until its tick ends; then only `current` stays.
@@ -76,11 +85,12 @@ class ClaimRecoveryTest(StateDirCase):
         self.assertEqual(code, 0)
         self.assertEqual(set(worker_claims.load_claims()), {"issue:4"})
 
-    def test_unreadable_state_keeps_the_claim(self):
-        path = worker_state.state_path("worker-2")
-        path.parent.mkdir(parents=True)
-        path.write_text("{broken")
-        worker_claims.claim("worker-2", "issue:4")
+    def test_current_that_names_no_ref_keeps_the_claim(self):
+        # The unreadable-state guarantee in record form: what cannot be matched
+        # is kept rather than guessed.
+        self.set_state("worker-2", {
+            "current": {"note": "left by an older version"}, "claims": {"issue:4": {"at": 1}},
+        })
         lease.acquire(anon("solo"))
         self.assertIn("issue:4", worker_claims.load_claims())
 
@@ -95,7 +105,7 @@ class CurrentCliTest(StateDirCase):
         return result.returncode, result.stdout + result.stderr
 
     def current(self, worker):
-        return worker_state.read_json(worker_state.state_path(worker)).get("current")
+        return worker_slots.get_current(worker)
 
     def test_set_and_clear_round_trip_reflected_in_status(self):
         held = lease.acquire(anon())
@@ -110,13 +120,13 @@ class CurrentCliTest(StateDirCase):
         self.assertIsNone(self.current(held.worker))
         self.assertIsNone(worker_state.status()["workers"][held.worker]["current"])
 
-    def test_set_current_keeps_other_state_keys(self):
+    def test_set_current_keeps_the_rest_of_the_record(self):
         held = lease.acquire(anon())
-        self.set_state(held.worker, {"lockHash": "abc"})
+        worker_claims.claim(held.worker, "issue:6", token=held.token)
         self.cli("set-current", "--worker", held.worker, "--token", held.token, "--ref", "issue:7")
-        state = worker_state.read_json(worker_state.state_path(held.worker))
-        self.assertEqual(state["lockHash"], "abc")
-        self.assertEqual(state["current"], {"ref": "issue:7", "branch": None})
+        record = worker_slots.load_records()[held.worker]
+        self.assertIn("issue:6", record["claims"])
+        self.assertEqual(record["current"], {"ref": "issue:7", "branch": None})
 
     def test_lease_lost_blocks_set_and_clear(self):
         held = lease.acquire(anon())
@@ -140,19 +150,17 @@ class CurrentCliTest(StateDirCase):
     def test_release_finished_follows_current(self):
         held = lease.acquire(anon())
         auth = ("--worker", held.worker, "--token", held.token)
-        worker_claims.claim(held.worker, "issue:7")
+        worker_claims.claim(held.worker, "issue:7", token=held.token)
         self.cli("set-current", *auth, "--ref", "issue:7", "--branch", "feat/x-7")
-        state = worker_state.read_json(worker_state.state_path(held.worker))
-        self.assertEqual(worker_claims.release_finished(held.worker, state), [])
+        self.assertEqual(worker_claims.release_finished(held.worker), [])
         self.cli("clear-current", *auth)
-        state = worker_state.read_json(worker_state.state_path(held.worker))
-        self.assertEqual(worker_claims.release_finished(held.worker, state), ["issue:7"])
+        self.assertEqual(worker_claims.release_finished(held.worker), ["issue:7"])
 
 
 class StatusTest(StateDirCase):
     def test_status_finds_every_worker(self):
         running = lease.acquire(live_session("a"), requested="worker-4")
-        worker_claims.claim(running.worker, "pr:1")
+        worker_claims.claim(running.worker, "pr:1", token=running.token)
         self.set_state("worker-9", {"current": {"ref": "issue:2"}})
         status = worker_state.status()
         self.assertEqual(set(status["workers"]), {"worker-4", "worker-9"})
@@ -192,7 +200,10 @@ class StatusTest(StateDirCase):
         self.assertEqual(worker_state.list_schedulers(), [])
 
     def test_existing_per_slot_schedulers_are_adopted_once(self):
-        self.set_state("worker", {"scheduler": {"kind": "scheduled_task", "id": "x"}})
+        # Pre-#3135 layout: a scheduler lived in the slot's own state.json.
+        slot_state = self.root / "worker" / "state.json"
+        slot_state.parent.mkdir(parents=True)
+        slot_state.write_text(json.dumps({"scheduler": {"kind": "scheduled_task", "id": "x"}}))
         worker_state.add_scheduler("process", "1")
         self.assertEqual(
             worker_state.list_schedulers(),
@@ -214,6 +225,9 @@ class WorktreeIsolationTest(StateDirCase):
         _git(self.root, "init", "-q", "--bare", "-b", "main", str(self.remote))
         self.main = self.root / "repo"
         _git(self.root, "clone", "-q", str(self.remote), str(self.main))
+        # The takeover commit follows the repository's signing configuration;
+        # the machine's own must not reach these tests.
+        _git(self.main, "config", "commit.gpgsign", "false")
         (self.main / "file.txt").write_text("base\n")
         _git(self.main, "add", "file.txt")
         _git(self.main, "commit", "-qm", "base")
@@ -384,7 +398,7 @@ class WorktreeIsolationTest(StateDirCase):
         (wt / "file.txt").write_text("uncommitted\n")
         (wt / "new.txt").write_text("untracked\n")
         self.set_state("worker", {"current": {"ref": "issue:1", "branch": "fix/a-1"}})
-        self.assertIsNone(worker_claims.claim("worker", "issue:1"))
+        self.assertIsNone(worker_claims.claim("worker", "issue:1", token=dead.token))
         self.age("worker", age)
         # A dead run took its heartbeat with it. Without this the aged lease is
         # renewed by a live writer and the takeover tests measure heartbeat
@@ -410,9 +424,9 @@ class WorktreeIsolationTest(StateDirCase):
         self.assertEqual((mine / "new.txt").read_text(), "untracked\n")
         self.assertEqual(_git(self.wt("worker"), "branch", "--show-current"), "")
         self.assertEqual(worker_claims.load_claims()["issue:1"]["worker"], "worker-2")
-        self.assertIsNone(worker_state.read_json(worker_state.state_path("worker"))["current"])
+        self.assertIsNone(worker_slots.get_current("worker"))
         self.assertEqual(
-            worker_state.read_json(worker_state.state_path("worker-2"))["current"],
+            worker_slots.get_current("worker-2"),
             {"ref": "issue:1", "branch": "fix/a-1"},
         )
         self.assertFalse(lease.renew("worker", dead.token), "the dead run must be fenced")
@@ -455,6 +469,30 @@ class WorktreeIsolationTest(StateDirCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(worker_claims.load_claims()["issue:1"]["worker"], "worker-2")
 
+    def test_takeover_writes_nothing_when_the_taker_loses_its_slot(self):
+        # Round 2 G1.2: takeover ran long git steps, then wrote `current` and
+        # the claim with no token check. A taker whose heartbeat died and
+        # whose slot was then taken over must hand over nothing at all.
+        self.leave_orphan()
+        me = lease.acquire(anon("me"), requested="worker-2")
+        commit_wip = worker_worktree._commit_wip
+
+        def steals_my_slot_meanwhile(dead_wt, dead):
+            # The takeover outlived my heartbeat: the lease expired and a new
+            # tick took worker-2. My token now names someone else's record.
+            self.age("worker-2", worker_state.LEASE_TTL_SECONDS + 60)
+            lease_heartbeat.stop("worker-2", me.token)
+            worker_slots.acquire_slot(anon("new"), "new-token", "worker-2")
+            return commit_wip(dead_wt, dead)
+
+        with patch.object(worker_worktree, "_commit_wip", side_effect=steals_my_slot_meanwhile):
+            code, out = self.takeover(me)
+        self.assertEqual(code, worker_state.EXIT_LEASE_LOST, out)
+        self.assertIn("LEASE LOST", out)
+        self.assertEqual(worker_claims.load_claims()["issue:1"]["worker"], "worker")
+        self.assertEqual(worker_slots.get_current("worker-2"), None, "my claim must not land on the new owner")
+        self.assertEqual([o["worker"] for o in worker_slots.orphaned_slots()], ["worker"])
+
     def test_a_tick_during_the_handoff_does_not_get_the_dead_slot(self):
         self.leave_orphan()
         me = lease.acquire(anon("me"), requested="worker-2")
@@ -469,12 +507,12 @@ class WorktreeIsolationTest(StateDirCase):
             code, out = self.takeover(me)
         self.assertEqual(code, 0, out)
         self.assertNotEqual(started[0].worker, "worker")
-        self.assertIsNone(worker_state.read_json(worker_state.state_path(started[0].worker)).get("current"))
+        self.assertIsNone(worker_slots.get_current(started[0].worker))
         self.assertEqual(
-            worker_state.read_json(worker_state.state_path("worker-2"))["current"],
+            worker_slots.get_current("worker-2"),
             {"ref": "issue:1", "branch": "fix/a-1"},
         )
-        self.assertNotIn("worker", worker_slots.load_slots(), "the handoff lease must be released")
+        self.assertNotIn("worker", worker_slots.load_records(), "the handoff lease must be released")
 
     def test_recently_dead_slot_is_not_taken_over(self):
         self.leave_orphan(age=worker_state.LEASE_TTL_SECONDS + 60)

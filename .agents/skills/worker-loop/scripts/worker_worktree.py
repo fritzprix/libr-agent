@@ -112,8 +112,7 @@ def rescue_changes(wt: Path, worker: str) -> str | None:
 
 
 def reset(wt: Path, worker: str) -> str:
-    current = worker_state.read_json(worker_state.state_path(worker)).get("current")
-    if current:
+    if worker_slots.get_current(worker):
         return "READY (current work is set: resume it, nothing was reset)"
     stash = rescue_changes(wt, worker)
     git(wt, "reset", "--hard")
@@ -140,7 +139,7 @@ def _occupant_is_replaceable(occupant: Path, sibling_root: Path) -> bool:
         return False
     if slot in worker_slots.live_workers():
         return False
-    return not worker_state.read_json(worker_state.state_path(slot)).get("current")
+    return not worker_slots.get_current(slot)
 
 
 def _save_unpushed_commits(wt: Path, branch: str, remote_ref: str) -> str | None:
@@ -213,7 +212,7 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
     """Resume the `current` work of a slot whose run died without unlocking."""
     if dead == worker or not worker_slots.SLOT_NAME.match(dead):
         return EXIT_ERROR, f"ERROR: {dead!r} is not another worker slot"
-    if worker_state.read_json(worker_state.state_path(worker)).get("current"):
+    if worker_slots.get_current(worker):
         return EXIT_ERROR, f"ERROR: {worker} already has current work; finish it before taking over"
     if _is_dirty(wt):
         return EXIT_ERROR, f"ERROR: {wt} has uncommitted changes; reset it first"
@@ -253,12 +252,19 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
                 git(wt, "switch", branch)
             else:
                 git(wt, "switch", "-c", branch, f"origin/{branch}")
-        holder = worker_claims.transfer(ref, dead, worker)
+        holder = worker_claims.transfer(
+            ref, dead, worker,
+            taker_token=token, handoff_token=fenced["handoffToken"],
+            current={"ref": ref, "branch": branch},
+        )
         if holder:
             return EXIT_BRANCH_BUSY, f"CLAIMED {ref} by {holder} (slot {dead} stays orphaned)"
-        worker_state.set_current(worker, {"ref": ref, "branch": branch})
-        worker_state.set_current(dead, None)
         handed_over = True
+    except worker_state.LeaseLost as e:
+        # G1.2 (round 2): a taker that lost its slot, or whose handoff was
+        # fenced again during the git steps, writes nothing; the finally
+        # below re-reports the slot as orphaned.
+        return EXIT_LEASE_LOST, f"LEASE LOST: {e}; nothing was handed over"
     finally:
         worker_slots.end_handoff(dead, fenced, handed_over)
     renewed = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(orphan["lastRenewedAt"]))

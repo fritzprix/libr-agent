@@ -26,12 +26,22 @@ class WorkerStateTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
-        self.claims = self.root / "claims.json"
+        self.claims = self.root / "slots.json"
 
-    def test_each_worker_has_its_own_dir(self):
+    def hold(self, worker):
+        """Give `worker` a live lease (this process's PID), as a running tick has."""
+        return worker_slots.acquire_slot(
+            Owner(f"session:{worker}", "session", os.getpid(), None, True), "tick-token", worker,
+            path=self.claims,
+        )
+
+    def test_records_are_keyed_per_worker(self):
         with patch.dict(os.environ, {"LOOP_STATE_DIR": str(self.root)}):
-            self.assertNotEqual(worker_state.worker_dir("worker"), worker_state.worker_dir("worker-2"))
-            self.assertEqual(worker_state.worker_dir("worker-2"), self.root / "worker-2")
+            self.assertNotEqual(worker_slots.slots_path(), self.root / "worker" / "slots.json")
+            worker_slots.set_current("worker", {"ref": "issue:1"})
+            worker_slots.set_current("worker-2", {"ref": "issue:2"})
+            self.assertEqual(worker_slots.get_current("worker"), {"ref": "issue:1"})
+            self.assertEqual(worker_slots.get_current("worker-2"), {"ref": "issue:2"})
 
     def test_worker_name_validation(self):
         self.assertEqual(worker_state.worker_name("worker-2"), "worker-2")
@@ -40,19 +50,24 @@ class WorkerStateTest(unittest.TestCase):
                 worker_state.worker_name(bad or "-")
 
     def test_claim_is_exclusive(self):
-        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims))
-        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims))
-        self.assertEqual(worker_claims.claim("worker-2", "issue:1", self.claims), "worker")
-        self.assertIsNone(worker_claims.claim("worker-2", "issue:2", self.claims))
+        self.hold("worker")
+        self.hold("worker-2")
+        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims, token="tick-token"))
+        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims, token="tick-token"))
+        self.assertEqual(worker_claims.claim("worker-2", "issue:1", self.claims, token="tick-token"), "worker")
+        self.assertIsNone(worker_claims.claim("worker-2", "issue:2", self.claims, token="tick-token"))
 
     def test_release_only_by_holder(self):
-        worker_claims.claim("worker", "pr:5", self.claims)
-        self.assertFalse(worker_claims.release("worker-2", "pr:5", self.claims))
-        self.assertTrue(worker_claims.release("worker", "pr:5", self.claims))
-        self.assertIsNone(worker_claims.claim("worker-2", "pr:5", self.claims))
+        self.hold("worker")
+        self.hold("worker-2")
+        worker_claims.claim("worker", "pr:5", self.claims, token="tick-token")
+        self.assertFalse(worker_claims.release("worker-2", "pr:5", self.claims, token="tick-token"))
+        self.assertTrue(worker_claims.release("worker", "pr:5", self.claims, token="tick-token"))
+        self.assertIsNone(worker_claims.claim("worker-2", "pr:5", self.claims, token="tick-token"))
 
     def test_claimed_by_other(self):
-        worker_claims.claim("worker", "issue:7", self.claims)
+        self.hold("worker")
+        worker_claims.claim("worker", "issue:7", self.claims, token="tick-token")
         claims = worker_claims.load_claims(self.claims)
         self.assertIsNone(worker_claims.claimed_by_other(claims, "issue:7", "worker"))
         self.assertEqual(worker_claims.claimed_by_other(claims, "issue:7", "worker-2"), "worker")
@@ -60,12 +75,12 @@ class WorkerStateTest(unittest.TestCase):
 
     def test_invalid_ref_is_rejected(self):
         with self.assertRaises(ValueError):
-            worker_claims.claim("worker", "2547", self.claims)
+            worker_claims.claim("worker", "2547", self.claims, token="tick-token")
 
     def test_atomic_write_leaves_no_temp_files(self):
         worker_state.atomic_write_json(self.claims, {"a": 1})
         self.assertEqual(json.loads(self.claims.read_text(encoding="utf-8")), {"a": 1})
-        self.assertEqual([p.name for p in self.root.iterdir()], ["claims.json"])
+        self.assertEqual([p.name for p in self.root.iterdir()], ["slots.json"])
 
     def test_write_waits_for_a_reader_that_holds_the_file(self):
         # #3079: a reader holding the target open makes `os.replace` fail with
@@ -83,7 +98,7 @@ class WorkerStateTest(unittest.TestCase):
             worker_state.atomic_write_json(self.claims, {"a": 2})
 
         self.assertEqual(json.loads(self.claims.read_text(encoding="utf-8")), {"a": 2})
-        self.assertEqual([p.name for p in self.root.iterdir()], ["claims.json"])
+        self.assertEqual([p.name for p in self.root.iterdir()], ["slots.json"])
 
     def test_write_fails_when_the_file_never_closes(self):
         # The retry is bounded: a handle that never closes is still an error, and
@@ -167,7 +182,8 @@ class WorkerStateTest(unittest.TestCase):
     def test_leftover_lock_file_does_not_block_claims(self):
         # A kernel lock has no stale state: a crashed writer's file is harmless.
         self.claims.with_name("claims.json.lock").write_text("")
-        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims))
+        self.hold("worker")
+        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims, token="tick-token"))
 
 
 class SlotTest(unittest.TestCase):
@@ -175,7 +191,7 @@ class SlotTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
-        self.slots = self.root / "checkins.json"
+        self.slots = self.root / "slots.json"
         env = patch.dict(os.environ, {"LOOP_STATE_DIR": str(self.root)})
         env.start()
         self.addCleanup(env.stop)
@@ -186,13 +202,13 @@ class SlotTest(unittest.TestCase):
     def test_explicit_name_is_respected(self):
         owner = Owner("session:a", "session", os.getpid(), None, True)
         self.assertEqual(self.acquire(owner, requested="worker-3"), "worker-3")
-        self.assertEqual(worker_slots.load_slots(self.slots)["worker-3"]["pid"], os.getpid())
+        self.assertEqual(worker_slots.load_records(self.slots)["worker-3"]["pid"], os.getpid())
 
     def test_release_needs_the_token(self):
         self.acquire(Owner("anon:a", "anon"))
-        self.assertFalse(worker_slots.release_slot("worker", "other", self.slots))
-        self.assertTrue(worker_slots.release_slot("worker", "t", self.slots))
-        self.assertEqual(worker_slots.load_slots(self.slots), {})
+        self.assertFalse(worker_slots.release_lease("worker", "other", self.slots))
+        self.assertTrue(worker_slots.release_lease("worker", "t", self.slots))
+        self.assertEqual(worker_slots.load_records(self.slots), {})
 
     def test_dead_holder_frees_slot(self):
         self.acquire(Owner("session:dead", "session", 9999999, None, True))
@@ -209,12 +225,27 @@ class SlotTest(unittest.TestCase):
 
     def test_anonymous_record_has_no_pid_field(self):
         self.acquire(Owner("anon:a", "anon"))
-        self.assertNotIn("pid", worker_slots.load_slots(self.slots)["worker"])
+        self.assertNotIn("pid", worker_slots.load_records(self.slots)["worker"])
 
-    def test_corrupt_state_blocks_only_that_slot(self):
-        (self.root / "worker-2").mkdir()
-        (self.root / "worker-2" / "state.json").write_text("{broken")
-        self.assertEqual(self.acquire(Owner("anon:a", "anon")), "worker")
+    def test_durable_fields_survive_release(self):
+        # #3135: claims and `current` live in the same record as the lease and
+        # stay behind when the lease ends — that is how the next tick resumes.
+        self.acquire(Owner("session:a", "session", os.getpid(), None, True))
+        worker_claims.claim("worker", "issue:1", self.slots, token="t")
+        worker_slots.set_current("worker", {"ref": "issue:1"}, self.slots)
+        self.assertTrue(worker_slots.release_lease("worker", "t", self.slots))
+        record = worker_slots.load_records(self.slots)["worker"]
+        self.assertNotIn("token", record)
+        self.assertIn("issue:1", record["claims"])
+        self.assertEqual(record["current"], {"ref": "issue:1"})
+
+    def test_corrupt_record_file_raises_and_is_never_rewritten(self):
+        # #2612/#3135: one file means corruption is loud, not silent. A corrupt
+        # slots.json raises and stays byte-for-byte until a human looks at it.
+        self.slots.write_text("{broken", encoding="utf-8")
+        with self.assertRaises(worker_state.StateFileCorrupt):
+            self.acquire(Owner("anon:a", "anon"))
+        self.assertEqual(self.slots.read_text(encoding="utf-8"), "{broken")
 
 
 class HolderResolutionTest(unittest.TestCase):
@@ -333,8 +364,12 @@ class StateRootTest(unittest.TestCase):
         self.addCleanup(os.chdir, self._cwd)
 
     def seed_legacy(self):
+        (self.legacy / "worker").mkdir(parents=True)
         (self.legacy / "worker-2").mkdir(parents=True)
         (self.legacy / "claims.json").write_text('{"issue:1": {"worker": "worker"}}')
+        # The claim has `current` work: after migration it counts even though the
+        # old lease is gone (#3135 read-time filter).
+        (self.legacy / "worker" / "state.json").write_text('{"current": {"ref": "issue:1"}}')
         (self.legacy / "worker-2" / "state.json").write_text('{"current": null}')
         (self.legacy / "claims.json.lock").write_text("")
         (self.legacy / "worker-2" / "tick.lock.guard").write_text("")
@@ -380,6 +415,64 @@ class StateRootTest(unittest.TestCase):
     def test_no_legacy_dir_creates_nothing(self):
         worker_state.state_root()
         self.assertFalse((self.repo / ".worker-loop").exists())
+
+
+class MigrationSafetyTest(unittest.TestCase):
+    """#3135 G1.4: migration reads and validates every legacy file first,
+    writes `shared.json` under its own mutex only after that, and keeps a
+    corrupt file instead of deleting it."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name).resolve()
+        self._env = patch.dict(os.environ, {"LOOP_STATE_DIR": str(self.root)})
+        self._env.start()
+        self.addCleanup(self._env.stop)
+
+    def seed_legacy(self):
+        (self.root / "worker").mkdir()
+        (self.root / "worker" / "state.json").write_text(
+            json.dumps({"scheduler": {"kind": "cron", "id": "s1"}, "current": {"ref": "issue:1"}})
+        )
+        (self.root / "worker" / "tick.lock").write_text(json.dumps({"token": "t"}))
+        (self.root / "claims.json").write_text(json.dumps({"issue:1": {"worker": "worker", "at": 0}}))
+
+    def test_corrupt_tick_lock_refuses_migration_and_keeps_the_file(self):
+        self.seed_legacy()
+        (self.root / "worker" / "tick.lock").write_text("{corrupt")
+        with self.assertRaises(worker_state.StateFileCorrupt):
+            worker_slots.load_records()
+        self.assertTrue((self.root / "worker" / "tick.lock").is_file(),
+                        "a corrupt tick.lock must survive for the operator")
+        self.assertFalse((self.root / "slots.json").exists())
+        self.assertTrue((self.root / "worker" / "state.json").is_file())
+
+    def test_corrupt_late_state_file_writes_nothing(self):
+        self.seed_legacy()
+        (self.root / "worker-2").mkdir()
+        (self.root / "worker-2" / "state.json").write_text("{corrupt")
+        with self.assertRaises(worker_state.StateFileCorrupt):
+            worker_slots.load_records()
+        self.assertFalse((self.root / "shared.json").exists(),
+                         "no shared.json write before every legacy file validated")
+        self.assertFalse((self.root / "slots.json").exists())
+
+    def test_scheduler_merge_happens_under_shared_json_mutex(self):
+        self.seed_legacy()
+        seen_locks = []
+        real_exclusive = worker_slots.exclusive
+
+        def spy_exclusive(lock_path, *args, **kwargs):
+            seen_locks.append(Path(lock_path).name)
+            return real_exclusive(lock_path, *args, **kwargs)
+
+        with patch.object(worker_slots, "exclusive", spy_exclusive):
+            worker_slots.load_records()
+        self.assertIn("shared.json.lock", seen_locks,
+                      "shared.json must be merged under its own mutex, not the slots mutex")
+        shared = json.loads((self.root / "shared.json").read_text())
+        self.assertIn({"kind": "cron", "id": "s1"}, shared["schedulers"])
 
 
 if __name__ == "__main__":

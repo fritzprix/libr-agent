@@ -289,7 +289,7 @@ def main(argv: list[str] | None = None) -> int:
     state_path = args.state_file or producer_gate.default_state_path()
     try:
         if args.command == "collect":
-            state = producer_gate.tick_gate.load_state(state_path)
+            state = producer_gate.load_state(state_path)
             print(json.dumps(collect(state), ensure_ascii=False, indent=2))
         elif args.command == "render":
             collected = json.loads(args.collected.read_text(encoding="utf-8"))
@@ -300,9 +300,9 @@ def main(argv: list[str] | None = None) -> int:
             print(findings[0]["body"])
         else:
             parse_time(args.to)
-            state = producer_gate.tick_gate.load_state(state_path)
+            state = producer_gate.load_state(state_path)
             if advance(state, args.to):
-                producer_gate.tick_gate.save_state(state_path, state)
+                producer_gate.save_state(state_path, state)
                 print(f"CURSOR {args.to}")
             else:
                 print(f"CURSOR unchanged {state.get(CURSOR_KEY) or DEFAULT_CURSOR}")
