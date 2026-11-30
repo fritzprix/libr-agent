@@ -224,26 +224,6 @@ export async function getContextLengthViaOpenRouter(
 }
 
 /**
- * Get reasoning token cost multiplier if available.
- *
- * @param modelId - Model identifier
- * @param provider - Provider hint
- * @returns Cost per million reasoning tokens, or null if not available
- */
-export async function getReasoningTokenCost(
-  modelId: string,
-  provider?: string,
-): Promise<number | null> {
-  const metadata = await findModelMetadata(modelId, provider);
-
-  if (!metadata?.pricing.internal_reasoning) {
-    return null;
-  }
-
-  return parseFloat(metadata.pricing.internal_reasoning);
-}
-
-/**
  * Clear the metadata cache.
  * Useful for testing or forcing a refresh.
  */
