@@ -17,11 +17,17 @@ this manifest launched. Call these functions only on Windows (``sys.platform
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
+import subprocess
 import sys
 from ctypes import wintypes
 
-_JOB_OBJECT_TERMINATE = 0x0010
+# Win32 JOB_OBJECT_* access rights (winnt.h). 0x0010 is SET_SECURITY_ATTRIBUTES —
+# using it here made OpenJobObjectW succeed while TerminateJobObject failed with
+# ERROR_ACCESS_DENIED (5) once a holder kept the name openable (#3126 G1.3).
+_JOB_OBJECT_TERMINATE = 0x0008
+_JOB_OBJECT_QUERY = 0x0004
 _PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 # Access rights AssignProcessToJobObject requires on the process handle.
 _PROCESS_SET_QUOTA = 0x0100
@@ -30,6 +36,24 @@ _PROCESS_SET_QUOTA = 0x0100
 # with error 5 when the handle is opened with it (#3114 review G2.1).
 _PROCESS_TERMINATE = 0x0001
 _STILL_ACTIVE = 259
+
+# Tiny process that OpenJobObjectWs a named job and sleeps. Closing the last
+# CreateJobObject/OpenJobObject handle removes the name from the namespace even
+# while assigned processes remain; this holder keeps the name openable so
+# stop()'s terminate_job_by_name can find the job (#3126 G1.3). Prints
+# "ready" once the handle is held so the launcher can close its own safely.
+_HOLD_JOB_SCRIPT = (
+    "import ctypes, sys, time\n"
+    "from ctypes import wintypes\n"
+    "k = ctypes.WinDLL('kernel32', use_last_error=True)\n"
+    "k.OpenJobObjectW.restype = wintypes.HANDLE\n"
+    "k.OpenJobObjectW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]\n"
+    f"h = k.OpenJobObjectW({_JOB_OBJECT_QUERY}, False, sys.argv[1])\n"
+    "if not h:\n"
+    "    raise SystemExit(f'OpenJobObjectW failed: {{ctypes.get_last_error()}}')\n"
+    "print('ready', flush=True)\n"
+    "time.sleep(10**9)\n"
+)
 
 
 class WinProcessError(RuntimeError):
@@ -170,3 +194,48 @@ def terminate_job_by_name(name: str) -> bool:
     finally:
         close_handle(job)
     return True
+
+
+def hold_job_open(name: str, job: int) -> subprocess.Popen[bytes]:
+    """Spawn a process that keeps ``name`` openable until the job is terminated.
+
+    Assigns the holder to ``job`` and waits until it has OpenJobObjectW'd the
+    name **before** returning, so the launcher may then close its CreateJobObject
+    handle. ``TerminateJobObject`` kills the holder with the rest of the tree.
+    """
+    creationflags = 0
+    if sys.platform == "win32":
+        # CREATE_NO_WINDOW keeps the holder off the console of the runner.
+        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    process = subprocess.Popen(
+        [sys.executable, "-c", _HOLD_JOB_SCRIPT, name],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        creationflags=creationflags,
+    )
+    handle = None
+    try:
+        handle = open_process_for_assignment(process.pid)
+        assign_process(job, handle)
+        assert process.stdout is not None
+        # The child's OpenJobObject must complete while our CreateJobObject
+        # handle still keeps the name in the namespace.
+        ready = process.stdout.readline()
+        if b"ready" not in ready:
+            stderr = b""
+            if process.stderr is not None:
+                with contextlib.suppress(Exception):
+                    stderr = process.stderr.read(4096)
+            raise WinProcessError(
+                f"job holder for {name!r} did not signal ready "
+                f"(stdout={ready!r}, stderr={stderr!r}, exit={process.poll()})"
+            )
+    except Exception:
+        process.kill()
+        with contextlib.suppress(Exception):
+            process.wait(timeout=5)
+        raise
+    finally:
+        if handle is not None:
+            close_handle(handle)
+    return process

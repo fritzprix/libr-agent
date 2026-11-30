@@ -424,6 +424,21 @@ def _ensure_not_primary_profile(layout: InstanceLayout) -> None:
         raise InstanceError(f"Refusing to use the primary data dir as a bench instance: {primary}")
 
 
+def _windows_user_profile(layout: InstanceLayout) -> Path:
+    """Redirected ``USERPROFILE``/``HOME`` for a Windows bench instance (#3114)."""
+    return layout.run_dir / "user-profile"
+
+
+def _ensure_windows_profile_dirs(layout: InstanceLayout) -> tuple[Path, Path]:
+    """Create ``AppData\\Roaming`` and ``AppData\\Local`` under the redirected profile."""
+    profile = _windows_user_profile(layout)
+    roaming = profile / "AppData" / "Roaming"
+    local = profile / "AppData" / "Local"
+    roaming.mkdir(parents=True, exist_ok=True)
+    local.mkdir(parents=True, exist_ok=True)
+    return roaming, local
+
+
 def reset_run_dir(layout: InstanceLayout) -> None:
     _ensure_not_primary_profile(layout)
     if layout.run_dir.exists():
@@ -432,7 +447,8 @@ def reset_run_dir(layout: InstanceLayout) -> None:
     for directory in (layout.home_dir, layout.tmp_dir, layout.app_dir):
         directory.mkdir()
     if IS_WINDOWS:
-        (layout.run_dir / "local-appdata").mkdir()
+        # instance_env may have created these earlier; recreate after the wipe.
+        _ensure_windows_profile_dirs(layout)
     shutil.copy2(layout.seed_db, layout.db_path)
 
 
@@ -493,8 +509,8 @@ def _check_sandbox_available() -> None:
 def instance_env(layout: InstanceLayout, base: dict[str, str] | None = None) -> dict[str, str]:
     env = dict(os.environ if base is None else base)
     if sandbox_enabled(env) and not IS_WINDOWS:
-        # Windows never enters this branch: redirecting HOME/USERPROFILE makes
-        # the installed app panic at startup (#3114).
+        # Linux-only: Windows redirects HOME/USERPROFILE in the IS_WINDOWS
+        # block below (into run_dir/user-profile with AppData folders).
         real_home = env.get("HOME") or str(Path.home())
         # Docker CLI resolves credentials and contexts from $HOME/.docker.
         env.setdefault("DOCKER_CONFIG", str(Path(real_home) / ".docker"))
@@ -523,31 +539,31 @@ def instance_env(layout: InstanceLayout, base: dict[str, str] | None = None) -> 
         }
     )
     if IS_WINDOWS:
+        # Capture the real profile before redirect so Docker CLI still finds
+        # credentials under the host user's ~/.docker (S1.1), and so smoke
+        # tests can fingerprint the unredirected LibrAgent AppData trees.
+        real_profile = env.get("USERPROFILE") or env.get("HOME") or str(Path.home())
+        env.setdefault("DOCKER_CONFIG", str(Path(real_profile) / ".docker"))
         # dirs::data_dir()/data_local_dir() (src-tauri/src/profile.rs and the
         # WebView data) resolve to APPDATA / LOCALAPPDATA on Windows. Redirect
-        # them into the run dir, mirroring the XDG isolation above, so the
-        # primary profile's Roaming/Local AppData is never touched.
-        # USERPROFILE and HOME deliberately stay real: the installed app
-        # panics at startup (PluginInitialization("http", "unknown path"),
-        # src-tauri/src/lib.rs) when either one is redirected (#3114). The
-        # app's own state is isolated by LIBRAGENT_DATA_DIR / LIBRAGENT_DB_PATH
-        # above, and libragent_home_fingerprint() proves a start/stop cycle
-        # writes nothing to ~/.libragent.
-        env["APPDATA"] = str(layout.xdg_data.resolve())
-        env["LOCALAPPDATA"] = str((layout.run_dir / "local-appdata").resolve())
+        # USERPROFILE/HOME into the run dir and point AppData at folders under
+        # that profile so the primary Roaming/Local trees are never touched
+        # (#3114 amended criterion 3). LIBRAGENT_DATA_DIR / LIBRAGENT_DB_PATH
+        # still own the app's DB; real_profile_libragent_fingerprint() proves
+        # a start/stop cycle writes nothing into the host profile.
+        roaming, local = _ensure_windows_profile_dirs(layout)
+        profile = _windows_user_profile(layout).resolve()
+        env["USERPROFILE"] = str(profile)
+        env["HOME"] = str(profile)
+        env["APPDATA"] = str(roaming.resolve())
+        env["LOCALAPPDATA"] = str(local.resolve())
         env["TEMP"] = str(layout.tmp_dir.resolve())
         env["TMP"] = str(layout.tmp_dir.resolve())
     return env
 
 
-def libragent_home_fingerprint(home: Path | None = None) -> tuple[int, int, int]:
-    """``(files, total_bytes, newest_mtime_ns)`` of ``~/.libragent``; ``(0, 0, 0)`` when absent.
-
-    The Windows launcher keeps ``USERPROFILE``/``HOME`` real, so every start/stop
-    cycle must leave ``~/.libragent`` bit-identical. Take this before and after the
-    cycle and compare (#3114 acceptance).
-    """
-    target = (home if home is not None else Path.home() / ".libragent")
+def _dir_fingerprint(target: Path) -> tuple[int, int, int]:
+    """``(files, total_bytes, newest_mtime_ns)`` of ``target``; ``(0, 0, 0)`` when absent."""
     if not target.is_dir():
         return (0, 0, 0)
     files = 0
@@ -563,6 +579,45 @@ def libragent_home_fingerprint(home: Path | None = None) -> tuple[int, int, int]
             total_bytes += stat.st_size
             newest = max(newest, stat.st_mtime_ns)
     return (files, total_bytes, newest)
+
+
+def libragent_home_fingerprint(home: Path | None = None) -> tuple[int, int, int]:
+    """``(files, total_bytes, newest_mtime_ns)`` of ``~/.libragent``; ``(0, 0, 0)`` when absent.
+
+    When ``home`` is omitted this fingerprints ``Path.home() / ".libragent"`` —
+    the caller's process home, which on Windows may already be redirected if
+    ``instance_env`` mutated the environment. Prefer
+    :func:`real_profile_libragent_fingerprint` for before/after smoke checks
+    against the unredirected host profile (#3114).
+    """
+    target = home if home is not None else Path.home() / ".libragent"
+    return _dir_fingerprint(target)
+
+
+def real_profile_libragent_fingerprint(
+    env: Mapping[str, str] | None = None,
+) -> dict[str, tuple[int, int, int]]:
+    """Fingerprint LibrAgent dirs under the *unredirected* user profile.
+
+    Resolves paths from ``env`` (or ``os.environ``) **before** any
+    :func:`instance_env` redirect: ``~/.libragent``,
+    ``%APPDATA%\\com.fritzprix.libragent``, and
+    ``%LOCALAPPDATA%\\com.fritzprix.libragent``. Smoke tests compare the
+    returned dict before and after a start/stop cycle (#3114).
+    """
+    base = dict(os.environ if env is None else env)
+    home = Path(base.get("USERPROFILE") or base.get("HOME") or Path.home())
+    appdata = Path(base["APPDATA"]) if base.get("APPDATA") else home / "AppData" / "Roaming"
+    local = (
+        Path(base["LOCALAPPDATA"])
+        if base.get("LOCALAPPDATA")
+        else home / "AppData" / "Local"
+    )
+    return {
+        "dot_libragent": _dir_fingerprint(home / ".libragent"),
+        "roaming": _dir_fingerprint(appdata / APP_IDENTIFIER),
+        "local": _dir_fingerprint(local / APP_IDENTIFIER),
+    }
 
 
 def _port_in_use(port: int) -> bool:
@@ -775,13 +830,22 @@ def _spawn_app(layout: InstanceLayout, command: list[str], env: dict[str, str]) 
             try:
                 handle = win_process.open_process_for_assignment(process.pid)
                 win_process.assign_process(job, handle)
+                # Keep at least one OpenJobObject handle alive across the
+                # launch→stop boundary. Closing the launcher's CreateJobObject
+                # handle alone removes the name from the namespace even while
+                # processes remain, so terminate_job_by_name would fail and
+                # stop would fall back to taskkill (#3126 G1.3).
+                win_process.hold_job_open(job_name, job)
             except Exception:
                 process.kill()
+                # Holder (if any) dies with the job; name still openable here.
+                win_process.terminate_job_by_name(job_name)
                 raise
             finally:
                 if handle is not None:
                     win_process.close_handle(handle)
         finally:
+            # Safe only after hold_job_open has its own handle on the name.
             win_process.close_handle(job)
         created = win_process.process_creation_time(process.pid)
         if created is None:

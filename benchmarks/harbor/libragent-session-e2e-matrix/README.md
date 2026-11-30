@@ -52,14 +52,18 @@ is rejected via the creation-time stamp, and a stop can only reach the job
 whose random per-launch token is in the manifest. Processes are never selected
 by the `libragent` image name.
 
-Profile isolation mirrors the Linux XDG setup: `APPDATA`, `LOCALAPPDATA`, and
-`TEMP`/`TMP` are redirected into the run dir, while `USERPROFILE` and `HOME`
-stay real — the installed app panics at startup if either is redirected
-(#3114) — with the app's own state isolated by `LIBRAGENT_DATA_DIR`;
-`isolated_instance.libragent_home_fingerprint()` proves a start/stop cycle
-writes nothing to `~/.libragent`. The
+Profile isolation mirrors the Linux XDG setup: `USERPROFILE` and `HOME` redirect
+into `run/user-profile` (with `AppData\Roaming` and `AppData\Local` created
+underneath), and `APPDATA` / `LOCALAPPDATA` / `TEMP` / `TMP` point at those
+folders and the run tmp dir. `DOCKER_CONFIG` stays on the real host profile's
+`.docker`. The app's own state is isolated by `LIBRAGENT_DATA_DIR`;
+`isolated_instance.real_profile_libragent_fingerprint()` proves a start/stop
+cycle writes nothing to the host `~/.libragent` or
+`%APPDATA%\%LOCALAPPDATA%\com.fritzprix.libragent` trees (#3114 amended). The
 primary profile (`%APPDATA%\com.fritzprix.libragent`) is refused just like the
-Linux one. The bubblewrap host-mode workspace sandbox is Linux-only; on
+Linux one. A named-job holder process keeps the job openable across launch→stop
+so orphans die via `TerminateJobObject` rather than a taskkill fallback
+(#3126 G1.3). The bubblewrap host-mode workspace sandbox is Linux-only; on
 Windows the flag means the isolated instance itself is the safety condition
 (job object + redirected profiles). Because Windows has no bubblewrap
 filesystem sandbox, `libragent_agent.py` refuses `LIBRAGENT_HARBOR_WORKSPACE_MODE=host`

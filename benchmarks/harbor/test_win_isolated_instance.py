@@ -81,10 +81,10 @@ def test_default_source_db_uses_appdata_on_windows(
     assert db == tmp_path / "Roaming" / "com.fritzprix.libragent" / "libragent_v2.db"
 
 
-def test_instance_env_keeps_windows_userprofile_home_real(
+def test_instance_env_redirects_windows_userprofile_home(
     tmp_path: Path, win: object
 ) -> None:
-    """#3114: redirecting USERPROFILE/HOME panics the installed app at startup."""
+    """#3114 amended: USERPROFILE/HOME redirect into the run dir with AppData folders."""
     layout = _layout(tmp_path)
     layout.run_dir.mkdir(parents=True)
     base = {
@@ -95,12 +95,15 @@ def test_instance_env_keeps_windows_userprofile_home_real(
         "TEMP": r"C:\Users\tester\AppData\Local\Temp",
     }
     env = instance_env(layout, base=base)
-    # The real profile paths survive untouched.
-    assert env["USERPROFILE"] == r"C:\Users\tester"
-    assert env["HOME"] == r"C:\Users\tester"
-    # AppData and temp isolation still redirects, and so do the app's vars.
-    assert env["APPDATA"] == str(layout.xdg_data.resolve())
-    assert env["LOCALAPPDATA"] == str((layout.run_dir / "local-appdata").resolve())
+    profile = (layout.run_dir / "user-profile").resolve()
+    roaming = profile / "AppData" / "Roaming"
+    local = profile / "AppData" / "Local"
+    assert env["USERPROFILE"] == str(profile)
+    assert env["HOME"] == str(profile)
+    assert env["APPDATA"] == str(roaming)
+    assert env["LOCALAPPDATA"] == str(local)
+    assert roaming.is_dir() and local.is_dir()
+    assert env["DOCKER_CONFIG"] == r"C:\Users\tester\.docker"
     assert env["TEMP"] == str(layout.tmp_dir.resolve())
     assert env["TMP"] == str(layout.tmp_dir.resolve())
     assert env["LIBRAGENT_DATA_DIR"] == str(layout.data_dir.resolve())
@@ -108,10 +111,10 @@ def test_instance_env_keeps_windows_userprofile_home_real(
     assert env["LIBRAGENT_PROFILE"] == "prod"
 
 
-def test_instance_env_sandbox_never_redirects_home_on_windows(
+def test_instance_env_sandbox_still_redirects_home_on_windows(
     tmp_path: Path, win: object
 ) -> None:
-    """Even with the sandbox flag set, Windows keeps HOME/USERPROFILE real (#3114)."""
+    """Sandbox flag does not change the Windows USERPROFILE/HOME redirect (#3114)."""
     layout = _layout(tmp_path)
     layout.run_dir.mkdir(parents=True)
     base = {
@@ -120,8 +123,10 @@ def test_instance_env_sandbox_never_redirects_home_on_windows(
         "HOME": r"C:\Users\tester",
     }
     env = instance_env(layout, base=base)
-    assert env["HOME"] == r"C:\Users\tester"
-    assert env["USERPROFILE"] == r"C:\Users\tester"
+    profile = str((layout.run_dir / "user-profile").resolve())
+    assert env["HOME"] == profile
+    assert env["USERPROFILE"] == profile
+    assert env["DOCKER_CONFIG"] == r"C:\Users\tester\.docker"
 
 
 def test_manifest_roundtrip(tmp_path: Path, win: object) -> None:
