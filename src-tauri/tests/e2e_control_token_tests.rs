@@ -32,10 +32,11 @@ mod tests {
         parse_wait_condition, pending_circuit_break, pick_own_window, plan_circuit_break_resume,
         plan_input, plan_navigate, plan_navigate_path, plan_panel_name, plan_picker_override,
         plan_user_prompt_action, plan_window, resume_circuit_break_message,
-        tool_approval_error_status, verify_window_input_safety, window_state_reply,
-        window_viewport_geometry, InputBody, InputTarget, NavigateBody, NavigatePlan, PickerBody,
-        PlannedPromptAction, SessionInteractionsSnapshot, UserPromptBody, ViewportRect,
-        WaitCondition, WindowBody, WindowPlan, ZOrderedWindowFact, E2E_CONTROL_HEADER,
+        tool_approval_error_status, verify_window_input_safety, wait_for_applied_resize,
+        window_state_reply, window_viewport_geometry, InputBody, InputTarget, NavigateBody,
+        NavigatePlan, PickerBody, PlannedPromptAction, SessionInteractionsSnapshot, UserPromptBody,
+        ViewportRect, WaitCondition, WindowBody, WindowPlan, ZOrderedWindowFact,
+        E2E_CONTROL_HEADER,
     };
     use warp::http::{HeaderMap, StatusCode};
     use warp::Filter;
@@ -453,6 +454,83 @@ mod tests {
             reply,
             serde_json::json!({ "visible": true, "width": 500.0, "height": 350.0 })
         );
+    }
+
+    #[test]
+    fn resize_reply_reads_the_size_applied_after_the_resize_signal() {
+        // #3158: `set_size` returns before the window system applies the
+        // size, so an immediate read-back can report the previous size.
+        // The handler protocol is: wait for the window system's `Resized`
+        // signal, then read back. Model a window system that applies the
+        // requested size asynchronously.
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let applied = Arc::new(AtomicBool::new(false));
+
+        // "set_size": the window system applies the new size 50 ms later
+        // and signals, like a real resize round-trip.
+        let applying = applied.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            applying.store(true, Ordering::SeqCst);
+            sender.send(()).expect("signal the applied resize");
+        });
+
+        let read_applied_size = || {
+            if applied.load(Ordering::SeqCst) {
+                (1100, 750)
+            } else {
+                (800, 600) // the previous size, still in effect
+            }
+        };
+
+        // The bug itself: reading back the moment `set_size` returns is
+        // the stale, previous size.
+        assert_eq!(
+            read_applied_size(),
+            (800, 600),
+            "before the apply lands the immediate read-back is stale"
+        );
+
+        // The fix: wait for the window system's confirmation, then read
+        // back — the reply carries the applied size.
+        let started = Instant::now();
+        assert!(wait_for_applied_resize(&receiver, Duration::from_secs(2)));
+        assert!(started.elapsed() >= Duration::from_millis(40));
+        assert_eq!(
+            read_applied_size(),
+            (1100, 750),
+            "the reply must carry the size the window system applied"
+        );
+    }
+
+    #[test]
+    fn resize_reply_wait_is_bounded_when_no_resize_signal_arrives() {
+        // A no-op resize (or a clamp to the current size) fires no
+        // `Resized` event; the wait must end at its timeout instead of
+        // hanging, so the handler can read back the current — already
+        // applied — size.
+        let (_sender, receiver) = std::sync::mpsc::channel();
+        let started = std::time::Instant::now();
+        assert!(!wait_for_applied_resize(
+            &receiver,
+            std::time::Duration::from_millis(50)
+        ));
+        assert!(started.elapsed() >= std::time::Duration::from_millis(50));
+    }
+
+    #[test]
+    fn resize_reply_wait_settles_when_the_signal_channel_closes() {
+        // No sender left to signal: settle immediately instead of waiting
+        // out the full timeout.
+        let (sender, receiver) = std::sync::mpsc::channel();
+        drop(sender);
+        assert!(wait_for_applied_resize(
+            &receiver,
+            std::time::Duration::from_secs(2)
+        ));
     }
 
     #[test]
