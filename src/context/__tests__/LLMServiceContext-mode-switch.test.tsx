@@ -13,7 +13,6 @@ import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { LLMServiceProvider, useLLMService } from '../LLMServiceContext';
 import { listen } from '@tauri-apps/api/event';
-import { AIServiceFactory } from '@/lib/ai-service/factory';
 import { SettingsContext } from '../SettingsContext';
 import type { Settings } from '../SettingsContext';
 import type { ReactNode } from 'react';
@@ -29,12 +28,6 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
-}));
-
-vi.mock('@/lib/ai-service/factory', () => ({
-  AIServiceFactory: {
-    getService: vi.fn(),
-  },
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -110,11 +103,6 @@ function renderWithStrategy(initialStrategy: Settings['contextStrategy'] = 'wind
 beforeEach(() => {
   vi.clearAllMocks();
   (listen as ReturnType<typeof vi.fn>).mockResolvedValue(vi.fn());
-  (AIServiceFactory.getService as ReturnType<typeof vi.fn>).mockReturnValue({
-    streamChat: vi.fn(),
-    listModels: vi.fn().mockResolvedValue([]),
-    dispose: vi.fn(),
-  });
 });
 
 // ---------------------------------------------------------------------------

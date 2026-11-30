@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { estimateContextWindow, supportsTools } from '../model-capabilities';
+import { supportsToolsForModel } from '../model-capability-rules';
 import { AIServiceProvider } from '../types';
-import { OpenAIService } from '../openai';
 
 vi.mock('../../logger', () => ({
   getLogger: () => ({
@@ -86,9 +86,17 @@ describe('model-capabilities', () => {
   );
 
   it('matches only known OpenAI o-series prefixes for tool support', () => {
-    expect(OpenAIService.supportsToolsForModel('o3-mini')).toBe(true);
-    expect(OpenAIService.supportsToolsForModel('o4-mini')).toBe(true);
-    expect(OpenAIService.supportsToolsForModel('orca-mini')).toBe(false);
-    expect(OpenAIService.supportsToolsForModel('gpt-4o')).toBe(true);
+    expect(supportsToolsForModel(AIServiceProvider.OpenAI, 'o3-mini')).toBe(
+      true,
+    );
+    expect(supportsToolsForModel(AIServiceProvider.OpenAI, 'o4-mini')).toBe(
+      true,
+    );
+    expect(supportsToolsForModel(AIServiceProvider.OpenAI, 'orca-mini')).toBe(
+      false,
+    );
+    expect(supportsToolsForModel(AIServiceProvider.OpenAI, 'gpt-4o')).toBe(
+      true,
+    );
   });
 });

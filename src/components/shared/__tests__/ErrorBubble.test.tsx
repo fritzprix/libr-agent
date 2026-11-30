@@ -33,7 +33,7 @@ describe('ErrorBubble', () => {
 
   it('logs the same error only once across rerenders', () => {
     const error: MessageError = {
-      displayMessage: 'compact() received an empty response from streamChat',
+      displayMessage: 'compact() received an empty response from the LLM',
       type: 'AI_SERVICE_ERROR',
       recoverable: true,
       details: {
@@ -56,7 +56,7 @@ describe('ErrorBubble', () => {
   it('logs a new error event when the error timestamp changes', () => {
     const firstOriginalError = new Error('empty response');
     const firstError: MessageError = {
-      displayMessage: 'compact() received an empty response from streamChat',
+      displayMessage: 'compact() received an empty response from the LLM',
       type: 'AI_SERVICE_ERROR',
       recoverable: true,
       details: {

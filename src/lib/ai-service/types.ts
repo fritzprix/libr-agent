@@ -171,19 +171,3 @@ export class AIServiceError extends Error {
     this.name = 'AIServiceError';
   }
 }
-
-export type {
-  AICompletionExecutionService,
-  AICompactOptions,
-  AIContextCompactionService,
-  AICompactionService,
-  AIMessageSanitizationService,
-  AIModelDiscoveryService,
-  AISampleTextOptions,
-  AISamplingService,
-  AIServiceLifecycle,
-  AIStreamChatOptions,
-  AIStreamingService,
-  AIToolSupportService,
-  IAIService,
-} from './service-contracts';

@@ -7,13 +7,10 @@ import {
   generateToolCallId,
   calculateTokensPerSecond,
   formatUsageMetrics,
-  processMessageContent,
-  processMultiModalContent,
   normalizeAIServiceError,
 } from '../utils';
 import { formatNumber } from '@/lib/utils';
 import { AIServiceError, AIServiceProvider, TokenUsage } from '../types';
-import { MCPContent } from '@/lib/mcp';
 
 describe('AI Service Utils', () => {
   describe('isAIServiceProvider', () => {
@@ -262,72 +259,4 @@ describe('AI Service Utils', () => {
     });
   });
 
-  describe('processMessageContent', () => {
-    it('should return string as is', () => {
-      expect(processMessageContent('hello')).toBe('hello');
-    });
-
-    it('should extract text from MCPContent array', () => {
-      const content: MCPContent[] = [
-        { type: 'text', text: 'Hello ' },
-        { type: 'image', data: '', mimeType: '' },
-        { type: 'text', text: 'World' },
-      ];
-      expect(processMessageContent(content)).toBe('Hello \nWorld');
-    });
-
-    it('should return empty string for non-array/non-string', () => {
-        // @ts-expect-error - Testing invalid input
-      expect(processMessageContent(123)).toBe('');
-    });
-  });
-
-  describe('processMultiModalContent', () => {
-    it('should process text content', () => {
-      const content: MCPContent[] = [{ type: 'text', text: 'Hello' }];
-      expect(processMultiModalContent(content)).toEqual([
-        { type: 'text', text: 'Hello' },
-      ]);
-    });
-
-    it('should process image content', () => {
-      const content: MCPContent[] = [
-        { type: 'image', data: 'base64', mimeType: 'image/png' },
-      ];
-      expect(processMultiModalContent(content)).toEqual([
-        { type: 'image', image: 'base64', mimeType: 'image/png' },
-      ]);
-    });
-
-    it('should process audio content', () => {
-      const content: MCPContent[] = [
-        { type: 'audio', data: 'base64', mimeType: 'audio/mp3' },
-      ];
-      expect(processMultiModalContent(content)).toEqual([
-        { type: 'audio', audio: 'base64', mimeType: 'audio/mp3' },
-      ]);
-    });
-
-    it('should degrade unresolved uri-only media into text instead of fake base64', () => {
-      const content: MCPContent[] = [
-        { type: 'image', uri: 'file:///tmp/example.png', mimeType: 'image/png' },
-      ];
-      expect(processMultiModalContent(content)).toEqual([
-        {
-          type: 'text',
-          text: '[unresolved image omitted from multimodal request: file:///tmp/example.png]',
-        },
-      ]);
-    });
-
-    it('should handle unknown content types', () => {
-      const content: MCPContent[] = [
-        // @ts-expect-error - Testing unknown type
-        { type: 'unknown' },
-      ];
-      expect(processMultiModalContent(content)).toEqual([
-        { type: 'text', text: '[unknown]' },
-      ]);
-    });
-  });
 });

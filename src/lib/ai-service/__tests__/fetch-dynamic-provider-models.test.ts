@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AIServiceProvider } from '@/lib/ai-service';
-import { stableHashKeyPart } from '@/lib/ai-service/base-service-utils';
+import { stableHashKeyPart } from '@/lib/ai-service/stable-hash';
 import { DEFAULT_SETTING } from '@/lib/services/settings-service';
 import {
   BACKGROUND_LIST_MODELS_TIMEOUT_MS,
