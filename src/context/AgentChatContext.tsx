@@ -184,7 +184,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
   const { setError, resumeSession, regenerateLastTurn } =
     useAgentSessionActions();
 
-  const { cancelCompletionRequest, clearStreamingMessage } = useLLMService();
+  const { clearStreamingMessage } = useLLMService();
 
   const [serviceContexts, setServiceContexts] = useState<
     Record<string, ServiceContext>
@@ -503,7 +503,6 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
 
     logger.info('Cancelling workflow', { sessionId: session.id });
 
-    cancelCompletionRequest(session.id);
     clearStreamingMessage(session.id);
 
     try {
@@ -519,7 +518,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       setError(errorMessage);
     }
-  }, [session?.id, cancelCompletionRequest, clearStreamingMessage, setError]);
+  }, [session?.id, clearStreamingMessage, setError]);
 
   const cancelPendingPrompt = useCallback(
     async (messageId: string) => {

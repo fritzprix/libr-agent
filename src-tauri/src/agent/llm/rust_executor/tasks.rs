@@ -22,9 +22,9 @@ tokio::task_local! {
     static CALL_GENERATION: u64;
 }
 
-/// Stop this session's in-flight call, if any. Called for every
-/// `llm:completion-cancel`, so a workflow cancel or a recovery retry does not
-/// leave an HTTP request running.
+/// Stop this session's in-flight call, if any. Called for every completion
+/// cancel (`llmStreamCancelled`, #2788), so a workflow cancel or a recovery
+/// retry does not leave an HTTP request running.
 pub fn cancel(session_id: &str) {
     if let Some((_, call)) = IN_FLIGHT.remove(session_id) {
         call.handle.abort();

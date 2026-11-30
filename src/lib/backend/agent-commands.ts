@@ -2,9 +2,7 @@ import { safeInvoke } from '@/lib/backend/core';
 import { isWorkflowCancelledError } from '@/context/llm/types';
 import type {
   AgentResponse,
-  AgentRuntimeError,
   AgentSessionMetadata,
-  CompletionCancelRequest,
   ExecuteUiTauriActionRequest,
   AgentOpenSessionResponse,
   StreamingIssueReport,
@@ -22,10 +20,6 @@ export interface CompactContextRecord {
   createdAt: number;
   latestIncludedPreview?: string;
   condensedCount?: number;
-}
-
-export interface CompactResponseOutcome {
-  retried: boolean;
 }
 
 /**
@@ -46,19 +40,6 @@ export async function handleLLMResponse(
       shouldSuppressErrorLogging: isWorkflowCancelledError,
     },
   );
-}
-
-/**
- * Handle LLM error from frontend by sending it to Rust backend
- */
-export async function handleLLMError(
-  sessionId: string,
-  error: AgentRuntimeError,
-): Promise<void> {
-  await safeInvoke<AgentResponse>('agent_handle_llm_error', {
-    sessionId,
-    error,
-  });
 }
 
 export async function reportLLMStreamingIssue(
@@ -179,48 +160,6 @@ export async function cancelAgentPendingPrompt(
     { sessionId, messageId },
   );
   return response.data?.removed ?? false;
-}
-
-export type { CompletionCancelRequest };
-
-/**
- * Notify Rust backend that frontend compaction LLM call succeeded.
- * Rust stores the record and clears the in-flight flag.
- */
-export async function handleCompactResponse(
-  sessionId: string,
-  toId: string,
-  compactedDeltaCount: number,
-  summary: string,
-  streamMeta?: {
-    finishReason?: string;
-    promptTokens?: number;
-    completionTokens?: number;
-    totalTokens?: number;
-  },
-): Promise<AgentResponse<CompactResponseOutcome>> {
-  return safeInvoke<AgentResponse<CompactResponseOutcome>>(
-    'agent_handle_compact_response',
-    {
-      sessionId,
-      toId,
-      compactedDeltaCount,
-      summary,
-      streamMeta,
-    },
-  );
-}
-
-export async function handleCompactError(
-  sessionId: string,
-  error: AgentRuntimeError,
-  partialOutput?: string,
-): Promise<void> {
-  await safeInvoke<AgentResponse>('agent_handle_compact_error', {
-    sessionId,
-    error,
-    partialOutput,
-  });
 }
 
 export async function getAgentCompactContext(

@@ -75,13 +75,13 @@ Handles `@skill:name`. Calls `get_configured_skills_directory()` and
 `get_skill_content(path)` from the skills service to load the markdown file.
 Returns `None` if the skill doesn't exist (silently skipped).
 
-### Integration in LLM Pipeline (`agent/llm/completion.rs`)
+### Integration in LLM Pipeline (`agent/llm/completion/request/orchestration`)
 
 `resolve_message_references()` is called on each user message before the
-`CompletionRequest` is emitted to the frontend:
+Rust executor dispatches the request to the provider:
 
 ```rust
-// In build_completion_request(), before emitting llm:completion-request
+// In the request-building pipeline, before dispatch to the Rust executor (#2788)
 let messages = resolve_message_references(&messages, &registry).await;
 ```
 

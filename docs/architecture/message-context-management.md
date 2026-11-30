@@ -46,24 +46,15 @@ Rust is responsible for:
 - persisting compact summaries
 - rejecting invalid overflow states
 
-### Frontend owns provider execution
+### Rust owns provider execution
 
 Primary areas:
 
-- `src/context/llm/useLLMListener.ts`
-- `src/context/llm/useLLMExecution.ts`
-- `src/lib/ai-service/`
-- `src/lib/backend/agent-commands.ts`
+- `src-tauri/src/agent/llm/rust_executor/`
+- `src/context/llm/useLLMListener.ts` (compact state only)
+- `src/context/llm/useRustStreamListener.ts` (live stream display)
 
-The frontend is responsible for:
-
-- listening for `llm:completion-request`
-- calling the selected provider SDK
-- listening for `llm:compact-request`
-- executing the summary request
-- returning completion / compact responses back to Rust
-
-That is a bridge role, not a policy role.
+The Rust executor calls the provider, runs compaction summary requests, and stores the results. The frontend only shows the live stream and the compaction state. It does not call a provider SDK and does not listen for `llm:completion-request` or `llm:compact-request` (removed in #2788).
 
 ---
 

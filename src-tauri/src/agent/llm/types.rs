@@ -173,8 +173,7 @@ pub struct CompactionParentRequest {
 }
 
 /// Compaction request, answered by the Rust LLM executor in this process
-/// (#3094). The old `llm:compact-request` WebView emit is gone; the frontend
-/// listener is removed separately (#2788).
+/// (#3094, #2788). There is no WebView route and no `llm:compact-request` event.
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompactRequest {
