@@ -24,7 +24,6 @@ from benchmarks.harbor.isolated_instance import (
     instance_pids,
     instance_running,
     read_instance_meta,
-    reclaim_windows_instance,
 )
 
 
@@ -234,18 +233,59 @@ def test_stop_windows_no_instance_is_noop(tmp_path: Path, win: object) -> None:
     assert win["taskkill"] == []  # type: ignore[index]
 
 
-def test_reclaim_windows_instance_terminates_stale_job(tmp_path: Path, win: object) -> None:
-    """Before a second launch overwrites the manifest, reclaim the prior job (#3126 G2.1)."""
+def test_start_reclaims_stale_windows_job(
+    tmp_path: Path, win: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``_start`` must reclaim a leftover job before spawn (#3126 G2.1).
+
+    Calling ``reclaim_windows_instance`` directly would stay green if the
+    production ``_start`` call were removed; this goes through ``_start``.
+    """
     layout = _layout(tmp_path)
+    layout.root.mkdir(parents=True)
+    layout.run_dir.mkdir(parents=True)
+    layout.data_dir.mkdir(parents=True)
+    layout.seed_db.parent.mkdir(parents=True)
+    layout.seed_meta.write_text(json.dumps({"port": 39999}), encoding="utf-8")
+    layout.seed_db.write_bytes(b"")
     _write_manifest(layout, pid=42, created=111, job_name="Local\\libragent-bench-stale")
-    # Root already dead; only the job (holder/sidecars) would remain.
-    win["alive"] = False  # type: ignore[index]
-    assert reclaim_windows_instance(layout) == "Local\\libragent-bench-stale"
+    win["alive"] = False  # type: ignore[index]  # recorded root already gone
+
+    app_bin = tmp_path / "fake.exe"
+    app_bin.write_bytes(b"MZ")
+
+    spawned: list[object] = []
+
+    class _FakeProc:
+        pid = 777
+
+        def poll(self) -> int | None:
+            return None
+
+    def fake_spawn(lay: object, command: object, env: object) -> _FakeProc:
+        spawned.append((lay, command, env))
+        return _FakeProc()
+
+    monkeypatch.setattr(isolated_instance, "_port_in_use", lambda port: False)
+    monkeypatch.setattr(isolated_instance, "_spawn_app", fake_spawn)
+    monkeypatch.setattr(isolated_instance, "_wait_healthy", lambda *a, **k: True)
+    monkeypatch.setattr(
+        isolated_instance,
+        "apply_prod_llm_settings",
+        lambda _layout: {
+            "source_db": "stub",
+            "models_in_effect": [],
+            "mixed_models": False,
+        },
+    )
+    monkeypatch.setattr(isolated_instance, "issue_api_key", lambda _layout: "k")
+
+    pid = isolated_instance._start(layout, app_bin, timeout_sec=5.0, reset_run=False)
+    assert pid == 777
     assert win["terminated"] == ["Local\\libragent-bench-stale"]  # type: ignore[index]
-    assert not layout.pid_file.exists()
-    assert not layout.instance_meta.exists()
-    assert reclaim_windows_instance(layout) is None
-    assert win["terminated"] == ["Local\\libragent-bench-stale"]  # type: ignore[index]
+    assert spawned, "_start must still spawn after reclaim"
+    assert not layout.instance_meta.exists()  # reclaim cleared the stale manifest
+    assert layout.pid_file.read_text(encoding="utf-8") == "777"
 
 
 def test_instance_pids_empty_on_windows(tmp_path: Path, win: object) -> None:

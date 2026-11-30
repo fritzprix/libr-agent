@@ -31,7 +31,6 @@ from benchmarks.harbor.isolated_instance import (
     _stop_windows,
     instance_running,
     read_instance_meta,
-    reclaim_windows_instance,
 )
 from benchmarks.harbor.win_profile import (
     APP_IDENTIFIER,
@@ -39,27 +38,61 @@ from benchmarks.harbor.win_profile import (
     real_profile_libragent_fingerprint,
 )
 
-# Stub "app": records the PID of a background child (the sidecar stand-in) and
-# then sleeps. The child inherits the launch job, so stopping the instance must
-# kill both processes.
-_STUB_APP = """
+# Marker files the stub writes under its own USERPROFILE / APPDATA /
+# LOCALAPPDATA. With the redirect, those resolve into the run dir; without it
+# they hit the stand-in host profile and fail the fingerprint equality.
+_STUB_MARK_PROFILE = r"""
+import os
+from pathlib import Path
+ident = "com.fritzprix.libragent"
+home = Path(os.environ["USERPROFILE"])
+appdata = Path(os.environ["APPDATA"])
+local = Path(os.environ["LOCALAPPDATA"])
+(home / ".libragent").mkdir(parents=True, exist_ok=True)
+(home / ".libragent" / "stub-marker").write_text("dot", encoding="utf-8")
+(appdata / ident).mkdir(parents=True, exist_ok=True)
+(appdata / ident / "stub-marker").write_text("roam", encoding="utf-8")
+(local / ident).mkdir(parents=True, exist_ok=True)
+(local / ident / "stub-marker").write_text("local", encoding="utf-8")
+"""
+
+# Stub "app": marks the profile trees from its env, records a background child
+# (sidecar stand-in), then sleeps. The child inherits the launch job.
+_STUB_APP = (
+    _STUB_MARK_PROFILE
+    + """
 import subprocess, sys, time
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write(str(child.pid))
 time.sleep(600)
 """
+)
 
-# Root exits immediately after spawning a long-lived child and writing its PID.
+# Root exits immediately after marking the profile and spawning a long-lived child.
 # Without an openable named job, stop falls back to taskkill on the (dead) root
 # and the orphan survives; with the job holder, stop kills the child via the job.
-_STUB_ROOT_EXITS_FIRST = """
+_STUB_ROOT_EXITS_FIRST = (
+    _STUB_MARK_PROFILE
+    + """
 import subprocess, sys, time
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
 with open(sys.argv[1], "w", encoding="utf-8") as f:
     f.write(str(child.pid))
 # Exit the root; the child (and job holder) remain.
 """
+)
+
+# Long-lived stub used as the "app binary" for `_start` (via a .cmd wrapper).
+_STUB_APP_NO_ARGS = (
+    _STUB_MARK_PROFILE
+    + """
+import subprocess, time, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+# Keep the root alive so `_wait_healthy` (when not patched) would see a live process.
+time.sleep(600)
+"""
+)
 
 
 def _wait_until(predicate, timeout_sec: float) -> bool:
@@ -94,15 +127,20 @@ def test_process_creation_time_real_process() -> None:
 
 
 def test_spawn_and_stop_cycle(tmp_path: Path) -> None:
-    """Start and stop an isolated instance: manifest, openable job, real-profile guard."""
+    """Start and stop an isolated instance: manifest, openable job, profile redirect.
+
+    The stub writes markers into ``~/.libragent`` and the LibrAgent AppData
+    folders as resolved from *its* environment. ``instance_env`` must redirect
+    USERPROFILE/HOME/APPDATA/LOCALAPPDATA into the run dir so the stand-in
+    host fingerprint stays unchanged; removing the redirect makes the stub
+    write into the stand-in and fails the equality check (#3126 G1.2).
+    """
     layout = InstanceLayout(tmp_path / "bench")
     layout.root.mkdir(parents=True)
     child_file = tmp_path / "child_pid"
     # Disposable stand-in for the unredirected profile (same role as a CI runner
-    # home). Fingerprint this tree — not the live developer %APPDATA% — so a full
-    # triple compare is stable: equality detects launcher writes, renames, and
-    # log rotation. On a live host the installed app may churn Roaming/Local on
-    # its own; attribute those mismatches only when the profile is disposable.
+    # home). Pass it as ``base`` to ``instance_env``; fingerprint this tree —
+    # not the live developer %APPDATA%.
     real_home = tmp_path / "host-profile"
     roaming = real_home / "AppData" / "Roaming"
     local = real_home / "AppData" / "Local"
@@ -117,6 +155,9 @@ def test_spawn_and_stop_cycle(tmp_path: Path) -> None:
     }
     before = real_profile_libragent_fingerprint(host_env)
     env = isolated_instance.instance_env(layout, base=dict(host_env))
+    # Redirected paths must not equal the stand-in (otherwise this test is inert).
+    assert env["USERPROFILE"] != host_env["USERPROFILE"]
+    assert env["APPDATA"] != host_env["APPDATA"]
 
     process = _spawn_app(layout, [sys.executable, "-c", _STUB_APP, str(child_file)], env)
     job_name = ""
@@ -139,6 +180,12 @@ def test_spawn_and_stop_cycle(tmp_path: Path) -> None:
         assert instance_running(layout) is True
         assert isolated_instance.win_process.pid_alive(child_pid)
 
+        # Stub wrote markers under the redirected profile, not the stand-in.
+        redirected_home = Path(env["USERPROFILE"])
+        assert (redirected_home / ".libragent" / "stub-marker").is_file()
+        assert (Path(env["APPDATA"]) / APP_IDENTIFIER / "stub-marker").is_file()
+        assert (Path(env["LOCALAPPDATA"]) / APP_IDENTIFIER / "stub-marker").is_file()
+
         _stop_windows(layout, grace_sec=0.0)
 
         assert _wait_until(
@@ -155,8 +202,12 @@ def test_spawn_and_stop_cycle(tmp_path: Path) -> None:
         if process.poll() is None:
             process.kill()
 
-        after = real_profile_libragent_fingerprint(host_env)
-        assert after == before
+    # Outside finally so a cleanup failure cannot replace a redirect regression.
+    after = real_profile_libragent_fingerprint(host_env)
+    assert after == before, (
+        "stand-in host LibrAgent trees changed — USERPROFILE/APPDATA redirect "
+        "likely missing; stub markers landed on the host profile"
+    )
 
 
 def test_stop_kills_orphan_after_root_exits_first(tmp_path: Path) -> None:
@@ -291,10 +342,41 @@ def test_real_profile_fingerprint_detects_writes_and_renames(tmp_path: Path) -> 
     assert alone == baseline["dot_libragent"]
 
 
-def test_respawn_without_stop_reclaims_stale_job(tmp_path: Path) -> None:
-    """Root exits; relaunch without stop must kill the old holder/orphan (#3126 G2.1)."""
+def _write_stub_app_cmd(path: Path, script: str) -> Path:
+    """Write a ``.cmd`` that runs ``script`` with this interpreter (Windows app binary)."""
+    py_file = path.with_suffix(".py")
+    py_file.write_text(script, encoding="utf-8")
+    path.write_text(
+        f'@echo off\r\n"{sys.executable}" "{py_file}" %*\r\n',
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_respawn_without_stop_reclaims_stale_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Root exits; a second ``_start`` without stop must reclaim the old job (#3126 G2.1).
+
+    Goes through ``_start`` (not a direct ``reclaim_windows_instance`` call) so
+    removing the reclaim from production leaves this test red. Only the app
+    binary and the health wait are replaced.
+    """
+    import json
+    import socket
+
     layout = InstanceLayout(tmp_path / "bench")
     layout.root.mkdir(parents=True)
+    layout.run_dir.mkdir(parents=True)
+    layout.data_dir.mkdir(parents=True)
+    # Free port recorded in seed meta so `_start` can proceed.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    layout.seed_db.parent.mkdir(parents=True)
+    layout.seed_meta.write_text(json.dumps({"port": port}), encoding="utf-8")
+    layout.seed_db.write_bytes(b"")  # unused: apply_prod_llm_settings is stubbed
+
     child_file = tmp_path / "child_pid"
     env = isolated_instance.instance_env(layout, base={})
 
@@ -302,7 +384,6 @@ def test_respawn_without_stop_reclaims_stale_job(tmp_path: Path) -> None:
         layout, [sys.executable, "-c", _STUB_ROOT_EXITS_FIRST, str(child_file)], env
     )
     old_job = ""
-    second = None
     second_job = ""
     try:
         layout.pid_file.write_text(str(first.pid), encoding="utf-8")
@@ -318,23 +399,33 @@ def test_respawn_without_stop_reclaims_stale_job(tmp_path: Path) -> None:
         assert probe is not None, f"job {old_job!r} not openable after root exit"
         isolated_instance.win_process.close_handle(probe)
 
-        # Simulate `_start` reclaim before a second spawn (no stop in between).
-        reclaimed = reclaim_windows_instance(layout)
-        assert reclaimed == old_job
+        app_bin = _write_stub_app_cmd(tmp_path / "fake_app.cmd", _STUB_APP_NO_ARGS)
+        monkeypatch.setattr(isolated_instance, "_wait_healthy", lambda *a, **k: True)
+        monkeypatch.setattr(
+            isolated_instance,
+            "apply_prod_llm_settings",
+            lambda _layout: {
+                "source_db": "stub",
+                "models_in_effect": [],
+                "mixed_models": False,
+            },
+        )
+        monkeypatch.setattr(isolated_instance, "issue_api_key", lambda _layout: "test-key")
+
+        # Production path: `_start` must reclaim before spawning the second tree.
+        second_pid = isolated_instance._start(
+            layout, app_bin, timeout_sec=30.0, reset_run=False
+        )
         assert _wait_until(
             lambda: not isolated_instance.win_process.pid_alive(child_pid), 15.0
-        ), f"orphan child {child_pid} survived reclaim"
+        ), f"orphan child {child_pid} survived _start reclaim"
         assert _wait_until(lambda: _job_gone(old_job), 15.0), (
-            f"stale job {old_job!r} remained openable after reclaim"
+            f"stale job {old_job!r} remained openable after _start"
         )
-        assert read_instance_meta(layout) is None
 
-        second = _spawn_app(
-            layout, [sys.executable, "-c", _STUB_APP, str(tmp_path / "child2")], env
-        )
-        layout.pid_file.write_text(str(second.pid), encoding="utf-8")
         second_meta = read_instance_meta(layout)
         assert second_meta is not None
+        assert second_meta["pid"] == second_pid
         second_job = str(second_meta["job"])
         assert second_job != old_job
         assert isolated_instance.win_process.open_job(second_job) is not None
@@ -343,8 +434,17 @@ def test_respawn_without_stop_reclaims_stale_job(tmp_path: Path) -> None:
             isolated_instance.win_process.terminate_job_by_name(second_job)
         if old_job:
             isolated_instance.win_process.terminate_job_by_name(old_job)
-        if second is not None and second.poll() is None:
-            second.kill()
+        if layout.pid_file.exists():
+            try:
+                pid = int(layout.pid_file.read_text(encoding="utf-8"))
+            except ValueError:
+                pid = None
+            if pid is not None and isolated_instance.win_process.pid_alive(pid):
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(pid)],
+                    capture_output=True,
+                    check=False,
+                )
         if first.poll() is None:
             first.kill()
         if child_file.exists():
