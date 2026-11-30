@@ -126,6 +126,11 @@ pub struct PersistentShell {
     shell_type: ShellType,
     path_mapper: Option<PathMappingLayer>,
     last_known_cwd: String,
+    /// Unix #3155: dropped (disarmed) when this shell ends while the app lives.
+    /// Kept last so field-drop order closes the watch after `child` teardown
+    /// begins in [`Drop`].
+    #[cfg(unix)]
+    _app_exit_watch: Option<crate::utils::process::ProcessTreeAppExitWatch>,
 }
 
 impl PersistentShell {
@@ -260,19 +265,22 @@ impl PersistentShell {
             kill_on_close_job::assign_process(pid);
         }
 
-        // Unix #3155: job-object equivalent. A detached watcher blocks on a
-        // pipe whose write end dies with this process (even on SIGKILL), then
-        // SIGKILLs the shell's process group. Warn-only: a missing watcher is
-        // a leak, not a reason to fail shell creation.
+        // Unix #3155: job-object equivalent. Hold the watch handle for the
+        // life of this shell; drop disarms without signalling a reused pgid.
+        // Warn-only: a missing watcher is a leak, not a reason to fail create.
         #[cfg(unix)]
-        if let Some(pid) = child.id() {
-            if let Err(err) = crate::utils::process::watch_process_tree_on_app_exit(pid) {
-                warn!(
-                    "Persistent shell for session {session_id}: app-exit tree watcher not armed, \
-                     the shell tree may outlive the app: {err}"
-                );
+        let app_exit_watch = child.id().and_then(|pid| {
+            match crate::utils::process::watch_process_tree_on_app_exit(pid) {
+                Ok(watch) => Some(watch),
+                Err(err) => {
+                    warn!(
+                        "Persistent shell for session {session_id}: app-exit tree watcher not armed, \
+                         the shell tree may outlive the app: {err}"
+                    );
+                    None
+                }
             }
-        }
+        });
 
         #[allow(unused_mut)]
         let mut stdin = child
@@ -331,6 +339,8 @@ impl PersistentShell {
             shell_type,
             path_mapper: None,
             last_known_cwd: initial_cwd,
+            #[cfg(unix)]
+            _app_exit_watch: app_exit_watch,
         };
 
         #[cfg(windows)]
@@ -388,6 +398,10 @@ impl PersistentShell {
             shell_type: spawned_shell.shell_type,
             path_mapper: Some(spawned_shell.path_mapper),
             last_known_cwd: spawned_shell.initial_cwd,
+            // Docker / from_spawned shells: group-kill of the client would not
+            // reach container processes (S1.2 / follow-up).
+            #[cfg(unix)]
+            _app_exit_watch: None,
         };
 
         shell.open_stderr_marker_fd().await?;

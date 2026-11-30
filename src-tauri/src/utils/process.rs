@@ -306,14 +306,22 @@ fn signal_kill(pid_or_group: i32) -> io::Result<()> {
 /// Without this, an app killed with `SIGKILL` — which runs no cleanup code —
 /// orphans its `setsid`'d persistent shells and every child they spawned.
 ///
-/// The mechanism is a self-piping watcher: the pipe's write end is made
-/// `FD_CLOEXEC` (so no exec'd child inherits it) and then never closed, so
-/// it closes *only* when this process dies — the kernel drops our file
-/// descriptors even on `SIGKILL`. A detached watcher process blocks reading
-/// the read end; on EOF it `SIGKILL`s the shell's process group. The shell
-/// must be its own session/group leader (persistent shells `pre_exec(setsid)`),
-/// so `-shell_pid` reaches every descendant without ever touching this
-/// process's own group.
+/// Mechanism: `std::io::pipe()` creates both ends close-on-exec (atomic
+/// `O_CLOEXEC` on Linux; on macOS the pipe is still created with the
+/// platform's CLOEXEC semantics via the stdlib, avoiding a non-atomic
+/// `pipe`+`fcntl` window). The write end is held by
+/// [`ProcessTreeAppExitWatch`]; the detached watcher blocks on the read end
+/// and `SIGKILL`s the shell process group on EOF. EOF happens when this
+/// process dies (kernel closes our fds, including on `SIGKILL`) **or** when
+/// the watch is dropped after first killing the watcher — so a shell that
+/// ends while the app lives never leaves a live watcher that could later
+/// signal a reused pgid.
+///
+/// The shell must be its own session/group leader (persistent shells
+/// `pre_exec(setsid)`), so `-shell_pid` reaches every descendant without
+/// touching this process's own group. Background children that stay in the
+/// group are still covered after the shell itself exits, as long as the
+/// watch remains armed (app-death path).
 ///
 /// Accepted limitations for the local-session use case:
 /// - A descendant that detaches with its own `setsid` escapes the group kill
@@ -323,11 +331,31 @@ fn signal_kill(pid_or_group: i32) -> io::Result<()> {
 ///   job-object approach carries.
 ///
 /// Windows gets this from the kill-on-close job object instead (#3113), so
-/// this function only exists on Unix.
+/// this type only exists on Unix.
 #[cfg(unix)]
-pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<()> {
-    use std::fs::File;
-    use std::os::fd::FromRawFd;
+pub struct ProcessTreeAppExitWatch {
+    /// Held open until drop (or process death). Field order matters: `watcher`
+    /// is declared after `write_end`, so after [`Drop::drop`] runs, `watcher`
+    /// is dropped first and `write_end` last — EOF reaches a dead watcher.
+    write_end: std::io::PipeWriter,
+    watcher: std::process::Child,
+}
+
+#[cfg(unix)]
+impl Drop for ProcessTreeAppExitWatch {
+    fn drop(&mut self) {
+        // Disarm: kill the watcher before the write end closes, so it never
+        // runs `kill -9 -<shell_pid>` against a group that may already be
+        // empty / reused.
+        let _ = self.watcher.kill();
+        let _ = self.watcher.wait();
+    }
+}
+
+/// Arm an app-exit tree watcher for `shell_pid`. Keep the returned handle for
+/// the life of the shell; dropping it disarms without signalling the group.
+#[cfg(unix)]
+pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<ProcessTreeAppExitWatch> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
 
@@ -337,37 +365,18 @@ pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<()> {
         )));
     }
 
-    let mut fds = [0; 2];
-    // Safety: pipe(2) fills the provided two-element array.
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let (read_fd, write_fd) = (fds[0], fds[1]);
-
-    // Safety: F_SETFD only touches the flags of our own fresh pipe fd.
-    let cloexec = unsafe { libc::fcntl(write_fd, libc::F_SETFD, libc::FD_CLOEXEC) };
-    if cloexec != 0 {
-        let err = io::Error::last_os_error();
-        // Safety: closing our own just-created pipe fds.
-        unsafe {
-            libc::close(read_fd);
-            libc::close(write_fd);
-        }
-        return Err(err);
-    }
-
-    // Leak the write end: nothing in this process ever closes it, so the
-    // watcher's read gets EOF exactly when the process dies, including
-    // SIGKILL. Forgotten values die with the address space.
-    std::mem::forget(unsafe { File::from_raw_fd(write_fd) });
+    // Both ends are close-on-exec. On Linux `pipe2(O_CLOEXEC)` is atomic; on
+    // macOS std still marks CLOEXEC without exposing a non-atomic fcntl gap
+    // to our callers (Rust 1.87+ `std::io::pipe`, crate MSRV 1.88).
+    let (reader, write_end) = std::io::pipe()?;
 
     let mut cmd = Command::new("/bin/sh");
+    // Builtin `read` (no external `dd`): block until stdin closes, then kill
+    // the shell's process group. `;` always continues after EOF.
     cmd.arg("-c").arg(format!(
-        "dd bs=1 count=1 2>/dev/null; kill -9 -{shell_pid} 2>/dev/null"
+        "read -r _ 2>/dev/null; kill -9 -{shell_pid} 2>/dev/null"
     ));
-    // The read end moves into the watcher as its stdin; std dups it and
-    // closes our copy when the File is consumed at spawn.
-    cmd.stdin(Stdio::from(unsafe { File::from_raw_fd(read_fd) }))
+    cmd.stdin(Stdio::from(reader))
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     // SAFETY: setsid is async-signal-safe and touches no Rust state. It
@@ -380,8 +389,8 @@ pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<()> {
             Ok(())
         });
     }
-    cmd.spawn()?;
-    Ok(())
+    let watcher = cmd.spawn()?;
+    Ok(ProcessTreeAppExitWatch { write_end, watcher })
 }
 
 /// Kill a process and its descendants when the process is its own group leader.
@@ -598,6 +607,37 @@ mod tests {
     fn app_exit_watcher_refuses_protected_pids() {
         assert!(watch_process_tree_on_app_exit(0).is_err());
         assert!(watch_process_tree_on_app_exit(1).is_err());
+    }
+
+    /// Dropping the watch must disarm without signalling the watched group.
+    #[test]
+    fn app_exit_watcher_disarm_leaves_group_alive() {
+        use std::os::unix::process::CommandExt;
+
+        let mut cmd = Command::new("sleep");
+        cmd.arg("30");
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut child = cmd.spawn().expect("spawn setsid sleep");
+        let pid = child.id();
+        let watch = watch_process_tree_on_app_exit(pid).expect("arm");
+        drop(watch);
+        thread::sleep(Duration::from_millis(300));
+        assert!(
+            process_is_alive(pid).unwrap_or(false),
+            "disarm must not kill the watched group"
+        );
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]

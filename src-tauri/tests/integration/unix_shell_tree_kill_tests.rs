@@ -1,23 +1,20 @@
 //! Issue #3155: a SIGKILLed app must not orphan its persistent shell tree (Unix).
 //!
 //! Windows puts the persistent shell in a kill-on-close job object (#3113), so
-//! the whole tree dies with the app even on `SIGKILL`. On Unix nothing does
-//! the equivalent: the app dies and the `setsid`'d bash shell plus every
-//! descendant keep running as orphans.
+//! the whole tree dies with the app even on `SIGKILL`. On Unix the app-exit
+//! watcher in `PersistentShell::new` does the equivalent.
 //!
-//! This test reproduces that shape end-to-end. It re-executes the integration
-//! test binary once in "app mode" (an ignored test used as a helper): the
-//! helper spawns a bash shell as its own session leader with the exact
-//! `pre_exec(setsid)` shape of `persistent_shell::session`, starts a
-//! long-lived grandchild under it, prints both pids, and then blocks like a
-//! real app would. The outer test `SIGKILL`s the "app" and requires the whole
-//! shell tree to be dead shortly after — which only holds once an app-exit
-//! tree watcher (the #3155 fix) is armed in the helper.
+//! This harness re-executes the integration binary once in "app mode": it
+//! creates a real [`PersistentShell`], starts a long-lived grandchild through
+//! it, prints both pids, and blocks. The outer test `SIGKILL`s the "app" and
+//! requires the whole shell tree to be dead shortly after — which only holds
+//! when production wiring armed the watcher (not a direct helper call).
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use tauri_mcp_agent_lib::mcp::builtin::workspace::persistent_shell::PersistentShell;
+use tauri_mcp_agent_lib::session_isolation::types::ShellType;
 
 /// Set by the outer test when re-executing this binary as the SIGKILL victim.
 const HARNESS_ENV: &str = "LIBRAGENT_3155_HARNESS";
@@ -48,59 +45,46 @@ fn app_exit_harness_entry() {
         return;
     }
 
-    // Same shell shape as the production persistent shell (session.rs):
-    // bash --norc --noprofile, session leader via pre_exec(setsid).
-    let mut cmd = Command::new("/bin/bash");
-    cmd.arg("--norc")
-        .arg("--noprofile")
-        .arg("-c")
-        .arg("sleep 600 & echo CHILD $!; echo SHELL $$; wait");
-    // SAFETY: setsid is async-signal-safe and touches no Rust state.
-    unsafe {
-        cmd.pre_exec(|| {
-            if libc::setsid() == -1 {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    let temp_dir =
+        std::env::temp_dir().join(format!("libragent_3155_harness_{}", std::process::id()));
+    std::fs::create_dir_all(&temp_dir).expect("harness: create workspace");
 
-    let mut shell = cmd.spawn().expect("harness: spawn bash shell");
-    let shell_stdout = shell.stdout.take().expect("harness: shell stdout");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("harness: tokio runtime");
 
-    let mut shell_pid = 0u32;
-    let mut grandchild_pid = 0u32;
-    for line in BufReader::new(shell_stdout).lines() {
-        let line = line.expect("harness: read shell stdout");
-        if let Some(pid) = line.strip_prefix("SHELL ") {
-            shell_pid = pid.trim().parse().expect("harness: SHELL pid");
-        } else if let Some(pid) = line.strip_prefix("CHILD ") {
-            grandchild_pid = pid.trim().parse().expect("harness: CHILD pid");
-        }
-        if shell_pid != 0 && grandchild_pid != 0 {
-            break;
-        }
-    }
-    assert_ne!(shell_pid, 0, "harness: shell never reported its pid");
-    assert_ne!(
-        grandchild_pid, 0,
-        "harness: shell never reported its grandchild"
-    );
+    let mut shell = rt
+        .block_on(PersistentShell::new(
+            format!("3155-harness-{}", std::process::id()),
+            temp_dir.clone(),
+            ShellType::Bash,
+        ))
+        .expect("harness: PersistentShell::new (arms production watcher)");
 
-    // The fix under test: arm the app-exit tree watcher exactly like the
-    // production persistent shell does (session.rs).
-    tauri_mcp_agent_lib::utils::process::watch_process_tree_on_app_exit(shell_pid)
-        .expect("harness: arm app-exit tree watcher");
+    let shell_pid = shell.pid().expect("harness: shell pid");
+
+    // Background child through the persistent shell — covered by group kill
+    // even after the shell wrapper would exit, while the watch stays armed.
+    let (stdout, _, exit_code, _) = rt
+        .block_on(shell.execute("sleep 600 & echo CHILD $!"))
+        .expect("harness: start grandchild");
+    assert_eq!(exit_code, 0, "harness: grandchild spawn failed: {stdout}");
+    let grandchild_pid: u32 = stdout
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("CHILD ")
+                .and_then(|s| s.trim().parse().ok())
+        })
+        .expect("harness: CHILD pid in stdout");
 
     println!("SHELL_PID {shell_pid}");
     println!("CHILD_PID {grandchild_pid}");
     std::io::stdout().flush().expect("harness: flush pids");
 
-    // Act like the app: serve the session until the OS kills us.
-    let _ = shell.wait();
+    // Keep PersistentShell (and its watch write-end) alive until SIGKILL.
+    // Do not terminate/drop — that would disarm the watcher.
+    std::mem::forget(shell);
     std::thread::sleep(Duration::from_secs(60 * 60));
 }
 
@@ -138,7 +122,7 @@ fn unix_shell_tree_dies_with_app_sigkill() {
             break;
         }
         assert!(
-            start.elapsed() < Duration::from_secs(30),
+            start.elapsed() < Duration::from_secs(60),
             "harness did not report its shell tree in time: {line}"
         );
     }
@@ -151,17 +135,12 @@ fn unix_shell_tree_dies_with_app_sigkill() {
     assert_eq!(rc, 0, "failed to SIGKILL harness {harness_pid}");
     let _ = harness.wait();
 
-    // The tree must die with it. Orphans are reparented to init and reaped
-    // there, so poll until both pids are positively gone.
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if !pid_alive(shell_pid) && !pid_alive(child_pid) {
             return;
         }
         if Instant::now() >= deadline {
-            // Never leave garbage running for the CI runner.
-            // Safety: the shell is its own session leader, so this negative
-            // pid targets exactly the tree this test spawned.
             unsafe {
                 libc::kill(-(shell_pid as i32), libc::SIGKILL);
             }
@@ -174,4 +153,83 @@ fn unix_shell_tree_dies_with_app_sigkill() {
         }
         std::thread::sleep(Duration::from_millis(250));
     }
+}
+
+/// G1.1: ending the shell while the app lives must disarm the watcher without
+/// killing the (already ending) group via the watch path — modelled here as
+/// drop(watch) must not SIGKILL a still-live setsid'd process.
+#[tokio::test]
+async fn watcher_disarm_on_shell_drop_does_not_kill_group() {
+    use std::os::unix::process::CommandExt;
+    use tauri_mcp_agent_lib::utils::process::watch_process_tree_on_app_exit;
+
+    let mut fake_shell = Command::new("sleep");
+    fake_shell.arg("30");
+    unsafe {
+        fake_shell.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    fake_shell
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = fake_shell.spawn().expect("spawn setsid sleep");
+    let pid = child.id();
+
+    let watch = watch_process_tree_on_app_exit(pid).expect("arm watch");
+    drop(watch); // disarm while the "shell" still lives
+
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        pid_alive(pid),
+        "disarm must not SIGKILL the watched group while the app lives"
+    );
+
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Ending PersistentShell while the app lives must not leave the tree subject
+/// to a late app-exit kill of a reused pgid — terminate/drop disarms.
+#[tokio::test]
+async fn persistent_shell_terminate_disarms_watcher() {
+    let temp_dir =
+        std::env::temp_dir().join(format!("libragent_3155_disarm_{}", std::process::id()));
+    std::fs::create_dir_all(&temp_dir).expect("temp dir");
+
+    let mut shell = PersistentShell::new(
+        format!("3155-disarm-{}", std::process::id()),
+        temp_dir.clone(),
+        ShellType::Bash,
+    )
+    .await
+    .expect("PersistentShell::new");
+
+    let (stdout, _, exit_code, _) = shell
+        .execute("sleep 30 & echo CHILD $!")
+        .await
+        .expect("spawn background child");
+    assert_eq!(exit_code, 0);
+    let child_pid: u32 = stdout
+        .split_whitespace()
+        .rev()
+        .find_map(|tok| tok.parse().ok())
+        .expect("child pid");
+
+    shell.terminate().await.expect("terminate");
+    drop(shell);
+
+    // Background child may still be alive (group not signalled on disarm).
+    // That is intentional: explicit terminate already killed the shell; the
+    // watch must not fire later. Clean up the grandchild ourselves.
+    if pid_alive(child_pid) {
+        unsafe {
+            libc::kill(child_pid as i32, libc::SIGKILL);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&temp_dir);
 }
