@@ -197,13 +197,11 @@ pub fn shell_command_failure_guidance(
             if has_output {
                 Vec::new()
             } else {
+                // Quote/heredoc parse errors are handled above; keep only the
+                // short "no output" note (#3157 AC2).
                 vec![
                     "Exit code 2 - the command ran and printed no output. Many programs use 2 for a usage error or as their own status."
                         .to_string(),
-                    format!(
-                        "For multi-line or quote-heavy scripts, use workspace__writeFile then {} with a short command.",
-                        crate::mcp::builtin::workspace::types::RUN_SHELL_TOOL
-                    ),
                 ]
             }
         }
@@ -415,8 +413,8 @@ mod tests {
         assert!(joined.contains("printed no output"), "{joined}");
         assert!(!joined.contains("read its output above"), "{joined}");
         assert!(
-            joined.contains("writeFile"),
-            "empty-output exit 2 may still offer writeFile: {joined}"
+            !joined.contains("writeFile"),
+            "empty-output exit 2 must be only the short note, not writeFile: {joined}"
         );
         assert!(
             !joined.contains("listDirectory"),
