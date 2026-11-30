@@ -126,8 +126,8 @@ pub struct PersistentShell {
     shell_type: ShellType,
     path_mapper: Option<PathMappingLayer>,
     last_known_cwd: String,
-    /// Unix #3155: on drop, disarms only when the process group is empty;
-    /// if background children remain, the watch stays armed for app-death.
+    /// Unix #3155: drop hands the watch to a detached poller that self-disarms
+    /// when the process group empties, or kills the group on app death.
     #[cfg(unix)]
     _app_exit_watch: Option<crate::utils::process::ProcessTreeAppExitWatch>,
 }
