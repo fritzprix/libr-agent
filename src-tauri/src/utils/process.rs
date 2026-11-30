@@ -400,6 +400,11 @@ pub(crate) fn force_kill_process_tree(pid: u32) -> io::Result<()> {
 /// cleanup because they may have been created by a caller with an inherited
 /// process group. Killing a negative PID in that situation can terminate the
 /// caller, the test runner, or the desktop session.
+///
+/// Since #3113 every production cleanup path kills the whole process tree
+/// (`force_kill_process_tree`), so this single-process variant is kept only
+/// for tests that need to reap a wrapper without its descendants.
+#[cfg(test)]
 pub(crate) fn force_kill_process(pid: u32) -> io::Result<()> {
     #[cfg(unix)]
     if pid <= 1 {
