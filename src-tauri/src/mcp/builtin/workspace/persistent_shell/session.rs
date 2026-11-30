@@ -260,6 +260,20 @@ impl PersistentShell {
             kill_on_close_job::assign_process(pid);
         }
 
+        // Unix #3155: job-object equivalent. A detached watcher blocks on a
+        // pipe whose write end dies with this process (even on SIGKILL), then
+        // SIGKILLs the shell's process group. Warn-only: a missing watcher is
+        // a leak, not a reason to fail shell creation.
+        #[cfg(unix)]
+        if let Some(pid) = child.id() {
+            if let Err(err) = crate::utils::process::watch_process_tree_on_app_exit(pid) {
+                warn!(
+                    "Persistent shell for session {session_id}: app-exit tree watcher not armed, \
+                     the shell tree may outlive the app: {err}"
+                );
+            }
+        }
+
         #[allow(unused_mut)]
         let mut stdin = child
             .stdin

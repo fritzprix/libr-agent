@@ -90,6 +90,11 @@ fn app_exit_harness_entry() {
         "harness: shell never reported its grandchild"
     );
 
+    // The fix under test: arm the app-exit tree watcher exactly like the
+    // production persistent shell does (session.rs).
+    tauri_mcp_agent_lib::utils::process::watch_process_tree_on_app_exit(shell_pid)
+        .expect("harness: arm app-exit tree watcher");
+
     println!("SHELL_PID {shell_pid}");
     println!("CHILD_PID {grandchild_pid}");
     std::io::stdout().flush().expect("harness: flush pids");

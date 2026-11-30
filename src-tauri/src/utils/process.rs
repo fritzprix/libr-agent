@@ -299,6 +299,91 @@ fn signal_kill(pid_or_group: i32) -> io::Result<()> {
     }
 }
 
+/// Keep a session leader's whole process tree alive only as long as this
+/// process lives (issue #3155, Unix counterpart of the Windows kill-on-close
+/// job object from #3113).
+///
+/// Without this, an app killed with `SIGKILL` — which runs no cleanup code —
+/// orphans its `setsid`'d persistent shells and every child they spawned.
+///
+/// The mechanism is a self-piping watcher: the pipe's write end is made
+/// `FD_CLOEXEC` (so no exec'd child inherits it) and then never closed, so
+/// it closes *only* when this process dies — the kernel drops our file
+/// descriptors even on `SIGKILL`. A detached watcher process blocks reading
+/// the read end; on EOF it `SIGKILL`s the shell's process group. The shell
+/// must be its own session/group leader (persistent shells `pre_exec(setsid)`),
+/// so `-shell_pid` reaches every descendant without ever touching this
+/// process's own group.
+///
+/// Accepted limitations for the local-session use case:
+/// - A descendant that detaches with its own `setsid` escapes the group kill
+///   (the same escape class as the Windows job-object boundary).
+/// - Between app death and the group signal the pgid could theoretically be
+///   reused by an unrelated group — a race of the same rare class the Windows
+///   job-object approach carries.
+///
+/// Windows gets this from the kill-on-close job object instead (#3113), so
+/// this function only exists on Unix.
+#[cfg(unix)]
+pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<()> {
+    use std::fs::File;
+    use std::os::fd::FromRawFd;
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    if shell_pid <= 1 {
+        return Err(io::Error::other(format!(
+            "refusing to watch protected process {shell_pid}"
+        )));
+    }
+
+    let mut fds = [0; 2];
+    // Safety: pipe(2) fills the provided two-element array.
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let (read_fd, write_fd) = (fds[0], fds[1]);
+
+    // Safety: F_SETFD only touches the flags of our own fresh pipe fd.
+    let cloexec = unsafe { libc::fcntl(write_fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    if cloexec != 0 {
+        let err = io::Error::last_os_error();
+        // Safety: closing our own just-created pipe fds.
+        unsafe {
+            libc::close(read_fd);
+            libc::close(write_fd);
+        }
+        return Err(err);
+    }
+
+    // Leak the write end: nothing in this process ever closes it, so the
+    // watcher's read gets EOF exactly when the process dies, including
+    // SIGKILL. Forgotten values die with the address space.
+    std::mem::forget(unsafe { File::from_raw_fd(write_fd) });
+
+    let mut cmd = Command::new("/bin/sh");
+    cmd.arg("-c").arg(format!(
+        "dd bs=1 count=1 2>/dev/null; kill -9 -{shell_pid} 2>/dev/null"
+    ));
+    // The read end moves into the watcher as its stdin; std dups it and
+    // closes our copy when the File is consumed at spawn.
+    cmd.stdin(Stdio::from(unsafe { File::from_raw_fd(read_fd) }))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // SAFETY: setsid is async-signal-safe and touches no Rust state. It
+    // detaches the watcher so a later shell-group kill cannot reach us.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    cmd.spawn()?;
+    Ok(())
+}
+
 /// Kill a process and its descendants when the process is its own group leader.
 ///
 /// A negative PID is only passed to `kill` after confirming that the process
@@ -505,6 +590,15 @@ mod tests {
     use std::process::{Command, Stdio};
     use std::thread;
     use std::time::Duration;
+
+    /// Issue #3155: the app-exit watcher must never arm for a pid whose
+    /// process group could be the machine's — pid 0 means "my group" to
+    /// `kill(2)` and pid 1 is init.
+    #[test]
+    fn app_exit_watcher_refuses_protected_pids() {
+        assert!(watch_process_tree_on_app_exit(0).is_err());
+        assert!(watch_process_tree_on_app_exit(1).is_err());
+    }
 
     #[test]
     #[cfg(any(target_os = "linux", target_os = "macos"))]
