@@ -126,9 +126,8 @@ pub struct PersistentShell {
     shell_type: ShellType,
     path_mapper: Option<PathMappingLayer>,
     last_known_cwd: String,
-    /// Unix #3155: dropped (disarmed) when this shell ends while the app lives.
-    /// Kept last so field-drop order closes the watch after `child` teardown
-    /// begins in [`Drop`].
+    /// Unix #3155: on drop, disarms only when the process group is empty;
+    /// if background children remain, the watch stays armed for app-death.
     #[cfg(unix)]
     _app_exit_watch: Option<crate::utils::process::ProcessTreeAppExitWatch>,
 }

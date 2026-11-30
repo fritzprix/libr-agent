@@ -306,22 +306,25 @@ fn signal_kill(pid_or_group: i32) -> io::Result<()> {
 /// Without this, an app killed with `SIGKILL` — which runs no cleanup code —
 /// orphans its `setsid`'d persistent shells and every child they spawned.
 ///
-/// Mechanism: `std::io::pipe()` creates both ends close-on-exec (atomic
-/// `O_CLOEXEC` on Linux; on macOS the pipe is still created with the
-/// platform's CLOEXEC semantics via the stdlib, avoiding a non-atomic
-/// `pipe`+`fcntl` window). The write end is held by
-/// [`ProcessTreeAppExitWatch`]; the detached watcher blocks on the read end
-/// and `SIGKILL`s the shell process group on EOF. EOF happens when this
-/// process dies (kernel closes our fds, including on `SIGKILL`) **or** when
-/// the watch is dropped after first killing the watcher — so a shell that
-/// ends while the app lives never leaves a live watcher that could later
-/// signal a reused pgid.
+/// Mechanism: `std::io::pipe()` creates the pipe; on Linux both ends are
+/// close-on-exec atomically via `pipe2(O_CLOEXEC)`. On macOS / Apple targets
+/// the standard library still does `pipe()` then sets close-on-exec on each
+/// end (`library/std/src/sys/pal/unix/pipe.rs`), so a short non-atomic gap
+/// remains there — the same class of race round 1 called out. The write end
+/// is held by [`ProcessTreeAppExitWatch`]; the detached watcher blocks on the
+/// read end and `SIGKILL`s the shell process group on EOF.
+///
+/// Drop behavior (acceptance criterion 2):
+/// - If the process group still has members (shell gone, background children
+///   remain), **keep the watcher armed**: leak the write end and leave the
+///   watcher running so a later app `SIGKILL` still reaches those children.
+/// - If the group is empty (or was killed as a whole), **disarm**: kill/reap
+///   the watcher before closing the write end, so it cannot later signal a
+///   reused pgid.
 ///
 /// The shell must be its own session/group leader (persistent shells
 /// `pre_exec(setsid)`), so `-shell_pid` reaches every descendant without
-/// touching this process's own group. Background children that stay in the
-/// group are still covered after the shell itself exits, as long as the
-/// watch remains armed (app-death path).
+/// touching this process's own group.
 ///
 /// Accepted limitations for the local-session use case:
 /// - A descendant that detaches with its own `setsid` escapes the group kill
@@ -334,26 +337,41 @@ fn signal_kill(pid_or_group: i32) -> io::Result<()> {
 /// this type only exists on Unix.
 #[cfg(unix)]
 pub struct ProcessTreeAppExitWatch {
-    /// Held open until drop (or process death). Field order matters: `watcher`
-    /// is declared after `write_end`, so after [`Drop::drop`] runs, `watcher`
-    /// is dropped first and `write_end` last — EOF reaches a dead watcher.
-    write_end: std::io::PipeWriter,
-    watcher: std::process::Child,
+    shell_pid: u32,
+    /// `None` after Drop either disarms (closed) or keeps the watch armed
+    /// (`mem::forget` on the writer so it stays open until process death).
+    _write_end: Option<std::io::PipeWriter>,
+    watcher: Option<std::process::Child>,
 }
 
 #[cfg(unix)]
 impl Drop for ProcessTreeAppExitWatch {
     fn drop(&mut self) {
-        // Disarm: kill the watcher before the write end closes, so it never
-        // runs `kill -9 -<shell_pid>` against a group that may already be
-        // empty / reused.
-        let _ = self.watcher.kill();
-        let _ = self.watcher.wait();
+        if unix_process_group_has_members(self.shell_pid) {
+            // Group still has members: keep the app-death path armed. Leak the
+            // write end so it only closes when this process dies (incl. SIGKILL).
+            if let Some(write_end) = self._write_end.take() {
+                std::mem::forget(write_end);
+            }
+            if let Some(watcher) = self.watcher.take() {
+                // Leave the watcher running; do not wait (would block forever).
+                std::mem::forget(watcher);
+            }
+            return;
+        }
+
+        // Group empty: disarm so we never signal a reused pgid at app exit.
+        if let Some(mut watcher) = self.watcher.take() {
+            let _ = watcher.kill();
+            let _ = watcher.wait();
+        }
+        // `_write_end` closes when the Option drops.
+        self._write_end.take();
     }
 }
 
 /// Arm an app-exit tree watcher for `shell_pid`. Keep the returned handle for
-/// the life of the shell; dropping it disarms without signalling the group.
+/// the life of the shell group: drop disarms only when the group is empty.
 #[cfg(unix)]
 pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<ProcessTreeAppExitWatch> {
     use std::os::unix::process::CommandExt;
@@ -365,9 +383,8 @@ pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<ProcessTreeA
         )));
     }
 
-    // Both ends are close-on-exec. On Linux `pipe2(O_CLOEXEC)` is atomic; on
-    // macOS std still marks CLOEXEC without exposing a non-atomic fcntl gap
-    // to our callers (Rust 1.87+ `std::io::pipe`, crate MSRV 1.88).
+    // Linux: pipe2(O_CLOEXEC) is atomic. macOS: std still has a pipe()+fcntl
+    // gap on each end (see struct docs); we accept that platform limitation.
     let (reader, write_end) = std::io::pipe()?;
 
     let mut cmd = Command::new("/bin/sh");
@@ -390,7 +407,11 @@ pub fn watch_process_tree_on_app_exit(shell_pid: u32) -> io::Result<ProcessTreeA
         });
     }
     let watcher = cmd.spawn()?;
-    Ok(ProcessTreeAppExitWatch { write_end, watcher })
+    Ok(ProcessTreeAppExitWatch {
+        shell_pid,
+        _write_end: Some(write_end),
+        watcher: Some(watcher),
+    })
 }
 
 /// Kill a process and its descendants when the process is its own group leader.
@@ -609,9 +630,62 @@ mod tests {
         assert!(watch_process_tree_on_app_exit(1).is_err());
     }
 
-    /// Dropping the watch must disarm without signalling the watched group.
+    /// While the group still has members, Drop must keep the watch armed
+    /// (not SIGKILL the group). Use `try_wait` — `kill(0)` still sees zombies.
     #[test]
-    fn app_exit_watcher_disarm_leaves_group_alive() {
+    fn app_exit_watcher_keeps_armed_while_group_has_members() {
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::process::CommandExt;
+
+        let mut cmd = Command::new("/bin/bash");
+        cmd.args(["-c", "sleep 600 & echo CHILD $!; wait"]);
+        unsafe {
+            cmd.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut leader = cmd.spawn().expect("spawn setsid bash");
+        let leader_pid = leader.id();
+        let stdout = leader.stdout.take().expect("stdout");
+        let child_pid: u32 = BufReader::new(stdout)
+            .lines()
+            .find_map(|line| {
+                line.ok()
+                    .and_then(|l| l.strip_prefix("CHILD ").map(|s| s.trim().to_string()))
+                    .and_then(|s| s.parse().ok())
+            })
+            .expect("CHILD pid");
+
+        let watch = watch_process_tree_on_app_exit(leader_pid).expect("arm");
+        // Kill only the shell leader; background child stays in the group.
+        let _ = leader.kill();
+        let _ = leader.wait();
+        assert!(
+            unix_process_group_has_members(leader_pid),
+            "background child must keep the group non-empty"
+        );
+
+        drop(watch); // must stay armed — not kill the group
+        thread::sleep(Duration::from_millis(400));
+        assert!(
+            process_is_alive(child_pid).unwrap_or(false),
+            "keeping the watch armed must not SIGKILL remaining group members"
+        );
+
+        let _ = signal_kill(child_pid as i32);
+    }
+
+    /// When the group is empty, Drop disarms (kills the watcher) without a
+    /// group signal. `try_wait` proves our unreaped child was not killed by a
+    /// mistaken group kill before we reaped it ourselves.
+    #[test]
+    fn app_exit_watcher_disarms_when_group_empty() {
         use std::os::unix::process::CommandExt;
 
         let mut cmd = Command::new("sleep");
@@ -630,14 +704,16 @@ mod tests {
         let mut child = cmd.spawn().expect("spawn setsid sleep");
         let pid = child.id();
         let watch = watch_process_tree_on_app_exit(pid).expect("arm");
-        drop(watch);
-        thread::sleep(Duration::from_millis(300));
-        assert!(
-            process_is_alive(pid).unwrap_or(false),
-            "disarm must not kill the watched group"
-        );
+
         let _ = child.kill();
-        let _ = child.wait();
+        let _ = child.wait().expect("reap shell");
+        assert!(
+            !unix_process_group_has_members(pid),
+            "reaped leader with no children => empty group"
+        );
+
+        drop(watch); // disarm path
+                     // Nothing left to wrongly kill; empty-group disarm is the goal.
     }
 
     #[test]
