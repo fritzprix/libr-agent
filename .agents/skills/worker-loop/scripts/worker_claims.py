@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 import worker_slots
-from worker_slots import REF_FORMAT, current_ref, survives_without_lease
+from worker_slots import REF_FORMAT, current_ref, survives_without_lease, token_holds
 from worker_state import LeaseLost, lease_is_live
 
 # The ref format and the survival rules live in worker_slots (#3135 G1.1):
@@ -24,7 +24,7 @@ from worker_state import LeaseLost, lease_is_live
 # mutex holder may decide what survives a takeover. Re-exported here for the
 # callers that reached them through this module.
 __all__ = ["REF_FORMAT", "current_ref", "claims_path", "load_claims", "claim",
-           "transfer", "purge_dead_claims", "release", "claimed_by_other", "release_finished"]
+           "transfer", "release", "claimed_by_other", "release_finished"]
 
 
 def claims_path() -> Path:
@@ -56,52 +56,31 @@ def load_claims(path: Path | None = None) -> dict:
     return _valid_entries(worker_slots.load_records(path))
 
 
-def purge_dead_claims(records: dict, ref: str, holder: str) -> None:
-    """Delete other slots' dead claims on `ref` before granting it (G1.1, round 2).
-
-    A dead claim counts nothing until its lease is renewed again, and a
-    stalled or suspended heartbeat can still renew an expired lease. If the
-    dead claim stayed, that renewal would resurrect it and block the worker
-    that legitimately holds the grant now. A claim that counts — a live
-    holder's, or one kept by its record's `current` — is never touched: the
-    caller has already refused the grant for it.
-    """
-    for other, record in records.items():
-        if other == holder or not isinstance(record, dict):
-            continue
-        entry = record.get("claims") or {}
-        if ref in entry and not _claim_counts(ref, record):
-            del entry[ref]
-            if not entry:
-                record.pop("claims", None)
+def _require_lease(records: dict, worker: str, token: str) -> None:
+    if not token_holds(records.get(worker), token):
+        raise LeaseLost(f"{worker} no longer holds this tick")
 
 
-def claim(worker: str, ref: str, path: Path | None = None, token: str | None = None) -> str | None:
+def claim(worker: str, ref: str, path: Path | None = None, *, token: str) -> str | None:
     """Claim `ref` for `worker`. Returns None on success, else the worker holding it.
 
-    With `token`, the ownership check runs inside the same mutex section as
-    the write: a takeover between an outside check and here cannot let a
-    stale run claim on the new owner's record (#3135 G1.2). Raises
-    `LeaseLost` when the token no longer holds the slot.
+    The ownership check runs inside the same mutex section as the write: a
+    takeover between an outside check and here cannot let a stale run claim on
+    the new owner's record (#3135 G1.2). Raises `LeaseLost` when the token no
+    longer holds the slot.
     """
     if not REF_FORMAT.match(ref):
         raise ValueError(f"invalid ref: {ref!r} (expected issue:N or pr:N)")
 
     def _claim(records: dict) -> str | None:
-        if token is not None:
-            record = records.get(worker)
-            if not record or record.get("token") != token:
-                raise LeaseLost(f"{worker} no longer holds this tick")
+        _require_lease(records, worker, token)
         for holder, record in records.items():
             if holder == worker or not isinstance(record, dict):
                 continue
             entry = record.get("claims") or {}
             if ref in entry and _claim_counts(ref, record):
                 return holder
-        # Granting: dead claims on this ref cannot survive the grant, or a
-        # later renewal of the dead lease would resurrect them (G1.1, round 2).
-        purge_dead_claims(records, ref, worker)
-        record = records.setdefault(worker, {})
+        record = records[worker]
         record.setdefault("claims", {})[ref] = {"at": int(time.time())}
         return None
 
@@ -116,8 +95,7 @@ def transfer(
     """Move `ref` from an orphaned worker to `to_worker`.
 
     Returns None on success, else the third worker holding it. An unclaimed ref
-    is claimed for `to_worker`. Dead claims the grant passes over are deleted
-    here, so a later renewal cannot resurrect them (G1.1, round 2).
+    is claimed for `to_worker`.
 
     A takeover must not let a taker whose slot was taken — or whose handoff was
     fenced again — write on another run's records after its long git steps
@@ -129,10 +107,9 @@ def transfer(
     """
     def _transfer(records: dict) -> str | None:
         if taker_token is not None or handoff_token is not None:
-            taker = records.get(to_worker)
-            if taker_token is not None and (not taker or taker.get("token") != taker_token):
-                raise LeaseLost(f"{to_worker} no longer holds this tick")
-            if handoff_token is not None and (records.get(from_worker) or {}).get("token") != handoff_token:
+            if taker_token is not None:
+                _require_lease(records, to_worker, taker_token)
+            if handoff_token is not None and not token_holds(records.get(from_worker), handoff_token):
                 raise LeaseLost(f"the handoff of {from_worker} is no longer this run's")
         for holder, record in records.items():
             if holder in (from_worker, to_worker) or not isinstance(record, dict):
@@ -140,7 +117,6 @@ def transfer(
             entry = record.get("claims") or {}
             if ref in entry and _claim_counts(ref, record):
                 return holder
-        purge_dead_claims(records, ref, to_worker)
         (records.get(from_worker) or {}).get("claims", {}).pop(ref, None)
         record = records.setdefault(to_worker, {})
         record.setdefault("claims", {})[ref] = {"at": int(time.time())}
@@ -154,9 +130,14 @@ def transfer(
     return worker_slots.update(_transfer, path)
 
 
-def release(worker: str, ref: str, path: Path | None = None) -> bool:
-    """Release `ref` if `worker` holds it. Returns True when a claim was removed."""
+def release(worker: str, ref: str, path: Path | None = None, *, token: str) -> bool:
+    """Release `ref` if `worker` holds it. Returns True when a claim was removed.
+
+    The token is checked inside the same mutex section as the write; raises
+    `LeaseLost` when it no longer holds the slot.
+    """
     def _release(records: dict) -> bool:
+        _require_lease(records, worker, token)
         entry = (records.get(worker) or {}).get("claims") or {}
         if ref not in entry:
             return False
@@ -180,8 +161,8 @@ def release_finished(worker: str, path: Path | None = None, token: str | None = 
     """
     def _finish(records: dict) -> list[str]:
         record = records.get(worker)
-        if token is not None and (not record or record.get("token") != token):
-            raise LeaseLost(f"{worker} no longer holds this tick")
+        if token is not None:
+            _require_lease(records, worker, token)
         entry = (record or {}).get("claims") or {}
         if not record or not entry:
             return []

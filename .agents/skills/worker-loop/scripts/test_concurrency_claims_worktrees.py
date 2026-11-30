@@ -45,8 +45,8 @@ class ClaimRecoveryTest(StateDirCase):
 
     def test_unlock_releases_claims_except_current(self):
         held = lease.acquire(anon())
-        worker_claims.claim(held.worker, "pr:1")
-        worker_claims.claim(held.worker, "issue:2")
+        worker_claims.claim(held.worker, "pr:1", token=held.token)
+        worker_claims.claim(held.worker, "issue:2", token=held.token)
         self.set_state(held.worker, {"current": {"ref": "issue:2", "branch": "fix/x-2"}})
         code, _ = self.gate("--worker", held.worker, "--token", held.token, "--unlock")
         self.assertEqual(code, 0)
@@ -54,29 +54,30 @@ class ClaimRecoveryTest(StateDirCase):
 
     def test_pr_conversion_frees_the_issue(self):
         held = lease.acquire(anon())
-        worker_claims.claim(held.worker, "issue:2")
+        worker_claims.claim(held.worker, "issue:2", token=held.token)
         self.set_state(held.worker, {"current": None})  # the PR is open; current was cleared
         self.gate("--worker", held.worker, "--token", held.token, "--unlock")
         self.assertEqual(worker_claims.load_claims(), {})
 
     def test_crashed_workers_claim_is_recovered_at_the_next_tick(self):
         crashed = lease.acquire(anon("crashed"), requested="worker-2")
-        worker_claims.claim(crashed.worker, "pr:9")
+        worker_claims.claim(crashed.worker, "pr:9", token=crashed.token)
         self.age(crashed.worker, worker_state.LEASE_TTL_SECONDS + 60)
         lease.acquire(anon("solo"))
         self.assertEqual(worker_claims.load_claims(), {})
 
     def test_live_workers_claim_is_never_taken(self):
         running = lease.acquire(live_session("running"), requested="worker-2")
-        worker_claims.claim(running.worker, "pr:9")
+        worker_claims.claim(running.worker, "pr:9", token=running.token)
         self.age(running.worker, 7 * 24 * 3600)
         other = lease.acquire(anon("other"))
-        self.assertEqual(worker_claims.claim(other.worker, "pr:9"), "worker-2")
+        self.assertEqual(worker_claims.claim(other.worker, "pr:9", token=other.token), "worker-2")
 
     def test_abandoned_current_keeps_its_claim_and_is_resumed_first(self):
-        self.set_state("worker-3", {"current": {"ref": "issue:4", "branch": "fix/x-4"}})
-        worker_claims.claim("worker-3", "issue:4")
-        worker_claims.claim("worker-3", "pr:5")  # current does not need this one
+        self.set_state("worker-3", {
+            "current": {"ref": "issue:4", "branch": "fix/x-4"},
+            "claims": {"issue:4": {"at": 1}, "pr:5": {"at": 1}},  # current does not need pr:5
+        })
         held = lease.acquire(anon("solo"))
         self.assertEqual(held.worker, "worker-3")
         # The slot's new owner holds both until its tick ends; then only `current` stays.
@@ -87,8 +88,9 @@ class ClaimRecoveryTest(StateDirCase):
     def test_current_that_names_no_ref_keeps_the_claim(self):
         # The unreadable-state guarantee in record form: what cannot be matched
         # is kept rather than guessed.
-        self.set_state("worker-2", {"current": {"note": "left by an older version"}})
-        worker_claims.claim("worker-2", "issue:4")
+        self.set_state("worker-2", {
+            "current": {"note": "left by an older version"}, "claims": {"issue:4": {"at": 1}},
+        })
         lease.acquire(anon("solo"))
         self.assertIn("issue:4", worker_claims.load_claims())
 
@@ -120,7 +122,7 @@ class CurrentCliTest(StateDirCase):
 
     def test_set_current_keeps_the_rest_of_the_record(self):
         held = lease.acquire(anon())
-        worker_claims.claim(held.worker, "issue:6")
+        worker_claims.claim(held.worker, "issue:6", token=held.token)
         self.cli("set-current", "--worker", held.worker, "--token", held.token, "--ref", "issue:7")
         record = worker_slots.load_records()[held.worker]
         self.assertIn("issue:6", record["claims"])
@@ -148,7 +150,7 @@ class CurrentCliTest(StateDirCase):
     def test_release_finished_follows_current(self):
         held = lease.acquire(anon())
         auth = ("--worker", held.worker, "--token", held.token)
-        worker_claims.claim(held.worker, "issue:7")
+        worker_claims.claim(held.worker, "issue:7", token=held.token)
         self.cli("set-current", *auth, "--ref", "issue:7", "--branch", "feat/x-7")
         self.assertEqual(worker_claims.release_finished(held.worker), [])
         self.cli("clear-current", *auth)
@@ -158,7 +160,7 @@ class CurrentCliTest(StateDirCase):
 class StatusTest(StateDirCase):
     def test_status_finds_every_worker(self):
         running = lease.acquire(live_session("a"), requested="worker-4")
-        worker_claims.claim(running.worker, "pr:1")
+        worker_claims.claim(running.worker, "pr:1", token=running.token)
         self.set_state("worker-9", {"current": {"ref": "issue:2"}})
         status = worker_state.status()
         self.assertEqual(set(status["workers"]), {"worker-4", "worker-9"})
@@ -223,6 +225,9 @@ class WorktreeIsolationTest(StateDirCase):
         _git(self.root, "init", "-q", "--bare", "-b", "main", str(self.remote))
         self.main = self.root / "repo"
         _git(self.root, "clone", "-q", str(self.remote), str(self.main))
+        # The takeover commit follows the repository's signing configuration;
+        # the machine's own must not reach these tests.
+        _git(self.main, "config", "commit.gpgsign", "false")
         (self.main / "file.txt").write_text("base\n")
         _git(self.main, "add", "file.txt")
         _git(self.main, "commit", "-qm", "base")
@@ -393,7 +398,7 @@ class WorktreeIsolationTest(StateDirCase):
         (wt / "file.txt").write_text("uncommitted\n")
         (wt / "new.txt").write_text("untracked\n")
         self.set_state("worker", {"current": {"ref": "issue:1", "branch": "fix/a-1"}})
-        self.assertIsNone(worker_claims.claim("worker", "issue:1"))
+        self.assertIsNone(worker_claims.claim("worker", "issue:1", token=dead.token))
         self.age("worker", age)
         # A dead run took its heartbeat with it. Without this the aged lease is
         # renewed by a live writer and the takeover tests measure heartbeat

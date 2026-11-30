@@ -202,9 +202,8 @@ def _commit_wip(dead_wt: Path, dead: str) -> str | None:
     if not _is_dirty(dead_wt):
         return None
     git(dead_wt, "add", "--all")
-    # A snapshot of unfinished work must not be lost to hooks that check finished work,
-    # and automation must never block on an interactive GPG pinentry (#3135).
-    git(dead_wt, *_commit_identity(dead_wt), "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify",
+    # A snapshot of unfinished work must not be lost to hooks that check finished work.
+    git(dead_wt, *_commit_identity(dead_wt), "commit", "--quiet", "--no-verify",
         "-m", f"WIP: worker-loop takeover of {dead}")
     return git(dead_wt, "rev-parse", "HEAD")
 

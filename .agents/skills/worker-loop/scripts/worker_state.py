@@ -24,8 +24,8 @@ Agents inspect or change state only through this CLI, never by reading or
 writing the files.
 
 CLI:
-  worker_state.py claim   --worker W --ref issue:N [--token T]   0 claimed, 1 held by another worker, 2 error, 4 lease lost
-  worker_state.py release --worker W --ref pr:N                  release our own claim
+  worker_state.py claim   --worker W --token T --ref issue:N     0 claimed, 1 held by another worker, 2 error, 4 lease lost
+  worker_state.py release --worker W --token T --ref pr:N        release our own claim; 2 error, 4 lease lost
   worker_state.py set-current --worker W --ref issue:N [--branch B] [--token T]   set the record's `current`
   worker_state.py clear-current --worker W [--token T]           clear `current` (the claim is released separately)
   worker_state.py list                                           print every live claim, by ref
@@ -725,12 +725,16 @@ def main() -> None:
             if not args.ref:
                 raise ValueError("--ref is required")
             worker = worker_name(args.worker)
-            if args.command == "release":
-                print("RELEASED" if worker_claims.release(worker, args.ref) else "NOT HELD")
-                return
-            # With a token, the ownership check runs inside the same mutex
-            # section as the claim write (#3135 G1.2).
+            if not args.token:
+                print("REFUSED: claim/release require --token (the one printed by `tick_gate.py --lock`)")
+                sys.exit(2)
+            # The ownership check runs inside the same mutex section as the
+            # claim write (#3135 G1.2).
             try:
+                if args.command == "release":
+                    released = worker_claims.release(worker, args.ref, token=args.token)
+                    print("RELEASED" if released else "NOT HELD")
+                    return
                 holder = worker_claims.claim(worker, args.ref, token=args.token)
             except LeaseLost:
                 print(f"LEASE LOST: {worker} no longer holds this tick; stop working")

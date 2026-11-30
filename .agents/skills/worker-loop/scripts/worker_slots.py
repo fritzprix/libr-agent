@@ -225,8 +225,14 @@ def is_live(name: str, records: dict | None = None) -> bool:
     return lease_is_live((records if records is not None else load_records()).get(name))
 
 
+def token_holds(record: dict | None, token: str) -> bool:
+    """Does `token` own this record's lease? An expired lease is lost: its old
+    token owns nothing, so it cannot renew, check, or write (#3135)."""
+    return bool(record) and record.get("token") == token and lease_is_live(record)
+
+
 def holds_token(worker: str, token: str, path: Path | None = None) -> bool:
-    return (load_records(path).get(worker) or {}).get("token") == token
+    return token_holds(load_records(path).get(worker), token)
 
 
 def get_current(worker: str, path: Path | None = None) -> object:
@@ -243,7 +249,7 @@ def set_current(worker: str, current: dict | None, path: Path | None = None, tok
     """
     def _set(records: dict) -> None:
         record = records.setdefault(worker, {})
-        if token is not None and record.get("token") != token:
+        if token is not None and not token_holds(record, token):
             raise LeaseLost(f"{worker} no longer holds this tick")
         if current is None:
             record.pop("current", None)
@@ -333,13 +339,14 @@ def _pick_free_slot(records: dict, exclude: set[str]) -> str:
 
 
 def renew_lease(worker: str, token: str, path: Path | None = None) -> bool:
-    """Extend the lease. False means this token does not hold the slot.
+    """Extend the lease. False means this token does not hold the slot, or the
+    lease expired: an expired lease never becomes live again.
 
     Only `lease_heartbeat.py` calls this while a tick runs.
     """
     def _renew(records: dict) -> bool:
         record = records.get(worker)
-        if not record or record.get("token") != token:
+        if not token_holds(record, token):
             return False
         record["renewedAt"] = int(time.time())
         return True

@@ -127,7 +127,7 @@ class LateReleaseTest(StateDirCase):
 
     def test_old_owner_cannot_unlock_the_new_owner(self):
         old, new = self.takeover()
-        worker_claims.claim(new.worker, "pr:7")
+        worker_claims.claim(new.worker, "pr:7", token=new.token)
         self.set_state(new.worker, {"current": {"ref": "issue:9", "branch": "new-owners"}})
         code, out = self.gate("--worker", old.worker, "--token", old.token, "--update", "--unlock")
         self.assertEqual(code, tick_gate.EXIT_LEASE_LOST)
@@ -244,9 +244,9 @@ def _claim_in_process(root, worker, barrier, results):
     os.environ["LOOP_STATE_DIR"] = root
     for env_name in _IDENTITY_ENVS:
         os.environ.pop(env_name, None)
-    lease.acquire(Owner(f"anon:{worker}", "anon"), requested=worker)
+    held = lease.acquire(Owner(f"anon:{worker}", "anon"), requested=worker)
     barrier.wait()
-    results.put(worker_claims.claim(worker, "issue:1"))
+    results.put(worker_claims.claim(worker, "issue:1", token=held.token))
 
 
 class ErrorExitTest(StateDirCase):
@@ -315,7 +315,8 @@ class ErrorExitTest(StateDirCase):
     def test_corrupt_claims_is_not_reported_as_held(self):
         worker_claims.claims_path().write_text("{broken")
         result = subprocess.run(
-            [sys.executable, str(SCRIPTS / "worker_state.py"), "claim", "--worker", "w", "--ref", "issue:1"],
+            [sys.executable, str(SCRIPTS / "worker_state.py"), "claim", "--worker", "w", "--token", "t",
+             "--ref", "issue:1"],
             capture_output=True, text=True,
         )
         self.assertEqual(result.returncode, 2, result.stderr)
@@ -504,22 +505,29 @@ class DeadLeaseClaimsDoNotResurrectTest(StateDirCase):
         holder = worker_claims.claim("worker", "issue:5", token=resumed.token)
         self.assertEqual(holder, other.worker)
 
-    def test_renewed_dead_lease_cannot_revive_a_granted_claim(self):
-        # Round 2 G1.1: acquire and fence were fixed, but a stalled or
-        # suspended heartbeat can still renew an expired lease. Granting the
-        # ref must delete the dead holder's claim, or that renewal revives it
-        # and neither holder can claim again.
+    def test_expired_lease_is_lost_to_its_own_token(self):
+        # A stalled or suspended run wakes up after its lease expired: it can
+        # neither renew nor write, so its claims cannot count again.
         first = lease.acquire(session("first"), requested="worker")
         self.assertIsNone(worker_claims.claim("worker", "issue:5", token=first.token))
         self.age("worker", worker_state.LEASE_TTL_SECONDS + 60)  # the run dies, claims stay
 
         other = lease.acquire(session("other"), requested="worker-2")
         self.assertIsNone(worker_claims.claim(other.worker, "issue:5", token=other.token))
-        self.assertNotIn("issue:5", (worker_slots.load_records().get("worker") or {}).get("claims", {}))
+        before = worker_slots.load_records()["worker"]
 
-        self.assertTrue(worker_slots.renew_lease("worker", first.token))  # the stalled heartbeat wakes
+        self.assertFalse(worker_slots.renew_lease("worker", first.token))
+        self.assertFalse(lease.is_held_by("worker", first.token))
+        for write in (
+            lambda: worker_claims.claim("worker", "issue:6", token=first.token),
+            lambda: worker_claims.release("worker", "issue:5", token=first.token),
+            lambda: worker_claims.release_finished("worker", token=first.token),
+            lambda: worker_slots.set_current("worker", {"ref": "issue:6"}, token=first.token),
+        ):
+            with self.assertRaises(worker_state.LeaseLost):
+                write()
+        self.assertEqual(worker_slots.load_records()["worker"], before)
         self.assertEqual(worker_claims.load_claims()["issue:5"]["worker"], other.worker)
-        self.assertIsNone(worker_claims.claim(other.worker, "issue:5", token=other.token))
 
     def test_current_work_claim_survives_slot_takeover(self):
         first = lease.acquire(session("first"), requested="worker")

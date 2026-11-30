@@ -8,7 +8,7 @@ description: 'Autonomous worker loop for LibrAgent. Each tick fixes open PRs tha
 `S` = `.agents/skills/worker-loop/scripts`. `L` = `.agents/skills/loop-shared/scripts`. `B` = `python3 $L/loop_base.py`. Run every `*.py` below as `python3 $S/<script>`.
 The base is the current branch of the main checkout. Comment markers: [../gatekeeper-loop/references/comment-format.md](../gatekeeper-loop/references/comment-format.md).
 `LR` = `python3 $S/lease_run.py --worker NAME --token TOKEN --`. Run long commands, commits, and pushes through `LR`.
-After the heartbeat stops (at most 2 hours, `WORKER_LOOP_HEARTBEAT_MAX_SECONDS`), only an `LR` start renews (while the command runs, `LR` only watches and kills it if the token is gone). A lease without a live session-bound PID expires 30 minutes (`LEASE_TTL_SECONDS`) after its last renewal, and another tick may then take the slot; from then on `LR` reports `LEASE LOST` (exit 4). Split long work, and on exit 4 stop at once so the next tick resumes your `current` or takes the slot over.
+An expired lease is lost: nothing renews it. The heartbeat stops after at most 2 hours (`WORKER_LOOP_HEARTBEAT_MAX_SECONDS`), and a lease without a live session-bound PID expires 30 minutes (`LEASE_TTL_SECONDS`) after its last renewal. From then on every command with the old token reports `LEASE LOST` (exit 4). Split long work, and on exit 4 stop at once so the next tick resumes your `current` or takes the slot over.
 
 ## Procedure
 
@@ -40,8 +40,8 @@ After the heartbeat stops (at most 2 hours, `WORKER_LOOP_HEARTBEAT_MAX_SECONDS`)
   - `BASE` = `$B show`.
   - `git switch -c <type>/<slug>-N origin/$BASE`, then `worker_state.py set-current --worker NAME --token TOKEN --ref issue:N --branch <branch>`.
   - Implement the whole issue in one PR. Change only the files it needs. Run the checks in [references/verification.md](references/verification.md).
-  - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan). Then `worker_state.py clear-current` and `worker_state.py release`.
-- **Escalate**: post `<!-- worker-loop: needs-owner -->` with the question and options (a)/(b) and your pick. Add the `needs-owner` label. Release the claim, clear `current` if it was this item, and go to step 3.
+  - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan). Then `worker_state.py clear-current --worker NAME --token TOKEN` and `worker_state.py release --worker NAME --token TOKEN --ref issue:N`.
+- **Escalate**: post `<!-- worker-loop: needs-owner -->` with the question and options (a)/(b) and your pick. Add the `needs-owner` label. Release the claim (`worker_state.py release --worker NAME --token TOKEN --ref <ref>`), clear `current` (`worker_state.py clear-current --worker NAME --token TOKEN`) if it was this item, and go to step 3.
 
 ## Hard rules
 

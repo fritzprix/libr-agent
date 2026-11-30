@@ -52,22 +52,22 @@ class WorkerStateTest(unittest.TestCase):
     def test_claim_is_exclusive(self):
         self.hold("worker")
         self.hold("worker-2")
-        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims))
-        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims))
-        self.assertEqual(worker_claims.claim("worker-2", "issue:1", self.claims), "worker")
-        self.assertIsNone(worker_claims.claim("worker-2", "issue:2", self.claims))
+        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims, token="tick-token"))
+        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims, token="tick-token"))
+        self.assertEqual(worker_claims.claim("worker-2", "issue:1", self.claims, token="tick-token"), "worker")
+        self.assertIsNone(worker_claims.claim("worker-2", "issue:2", self.claims, token="tick-token"))
 
     def test_release_only_by_holder(self):
         self.hold("worker")
         self.hold("worker-2")
-        worker_claims.claim("worker", "pr:5", self.claims)
-        self.assertFalse(worker_claims.release("worker-2", "pr:5", self.claims))
-        self.assertTrue(worker_claims.release("worker", "pr:5", self.claims))
-        self.assertIsNone(worker_claims.claim("worker-2", "pr:5", self.claims))
+        worker_claims.claim("worker", "pr:5", self.claims, token="tick-token")
+        self.assertFalse(worker_claims.release("worker-2", "pr:5", self.claims, token="tick-token"))
+        self.assertTrue(worker_claims.release("worker", "pr:5", self.claims, token="tick-token"))
+        self.assertIsNone(worker_claims.claim("worker-2", "pr:5", self.claims, token="tick-token"))
 
     def test_claimed_by_other(self):
         self.hold("worker")
-        worker_claims.claim("worker", "issue:7", self.claims)
+        worker_claims.claim("worker", "issue:7", self.claims, token="tick-token")
         claims = worker_claims.load_claims(self.claims)
         self.assertIsNone(worker_claims.claimed_by_other(claims, "issue:7", "worker"))
         self.assertEqual(worker_claims.claimed_by_other(claims, "issue:7", "worker-2"), "worker")
@@ -75,7 +75,7 @@ class WorkerStateTest(unittest.TestCase):
 
     def test_invalid_ref_is_rejected(self):
         with self.assertRaises(ValueError):
-            worker_claims.claim("worker", "2547", self.claims)
+            worker_claims.claim("worker", "2547", self.claims, token="tick-token")
 
     def test_atomic_write_leaves_no_temp_files(self):
         worker_state.atomic_write_json(self.claims, {"a": 1})
@@ -182,7 +182,8 @@ class WorkerStateTest(unittest.TestCase):
     def test_leftover_lock_file_does_not_block_claims(self):
         # A kernel lock has no stale state: a crashed writer's file is harmless.
         self.claims.with_name("claims.json.lock").write_text("")
-        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims))
+        self.hold("worker")
+        self.assertIsNone(worker_claims.claim("worker", "issue:1", self.claims, token="tick-token"))
 
 
 class SlotTest(unittest.TestCase):
@@ -230,7 +231,7 @@ class SlotTest(unittest.TestCase):
         # #3135: claims and `current` live in the same record as the lease and
         # stay behind when the lease ends — that is how the next tick resumes.
         self.acquire(Owner("session:a", "session", os.getpid(), None, True))
-        worker_claims.claim("worker", "issue:1", self.slots)
+        worker_claims.claim("worker", "issue:1", self.slots, token="t")
         worker_slots.set_current("worker", {"ref": "issue:1"}, self.slots)
         self.assertTrue(worker_slots.release_lease("worker", "t", self.slots))
         record = worker_slots.load_records(self.slots)["worker"]
