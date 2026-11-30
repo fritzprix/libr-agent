@@ -126,8 +126,8 @@ pub struct PersistentShell {
     shell_type: ShellType,
     path_mapper: Option<PathMappingLayer>,
     last_known_cwd: String,
-    /// Unix #3155: drop hands the watch to a detached poller that self-disarms
-    /// when the process group empties, or kills the group on app death.
+    /// Unix #3155: holds the app-exit watch; drop starts a reaper that keeps
+    /// the poller armed until the group empties (or the app dies).
     #[cfg(unix)]
     _app_exit_watch: Option<crate::utils::process::ProcessTreeAppExitWatch>,
 }
@@ -264,8 +264,8 @@ impl PersistentShell {
             kill_on_close_job::assign_process(pid);
         }
 
-        // Unix #3155: job-object equivalent. Hold the watch handle for the
-        // life of this shell; drop disarms without signalling a reused pgid.
+        // Unix #3155: job-object equivalent. Hold the watch for this shell's
+        // life; drop reaps the watcher after it self-disarms (or on app death).
         // Warn-only: a missing watcher is a leak, not a reason to fail create.
         #[cfg(unix)]
         let app_exit_watch = child.id().and_then(|pid| {
