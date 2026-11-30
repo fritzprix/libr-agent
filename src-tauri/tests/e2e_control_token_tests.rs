@@ -29,8 +29,8 @@ mod tests {
     use tauri_mcp_agent_lib::server::e2e_control::{
         capability_guard, clamp_to_viewport, constant_time_eq, desktop_args,
         e2e_control_guarded_routes_with_capability, element_center, header_matches,
-        parse_wait_condition, pending_circuit_break, pick_own_window, plan_circuit_break_resume,
-        plan_input, plan_navigate, plan_navigate_path, plan_panel_name, plan_picker_override,
+        parse_wait_condition, pending_circuit_break, plan_circuit_break_resume, plan_input,
+        plan_navigate, plan_navigate_path, plan_panel_name, plan_picker_override,
         plan_user_prompt_action, plan_window, resume_circuit_break_message,
         tool_approval_error_status, verify_window_input_safety, window_state_reply,
         window_viewport_geometry, InputBody, InputTarget, NavigateBody, NavigatePlan, PickerBody,
@@ -1173,11 +1173,6 @@ mod tests {
 
     #[test]
     fn ui_pure_helpers_enforce_pid_scoping_and_validation() {
-        // PID-only window selection: never matches another PID.
-        let windows = [(1, 100, false), (2, 200, true), (3, 200, false)];
-        assert_eq!(pick_own_window(&windows, 200), Some(3));
-        assert_eq!(pick_own_window(&windows, 999), None);
-
         // Element center + viewport clamp keep coordinates inside the window.
         let rect = ViewportRect {
             x: 20,

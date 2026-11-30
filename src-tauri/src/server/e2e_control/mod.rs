@@ -11,6 +11,7 @@ mod handlers;
 mod token;
 pub mod ui;
 pub mod ui_plan;
+mod ui_snapshot;
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -31,8 +32,8 @@ pub use token::{
     init_capability_token, E2E_CONTROL_CAPABILITY_FILE, E2E_CONTROL_HEADER,
 };
 pub use ui::{
-    clamp_to_viewport, desktop_args, element_center, parse_wait_condition, pick_own_window,
-    plan_input, plan_navigate, plan_navigate_path, plan_panel_name, verify_window_input_safety,
+    clamp_to_viewport, desktop_args, element_center, parse_wait_condition, plan_input,
+    plan_navigate, plan_navigate_path, plan_panel_name, verify_window_input_safety,
     window_viewport_geometry, ElementsBody, InputBody, InputPlan, InputTarget, NavigateBody,
     NavigatePlan, ViewportGeometry, ViewportRect, WaitBody, WaitCondition, ZOrderedWindowFact,
 };
