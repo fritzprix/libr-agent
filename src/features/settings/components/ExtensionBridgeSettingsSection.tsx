@@ -9,7 +9,6 @@ import {
 } from '@/components/ui/collapsible';
 import {
   getExtensionBridgeStatus,
-  getExtensionUnpackedPath,
   type ExtensionBridgeStatus,
 } from '@/lib/backend/browser';
 import { openExternalUrl } from '@/lib/backend/utils';
@@ -22,9 +21,7 @@ const CHROME_WEB_STORE_URL =
 export function ExtensionBridgeSettingsSection() {
   const { t } = useTranslation('common');
   const [status, setStatus] = useState<ExtensionBridgeStatus | null>(null);
-  const [unpackedPath, setUnpackedPath] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [pathError, setPathError] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -50,22 +47,6 @@ export function ExtensionBridgeSettingsSection() {
     } finally {
       setLoading(false);
     }
-
-    try {
-      const path = await getExtensionUnpackedPath();
-      setUnpackedPath(path);
-      setPathError(null);
-    } catch (error) {
-      setUnpackedPath(null);
-      setPathError(
-        error instanceof Error
-          ? error.message
-          : t(
-              'settings.system.extensionBridge.pathError',
-              'Could not find the local install folder.',
-            ),
-      );
-    }
   }, [t]);
 
   useEffect(() => {
@@ -75,28 +56,6 @@ export function ExtensionBridgeSettingsSection() {
     }, 5000);
     return () => window.clearInterval(timer);
   }, [refresh]);
-
-  const copyPath = async () => {
-    if (!unpackedPath) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(unpackedPath);
-      toast.success(
-        t(
-          'settings.system.extensionBridge.pathCopied',
-          'Install folder path copied',
-        ),
-      );
-    } catch {
-      toast.error(
-        t(
-          'settings.system.extensionBridge.pathCopyFailed',
-          'Could not copy the path',
-        ),
-      );
-    }
-  };
 
   const openStore = async () => {
     try {
@@ -240,10 +199,6 @@ export function ExtensionBridgeSettingsSection() {
         </ol>
       ) : null}
 
-      {pathError ? (
-        <p className="text-xs text-destructive">{pathError}</p>
-      ) : null}
-
       <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
         <CollapsibleTrigger asChild>
           <Button type="button" variant="ghost" className="h-8 px-2 text-xs">
@@ -259,33 +214,6 @@ export function ExtensionBridgeSettingsSection() {
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="space-y-2 pt-2 text-xs text-muted-foreground">
-          <p className="leading-relaxed">
-            {t(
-              'settings.system.extensionBridge.altInstallNote',
-              'Developers can load the extension from a local folder instead of the Store. Copy the path below, then in Chrome open chrome://extensions, turn on Developer mode, and choose Load unpacked.',
-            )}
-          </p>
-          {unpackedPath ? (
-            <p className="break-all">
-              <span className="font-medium text-foreground">
-                {t('settings.system.extensionBridge.pathLabel', 'Local folder')}
-                :{' '}
-              </span>
-              {unpackedPath}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            className="h-8"
-            disabled={!unpackedPath}
-            onClick={() => void copyPath()}
-          >
-            {t(
-              'settings.system.extensionBridge.copyPath',
-              'Copy local folder path',
-            )}
-          </Button>
           {status ? (
             <>
               <p>

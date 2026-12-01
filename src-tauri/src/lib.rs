@@ -283,7 +283,6 @@ pub(crate) fn configure_tauri_builder(
             navigate_forward,
             clear_agent_browser_data,
             get_extension_bridge_status,
-            get_extension_unpacked_path,
             // OAuth 2.1 Authentication commands
             has_oauth_token,
             get_oauth_token,

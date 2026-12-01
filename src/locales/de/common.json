@@ -690,19 +690,13 @@
         "portLabel": "Port",
         "tokenLabel": "Token",
         "modeLabel": "Verbindungsmodus",
-        "pathLabel": "Lokaler Ordner",
         "refresh": "Status aktualisieren",
-        "copyPath": "Lokalen Ordnerpfad kopieren",
-        "pathCopied": "Installationsordnerpfad kopiert",
-        "pathCopyFailed": "Pfad konnte nicht kopiert werden",
         "showAdvanced": "Erweiterte Optionen anzeigen",
         "hideAdvanced": "Erweiterte Optionen ausblenden",
         "advancedNote": "Port und Token dienen dem Support oder lokalen Anpassungen. Für die meisten Nutzer reichen die Store-Installation und eine laufende LibrAgent-App.",
         "statusErrorTitle": "Chrome-Verbindung nicht verfügbar",
         "statusError": "Chrome-Verbindungsstatus konnte nicht gelesen werden.",
-        "pathError": "Lokaler Installationsordner nicht gefunden.",
-        "openStore": "Aus dem Chrome Web Store installieren",
-        "altInstallNote": "Entwickler können die Erweiterung aus einem lokalen Ordner laden statt aus dem Store. Kopieren Sie den Pfad unten, öffnen Sie in Chrome chrome://extensions, aktivieren Sie den Entwicklermodus und wählen Sie „Entpackte Erweiterung laden“."
+        "openStore": "Aus dem Chrome Web Store installieren"
       }
     },
     "about": {

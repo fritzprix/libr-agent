@@ -690,19 +690,13 @@
         "portLabel": "Port",
         "tokenLabel": "Jeton",
         "modeLabel": "Mode de connexion",
-        "pathLabel": "Dossier local",
         "refresh": "Actualiser l’état",
-        "copyPath": "Copier le chemin du dossier local",
-        "pathCopied": "Chemin du dossier d’installation copié",
-        "pathCopyFailed": "Impossible de copier le chemin",
         "showAdvanced": "Afficher les options avancées",
         "hideAdvanced": "Masquer les options avancées",
         "advancedNote": "Le port et le jeton servent au support ou aux réglages locaux. Pour la plupart des utilisateurs, l’installation via le Store et LibrAgent en cours d’exécution suffisent.",
         "statusErrorTitle": "Connexion Chrome indisponible",
         "statusError": "Impossible de lire l’état de la connexion Chrome.",
-        "pathError": "Dossier d’installation local introuvable.",
-        "openStore": "Installer depuis le Chrome Web Store",
-        "altInstallNote": "Les développeurs peuvent charger l’extension depuis un dossier local au lieu du Store. Copiez le chemin ci-dessous, ouvrez chrome://extensions dans Chrome, activez le mode développeur, puis choisissez Charger l’extension non empaquetée."
+        "openStore": "Installer depuis le Chrome Web Store"
       }
     },
     "about": {

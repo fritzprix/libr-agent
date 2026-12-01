@@ -46,7 +46,7 @@ Install the Chrome extension when the agent must use sites where **you are alrea
 
 ### Load from a local folder (developers)
 
-Copy the path from Settings, then in Chrome open `chrome://extensions`, turn on Developer mode, and choose **Load unpacked**.
+Select the `chrome-extension/` folder in the LibrAgent repo. Then in Chrome open `chrome://extensions`, turn on Developer mode, and choose **Load unpacked**.
 
 > [!NOTE]
 >

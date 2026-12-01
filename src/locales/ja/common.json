@@ -690,19 +690,13 @@
         "portLabel": "ポート",
         "tokenLabel": "トークン",
         "modeLabel": "接続方式",
-        "pathLabel": "ローカルフォルダ",
         "refresh": "状態を更新",
-        "copyPath": "ローカルフォルダのパスをコピー",
-        "pathCopied": "インストールフォルダのパスをコピーしました",
-        "pathCopyFailed": "パスをコピーできませんでした",
         "showAdvanced": "詳細設定を表示",
         "hideAdvanced": "詳細設定を隠す",
         "advancedNote": "ポートとトークンはサポートやローカル調整用です。多くの場合はストアからのインストールとLibrAgentの起動だけで足ります。",
         "statusErrorTitle": "Chrome接続状態を取得できません",
         "statusError": "Chromeの接続状態を読み取れませんでした。",
-        "pathError": "ローカルのインストールフォルダが見つかりませんでした。",
-        "openStore": "Chrome ウェブストアからインストール",
-        "altInstallNote": "開発者はストアの代わりにローカルフォルダから読み込めます。下のパスをコピーし、Chromeで chrome://extensions を開き、デベロッパーモードをオンにして「パッケージ化されていない拡張機能を読み込む」を選びます。"
+        "openStore": "Chrome ウェブストアからインストール"
       }
     },
     "about": {
