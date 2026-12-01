@@ -408,8 +408,8 @@ fn with_linux_webview_blocking<R: tauri::Runtime>(
         .map_err(|error| format!("{context} UI-thread call failed: {error}"))?
 }
 
-/// Clamp a logical pixel size into the range GTK accepts for a size
-/// request (#3163).
+/// Clamp a logical pixel size into the range GTK accepts for a
+/// `resize` call (#3163).
 #[cfg(target_os = "linux")]
 fn clamp_logical(size: f64) -> i32 {
     size.round().clamp(1.0, i32::MAX as f64) as i32
