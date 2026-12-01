@@ -150,4 +150,4 @@ src-tauri/src/
 
 - [문제 해결 (개발자용)](./troubleshooting-dev.md)
 - [네비게이션 가이드 (개발자용)](./navigation-guide-dev.md)
-- [프로젝트 가이드 (agents.md)](../../agents.md)
+- [프로젝트 가이드 (AGENTS.md)](../../AGENTS.md)
