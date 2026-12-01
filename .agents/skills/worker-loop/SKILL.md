@@ -41,6 +41,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 - **Issue**: `gh issue edit N --add-assignee @me`. If `ownerAnswer` is set, remove `needs-owner` and follow it.
   - `BASE` = `$B show`.
   - `git switch -c <type>/<slug>-N origin/$BASE`, then `worker_state.py set-current --worker NAME --token TOKEN --ref issue:N --branch <branch>`.
+  - The issue is not an analysis. Before you write code, verify each claim in it (files, types, call paths, library behavior) in the source yourself. If a claim is wrong, follow the source and say so in the PR body.
   - Implement the whole issue in one PR. Change only the files it needs. Run the checks in [references/verification.md](references/verification.md).
   - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan), and add `worker:done`. Then `worker_state.py clear-current --worker NAME --token TOKEN` and `worker_state.py release --worker NAME --token TOKEN --ref issue:N`.
 - **Base**: before you work on a branch in a tick, and after each commit, bring the branch up to date with its base (the PR's `baseRefName`, or `$BASE` for an issue): `LR git fetch origin`, `LR git rebase origin/<base>`, fix any conflict, then push with `LR git push --force-with-lease`. The PR must not conflict with or be behind its base. Never merge the base into the branch.
