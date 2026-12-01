@@ -331,14 +331,6 @@ pub trait ResizeWindow {
     fn repair_resize(&self, _width: f64, _height: f64) -> Result<(), String> {
         Ok(())
     }
-    /// Bring the webview content up to the size the window system actually
-    /// applied (#3163 G1.2). Called after every resize request settles,
-    /// before the read-back. The default does nothing; Linux allocates the
-    /// webview widget at the applied size, because wry leaves it at its
-    /// creation size inside a `GtkFixed` that never resizes children.
-    fn sync_webview_size(&self) -> Result<(), String> {
-        Ok(())
-    }
     /// Current outer (with decorations) size in physical pixels.
     fn outer_size(&self) -> Result<(u32, u32), String>;
 }
@@ -382,36 +374,6 @@ impl<R: tauri::Runtime> ResizeWindow for tauri::WebviewWindow<R> {
             resize_repair_linux(widget, width, height)
         })
     }
-    /// Linux (#3163 G1.2): allocate the webview widget at the inner size
-    /// the window system applied, so the WebKitGTK content follows every
-    /// resize — the repaired one and the ones that landed through the
-    /// normal path. The one-shot `size_allocate` persists because the
-    /// webview is an expand+fill child of tao's default `GtkBox` (see
-    /// `resize_repair_linux`), and that box re-allocates every child
-    /// from its own size on each later layout pass (gtk+-3.0 3.24.41
-    /// gtk/gtkbox.c:493 `gtk_box_size_allocate_no_center`, :736 width,
-    /// :797 fill height). No `set_size_request` is used: a child size
-    /// request would constrain the window's minimum and block shrinks.
-    #[cfg(target_os = "linux")]
-    fn sync_webview_size(&self) -> Result<(), String> {
-        let (inner, scale) = self
-            .inner_size()
-            .map(|size| (size.width, size.height))
-            .and_then(|inner| self.scale_factor().map(|scale| (inner, scale)))
-            .map_err(|error| format!("sync_webview_size failed to read sizes: {error}"))?;
-        if !(scale.is_finite() && scale > 0.0) {
-            return Err(format!("sync_webview_size: invalid scale {scale}"));
-        }
-        let (width, height) = (
-            clamp_logical((inner.0 as f64) / scale),
-            clamp_logical((inner.1 as f64) / scale),
-        );
-        with_linux_webview_blocking(self, "sync_webview_size", move |widget| {
-            use gtk::prelude::WidgetExt;
-            widget.size_allocate(&gtk::Allocation::new(0, 0, width, height));
-            Ok(())
-        })
-    }
     fn outer_size(&self) -> Result<(u32, u32), String> {
         self.outer_size()
             .map(|size| (size.width, size.height))
@@ -419,17 +381,16 @@ impl<R: tauri::Runtime> ResizeWindow for tauri::WebviewWindow<R> {
     }
 }
 
-/// How long a resize repair or webview size sync waits for its
-/// `with_webview` call to run on the UI thread (#3163). The UI loop is
-/// live whenever a window exists; a timeout means the loop is wedged and
-/// the handler must answer with an error instead of hanging.
+/// How long a resize repair waits for its `with_webview` call to run on
+/// the UI thread (#3163). The UI loop is live whenever a window exists; a
+/// timeout means the loop is wedged and the handler must answer with an
+/// error instead of hanging.
 #[cfg(target_os = "linux")]
 const REPAIR_UI_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Run `f` with the window's live webview widget on the UI thread and
-/// wait for it, bounded by [`REPAIR_UI_CALL_TIMEOUT`] (#3163 G2.1 — both
-/// Linux size operations share this channel + `with_webview` + timed
-/// receive plumbing).
+/// wait for it, bounded by [`REPAIR_UI_CALL_TIMEOUT`] (#3163 G2.1 — the
+/// Linux repair's channel + `with_webview` + timed receive plumbing).
 #[cfg(target_os = "linux")]
 fn with_linux_webview_blocking<R: tauri::Runtime>(
     window: &tauri::WebviewWindow<R>,
@@ -473,9 +434,10 @@ fn clamp_logical(size: f64) -> i32 {
 /// (#3163 evidence 4).
 ///
 /// The webview content follows the applied size through the box's own
-/// expand+fill layout plus [`ResizeWindow::sync_webview_size`]
-/// (`size_allocate`; never a size request, so the window's minimum stays
-/// free — #3164 G1.3).
+/// expand+fill layout: a run on X11/mutter with no content-size hook
+/// showed the WebKitGTK snapshot following an 800×600 → 1024×768 →
+/// 640×480 resize sequence (#3164 round 4; no size request is set, so
+/// the window's minimum stays free — #3164 G1.3).
 #[cfg(target_os = "linux")]
 fn resize_repair_linux(
     web_view: &webkit2gtk::WebView,
@@ -490,7 +452,8 @@ fn resize_repair_linux(
     use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
 
     // Resize the toplevel and its GdkWindow directly; the GdkWindow call
-    // emits the ConfigureRequest that GTK's own resize path never sent.
+    // emits the ConfigureRequest that GTK's own resize path never sent
+    // (#3163 evidence 4).
     let widget: gtk::Widget = web_view.clone().upcast();
     let toplevel = widget
         .toplevel()
@@ -498,10 +461,14 @@ fn resize_repair_linux(
     let window: gtk::Window = toplevel
         .downcast()
         .map_err(|_| "resize repair: toplevel is not a gtk::Window".to_string())?;
+    // Keep the size GTK stores for the widget in step with the GdkWindow
+    // (#3164 S4.1): without it, a GTK resize negotiation during the WM
+    // round trip could push the old widget size back onto the GdkWindow.
     window.resize(width, height);
-    if let Some(gdk_window) = window.window() {
-        gdk_window.resize(width, height);
-    }
+    let gdk_window = window
+        .window()
+        .ok_or_else(|| "resize repair: toplevel window is not realized".to_string())?;
+    gdk_window.resize(width, height);
     Ok(())
 }
 
@@ -513,9 +480,8 @@ fn resize_repair_linux(
 /// (#3160 S1.1), apply, wait bounded for the confirmation, and when no
 /// signal arrives and the inner size never moved, call
 /// [`ResizeWindow::repair_resize`] once and wait bounded again (#3163),
-/// bring the webview content to the applied size with
-/// [`ResizeWindow::sync_webview_size`] (#3163 G1.2), end the subscription
-/// (#3160 S1.2), then read back. The wait never compares
+/// end the subscription (#3160 S1.2), then read back. The wait never
+/// compares
 /// the applied size with the requested one: window managers can clamp a
 /// request, and the reply must show the size the window system applied, not
 /// the size that was asked for. On timeout the read-back still yields the
@@ -576,10 +542,6 @@ pub fn resize_and_read_back(
                 }
             }
         }
-        // Whatever path settled above — normal apply, clamp, no-op, or
-        // repair — the webview content must follow the size the window
-        // system applied, not the one that was asked for (#3163 G1.2).
-        window.sync_webview_size()?;
         Ok(())
     })();
     window.unwatch(token);
