@@ -20,7 +20,11 @@ import worker_state
 from worker_state import Owner
 
 INTERVAL = "0.2"
-OWNER = Owner("app:4242:100", "app", 4242, "100", False)
+# A live PID with its real start: `lease_is_live` rejects a dead or reused PID,
+# so a made-up one would make every lease in these tests expired at once.
+_PID = os.getpid()
+_START = worker_state.pid_start(_PID) or ""
+OWNER = Owner(f"app:{_PID}:{_START}", "app", _PID, _START, False)
 
 
 def wait_for(predicate, timeout: float = 10.0) -> bool:
