@@ -39,6 +39,7 @@ Read through git objects only: `git fetch origin <headRefName>`, `gh pr view N -
 - Map every requirement of the linked issue, every open `G` item, and every owner comment to `file:line` in the diff. A requirement without evidence is a required `G` item.
 - When the diff changes a loop skill, the worker response for the current head must show `OK` for all four loop skill suites (`loop-shared`, `worker-loop`, `gatekeeper-loop`, `producer-loop`). CI does not run them on PRs. Without that, it is a required `G` item.
 - When the PR changes UI, a successful `UI snapshot` run for the current head is necessary. Download its artifacts for the head SHA with `gh run download` and look at the images before the verdict. Without that run, it is a required `G` item.
+- When the diff changes code for an OS (`cfg(windows)`, `cfg(target_os = ...)`, platform-only dependencies), a successful `Build check` run for that OS at the current head, or a passed CI run, is necessary. Without it, it is a required `G` item.
 - Trace each changed function to its callers and callees. Check error paths, boundaries, and platform differences (paths, shell, processes on Windows, macOS, Linux).
 - Tests must run the production code path. New behavior without a test is a required `G` item.
 - Security: read the code for auth, permissions, secrets and credentials, sandbox and tool approval, external input, and process execution. When the change touches one of them, write what you checked with `file:line`. When the intent is unclear or the decision belongs to the owner, escalate.
