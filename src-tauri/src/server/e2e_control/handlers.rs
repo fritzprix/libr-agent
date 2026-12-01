@@ -324,6 +324,13 @@ pub trait ResizeWindow {
     fn unwatch(&self, token: u32);
     /// Apply a size in logical pixels.
     fn set_size(&self, width: f64, height: f64) -> Result<(), String>;
+    /// Repair a resize the window system swallowed (#3163). Called only
+    /// after `set_size` landed nowhere: no `Resized` signal and the inner
+    /// size is still exactly what it was before the request. The default
+    /// does nothing; Linux overrides it to force the resize through GTK.
+    fn repair_resize(&self, _width: f64, _height: f64) -> Result<(), String> {
+        Ok(())
+    }
     /// Current outer (with decorations) size in physical pixels.
     fn outer_size(&self) -> Result<(u32, u32), String>;
 }
@@ -354,6 +361,22 @@ impl<R: tauri::Runtime> ResizeWindow for tauri::WebviewWindow<R> {
         self.set_size(tauri::LogicalSize::new(width, height))
             .map_err(|error| format!("set_size failed: {error}"))
     }
+    /// Linux (#3163): tao 0.35's `WindowRequest::Size` reaches
+    /// `gtk_window_resize` on X11/mutter yet produces no configure
+    /// request, and wry pins the webview to its creation size inside a
+    /// `GtkFixed` that never resizes children. Both are forced from GTK
+    /// itself on the UI thread; see [`apply_linux_resize_repair`].
+    #[cfg(target_os = "linux")]
+    fn repair_resize(&self, width: f64, height: f64) -> Result<(), String> {
+        let (sender, receiver) = mpsc::channel();
+        self.with_webview(move |webview| {
+            let _ = sender.send(apply_linux_resize_repair(&webview.inner(), width, height));
+        })
+        .map_err(|error| format!("repair_resize could not reach the UI thread: {error}"))?;
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(|error| format!("repair_resize UI-thread call failed: {error}"))?
+    }
     fn outer_size(&self) -> Result<(u32, u32), String> {
         self.outer_size()
             .map(|size| (size.width, size.height))
@@ -361,25 +384,73 @@ impl<R: tauri::Runtime> ResizeWindow for tauri::WebviewWindow<R> {
     }
 }
 
+/// Force a swallowed resize through GTK on Linux (#3163). Runs on the UI
+/// thread inside `with_webview`, where the native handles are live:
+///
+/// - S2: wry pins the webview to its creation size with
+///   `gtk_widget_set_size_request` inside a `GtkFixed`, which never
+///   resizes its children, so even a window resize that lands leaves the
+///   WebKitGTK snapshot region behind. Re-pinning the webview widget to
+///   the requested content size makes GTK hand it the new allocation.
+/// - S1: a plain `gtk_window_resize` is swallowed on this X11/mutter
+///   stack, but a changed minimum-size hint makes GTK emit a configure
+///   request the window manager honours — the direct X11
+///   `ConfigureRequest` in the issue's evidence works the same way.
+///
+/// The hint stays pinned at the requested size: the harness owns the
+/// geometry of the e2e instance window, and a later resize request simply
+/// re-pins it to the new size.
+#[cfg(target_os = "linux")]
+fn apply_linux_resize_repair(
+    web_view: &webkit2gtk::WebView,
+    width: f64,
+    height: f64,
+) -> Result<(), String> {
+    use webkit2gtk::gtk::{WidgetExt, WindowExt};
+
+    let widget: &webkit2gtk::gtk::Widget = web_view.as_ref();
+    let toplevel = widget.toplevel().ok_or("webview has no toplevel window")?;
+    let window: webkit2gtk::gtk::Window = toplevel
+        .downcast()
+        .map_err(|_| "webview toplevel is not a GtkWindow".to_string())?;
+    let window_widget: &webkit2gtk::gtk::Widget = window.as_ref();
+    let size = (
+        width.round().clamp(1.0, i32::MAX as f64) as i32,
+        height.round().clamp(1.0, i32::MAX as f64) as i32,
+    );
+    web_view.set_size_request(size.0, size.1);
+    window_widget.set_size_request(size.0, size.1);
+    window.resize(size.0 as u32, size.1 as u32);
+    window_widget.queue_resize();
+    Ok(())
+}
+
 /// Apply a resize in logical pixels and read back the applied outer size in
 /// physical pixels (#3158). `set_size` only queues the request on the window
 /// system, so the sequence is: skip the wait when the request already
 /// matches the current inner size (#3160 G1.1), subscribe to the window's
 /// `Resized` signal before applying, drop signals queued by earlier resizes
-/// (#3160 S1.1), apply, wait bounded for the confirmation, end the
-/// subscription (#3160 S1.2), then read back. The wait never compares the
-/// applied size with the requested one: window managers can clamp a request,
-/// and the reply must show the size the window system applied, not the size
-/// that was asked for. On timeout the read-back still yields the applied
-/// size — the window system kept the size and fired no event at all.
+/// (#3160 S1.1), apply, wait bounded for the confirmation, and when no
+/// signal arrives and the inner size never moved, call
+/// [`ResizeWindow::repair_resize`] once and wait bounded again (#3163), end
+/// the subscription (#3160 S1.2), then read back. The wait never compares
+/// the applied size with the requested one: window managers can clamp a
+/// request, and the reply must show the size the window system applied, not
+/// the size that was asked for. On timeout the read-back still yields the
+/// applied size — the window system kept the size and fired no event at all.
 pub fn resize_and_read_back(
     window: &impl ResizeWindow,
     width: f64,
     height: f64,
     settle_timeout: std::time::Duration,
 ) -> Result<(u32, u32), String> {
-    let already_applied = match (window.inner_size(), window.scale_factor()) {
-        (Ok((inner_width, inner_height)), Ok(scale)) => {
+    let before_inner = window.inner_size().ok();
+    let scale = window
+        .scale_factor()
+        .ok()
+        .filter(|scale| scale.is_finite() && *scale > 0.0);
+    let already_applied = match (before_inner, scale) {
+        (Some((inner_width, inner_height)), Some(scale)) => {
             (width * scale).round() as u32 == inner_width
                 && (height * scale).round() as u32 == inner_height
         }
@@ -393,12 +464,33 @@ pub fn resize_and_read_back(
             match resized.recv_timeout(settle_timeout) {
                 Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {}
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // No `Resized` signal: the window system kept the size
-                    // (no-op or clamp to current). Reading back now yields
-                    // the applied size either way.
-                    log::debug!(
-                        "e2e-control window: resize not signalled within {settle_timeout:?}; reading back"
-                    );
+                    let requested_inner = scale.map(|scale| {
+                        (
+                            (width * scale).round() as u32,
+                            (height * scale).round() as u32,
+                        )
+                    });
+                    if resize_was_swallowed(before_inner, window.inner_size().ok(), requested_inner)
+                    {
+                        // The request landed nowhere: the inner size is
+                        // still exactly the old one although the request
+                        // asked for a different size (#3163). Let the
+                        // platform force it, then wait once more so the
+                        // read-back below can report the repaired size.
+                        log::debug!(
+                            "e2e-control window: resize swallowed; applying the platform repair"
+                        );
+                        window.repair_resize(width, height)?;
+                        let _ = resized.recv_timeout(settle_timeout);
+                    } else {
+                        // No `Resized` signal, but the size moved (or the
+                        // request was a true no-op): the window system kept
+                        // the size and fired no event. Reading back now
+                        // yields the applied size either way.
+                        log::debug!(
+                            "e2e-control window: resize not signalled within {settle_timeout:?}; reading back"
+                        );
+                    }
                 }
             }
         }
@@ -407,6 +499,23 @@ pub fn resize_and_read_back(
     window.unwatch(token);
     result?;
     window.outer_size()
+}
+
+/// Decide whether the window system swallowed a resize request (#3163):
+/// the request asked for a different size than the current inner size, and
+/// after the settle wait the inner size is still exactly the old one. A
+/// window manager clamp to any other size is a legitimate apply — the
+/// read-back contract is the applied size, whatever it is (#3160). An
+/// unreadable size never triggers the repair: there is nothing to compare.
+pub fn resize_was_swallowed(
+    before_inner: Option<(u32, u32)>,
+    after_inner: Option<(u32, u32)>,
+    requested_inner: Option<(u32, u32)>,
+) -> bool {
+    match (before_inner, after_inner, requested_inner) {
+        (Some(before), Some(after), Some(requested)) => after == before && requested != before,
+        _ => false,
+    }
 }
 
 /// Show/hide and resize the main window of the isolated instance (#2903).

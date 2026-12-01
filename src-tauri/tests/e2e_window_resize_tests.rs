@@ -16,7 +16,9 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use tauri_mcp_agent_lib::server::e2e_control::{resize_and_read_back, ResizeWindow};
+    use tauri_mcp_agent_lib::server::e2e_control::{
+        resize_and_read_back, resize_was_swallowed, ResizeWindow,
+    };
 
     /// Mutable window state, shared with the fake's apply thread.
     struct FakeState {
@@ -43,12 +45,19 @@ mod tests {
         scale: f64,
         next_token: AtomicU32,
         unwatch_count: AtomicU32,
+        repairs: AtomicU32,
         /// `Some((delay, new_inner, new_outer))`: apply asynchronously.
         /// `None`: apply synchronously to the requested size.
         apply: Option<(Duration, (u32, u32), (u32, u32))>,
         signal_on_apply: bool,
         stale_signal: bool,
         fail_set_size: bool,
+        /// `true`: `set_size` lands nowhere — no size change, no signal —
+        /// like tao's swallowed `WindowRequest::Size` on X11/mutter (#3163).
+        swallow_first_set_size: bool,
+        /// `Some(size)`: the synchronous apply honours a window-manager
+        /// clamp to this inner size instead of the requested one (#3160).
+        clamp_to: Option<(u32, u32)>,
     }
 
     impl FakeWindow {
@@ -62,15 +71,22 @@ mod tests {
                 scale,
                 next_token: AtomicU32::new(1),
                 unwatch_count: AtomicU32::new(0),
+                repairs: AtomicU32::new(0),
                 apply: None,
                 signal_on_apply: true,
                 stale_signal: false,
                 fail_set_size: false,
+                swallow_first_set_size: false,
+                clamp_to: None,
             }
         }
 
         fn unwatch_count(&self) -> u32 {
             self.unwatch_count.load(Ordering::SeqCst)
+        }
+
+        fn repair_count(&self) -> u32 {
+            self.repairs.load(Ordering::SeqCst)
         }
     }
 
@@ -104,6 +120,11 @@ mod tests {
             if self.fail_set_size {
                 return Err("set_size failed: fake window error".to_string());
             }
+            if self.swallow_first_set_size && self.repairs.load(Ordering::SeqCst) == 0 {
+                // The window system ignores the request outright: no size
+                // change, no signal (#3163).
+                return Ok(());
+            }
             match self.apply {
                 Some((delay, new_inner, new_outer)) => {
                     // Queue the apply on the window system thread: `set_size`
@@ -120,19 +141,33 @@ mod tests {
                     });
                 }
                 None => {
-                    let requested = (
+                    let applied = self.clamp_to.unwrap_or((
                         (width * self.scale).round() as u32,
                         (height * self.scale).round() as u32,
-                    );
-                    if *self.state.inner.lock().unwrap() != requested {
-                        *self.state.inner.lock().unwrap() = requested;
-                        *self.state.outer.lock().unwrap() = (requested.0 + 28, requested.1 + 28);
+                    ));
+                    if *self.state.inner.lock().unwrap() != applied {
+                        *self.state.inner.lock().unwrap() = applied;
+                        *self.state.outer.lock().unwrap() = (applied.0 + 28, applied.1 + 28);
                     }
                     if self.signal_on_apply {
                         self.state.signal_watchers();
                     }
                 }
             }
+            Ok(())
+        }
+        fn repair_resize(&self, width: f64, height: f64) -> Result<(), String> {
+            self.repairs.fetch_add(1, Ordering::SeqCst);
+            // The platform repair applies synchronously and signals, like
+            // the GTK min-size-hint path on Linux (#3163). Decorations
+            // follow the fake window's initial state: (0, +28).
+            let applied = (
+                (width * self.scale).round() as u32,
+                (height * self.scale).round() as u32,
+            );
+            *self.state.inner.lock().unwrap() = applied;
+            *self.state.outer.lock().unwrap() = (applied.0, applied.1 + 28);
+            self.state.signal_watchers();
             Ok(())
         }
         fn outer_size(&self) -> Result<(u32, u32), String> {
@@ -261,5 +296,82 @@ mod tests {
             "unexpected error: {error}"
         );
         assert_eq!(window.unwatch_count(), 1);
+    }
+
+    /// #3163: on X11/mutter tao's resize can be swallowed outright — no
+    /// `Resized` signal and the inner size never moves. The bounded wait
+    /// must then trigger the platform repair hook, and the reply carries
+    /// the size the repair applied.
+    #[test]
+    fn swallowed_resize_triggers_the_repair_hook_and_recovers() {
+        let window = FakeWindow {
+            swallow_first_set_size: true,
+            ..FakeWindow::new((800, 600), (800, 628), 1.0)
+        };
+        let started = Instant::now();
+        let applied = resize_and_read_back(&window, 1024.0, 768.0, SETTLE_TIMEOUT).unwrap();
+        assert_eq!(applied, (1024, 796));
+        assert_eq!(window.repair_count(), 1, "repair hook must run once");
+        assert_eq!(window.unwatch_count(), 1);
+        // The repair signals, so only the first (timed-out) wait elapses.
+        assert!(started.elapsed() >= SETTLE_TIMEOUT / 2);
+        assert!(started.elapsed() < SETTLE_TIMEOUT * 5);
+    }
+
+    /// #3163: a request the window system legitimately clamps to another
+    /// size is an apply, not a swallow — the repair hook must not run, and
+    /// the reply carries the clamped size (#3160 read-back contract).
+    #[test]
+    fn clamped_resize_does_not_trigger_the_repair_hook() {
+        // Applies synchronously to a clamped size without signalling.
+        let window = FakeWindow {
+            signal_on_apply: false,
+            clamp_to: Some((900, 700)),
+            ..FakeWindow::new((800, 600), (800, 628), 1.0)
+        };
+        let applied = resize_and_read_back(&window, 1024.0, 768.0, SETTLE_TIMEOUT).unwrap();
+        assert_eq!(applied, (928, 728));
+        assert_eq!(window.repair_count(), 0, "a clamp is not a swallow");
+        assert_eq!(window.unwatch_count(), 1);
+    }
+
+    /// A true no-op never reaches the wait, so it can never look like a
+    /// swallow; an unreadable size cannot be compared either.
+    #[test]
+    fn swallow_detection_only_fires_on_an_unchanged_inner_size() {
+        // Request differs from current inner and the inner never moved.
+        assert!(resize_was_swallowed(
+            Some((800, 600)),
+            Some((800, 600)),
+            Some((1024, 768))
+        ));
+        // The inner size moved (clamp or late apply): legitimate.
+        assert!(!resize_was_swallowed(
+            Some((800, 600)),
+            Some((900, 700)),
+            Some((1024, 768))
+        ));
+        // The request equals the current inner: no-op, not a swallow.
+        assert!(!resize_was_swallowed(
+            Some((800, 600)),
+            Some((800, 600)),
+            Some((800, 600))
+        ));
+        // Unreadable sizes are never compared.
+        assert!(!resize_was_swallowed(
+            None,
+            Some((800, 600)),
+            Some((1024, 768))
+        ));
+        assert!(!resize_was_swallowed(
+            Some((800, 600)),
+            None,
+            Some((1024, 768))
+        ));
+        assert!(!resize_was_swallowed(
+            Some((800, 600)),
+            Some((800, 600)),
+            None
+        ));
     }
 }
