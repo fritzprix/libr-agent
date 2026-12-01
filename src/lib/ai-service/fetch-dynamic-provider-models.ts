@@ -8,12 +8,11 @@ import {
   resolveProviderRuntimeConfig,
 } from '@/lib/ai-service/custom-providers';
 import { listLlmModels, type ListedModel } from '@/lib/backend/llm-models';
-import { stableHashKeyPart } from '@/lib/ai-service/base-service-utils';
+import { stableHashKeyPart } from '@/lib/ai-service/stable-hash';
 import { reportListModelsFallback } from '@/lib/ai-service/list-models-errors';
 import { getDynamicModelFetchPolicy } from '@/lib/ai-service/model-fetch-policy';
 import { setStoredModelCache } from '@/lib/ai-service/model-cache-storage';
 import { getContextWindow } from '@/lib/ai-service/model-capabilities';
-import { getModelToolSupport } from '@/lib/ai-service/ollama-model-utils';
 import {
   resolveProviderModels,
   type ProviderModelMap,
@@ -111,7 +110,7 @@ async function modelInfoFromListedModel(
         apiBase: ollamaApiBase,
       }),
       supportReasoning: true,
-      supportTools: getModelToolSupport(id),
+      supportTools: true,
       supportStreaming: true,
       cost: { input: 0, output: 0 },
       description: entry.description || id || 'Ollama model',
@@ -165,9 +164,8 @@ async function modelInfoFromListedModel(
   }
 
   // OpenAI and custom OpenAI-compatible providers: the static catalog is
-  // keyed under `openai`, as the service mapped them. Fireworks inherits
-  // `OpenAIService`, so it shares this mapping but keeps its own context
-  // rules for the capability fallback.
+  // keyed under `openai`. Fireworks shares that catalog but keeps its own
+  // context rules for the capability fallback.
   const staticModel = llmConfigManager.getModel('openai', id);
   const capabilityProvider =
     providerId === AIServiceProvider.Fireworks
@@ -181,7 +179,7 @@ async function modelInfoFromListedModel(
       staticModel?.supportReasoning ??
       (id.toLowerCase().includes('gpt-4') ||
         id.toLowerCase().includes('gpt-3.5')),
-    supportTools: staticModel?.supportTools ?? false,
+    supportTools: staticModel?.supportTools ?? true,
     supportStreaming: staticModel?.supportStreaming ?? true,
     cost: staticModel?.cost || { input: 0, output: 0 },
     description: staticModel?.description || entry.description || id,

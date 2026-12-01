@@ -1,13 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  createSerializableDirectToolCall,
-  createSerializableToolCallArgumentDelta,
   isParsedDirectToolCall,
   isParsedIndexedToolCallDelta,
   parseStreamChunk,
-  serializeDirectToolCalls,
-  serializeToolCallArgumentDeltas,
 } from '../stream-events';
 
 describe('stream-events tool call contract', () => {
@@ -53,27 +49,35 @@ describe('stream-events tool call contract', () => {
     expect(isParsedDirectToolCall(toolCall)).toBe(false);
   });
 
-  it('serializes direct snapshots and indexed deltas as distinct tool_call shapes', () => {
+  it('parses direct snapshots and indexed deltas as distinct tool_call shapes', () => {
     const directChunk = parseStreamChunk(
-      serializeDirectToolCalls([
-        createSerializableDirectToolCall(
-          'call_gemini_1',
-          'workspace__readFile',
-          '{"path":"README.md"}',
-        ),
-      ]),
+      JSON.stringify({
+        tool_calls: [
+          {
+            id: 'call_gemini_1',
+            type: 'function',
+            function: {
+              name: 'workspace__readFile',
+              arguments: '{"path":"README.md"}',
+            },
+          },
+        ],
+      }),
     );
     const indexedChunk = parseStreamChunk(
-      serializeToolCallArgumentDeltas([
-        createSerializableToolCallArgumentDelta(
-          0,
-          '{"path":"foo.txt"',
+      JSON.stringify({
+        tool_calls: [
           {
+            index: 0,
             id: 'call_openai_1',
-            name: 'workspace__writeFile',
+            type: 'function',
+            function: {
+              name: 'workspace__writeFile',
+              arguments: '{"path":"foo.txt"',
+            },
           },
-        ),
-      ]),
+        ],
+      }),
     );
 
     expect(isParsedDirectToolCall(directChunk.tool_calls?.[0])).toBe(true);

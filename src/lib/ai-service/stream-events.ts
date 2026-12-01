@@ -3,12 +3,6 @@ import { getLogger } from '@/lib/logger';
 
 const logger = getLogger('stream-events');
 
-const streamToolCallStartBrand: unique symbol = Symbol('streamToolCallStart');
-const streamDirectToolCallBrand: unique symbol = Symbol('streamDirectToolCall');
-const streamToolCallArgumentDeltaBrand: unique symbol = Symbol(
-  'streamToolCallArgumentDelta',
-);
-
 export interface StreamToolCallFunctionUpdate {
   name?: string;
   arguments: string;
@@ -53,19 +47,6 @@ export interface ParsedStreamChunk {
   tool_call_starts?: StreamToolCallStart[];
   tool_calls?: StreamToolCallUpdate[];
 }
-
-export type SerializableStreamToolCallStart = StreamToolCallStart & {
-  readonly [streamToolCallStartBrand]: true;
-};
-
-export type SerializableStreamDirectToolCall = StreamDirectToolCall & {
-  readonly [streamDirectToolCallBrand]: true;
-};
-
-export type SerializableStreamToolCallArgumentDelta =
-  StreamIndexedToolCallDelta & {
-    readonly [streamToolCallArgumentDeltaBrand]: true;
-  };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -155,95 +136,6 @@ function getMetadataThinkingSignature(metadata: unknown): string | undefined {
   return typeof metadata.thinking_signature === 'string'
     ? metadata.thinking_signature
     : undefined;
-}
-
-export function createSerializableToolCallStart(
-  index: number,
-  id: string,
-  name: string,
-): SerializableStreamToolCallStart {
-  return {
-    index,
-    id,
-    type: 'function',
-    function: {
-      name,
-      arguments: '',
-    },
-    [streamToolCallStartBrand]: true,
-  };
-}
-
-export function createSerializableDirectToolCall(
-  id: string,
-  name: string,
-  argumentsText: string,
-): SerializableStreamDirectToolCall {
-  return {
-    id,
-    type: 'function',
-    function: {
-      name,
-      arguments: argumentsText,
-    },
-    [streamDirectToolCallBrand]: true,
-  };
-}
-
-export function createSerializableToolCallArgumentDelta(
-  index: number,
-  argumentsText: string,
-  options: {
-    id?: string;
-    name?: string;
-  } = {},
-): SerializableStreamToolCallArgumentDelta {
-  return {
-    index,
-    ...(options.id ? { id: options.id } : {}),
-    ...(options.id || options.name ? { type: 'function' as const } : {}),
-    function: {
-      ...(options.name ? { name: options.name } : {}),
-      arguments: argumentsText,
-    },
-    [streamToolCallArgumentDeltaBrand]: true,
-  };
-}
-
-export function serializeStreamContent(content: string): string {
-  return JSON.stringify({ content } satisfies ParsedStreamChunk);
-}
-
-export function serializeStreamThinking(thinking: string): string {
-  return JSON.stringify({ thinking } satisfies ParsedStreamChunk);
-}
-
-export function serializeThinkingSignature(thinkingSignature: string): string {
-  return JSON.stringify({ thinkingSignature } satisfies ParsedStreamChunk);
-}
-
-export function serializeStreamUsage(usage: TokenUsage): string {
-  return JSON.stringify({ usage } satisfies ParsedStreamChunk);
-}
-
-export function serializeToolCallStarts(
-  toolCallStarts: SerializableStreamToolCallStart[],
-): string {
-  return JSON.stringify({
-    tool_call_starts: toolCallStarts,
-  } satisfies ParsedStreamChunk);
-}
-
-export function serializeToolCallArgumentDeltas(
-  toolCalls: SerializableStreamToolCallArgumentDelta[],
-): string {
-  return JSON.stringify({ tool_calls: toolCalls } satisfies ParsedStreamChunk);
-}
-
-export function serializeDirectToolCalls(
-  toolCalls: SerializableStreamDirectToolCall[],
-): string {
-  return JSON.stringify({ tool_calls: toolCalls } satisfies ParsedStreamChunk);
 }
 
 export function parseStreamChunk(

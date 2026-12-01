@@ -1,10 +1,9 @@
 import { AIServiceProvider } from './types';
 import { isCustomOpenAIProviderId } from './custom-providers';
-import { getModelToolSupport } from './ollama-model-utils';
 
 /**
- * Plain static lookup tables for model capabilities (tool support and context
- * window estimation). This module has no dependencies on services or the
+ * Plain static lookup tables for model capabilities (context window
+ * estimation). This module has no dependencies on services or the
  * service factory, so any caller can use it without circular imports.
  */
 
@@ -25,48 +24,6 @@ export function resolveCapabilityProvider(
     return provider as AIServiceProvider;
   }
   return AIServiceProvider.Empty;
-}
-
-/**
- * Checks whether a model supports tool/function calling for a provider.
- */
-export function supportsToolsForModel(
-  provider: AIServiceProvider | string,
-  modelName: string,
-): boolean {
-  const lowerName = modelName.toLowerCase();
-
-  switch (resolveCapabilityProvider(provider)) {
-    case AIServiceProvider.Groq:
-      return (
-        lowerName.includes('llama3') ||
-        lowerName.includes('llama-3') ||
-        lowerName.includes('mixtral')
-      );
-    case AIServiceProvider.OpenAI:
-      return (
-        lowerName.includes('gpt-4') ||
-        lowerName.includes('gpt-3.5-turbo') ||
-        /^o(?:1|3|4)(?:$|[-.])/.test(lowerName)
-      );
-    case AIServiceProvider.Anthropic:
-      return (
-        lowerName.includes('claude-3') || lowerName.includes('claude-opus')
-      );
-    case AIServiceProvider.Gemini:
-      return /gemini-(1\.[5-9]|[2-9])/.test(lowerName);
-    case AIServiceProvider.Fireworks:
-      return true;
-    case AIServiceProvider.Cerebras:
-      return lowerName.includes('llama3.1') || lowerName.includes('llama-3.1');
-    case AIServiceProvider.Ollama:
-      return getModelToolSupport(modelName);
-    case AIServiceProvider.OpenRouter:
-      return true;
-    case AIServiceProvider.Empty:
-    default:
-      return false;
-  }
 }
 
 /**

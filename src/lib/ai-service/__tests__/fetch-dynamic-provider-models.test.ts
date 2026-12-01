@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AIServiceProvider } from '@/lib/ai-service';
-import { stableHashKeyPart } from '@/lib/ai-service/base-service-utils';
+import { stableHashKeyPart } from '@/lib/ai-service/stable-hash';
 import { DEFAULT_SETTING } from '@/lib/services/settings-service';
 import {
   BACKGROUND_LIST_MODELS_TIMEOUT_MS,
@@ -148,12 +148,12 @@ describe('fetch-dynamic-provider-models', () => {
     );
 
     // `gpt-4o` is in the static catalog; `plain-model` falls back to the
-    // service defaults (no tools, no reasoning).
+    // service defaults (tools on by default; no reasoning heuristic).
     expect(models['gpt-4o'].id).toBe('gpt-4o');
     expect(models['plain-model']).toMatchObject({
       name: 'plain-model',
       contextWindow: 32768,
-      supportTools: false,
+      supportTools: true,
       supportStreaming: true,
       description: 'plain-model',
     });
