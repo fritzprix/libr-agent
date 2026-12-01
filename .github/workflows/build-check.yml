@@ -4,7 +4,13 @@ name: Build check
 # code for an OS they cannot compile locally (cfg(windows), cfg(target_os),
 # platform-only dependencies). No tests, no bundles, no artifacts.
 # It is not the main CI workflow, so the loop scripts do not count it as CI.
+# GitHub dispatches a workflow only after it is on the default branch or has
+# run once. The push trigger runs it (on ubuntu-latest) when this file changes
+# on dev/*, so it can be dispatched before it reaches main.
 on:
+  push:
+    branches: ['dev/*']
+    paths: ['.github/workflows/build-check.yml']
   workflow_dispatch:
     inputs:
       os:
@@ -17,13 +23,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.os }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.os || 'ubuntu-latest' }}
   cancel-in-progress: true
 
 jobs:
   check:
-    name: Check (${{ inputs.os }})
-    runs-on: ${{ inputs.os }}
+    name: Check (${{ inputs.os || 'ubuntu-latest' }})
+    runs-on: ${{ inputs.os || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
 
