@@ -18,9 +18,10 @@
  *     [--keep-session]
  *
  * --data-dir is required and must not be the user's prod/dev/demo data
- * directory. <data-dir>/http_port is required. --base-url, when passed, must
- * be a loopback URL (127.0.0.1, localhost, or ::1) on that same port. This
- * script never stops a process.
+ * directory. The Session API port comes from the live backend descriptor
+ * <data-dir>/<db>.backend.<pid>.json the running instance publishes.
+ * --base-url, when passed, must be a loopback URL (127.0.0.1, localhost, or
+ * ::1) on that same port. This script never stops a process.
  *
  * Default execution mode is `yolo`; `unsafe` also auto-approves hard-approval
  * tools and should run against a scratch --workspace, never the repo.
@@ -77,20 +78,51 @@ function userProfileDirs() {
 }
 
 function readIsolatedPort(dir) {
-  const portFile = path.join(dir, 'http_port');
-  if (!fs.existsSync(portFile)) {
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    names = [];
+  }
+  const live = [];
+  for (const name of names) {
+    if (!name.includes('.backend.') || !name.endsWith('.json')) continue;
+    let record;
+    try {
+      record = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
+    } catch {
+      continue;
+    }
+    if (!record || !Number.isInteger(record.pid) || record.pid <= 0) continue;
+    let alive = false;
+    try {
+      process.kill(record.pid, 0);
+      alive = true;
+    } catch (err) {
+      // EPERM: the process exists but this user may not signal it.
+      alive = err && err.code === 'EPERM';
+    }
+    if (alive) live.push(record);
+  }
+  if (live.length === 0) {
     console.error(
-      'Missing <data-dir>/http_port. The smoke matrix will not guess a port, including 3030.',
+      `No live backend descriptor in ${dir}. Is the isolated instance running with --data-dir ${dir}?`,
     );
     process.exit(2);
   }
-  const port = fs.readFileSync(portFile, 'utf8').trim();
-  const number = Number(port);
-  if (!/^\d+$/.test(port) || number < 1 || number > 65535) {
-    console.error(`Isolated http_port is not a port number: ${portFile}`);
+  if (live.length > 1) {
+    const pids = live.map((record) => record.pid).join(', ');
+    console.error(
+      `More than one live backend descriptor in ${dir} (pids: ${pids}). Keep exactly one backend per isolated data dir.`,
+    );
     process.exit(2);
   }
-  return port;
+  const port = Number(live[0].port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error(`Backend descriptor port is not a port number: ${live[0].port}`);
+    process.exit(2);
+  }
+  return String(port);
 }
 
 function parsedHttpUrl(url) {
@@ -135,7 +167,7 @@ if (requestedUrl) {
   const requestedPort = parsed ? portOf(parsed) : null;
   if (requestedPort !== isolatedPort) {
     console.error(
-      `Refusing ${requestedUrl}: its port does not match ${path.join(dataDir, 'http_port')} (${isolatedPort}).`,
+      `Refusing ${requestedUrl}: its port does not match the live backend descriptor port (${isolatedPort}).`,
     );
     process.exit(2);
   }

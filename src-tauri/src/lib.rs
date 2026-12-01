@@ -566,6 +566,22 @@ fn run_with_visibility(show_windows: bool) {
                                 info!("✅ All browser sessions cleaned up successfully");
                             }
                         }
+                        // #3113: persistent shells outlive their WorkspaceServer,
+                        // so app exit must sweep every retained shell manager —
+                        // each shell and its whole process tree — or background
+                        // jobs keep running after the app closes.
+                        let shell_managers = crate::mcp::builtin::workspace::workspace_server::retained::all_shell_managers();
+                        if !shell_managers.is_empty() {
+                            info!(
+                                "🚀 App exit detected - cleaning up {} retained persistent shell manager(s)...",
+                                shell_managers.len()
+                            );
+                            for manager in shell_managers {
+                                if let Err(e) = manager.cleanup_all().await {
+                                    error!("❌ Failed to cleanup persistent shells on exit: {e}");
+                                }
+                            }
+                        }
                     });
                 }
             })

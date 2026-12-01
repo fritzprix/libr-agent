@@ -252,6 +252,14 @@ impl PersistentShell {
 
         let mut child = cmd.spawn()?;
 
+        // Windows #3113: put the shell in a kill-on-close job so its whole tree
+        // dies with the app process, even if no explicit cleanup runs.
+        // `Child::id()` is None only for a reaped child, which cannot happen here.
+        #[cfg(windows)]
+        if let Some(pid) = child.id() {
+            kill_on_close_job::assign_process(pid);
+        }
+
         #[allow(unused_mut)]
         let mut stdin = child
             .stdin
@@ -799,5 +807,99 @@ mod tests {
         };
         assert_eq!(value_of("APP_VAR"), Some(OsStr::new("from-app")));
         assert_eq!(value_of("API_TOKEN"), Some(OsStr::new("t0ken")));
+    }
+}
+
+/// Windows #3113: safety net so persistent-shell children cannot outlive the
+/// app. Each spawned shell is assigned to a single app-wide job object created
+/// with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`; the OS then kills the shell and
+/// every process in its tree when the last job handle closes — which happens
+/// automatically when this app process exits, even on a crash. The handle is
+/// deliberately never closed while the app runs (closing it would kill every
+/// shell at once). Explicit kills still go through
+/// `crate::utils::process::force_kill_process_tree`; failures here are
+/// warn-only and never block shell creation.
+#[cfg(windows)]
+mod kill_on_close_job {
+    use std::sync::OnceLock;
+    use tracing::warn;
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    };
+
+    struct JobHandle(HANDLE);
+    // SAFETY: the handle is a process-wide kernel handle that stays valid for the
+    // life of the process, and every use (`AssignProcessToJobObject`, plus the
+    // implicit close when the last handle goes away) is a thread-safe Win32 call.
+    // `JOB` is a `OnceLock`, so the value is moved into it once and only read
+    // afterwards, which is why moving it between threads is sound too.
+    unsafe impl Send for JobHandle {}
+    // SAFETY: see above; `&JobHandle` is only used for AssignProcessToJobObject.
+    unsafe impl Sync for JobHandle {}
+
+    static JOB: OnceLock<Option<JobHandle>> = OnceLock::new();
+
+    fn job() -> Option<&'static JobHandle> {
+        JOB.get_or_init(|| unsafe {
+            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if handle.is_null() {
+                warn!(
+                    "CreateJobObjectW failed for persistent-shell job: {}",
+                    std::io::Error::last_os_error()
+                );
+                return None;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                handle,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const core::ffi::c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if ok == 0 {
+                warn!(
+                    "SetInformationJobObject(KILL_ON_JOB_CLOSE) failed: {}",
+                    std::io::Error::last_os_error()
+                );
+                windows_sys::Win32::Foundation::CloseHandle(handle);
+                return None;
+            }
+            Some(JobHandle(handle))
+        })
+        .as_ref()
+    }
+
+    pub(super) fn assign_process(pid: u32) {
+        let Some(job) = job() else {
+            warn!("Persistent shell PID {pid} is not covered by a kill-on-close job");
+            return;
+        };
+        unsafe {
+            // A fresh handle with the access rights assignment requires; the
+            // tokio child handle's access rights are not guaranteed.
+            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+            if process.is_null() {
+                warn!(
+                    "OpenProcess failed for persistent shell PID {pid}: {}",
+                    std::io::Error::last_os_error()
+                );
+                return;
+            }
+            let ok = AssignProcessToJobObject(job.0, process);
+            windows_sys::Win32::Foundation::CloseHandle(process);
+            if ok == 0 {
+                warn!(
+                    "AssignProcessToJobObject failed for persistent shell PID {pid}: {}",
+                    std::io::Error::last_os_error()
+                );
+            }
+        }
     }
 }

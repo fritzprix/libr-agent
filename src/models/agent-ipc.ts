@@ -175,16 +175,12 @@ export interface StreamingIssueReport {
   maxOutputTokensSource?: MaxOutputTokensSource;
 }
 
-/** Where a request's max output tokens came from (see `useExecuteCompletion`). */
+/**
+ * Where a request's max output tokens came from. Resolved in
+ * `useRustStreamListener` (`resolveMaxOutputTokens`), which streams the
+ * Rust-routed turns (#2788).
+ */
 export type MaxOutputTokensSource = 'assistant' | 'settings' | 'fallback';
-
-export interface CompletionCancelRequest {
-  sessionId: string;
-  responseMessageId: string;
-  reason: string;
-  /** True when Rust starts a fresh completion right after this cancel. */
-  willRetry: boolean;
-}
 
 export type AgentRuntimeError = MessageError;
 

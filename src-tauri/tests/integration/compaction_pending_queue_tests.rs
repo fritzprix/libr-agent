@@ -5,7 +5,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use tauri::test::MockRuntime;
 use tauri_mcp_agent_lib::agent::compact_recovery::handle_compact_error_state;
 use tauri_mcp_agent_lib::agent::concurrency::{
     ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
@@ -149,6 +148,7 @@ fn build_agent_session(
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
         cancel_pending: Arc::new(AtomicBool::new(false)),
+        workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         pending_execution: None,
         messages: Arc::new(RwLock::new(Vec::new())),
         cache_initialized: Arc::new(AtomicBool::new(true)),
@@ -174,11 +174,6 @@ fn build_agent_session(
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
     }
-}
-
-fn mock_app_handle(mock_app: &tauri::App<MockRuntime>) -> &tauri::AppHandle {
-    let mock_handle = mock_app.handle();
-    unsafe { &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle) }
 }
 
 #[test]
@@ -287,7 +282,7 @@ async fn resume_workflow_rejects_while_compaction_in_flight() {
     )])));
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -355,7 +350,7 @@ async fn resume_workflow_is_noop_for_idle_completed_session() {
     )])));
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -439,7 +434,7 @@ async fn resume_workflow_is_noop_for_cold_idle_completed_session() {
     let active_sessions = Arc::new(RwLock::new(HashMap::from([(session_id.clone(), session)])));
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -507,7 +502,7 @@ async fn user_message_during_manual_compaction_is_enqueued_without_clearing_infl
     );
 
     let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app_handle(&mock_app);
+    let app_handle = mock_app.handle();
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(

@@ -10,7 +10,7 @@ use crate::services::hooks::lifecycle::{
 };
 use serde_json::{json, Value};
 
-fn sources(temp: &Path) -> HookSources {
+pub(super) fn sources(temp: &Path) -> HookSources {
     HookSources {
         plugins_dir: temp.to_path_buf(),
         session_plugins_dir: None,
@@ -18,7 +18,7 @@ fn sources(temp: &Path) -> HookSources {
     }
 }
 
-fn session(prefix: &str) -> String {
+pub(super) fn session(prefix: &str) -> String {
     format!("{prefix}-{}", uuid::Uuid::new_v4())
 }
 
@@ -62,7 +62,7 @@ fn recorded(log: &Path) -> Vec<Value> {
         .collect()
 }
 
-fn switch(to: &str) -> ModelSwitch {
+pub(super) fn switch(to: &str) -> ModelSwitch {
     ModelSwitch {
         from_model: "model-a".to_string(),
         to_model: to.to_string(),

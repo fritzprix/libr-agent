@@ -144,6 +144,18 @@ export type AgentEventPayload =
       sessionId: string;
       responseMessageId: string;
     }
+  | {
+      /** A Rust-routed completion was aborted (cancel/terminate) or dropped
+       * for a recovery retry (#2788). Replaces the WebView-era
+       * `llm:completion-cancel` channel: the live message of
+       * `responseMessageId` is dropped; the recovery notice shows only when
+       * `willRetry` is true. */
+      type: 'llmStreamCancelled';
+      sessionId: string;
+      responseMessageId: string;
+      reason: string;
+      willRetry: boolean;
+    }
   | LlmStreamDeltaPayload;
 
 /**

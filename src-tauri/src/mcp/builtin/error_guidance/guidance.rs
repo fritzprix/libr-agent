@@ -83,22 +83,31 @@ impl ErrorGuidance {
 
     /// Convert to MCPResult, optionally attaching structured content.
     pub fn to_mcp_result_with_data(&self, data: Option<serde_json::Value>) -> MCPResult {
-        let guidance_text = format_numbered_guidance(&self.guidance);
-
-        let formatted_message = if self.category.uses_error_semantics() {
-            format!(
-                "✗ {}\n\n{}\n{}",
-                self.message,
-                hint_headers::ERROR_RECOVERY,
-                guidance_text
-            )
+        // Empty guidance: omit the Suggested Recovery / Optional Guidance section
+        // entirely (shell failures already carry stderr/stdout in `message`).
+        let formatted_message = if self.guidance.is_empty() {
+            if self.category.uses_error_semantics() {
+                format!("✗ {}", self.message)
+            } else {
+                format!("Notice: {}", self.message)
+            }
         } else {
-            format!(
-                "Notice: {}\n\n{}\n{}",
-                self.message,
-                hint_headers::NOTICE_GUIDANCE,
-                guidance_text
-            )
+            let guidance_text = format_numbered_guidance(&self.guidance);
+            if self.category.uses_error_semantics() {
+                format!(
+                    "✗ {}\n\n{}\n{}",
+                    self.message,
+                    hint_headers::ERROR_RECOVERY,
+                    guidance_text
+                )
+            } else {
+                format!(
+                    "Notice: {}\n\n{}\n{}",
+                    self.message,
+                    hint_headers::NOTICE_GUIDANCE,
+                    guidance_text
+                )
+            }
         };
 
         let mut result = if self.category.uses_error_semantics() {

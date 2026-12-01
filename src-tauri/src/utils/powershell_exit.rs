@@ -40,7 +40,11 @@ A cmdlet non-terminating error (`Get-Item` missing) is exit 1 even when a prior 
 native left `$LASTEXITCODE` at 0. A later successful native in a `;` chain wins \
 (`cmd /c exit 2; cmd /c exit 0` → 0). Native stderr under `2>&1` does not change \
 the code when the native exits 0. \
-`| Select-Object -First` may stop an upstream native early; trust the reported exit code.";
+`| Select-Object -First` may stop an upstream native early; trust the reported exit code. \
+This tool already runs PowerShell: do not wrap the command in a nested `powershell -Command` — \
+the nested shell does not use this exit rule and can exit 1 when a native command only wrote \
+stderr. After a reported failure of a mutation (commit, push, PR create, comment), check the \
+output or the remote state before retrying.";
 
 #[cfg(test)]
 mod tests {
@@ -56,5 +60,15 @@ mod tests {
             !CAPTURE_AND_ASSIGN_EXIT.contains('\n'),
             "persistent stdin needs a one-line assign"
         );
+    }
+
+    /// #3121: the description must warn against a nested `powershell -Command`
+    /// (false exit 1 on stderr only) and tell the agent to verify a reported
+    /// mutation failure before retrying.
+    #[test]
+    fn tool_description_warns_about_nested_shell_and_blind_retries() {
+        assert!(TOOL_DESCRIPTION_EXIT_RULE.contains("powershell -Command"));
+        assert!(TOOL_DESCRIPTION_EXIT_RULE.contains("only wrote"));
+        assert!(TOOL_DESCRIPTION_EXIT_RULE.contains("before retrying"));
     }
 }

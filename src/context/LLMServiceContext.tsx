@@ -11,18 +11,14 @@ import {
 import type { Message } from '@/models/chat';
 import { getLogger } from '@/lib/logger';
 import { useSettings } from './SettingsContext';
-import { useLLMExecution } from './llm/useLLMExecution';
+import { useLLMExecutionState } from './llm/useLLMExecutionState';
 import { useLLMListener } from './llm/useLLMListener';
 import { useRustStreamListener } from './llm/useRustStreamListener';
-import type { LLMServiceContextValue, SessionStatus } from './llm/types';
+import type { LLMServiceContextValue } from './llm/types';
 import { getAgentCompactContext } from '@/lib/backend/agent-commands';
 
 // Re-export types for consumers
-export type {
-  CompletionRequest,
-  SessionStatus,
-  LLMServiceContextValue,
-} from './llm/types';
+export type { LLMServiceContextValue } from './llm/types';
 
 const logger = getLogger('LLMServiceContext');
 
@@ -88,33 +84,6 @@ export function LLMServiceProvider({ children }: LLMServiceProviderProps) {
   const [streamingMessages, setStreamingMessages] = useState<
     Map<string, Partial<Message>>
   >(new Map());
-  const [sessionStatuses, setSessionStatuses] = useState<
-    Map<string, SessionStatus>
-  >(new Map());
-
-  /**
-   * Get session status
-   */
-  const getSessionStatus = useCallback(
-    (sessionId: string): SessionStatus => {
-      return sessionStatuses.get(sessionId) ?? 'idle';
-    },
-    [sessionStatuses],
-  );
-
-  /**
-   * Update session status
-   */
-  const updateSessionStatus = useCallback(
-    (sessionId: string, status: SessionStatus) => {
-      setSessionStatuses((prev) => {
-        const next = new Map(prev);
-        next.set(sessionId, status);
-        return next;
-      });
-    },
-    [],
-  );
 
   /**
    * Clear streaming message for a specific session
@@ -130,12 +99,7 @@ export function LLMServiceProvider({ children }: LLMServiceProviderProps) {
     });
   }, []);
 
-  // Use extracted hooks
   const {
-    executeCompletionRequest,
-    cancelCompletionRequest,
-    startListenerRequest,
-    finishListenerRequest,
     isCompacting,
     isAwaitingCompact,
     getCompactedRange,
@@ -144,11 +108,7 @@ export function LLMServiceProvider({ children }: LLMServiceProviderProps) {
     setCompacting,
     setCompactedRange,
     setAwaitingCompact,
-  } = useLLMExecution({
-    settingsRef,
-    setStreamingMessages,
-    updateSessionStatus,
-  });
+  } = useLLMExecutionState();
 
   // When the context strategy changes, purge all in-memory compact state so
   // stale caches, pending resolvers, and UI badges don't leak across modes.
@@ -166,14 +126,7 @@ export function LLMServiceProvider({ children }: LLMServiceProviderProps) {
   }, [settings.contextStrategy, clearAllCompactState]);
 
   useLLMListener({
-    settingsRef,
-    executeCompletionRequest,
-    cancelCompletionRequest,
-    startListenerRequest,
-    finishListenerRequest,
-    setStreamingMessages,
     setCompactingFromEvent: setCompacting,
-    setCompactedRangeForSession: setCompactedRange,
     setAwaitingCompactForSession: setAwaitingCompact,
   });
 
@@ -203,10 +156,7 @@ export function LLMServiceProvider({ children }: LLMServiceProviderProps) {
 
   const llmServiceValue = useMemo<LLMServiceContextValue>(
     () => ({
-      getSessionStatus,
       clearStreamingMessage,
-      executeCompletionRequest,
-      cancelCompletionRequest,
       isCompacting,
       isAwaitingCompact,
       getCompactedRange,
@@ -215,10 +165,7 @@ export function LLMServiceProvider({ children }: LLMServiceProviderProps) {
       clearAllCompactState,
     }),
     [
-      getSessionStatus,
       clearStreamingMessage,
-      executeCompletionRequest,
-      cancelCompletionRequest,
       isCompacting,
       isAwaitingCompact,
       getCompactedRange,

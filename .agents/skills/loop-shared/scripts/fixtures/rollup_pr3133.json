@@ -1,0 +1,32 @@
+[
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T13:00:34Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46265136883/job/141353480181",
+  "name": "Test",
+  "startedAt": "2026-11-29T13:00:41Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T13:00:12Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46265136744/job/141353344454",
+  "name": "test",
+  "startedAt": "2026-11-29T13:00:12Z",
+  "status": "COMPLETED",
+  "workflowName": "Loop skill tests"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T13:00:34Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46265136883/job/141353485184",
+  "name": "Build",
+  "startedAt": "2026-11-29T13:00:42Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ }
+]

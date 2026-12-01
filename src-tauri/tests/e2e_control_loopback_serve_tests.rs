@@ -68,6 +68,13 @@ fn http_get(port: u16, path: &str, capability: Option<&str>) -> (u16, String) {
 // `serve_http` serves on a spawned task; the client here uses blocking
 // sockets, so the test needs a worker thread to run the server task while
 // the test thread waits on the reply.
+//
+// Keep the default tokio worker stack: the warp filter chain is polled on
+// tokio worker threads here exactly as in production, so a `thread_stack_size`
+// override would hide future stack-growth regressions (#3111 review G3.1).
+// The stack overflow this test once hit came from a 16 KiB stack array in the
+// `read_capped` future and is fixed at the source by heap-allocating that
+// buffer (`services/hooks/execute/handler.rs`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn real_loopback_socket_passes_the_peer_guard() {
     // The exact production guard chain `server::routes` mounts for the E2E

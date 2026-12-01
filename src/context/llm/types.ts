@@ -1,65 +1,4 @@
-import type { Message, StreamingPhase } from '@/models/chat';
-import type { MCPTool } from '@/lib/mcp';
-import type { CompletionCancelRequest } from '@/models/agent-ipc';
-
-/**
- * Returns true if the error is an intentional abort (user cancel via AbortController).
- * Used to distinguish cancellation from real failures in both execution and listener.
- *
- * Handles both:
- *  - DOMException {name:'AbortError'} thrown by fetch when AbortController fires
- *    (DOMException does not extend Error in some environments such as jsdom)
- *  - Error {message:'Request aborted'} thrown by some LLM SDKs
- */
-export function isAbortError(error: unknown): boolean {
-  if (error == null || typeof error !== 'object') return false;
-  const e = error as Record<string, unknown>;
-  return (
-    e['name'] === 'AbortError' ||
-    (typeof e['message'] === 'string' && e['message'] === 'Request aborted')
-  );
-}
-
-/**
- * Make an unexpected completion abort observable to the Rust workflow.
- *
- * AbortError is normally reserved for an intentional user cancellation, but
- * browser transports and local OpenAI-compatible servers can also terminate a
- * request with the same error shape. Those failures must not be silently
- * discarded by the LLM listener because Rust would otherwise remain Busy.
- */
-export class UnexpectedCompletionAbortError extends Error {
-  readonly unexpectedCompletionAbort = true;
-
-  constructor() {
-    super('LLM completion aborted unexpectedly');
-    this.name = 'AbortError';
-  }
-}
-
-export function createUnexpectedCompletionAbortError(): Error {
-  return new UnexpectedCompletionAbortError();
-}
-
-export function isUnexpectedCompletionAbortError(
-  error: unknown,
-): error is UnexpectedCompletionAbortError {
-  return (
-    error instanceof UnexpectedCompletionAbortError ||
-    (error != null &&
-      typeof error === 'object' &&
-      'unexpectedCompletionAbort' in error &&
-      error.unexpectedCompletionAbort === true)
-  );
-}
-
-export function isSupersededRequestError(error: unknown): boolean {
-  if (error == null || typeof error !== 'object') return false;
-  const e = error as Record<string, unknown>;
-  return (
-    typeof e['message'] === 'string' && e['message'] === 'Request superseded'
-  );
-}
+import type { StreamingPhase } from '@/models/chat';
 
 export function isWorkflowCancelledError(error: unknown): boolean {
   const orphanedUiToolResultMessage =
@@ -88,52 +27,12 @@ export function isWorkflowCancelledError(error: unknown): boolean {
   );
 }
 
-/**
- * Request from Rust backend to execute an LLM completion
- */
-export interface CompletionRequest {
-  sessionId: string;
-  responseMessageId: string;
-  messages: Message[];
-  model: string;
-  provider: string;
-  apiKey?: string;
-  /** Stable system prompt (base sections plus stable service-context blocks). */
-  systemPrompt?: string;
-  maxTokens?: number;
-  availableTools?: MCPTool[];
-}
-
-export type { CompletionCancelRequest };
-
-export interface CompactionParentRequest {
-  model: string;
-  provider: string;
-  systemPrompt?: string;
-  availableTools?: MCPTool[];
-}
-
-export interface CompactRequest {
-  sessionId: string;
-  sessionName: string;
-  messages: Message[];
-  toId: string;
-  compactedDeltaCount: number;
-  parentRequest?: CompactionParentRequest;
-  resumeCompletionAfterCompact: boolean;
-}
-
 export interface CompactedRange {
   toId: string;
   summary?: string;
   latestIncludedPreview?: string;
   condensedCount?: number;
 }
-
-/**
- * Status of LLM execution for a specific session
- */
-export type SessionStatus = 'idle' | 'streaming' | 'error';
 
 /**
  * Re-export StreamingPhase from models/chat for convenience of LLM context consumers
@@ -145,39 +44,10 @@ export type { StreamingPhase };
  */
 export interface LLMServiceContextValue {
   /**
-   * Get the current status of a session
-   */
-  getSessionStatus: (sessionId: string) => SessionStatus;
-
-  /**
    * Clear streaming message for a session
    * Called by AgentChatContext after persisting to message stack
    */
   clearStreamingMessage: (sessionId: string) => void;
-
-  /**
-   * Execute a completion request for a session
-   * This is invoked by Rust via IPC events
-   */
-  executeCompletionRequest: (
-    sessionId: string,
-    responseMessageId: string,
-    messages: Message[],
-    model: string,
-    provider: string,
-    apiKey?: string,
-    systemPrompt?: string,
-    maxTokens?: number,
-    availableTools?: MCPTool[],
-  ) => Promise<Message>;
-
-  /**
-   * Cancel an ongoing completion request for a session
-   */
-  cancelCompletionRequest: (
-    sessionId: string,
-    responseMessageId?: string,
-  ) => void;
 
   /**
    * Release all in-memory compaction state for a deleted session.

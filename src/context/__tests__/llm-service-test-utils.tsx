@@ -31,7 +31,6 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 // Mock agent commands
 vi.mock('@/lib/backend/agent-commands', () => ({
-  handleLLMError: vi.fn(),
   handleLLMResponse: vi.fn(),
   reportLLMStreamingIssue: vi.fn(),
   getAgentCompactContext: vi.fn(),

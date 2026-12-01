@@ -13,7 +13,6 @@ Gemini explicit caches only help if the stable part of the prompt stays reusable
 | `src\lib\ai-service\gemini\service.ts`              | Gemini request shaping, cache eligibility, cache creation/reuse, fallback behavior, cache eviction |
 | `src\lib\ai-service\gemini\cache-store.ts`          | Shared in-memory registry for Gemini cached-content handles                                        |
 | `src\lib\ai-service\factory.ts`                     | Real Gemini teardown hooks that purge shared cache state                                           |
-| `src\context\llm\useExecuteCompletion.ts`           | Frontend lifecycle that disposes the previous service before the next turn                         |
 | `src\lib\ai-service\__tests__\gemini.cache.test.ts` | Regression coverage for cache lifecycle, request shape, thresholds, and fallback behavior          |
 
 ## Mental model
@@ -97,7 +96,7 @@ This is the part people are most likely to break by accident.
 
 `GeminiService.dispose()` is intentionally **non-destructive**.
 
-Why: `useExecuteCompletion.ts` disposes the previous active service before the next turn. If `dispose()` deleted Gemini caches, cross-turn reuse would die immediately.
+Why: `AIServiceFactory` rotates service instances routinely (TTL expiry, `invalidateService()` on config changes, `disposeAll()`). If `dispose()` deleted Gemini caches, cross-turn reuse would die immediately.
 
 ### Real teardown in `AIServiceFactory`
 

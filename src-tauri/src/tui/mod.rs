@@ -182,9 +182,8 @@ fn install_terminal_panic_hook() {
 /// pipes), skip raw mode / alternate screen so the hidden WebView can still
 /// boot — the chat front has nowhere to draw anyway, and taking the console
 /// is what breaks WebView2 page JS (#2784). Linux/macOS keep the original
-/// error for non-tty launches: scripts there attach a real pty
-/// (`spawn_tui` in `scripts/tui_hidden_webview_smoke.py`), so the
-/// "cannot enter raw mode" failure stays the coverage for that case.
+/// error for non-tty launches, so the "cannot enter raw mode" failure stays
+/// the coverage for that case.
 fn setup_terminal() -> Result<(), String> {
     install_terminal_panic_hook();
     #[cfg(windows)]

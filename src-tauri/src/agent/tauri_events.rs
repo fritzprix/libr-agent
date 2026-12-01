@@ -1,33 +1,30 @@
 use crate::agent::events::{summarize_agent_event, AgentEvent, AgentEventDispatcher};
 use crate::agent::llm::types::{CompactRequest, CompactStateEvent, CompletionCancelRequest};
 use log::info;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Runtime, Wry};
 
-/// Borrows the handle instead of owning a clone: emit paths must never clone a
-/// handle they only received, because integration tests hand production code a
-/// `tauri::test` mock handle by pointer cast — cloning it reads memory with the
-/// wrong runtime layout and segfaults the test binary (#2772 gatekeeper G1.1).
-/// Borrowing keeps the pre-dispatcher behaviour: the handle is only ever used
-/// behind the registered-handle guard in [`emit_agent_event`].
+/// Event dispatcher backed by a borrowed Tauri [`AppHandle`].
+/// Generic over `R: tauri::Runtime` (defaulting to [`Wry`]) so tests can pass
+/// `&AppHandle<tauri::test::MockRuntime>` directly without casting (#3141).
 #[derive(Clone)]
-pub struct TauriEventDispatcher<'a> {
-    app_handle: &'a AppHandle,
+pub struct TauriEventDispatcher<'a, R: Runtime = Wry> {
+    app_handle: &'a AppHandle<R>,
 }
 
-impl<'a> TauriEventDispatcher<'a> {
-    pub fn new(app_handle: &'a AppHandle) -> Self {
+impl<'a, R: Runtime> TauriEventDispatcher<'a, R> {
+    pub fn new(app_handle: &'a AppHandle<R>) -> Self {
         Self { app_handle }
     }
 
-    /// Runtime code that only ever holds `&AppHandle` (the llm paths do) takes
+    /// Runtime code that only ever holds `&AppHandle<R>` (the llm paths do) takes
     /// the dispatcher from here (#2772). Same as [`Self::new`] — kept as the
     /// name used at those call sites.
-    pub fn from_handle(app_handle: &'a AppHandle) -> Self {
+    pub fn from_handle(app_handle: &'a AppHandle<R>) -> Self {
         Self::new(app_handle)
     }
 }
 
-impl AgentEventDispatcher for TauriEventDispatcher<'_> {
+impl<R: Runtime> AgentEventDispatcher for TauriEventDispatcher<'_, R> {
     fn emit_agent_event(&self, event: AgentEvent) -> Result<(), String> {
         emit_agent_event(self.app_handle, event)
     }
@@ -39,14 +36,36 @@ impl AgentEventDispatcher for TauriEventDispatcher<'_> {
     fn emit_completion_cancel(&self, request: CompletionCancelRequest) -> Result<(), String> {
         // A call running in the Rust executor has no frontend stream to abort.
         crate::agent::llm::rust_executor::cancel(&request.session_id);
-        self.app_handle
-            .emit("llm:completion-cancel", request)
-            .map_err(|e| format!("Failed to emit llm:completion-cancel: {}", e))
+        // #2788: the WebView-era `llm:completion-cancel` channel is gone. The
+        // cancel rides the `agent:event` channel the stream listener already
+        // listens on, so no frontend code listens for or emits a banned event.
+        emit_agent_event(
+            self.app_handle,
+            AgentEvent::LlmStreamCancelled {
+                session_id: request.session_id,
+                response_message_id: request.response_message_id,
+                reason: request.reason,
+                will_retry: request.will_retry,
+            },
+        )
     }
 }
 
+/// Safely downcast a generic [`AppHandle<R>`] to [`AppHandle<Wry>`] for paths
+/// that require the production runtime (e.g. spawning background tasks or
+/// creating configured MCP proxies). Returns `None` for non-Wry runtimes such
+/// as `tauri::test::MockRuntime` instead of reinterpreting memory (#3141).
+pub(crate) fn downcast_wry_handle<R: Runtime>(
+    app_handle: &AppHandle<R>,
+) -> Option<&AppHandle<Wry>> {
+    (app_handle as &dyn std::any::Any).downcast_ref::<AppHandle<Wry>>()
+}
+
 /// Emit an agent event to the frontend
-pub fn emit_agent_event(app_handle: &AppHandle, event: AgentEvent) -> Result<(), String> {
+pub fn emit_agent_event<R: Runtime>(
+    app_handle: &AppHandle<R>,
+    event: AgentEvent,
+) -> Result<(), String> {
     // Integration tests pass a `tauri::test::mock_app()` handle with no webview
     // event loop; `emit` / `emit_to` on that handle can hang the async runtime.
     // Production always registers the real handle during startup.
@@ -71,7 +90,10 @@ pub fn emit_agent_event(app_handle: &AppHandle, event: AgentEvent) -> Result<(),
         .map_err(|e| format!("Failed to emit agent event: {}", e))
 }
 
-fn emit_compact_state(app_handle: &AppHandle, event: CompactStateEvent) -> Result<(), String> {
+fn emit_compact_state<R: Runtime>(
+    app_handle: &AppHandle<R>,
+    event: CompactStateEvent,
+) -> Result<(), String> {
     app_handle
         .emit("llm:compact-state", event)
         .map_err(|e| format!("Failed to emit llm:compact-state: {}", e))

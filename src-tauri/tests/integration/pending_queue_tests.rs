@@ -2,7 +2,6 @@ use crate::common;
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::test::MockRuntime;
 use tauri_mcp_agent_lib::agent::state::{AgentSession, PendingEvent, PendingEventManager};
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
@@ -127,6 +126,7 @@ fn build_agent_session(session_id: &str) -> AgentSession {
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
         cancel_pending: Arc::new(AtomicBool::new(false)),
+        workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         pending_execution: None,
         messages: Arc::new(tokio::sync::RwLock::new(Vec::new())),
         cache_initialized: Arc::new(AtomicBool::new(true)),
@@ -980,10 +980,7 @@ async fn append_messages_without_workflow_bypasses_pending_queue_during_busy() {
         .insert(session_id.clone(), session);
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     let mut tool_call_msg = build_user_message(&session_id, "tc-direct", 1_000);
     tool_call_msg.role = "assistant".to_string();
@@ -1130,10 +1127,7 @@ async fn inject_messages_to_session_during_busy_splits_user_and_non_user() {
         .insert(session_id.clone(), session);
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     let user_msg = build_user_message_with_text(&session_id, "user-busy", 1_000, "user prompt");
     let mut tool_msg = build_user_message(&session_id, "tool-busy", 2_000);
@@ -1322,10 +1316,7 @@ async fn append_during_open_tool_batch_is_deferred_until_batch_completes() {
         .insert(session_id.clone(), session);
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     let mut ui_assistant = build_user_message(&session_id, "ui-assistant", 1_000);
     ui_assistant.role = "assistant".to_string();
@@ -1474,10 +1465,7 @@ async fn complete_single_tool_call(
         .insert(session_id.clone(), session);
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     let outcome = tauri_mcp_agent_lib::agent::tools::handle_tool_result(
         &active_sessions,
@@ -1658,10 +1646,7 @@ async fn non_busy_session_flushes_stale_deferred_history_instead_of_parking() {
         .insert(session_id.clone(), session);
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     let mut incoming = build_user_message(&session_id, "incoming-ui", 1_000);
     incoming.role = "assistant".to_string();

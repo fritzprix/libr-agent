@@ -197,13 +197,13 @@ struct PendingDrainRestart {
     expected_session: String,
 }
 
-impl WorkflowRestart for PendingDrainRestart {
+impl WorkflowRestart<MockRuntime> for PendingDrainRestart {
     fn restart<'a>(
         &'a self,
         _session_repo: &'a Arc<dyn SessionRepository>,
         _active_sessions: &'a Arc<tokio::sync::RwLock<HashMap<String, AgentSession>>>,
         _proxy_manager: &'a Arc<MCPServiceProxyManager>,
-        _app_handle: &'a tauri::AppHandle,
+        _app_handle: &'a tauri::AppHandle<MockRuntime>,
         session_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         assert_eq!(
@@ -231,13 +231,13 @@ impl WorkflowRestart for PendingDrainRestart {
 /// restart request panics, so a stray pending event cannot pass unnoticed.
 struct NeverRestart;
 
-impl WorkflowRestart for NeverRestart {
+impl WorkflowRestart<MockRuntime> for NeverRestart {
     fn restart<'a>(
         &'a self,
         _session_repo: &'a Arc<dyn SessionRepository>,
         _active_sessions: &'a Arc<tokio::sync::RwLock<HashMap<String, AgentSession>>>,
         _proxy_manager: &'a Arc<MCPServiceProxyManager>,
-        _app_handle: &'a tauri::AppHandle,
+        _app_handle: &'a tauri::AppHandle<MockRuntime>,
         _session_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         panic!("this settlement must not restart the workflow")
@@ -256,11 +256,8 @@ struct SettlementHarness {
 }
 
 impl SettlementHarness {
-    fn app_handle(&self) -> &tauri::AppHandle {
-        unsafe {
-            &*(self.mock_app.handle() as *const tauri::AppHandle<MockRuntime>
-                as *const tauri::AppHandle)
-        }
+    fn app_handle(&self) -> &tauri::AppHandle<MockRuntime> {
+        self.mock_app.handle()
     }
 
     async fn new(session_id: &str, status: SessionStatus) -> Self {
@@ -441,6 +438,7 @@ fn build_agent_session(session_id: &str, status: SessionStatus) -> AgentSession 
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
         cancel_pending: Arc::new(AtomicBool::new(false)),
+        workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         pending_execution: None,
         messages: Arc::new(RwLock::new(Vec::new())),
         cache_initialized: Arc::new(AtomicBool::new(true)),
@@ -922,15 +920,19 @@ async fn spawn_real_process(harness: &SettlementHarness) -> u32 {
     }
 }
 
-/// Issue #2633 G1.1: the real normal-completion path must not behave like
-/// terminate. A real background process, the session's wake token, the
-/// teardown fence state, and the proxy itself all survive the finish-path
-/// Idle transition; only explicit terminate force-stops them.
+/// Issue #2633 G1.1 / #3131: the real normal-completion path must not behave
+/// like terminate. A real background process, the session's wake token, the
+/// session's workflow-execution id, and the proxy itself all survive the
+/// finish-path Idle transition; only explicit terminate force-stops them.
 #[tokio::test]
-async fn normal_completion_path_preserves_process_wake_fence_and_proxy() {
+async fn normal_completion_path_preserves_process_wake_execution_and_proxy() {
     let harness = SettlementHarness::new("sess-idle-preserve-real-path", SessionStatus::Busy).await;
     let pid = spawn_real_process(&harness).await;
     let token = wake_token_for(&harness.session_id);
+    let execution_before = harness
+        .proxy_manager
+        .session_execution(&harness.session_id)
+        .await;
     let terminal = build_assistant_message(
         &harness.session_id,
         "asst-idle-preserve",
@@ -962,12 +964,13 @@ async fn normal_completion_path_preserves_process_wake_fence_and_proxy() {
         verify_wake_token(&harness.session_id, &token),
         "normal idle completion must not revoke the wake token"
     );
-    assert!(
-        !harness
+    assert_eq!(
+        harness
             .proxy_manager
-            .is_teardown_fenced(&harness.session_id)
+            .session_execution(&harness.session_id)
             .await,
-        "normal idle completion must not fence the session"
+        execution_before,
+        "normal idle completion must not invalidate the session's workflow execution (#3131)"
     );
     assert!(
         harness

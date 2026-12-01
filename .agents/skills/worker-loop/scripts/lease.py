@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""One tick's lease: its slot, its tick lock, and the token that proves both.
+"""One tick's lease: its slot record, and the token that proves it.
 
-Acquire: a session gets at most one tick; a slot whose lock is still live is
-skipped. Renew: extends both, and is also the ownership check that fences
-destructive git operations and pushes, because a renewed lease cannot be taken
-over during the operation it protects.
+One record, one mutex, one liveness decider (#3135): acquiring a slot writes
+the lease fields into that slot's record in `slots.json`; renewal and release
+compare the token, so a run that lost its slot can neither extend it nor free
+the next owner's. Renewal is also the ownership check that fences destructive
+git operations and pushes, because a renewed lease cannot be taken over during
+the operation it protects.
+
+While a tick runs, only `lease_heartbeat.py` renews. A heartbeat that fails to
+start means the lease would die mid-tick with nobody able to extend it, so
+`acquire` releases the slot and raises instead of handing out a dying lease.
 """
 from __future__ import annotations
 
 import os
-import sys
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
 
 import lease_heartbeat
-import tick_lock
-import worker_claims
 import worker_slots
-import worker_state
 from worker_state import Owner
 
 # Set by a wrapper (lease_run.py --acquire) for the command it runs. The wrapper
@@ -26,8 +27,8 @@ from worker_state import Owner
 INHERITED_TOKEN_ENV = "WORKER_LOOP_INHERITED_TOKEN"
 
 
-def lock_path(worker: str, state_file: Path | None = None) -> Path:
-    return (state_file or worker_state.state_path(worker)).parent / "tick.lock"
+class HeartbeatFailed(RuntimeError):
+    """The lease could not be kept renewed; the tick must not start on it."""
 
 
 @dataclass(frozen=True)
@@ -37,66 +38,59 @@ class Lease:
     inherited: bool = False
 
 
-def inherited_lease(requested: str | None, state_file: Path | None = None) -> Lease | None:
+def inherited_lease(requested: str | None) -> Lease | None:
     """The wrapper's lease if this process runs under it. A leftover or mismatched
     variable matches nothing, so that caller sees a normal lock."""
     token = os.environ.get(INHERITED_TOKEN_ENV)
     if not token:
         return None
     worker = requested or worker_slots.find_worker_by_token(token)
-    if worker and is_held_by(worker, token, state_file):
+    if worker and is_held_by(worker, token):
         return Lease(worker, token, inherited=True)
     return None
 
 
-def acquire(owner: Owner, requested: str | None = None, state_file: Path | None = None) -> Lease:
-    """Take a slot and its tick lock, or raise SlotBusy."""
+def acquire(owner: Owner, requested: str | None = None) -> Lease:
+    """Take a slot for this tick, or raise SlotBusy.
+
+    On success the slot's heartbeat is running: a heartbeat that cannot start
+    releases the slot and raises HeartbeatFailed (#3135 — a lease nobody can
+    renew is worse than no lease at all).
+    """
     token = uuid.uuid4().hex
-    tried: set[str] = set()
-    while True:
-        worker = worker_slots.acquire_slot(owner, token, requested, exclude=tried)
-        try:
-            locked = tick_lock.acquire(lock_path(worker, state_file), owner, token)
-        except BaseException:
-            worker_slots.release_slot(worker, token)
-            raise
-        if locked:
-            break
-        worker_slots.release_slot(worker, token)
-        if requested or state_file:
-            raise worker_slots.SlotBusy("lock-held", f"a tick lock is live in {worker}")
-        tried.add(worker)
+    # One record: a chosen slot is the tick's the moment it is written, so
+    # there is no second record to retry past and no half-held state to undo.
+    worker = worker_slots.acquire_slot(owner, token, requested)
     try:
-        worker_claims.reclaim_abandoned(worker_slots.live_workers())
-    except BaseException:
-        release(worker, token, state_file)
-        raise
-    # #3031: the tick must keep its lease even when it never calls --renew, so
-    # the lease starts its own renewal. A heartbeat that cannot start must not
-    # fail the tick: the lease is ours and `--renew` still works by hand.
-    try:
-        lease_heartbeat.start(worker, token, owner.pid, state_file)
-    except OSError as e:
-        sys.stderr.write(f"lease heartbeat did not start ({e}); run `tick_gate.py --renew`\n")
+        started = lease_heartbeat.start(worker, token, owner.pid)
+    except Exception as e:
+        # Any failure, not just OSError: a slot whose only renewer never
+        # started must never stay held (#3135 G1.3).
+        worker_slots.release_lease(worker, token)
+        raise HeartbeatFailed(f"heartbeat for {worker} did not start: {e}") from e
+    if started is None:
+        # `start` reports a failed recording by returning None; the lease
+        # would die mid-tick with nobody able to renew it (#3135 G1.3).
+        worker_slots.release_lease(worker, token)
+        raise HeartbeatFailed(f"heartbeat for {worker} could not be recorded on the slot")
     return Lease(worker, token)
 
 
-def is_held_by(worker: str, token: str, state_file: Path | None = None) -> bool:
-    return worker_slots.holds_slot(worker, token) and tick_lock.holds(lock_path(worker, state_file), token)
+def is_held_by(worker: str, token: str) -> bool:
+    return worker_slots.holds_token(worker, token)
 
 
-def renew(worker: str, token: str, state_file: Path | None = None) -> bool:
+def renew(worker: str, token: str) -> bool:
     """Extend the lease. False means it is lost: stop working."""
-    return tick_lock.renew(lock_path(worker, state_file), token) and worker_slots.renew_slot(worker, token)
+    return worker_slots.renew_lease(worker, token)
 
 
-def release(worker: str, token: str, state_file: Path | None = None) -> None:
-    """End the lease: stop its heartbeat, then free the lock and the slot.
+def release(worker: str, token: str) -> None:
+    """End the lease: stop its heartbeat, then free the slot's lease fields.
 
-    The stop is scoped to `token`. `tick_lock.release` and `release_slot` are
-    already no-ops for a stale token; stopping the recorded PID regardless would
-    take down the heartbeat of the run that now owns the slot (#3031 G1.4).
+    The stop is scoped to `token`. `release_lease` is already a no-op for a
+    stale token; stopping the recorded PID regardless would take down the
+    heartbeat of the run that now owns the slot (#3031 G1.4).
     """
     lease_heartbeat.stop(worker, token)
-    tick_lock.release(lock_path(worker, state_file), token)
-    worker_slots.release_slot(worker, token)
+    worker_slots.release_lease(worker, token)

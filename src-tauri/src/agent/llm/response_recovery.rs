@@ -14,11 +14,11 @@ use tokio::sync::RwLock;
 /// tool, with nothing else queued: the message is discarded (it was not cached
 /// or persisted yet) and a corrective retry is started. Returns `true` when a
 /// retry was started; `false` leaves the turn to end as it does today.
-pub(super) async fn recover_malformed_tool_markup(
+pub(super) async fn recover_malformed_tool_markup<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: &str,
     assistant_message: &Message,
 ) -> Result<bool, String> {
@@ -47,11 +47,13 @@ pub(super) async fn recover_malformed_tool_markup(
         return Ok(false);
     }
 
+    let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+        .ok_or_else(|| "recover_malformed_tool_markup requires the Wry runtime".to_string())?;
     let outcome = crate::agent::llm::stream_recovery::handle_malformed_tool_markup_completion(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        wry_handle,
         session_id.to_string(),
         assistant_message.id.clone(),
         tool_name,

@@ -14,12 +14,15 @@ use tokio::sync::{oneshot, RwLock};
 /// A plugin groups these with `"matcher": "permission_prompt"`.
 pub(crate) const NOTIFICATION_PERMISSION_PROMPT: &str = "permission_prompt";
 
-pub(super) struct ToolExecutionContext<'a> {
+pub(super) struct ToolExecutionContext<'a, R: tauri::Runtime = tauri::Wry> {
     pub(super) session_repo: &'a Arc<dyn SessionRepository>,
     pub(super) active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
     pub(super) proxy_manager: &'a Arc<MCPServiceProxyManager>,
-    pub(super) app_handle: &'a AppHandle,
+    pub(super) app_handle: &'a AppHandle<R>,
     pub(super) session_id: &'a str,
+    /// The workflow-execution id captured when this batch's execution started
+    /// (#3131 G1.1). Carried through approval/hook awaits to every dispatch.
+    pub(super) workflow_execution: u64,
 }
 
 pub(super) enum ApprovalOutcome {
@@ -81,7 +84,7 @@ pub(super) fn build_pending_approval(
     (data, event)
 }
 
-impl ToolExecutionContext<'_> {
+impl<R: tauri::Runtime> ToolExecutionContext<'_, R> {
     pub(super) fn emit_tool_execution_started(&self, tool_name: &str) {
         let event = crate::agent::events::AgentEvent::ToolExecutionStarted {
             session_id: self.session_id.to_string(),
@@ -315,7 +318,7 @@ impl ToolExecutionContext<'_> {
     ) -> ToolExecutionResult {
         match self
             .proxy_manager
-            .call_tool(self.session_id, tool_name, args)
+            .call_tool_with_execution(self.session_id, self.workflow_execution, tool_name, args)
             .await
         {
             Ok(response) => {

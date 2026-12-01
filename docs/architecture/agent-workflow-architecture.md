@@ -62,14 +62,12 @@ MsgRepo --> DB
 SessRepo --> DB
 
 ' Frontend internal flow
-ChatCtx --> LLMCtx : triggers LLM execution
 SessCtx --> ChatCtx : provides session data
+LLMCtx --> ChatCtx : live stream state (streamingMessages)
 
 ' IPC communication
 ChatCtx --> Cmd : agent_send_message
-LLMCtx --> Cmd : agent_handle_llm_response
-ASM --> Evt : llm:completion-request
-ASM --> Evt : agent:event
+ASM --> Evt : agent:event (llmStreamDelta / llmStreamCancelled ...)
 
 ' Event listeners
 Evt --> LLMCtx : listen
@@ -105,11 +103,11 @@ end note
 
 #### TypeScript Frontend
 
-| Component               | File                                  | Responsibility                                                                                                                 |
-| ----------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| **AgentChatContext**    | `src/context/AgentChatContext.tsx`    | - React message state management<br>- Optimistic updates<br>- Event listening (agent:event)<br>- Streaming message merge       |
-| **LLMServiceContext**   | `src/context/LLMServiceContext.tsx`   | - LLM API execution<br>- Streaming accumulation<br>- Event listening (llm:completion-request)<br>- Response forwarding to Rust |
-| **AgentSessionContext** | `src/context/AgentSessionContext.tsx` | - Session creation/resumption<br>- Initial message loading<br>- Agent config management                                        |
+| Component               | File                                  | Responsibility                                                                                                                                                              |
+| ----------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AgentChatContext**    | `src/context/AgentChatContext.tsx`    | - React message state management<br>- Optimistic updates<br>- Event listening (agent:event)<br>- Streaming message merge                                                    |
+| **LLMServiceContext**   | `src/context/LLMServiceContext.tsx`   | - Live stream display (`useRustStreamListener` over `agent:event`)<br>- Compaction state (llm:compact-state)<br>- Cancel handling (`llmStreamCancelled` agent event, #2788) |
+| **AgentSessionContext** | `src/context/AgentSessionContext.tsx` | - Session creation/resumption<br>- Initial message loading<br>- Agent config management                                                                                     |
 
 ---
 
@@ -145,18 +143,20 @@ note right
   No DB query required
   for context loading
 end note
-ASM -> LLMCtx: emit('llm:completion-request',\n{messages, model, tools})
+ASM -> ASM: call provider in the Rust executor\n(streams llmStreamDelta events)
 
-== LLM Streaming ==
-LLMCtx -> LLMCtx: Call LLM API (streaming)
-loop Streaming chunks
-  LLMCtx -> LLMCtx: setStreamingMessages(\n{...prev, isStreaming: true})
-  LLMCtx -> ChatCtx: Update streaming UI
+== LLM Streaming (Rust executor; #2788) ==
+ASM -> ASM: Stream deltas from the provider
+loop llmStreamDelta events (agent:event)
+  ASM -> LLMCtx: llmStreamDelta\n(useRustStreamListener)
+  LLMCtx -> ChatCtx: setStreamingMessages(\nlive message, isStreaming: true)
 end
-LLMCtx -> LLMCtx: Set isStreaming = false
-ChatCtx -> ChatCtx: useEffect detects completion
-ChatCtx -> ChatCtx: setLocalMessages([...prev, assistantMsg])
-LLMCtx -> ASM: invoke('agent_handle_llm_response',\n{message})
+alt Completed normally
+  ASM -> MsgRepo: Persist the assistant message
+  ASM -> ChatCtx: messageAdded (agent:event)\nreplaces the live message
+else Cancel / recovery retry (#2788)
+  ASM -> LLMCtx: llmStreamCancelled (agent:event)\naborts the live message (toast when willRetry)
+end
 
 == Handle Assistant Response ==
 ASM -> ASM: Add assistant message to In-Memory Cache
@@ -181,7 +181,7 @@ else Has Tool Calls
 
   == Recursive Cycle ==
   ASM -> ASM: Read messages from\nIn-Memory Cache
-  ASM -> LLMCtx: emit('llm:completion-request',\n{messages, model, tools})
+  ASM -> ASM: call provider in the Rust executor\n(streams llmStreamDelta events)
   note left
     **Event-Driven Recursion**:
     Each cycle is a new invocation.
@@ -367,14 +367,14 @@ We implemented `messages: Arc<RwLock<Vec<Message>>>` in `AgentSession`.
 
 #### AgentSessionManager (`src-tauri/src/agent/session_manager.rs`)
 
-| Function                 | Lines   | Description                                                   |
-| ------------------------ | ------- | ------------------------------------------------------------- |
-| `create_session`         | 59-109  | Create new session, initialize MCP proxy                      |
-| `start_workflow`         | 113-163 | Entry point for user message submission                       |
-| `request_llm_completion` | 884-969 | **🚨 DB Query Location** - Load messages and emit LLM request |
-| `handle_llm_response`    | 166-435 | Parse tool calls, execute tools, handle recursion             |
-| `handle_tool_result`     | 612-742 | Accumulate tool results, trigger next cycle                   |
-| `terminate_session`      | 768-811 | Cancel workflow, update status, emit event                    |
+| Function                 | Lines   | Description                                                         |
+| ------------------------ | ------- | ------------------------------------------------------------------- |
+| `create_session`         | 59-109  | Create new session, initialize MCP proxy                            |
+| `start_workflow`         | 113-163 | Entry point for user message submission                             |
+| `request_llm_completion` | 884-969 | **🚨 DB Query Location** - Load messages, dispatch to Rust executor |
+| `handle_llm_response`    | 166-435 | Parse tool calls, execute tools, handle recursion                   |
+| `handle_tool_result`     | 612-742 | Accumulate tool results, trigger next cycle                         |
+| `terminate_session`      | 768-811 | Cancel workflow, update status, emit event                          |
 
 #### AgentChatContext (`src/context/AgentChatContext.tsx`)
 
@@ -387,18 +387,19 @@ We implemented `messages: Arc<RwLock<Vec<Message>>>` in `AgentSession`.
 
 #### LLMServiceContext (`src/context/LLMServiceContext.tsx`)
 
-| Function/Hook              | Lines   | Description                       |
-| -------------------------- | ------- | --------------------------------- |
-| `executeCompletionRequest` | 167-370 | LLM API call with streaming       |
-| `useEffect` (event setup)  | 382-503 | Listen for llm:completion-request |
+| Function/Hook                 | Lines   | Description                                                   |
+| ----------------------------- | ------- | ------------------------------------------------------------- |
+| `useEffect` (strategy change) | 115-127 | Purge in-memory compact state when context strategy switches  |
+| `useLLMListener`              | 129-132 | Listen for `llm:compact-state` (compaction badges)            |
+| `useRustStreamListener`       | 134     | Live stream over `agent:event` (deltas, `llmStreamCancelled`) |
+| `refreshCompactedRange`       | 136-153 | Reload the compacted range from the backend                   |
 
 ### 7.2 Event Flow Map
 
-| Event Name               | Emitter             | Listener          | Payload                               | Purpose                      |
-| ------------------------ | ------------------- | ----------------- | ------------------------------------- | ---------------------------- |
-| `agent:event`            | AgentSessionManager | AgentChatContext  | `{eventType, sessionId, ...}`         | Status updates, tool results |
-| `llm:completion-request` | AgentSessionManager | LLMServiceContext | `{sessionId, messages, model, tools}` | Trigger LLM execution        |
-| `tool:execute-request`   | AgentSessionManager | ToolBridgeContext | `{sessionId, toolName, args}`         | Execute external tools       |
+| Event Name             | Emitter             | Listener          | Payload                       | Purpose                      |
+| ---------------------- | ------------------- | ----------------- | ----------------------------- | ---------------------------- |
+| `agent:event`          | AgentSessionManager | AgentChatContext  | `{eventType, sessionId, ...}` | Status updates, tool results |
+| `tool:execute-request` | AgentSessionManager | ToolBridgeContext | `{sessionId, toolName, args}` | Execute external tools       |
 
 ### 7.3 Database Schema References
 

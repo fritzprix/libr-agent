@@ -1768,8 +1768,9 @@ All on one scratch profile. (When these items ran, the LLM turn went to the fron
   - A frontend started with a different `LIBRAGENT_DATA_DIR` runs its own backend next to the shared one. Neither sees the other's sessions.
   - Nothing prevents several apps from running on one device.
   - A different database does not count as this profile's backend (`a_different_database_does_not_block_this_profile`, #2823), so that instance can still bind its own port.
-- [ ] **B-11 Hidden WebView LLM calls in the TUI** (#2761) — All · `[auto]`
-  - With only the TUI attached and no GUI window, a turn on a provider that the Rust client does not cover (any provider outside OpenAI, Fireworks, OpenRouter, Groq, Cerebras, Ollama, custom OpenAI-compatible, Anthropic, and Gemini) completes through the phase-1 hidden WebView.
+- [ ] **B-11 No WebView LLM calls in the TUI** (#2761, #2788) — All · `[auto]`
+  - With only the TUI attached and no GUI window, every turn runs in the Rust executor; there is no hidden WebView path.
+  - A turn on a provider that the Rust client does not cover (any provider outside OpenAI, Fireworks, OpenRouter, Groq, Cerebras, Ollama, custom OpenAI-compatible, Anthropic, and Gemini) fails at once with `RUST_EXECUTOR_UNSUPPORTED_PROVIDER`, naming the provider (L-07).
 
 ### 4.4 Windows console
 

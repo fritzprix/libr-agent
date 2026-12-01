@@ -88,15 +88,15 @@ pub struct MCPServiceProxyManager {
     /// ran. That tool's result consumes this marker and the workflow continues.
     process_cancel_pending: Arc<Mutex<HashSet<String>>>,
 
-    /// Sessions force-stopped by explicit terminate/delete. While fenced,
-    /// `call_tool` rejects late dispatches so lazy proxy recreation cannot
-    /// resurrect builtin instances. Cleared only by explicit user/API entry
-    /// points (session create, resume command, explicit message, reload).
-    /// Entries are never removed: each holds a per-session generation so an
-    /// in-flight dispatch can detect that the fence moved underneath it even
-    /// when the fence was cleared again before dispatch (issue #2633 G2.1).
-    /// The map is bounded by the number of sessions in a local app.
-    teardown_fenced: Arc<Mutex<HashMap<String, TeardownFenceState>>>,
+    /// Per-session workflow-execution ids (#3131). Every explicit terminate
+    /// or delete bumps the session's id, and every new workflow execution
+    /// begins with a bumped id, so a `call_tool` that captured the id at
+    /// entry can tell whether its execution is still the live one before it
+    /// dispatches. A late dispatch from a terminated execution is rejected;
+    /// work from a newer execution is not. Entries are never removed so ids
+    /// stay monotonic. The map is bounded by the number of sessions in a
+    /// local app.
+    session_executions: Arc<Mutex<HashMap<String, u64>>>,
 
     /// Test-only: when an entry exists for a session, `ensure_builtin_proxy`
     /// pauses after the second double-check (inside the creation guard),
@@ -114,17 +114,6 @@ pub struct MCPServiceProxyManager {
             >,
         >,
     >,
-}
-
-/// Force-stop fence state for one session (issue #2633).
-#[derive(Clone, Copy, Debug, Default)]
-struct TeardownFenceState {
-    /// Bumped on every set and clear so an in-flight `call_tool` that
-    /// captured the generation at entry cannot be validated by a later
-    /// clear (issue #2633 G2.1).
-    generation: u64,
-    /// Whether late dispatches are currently rejected.
-    fenced: bool,
 }
 
 impl std::fmt::Debug for MCPServiceProxyManager {
@@ -145,10 +134,7 @@ impl std::fmt::Debug for MCPServiceProxyManager {
             .field("runtime_states", &"<RwLock<HashMap>>")
             .field("server_retry_states", &self.server_retry_states)
             .field("process_cancel_pending", &"<Mutex<HashSet<String>>>")
-            .field(
-                "teardown_fenced",
-                &"<Mutex<HashMap<String, TeardownFenceState>>>",
-            )
+            .field("session_executions", &"<Mutex<HashMap<String, u64>>>")
             .finish()
     }
 }

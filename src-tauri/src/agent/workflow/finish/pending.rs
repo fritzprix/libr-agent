@@ -31,12 +31,12 @@ pub async fn session_has_pending_events(
 /// `Idle`. Between those two scans another task can enqueue into
 /// `pending_events` (the finish-window race). The second scan closes that
 /// window without introducing a new terminal state machine.
-pub async fn continue_workflow_if_pending_events(
+pub async fn continue_workflow_if_pending_events<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    restart: &dyn WorkflowRestart,
+    app_handle: &AppHandle<R>,
+    restart: &dyn WorkflowRestart<R>,
     session_id: &str,
 ) -> Result<bool, String> {
     if !session_has_pending_events(active_sessions, session_id).await {

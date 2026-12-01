@@ -44,23 +44,61 @@ test('refuses a user profile when only the path case differs', () => {
   }
 });
 
-test('refuses an isolated dir that has no http_port file', () => {
+function writeDescriptor(dir, pid, port) {
+  const name = `libragent_v2.dev.db.backend.${pid}.json`;
+  fs.writeFileSync(
+    path.join(dir, name),
+    JSON.stringify({ pid, port, startedAtMs: Date.now() }),
+  );
+}
+
+test('refuses an isolated dir with no backend descriptor', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'libr-smoke-'));
+  const result = run(['--assistant', 'x', '--data-dir', dir]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /No live backend descriptor/);
+});
+
+test('refuses a dir whose only backend descriptor has a dead pid', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'libr-smoke-'));
+  writeDescriptor(dir, 2147483647, 3999);
+  const result = run(['--assistant', 'x', '--data-dir', dir]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /No live backend descriptor/);
+});
+
+test('uses the port of the one live backend descriptor', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'libr-smoke-'));
+  writeDescriptor(dir, process.pid, 3999);
   const result = run([
     '--assistant',
     'x',
     '--data-dir',
     dir,
     '--base-url',
-    'http://127.0.0.1:3030',
+    'http://127.0.0.1:3999',
   ]);
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /http_port/);
+  // Passes port validation and runs the matrix; health fails fast because
+  // nothing listens on 3999, so the run exits 1 with the descriptor port.
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /http:\/\/127\.0\.0\.1:3999/);
+  assert.equal(result.stderr, '');
 });
 
-test('refuses a base-url whose port is not the isolated http_port', () => {
+test('refuses a dir with two live backend descriptors and prints the pids', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'libr-smoke-'));
-  fs.writeFileSync(path.join(dir, 'http_port'), '3999');
+  writeDescriptor(dir, process.pid, 3999);
+  writeDescriptor(dir, process.ppid, 4000);
+  const result = run(['--assistant', 'x', '--data-dir', dir]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /More than one live backend descriptor/);
+  assert.match(result.stderr, new RegExp(String(process.pid)));
+  assert.match(result.stderr, new RegExp(String(process.ppid)));
+});
+
+test('refuses a base-url whose port is not the live descriptor port', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'libr-smoke-'));
+  writeDescriptor(dir, process.pid, 3999);
   const result = run([
     '--assistant',
     'x',
@@ -76,7 +114,7 @@ test('refuses a base-url whose port is not the isolated http_port', () => {
 
 test('refuses a base-url that is not loopback even when the port matches', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'libr-smoke-'));
-  fs.writeFileSync(path.join(dir, 'http_port'), '3999');
+  writeDescriptor(dir, process.pid, 3999);
   const result = run([
     '--assistant',
     'x',
