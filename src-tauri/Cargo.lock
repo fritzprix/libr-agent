@@ -4696,6 +4696,7 @@ dependencies = [
  "futures",
  "getrandom 0.2.17",
  "glob",
+ "gtk",
  "handlebars",
  "html-escape",
  "html2md",

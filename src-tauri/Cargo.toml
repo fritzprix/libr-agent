@@ -170,6 +170,10 @@ libc = "0.2"
 # Xvfb / Wayland sessions cannot return a stale or black compositor frame.
 [target.'cfg(target_os = "linux")'.dependencies]
 # Versions pinned to Cargo.lock (resolved by tauri/wry) to avoid duplicate versions.
+# `gtk` is a direct dependency because `webkit2gtk` 2.0 re-exports only
+# `ffi`/`gio`/`glib`, while the e2e window repair (#3163) needs widget and
+# window traits.
+gtk = "0.18"
 webkit2gtk = "2.0"
 cairo = { package = "cairo-rs", version = "0.18", features = ["png"] }
 

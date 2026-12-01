@@ -26,6 +26,9 @@ mod tests {
         outer: Mutex<(u32, u32)>,
         /// Live `Resized` subscriptions, keyed by watch token.
         senders: Mutex<Vec<(u32, mpsc::Sender<()>)>>,
+        /// Logical sizes the webview widget was pinned to, in call order
+        /// (#3163 G1.2).
+        pins: Mutex<Vec<(i32, i32)>>,
     }
 
     impl FakeState {
@@ -67,6 +70,7 @@ mod tests {
                     inner: Mutex::new(inner),
                     outer: Mutex::new(outer),
                     senders: Mutex::new(Vec::new()),
+                    pins: Mutex::new(Vec::new()),
                 }),
                 scale,
                 next_token: AtomicU32::new(1),
@@ -87,6 +91,10 @@ mod tests {
 
         fn repair_count(&self) -> u32 {
             self.repairs.load(Ordering::SeqCst)
+        }
+
+        fn webview_pins(&self) -> Vec<(i32, i32)> {
+            self.state.pins.lock().unwrap().clone()
         }
     }
 
@@ -170,6 +178,17 @@ mod tests {
             self.state.signal_watchers();
             Ok(())
         }
+        fn sync_webview_size(&self) -> Result<(), String> {
+            // Records the logical content size the webview widget would be
+            // pinned to at this moment, like the Linux re-pin of #3163 G1.2.
+            let inner = *self.state.inner.lock().unwrap();
+            let logical = (
+                (inner.0 as f64 / self.scale).round() as i32,
+                (inner.1 as f64 / self.scale).round() as i32,
+            );
+            self.state.pins.lock().unwrap().push(logical);
+            Ok(())
+        }
         fn outer_size(&self) -> Result<(u32, u32), String> {
             Ok(*self.state.outer.lock().unwrap())
         }
@@ -190,6 +209,11 @@ mod tests {
         let applied = resize_and_read_back(&window, 1024.0, 768.0, SETTLE_TIMEOUT).unwrap();
         assert_eq!(applied, (1024, 796));
         assert_eq!(window.unwatch_count(), 1, "subscription must be closed");
+        assert_eq!(
+            window.webview_pins(),
+            vec![(1024, 768)],
+            "G1.2: a normal apply must bring the webview to the applied size"
+        );
     }
 
     /// G1.1: a request that equals the current *outer* size is not a no-op —
@@ -229,6 +253,11 @@ mod tests {
             "no-op resize waited {elapsed:?} for a signal that cannot come"
         );
         assert_eq!(window.unwatch_count(), 1);
+        assert_eq!(
+            window.webview_pins(),
+            vec![(800, 600)],
+            "G1.2: the no-op path must still pin the webview to the current content size"
+        );
     }
 
     /// S1.1: a signal left over from an earlier resize must not satisfy the
@@ -313,6 +342,11 @@ mod tests {
         assert_eq!(applied, (1024, 796));
         assert_eq!(window.repair_count(), 1, "repair hook must run once");
         assert_eq!(window.unwatch_count(), 1);
+        assert_eq!(
+            window.webview_pins(),
+            vec![(1024, 768)],
+            "G1.2: after the repair the webview must follow the applied size"
+        );
         // The repair signals, so only the first (timed-out) wait elapses.
         assert!(started.elapsed() >= SETTLE_TIMEOUT / 2);
         assert!(started.elapsed() < SETTLE_TIMEOUT * 5);
@@ -333,6 +367,11 @@ mod tests {
         assert_eq!(applied, (928, 728));
         assert_eq!(window.repair_count(), 0, "a clamp is not a swallow");
         assert_eq!(window.unwatch_count(), 1);
+        assert_eq!(
+            window.webview_pins(),
+            vec![(900, 700)],
+            "G1.2: the webview must follow the clamped size, not the request"
+        );
     }
 
     /// A true no-op never reaches the wait, so it can never look like a
