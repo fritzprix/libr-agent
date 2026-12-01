@@ -16,7 +16,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 2. When no PR has work, work on issues (`approved`, blockers closed).
 3. Escalate security-sensitive parts or unclear intent with `needs-owner`, then go to the next item. Escalation is not idle.
 4. Each time you push to a PR or answer on it, add `worker:done`: `gh pr edit N --add-label worker:done`.
-5. After CI finishes on a pushed head that ran the `UI snapshot` workflow, comment on the PR (`<!-- worker-loop: ui-snapshot -->`) with the run URL, the artifact names, and the head SHA.
+5. After the `UI snapshot` workflow run finishes on a pushed head, comment on the PR (`<!-- worker-loop: ui-snapshot -->`) with the run URL, the artifact names, and the head SHA.
 
 ## Tick
 

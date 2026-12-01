@@ -5,7 +5,8 @@ CI fixtures in fixtures/ are real `gh pr view N --json statusCheckRollup`
 output from this repository. On PRs the `Build` job is skipped, and opened,
 synchronize, and other label events add runs where every job is skipped.
 #3129 and #3130 were recorded while CI ran. #3077 has a failed check
-(`Loop skill tests`, windows) in its latest run.
+(`Loop skill tests`, windows) in its latest run; `failed_ci_rollup` reports that
+run as the main CI workflow.
 """
 import copy
 import json
@@ -25,6 +26,12 @@ CLEAN_AT = "2026-11-29T11:45:13Z"
 
 def rollup(pr: int) -> list[dict]:
     return json.loads((FIXTURES / f"rollup_pr{pr}.json").read_text(encoding="utf-8"))
+
+
+def failed_ci_rollup() -> list[dict]:
+    """The failed `Loop skill tests` run of #3077, reported as the main CI workflow."""
+    return [{**c, "workflowName": pr_state.CI_WORKFLOW} for c in rollup(3077)
+            if c["workflowName"] == "Loop skill tests"]
 
 
 def marker(at, text, extra=""):
@@ -161,7 +168,7 @@ class WorkerDoneLabelDocsTest(unittest.TestCase):
                 self.assertIn("worker:done", line.split(f"--add-label gatekeeper:{label} ", 1)[1].split("`", 1)[0])
 
     def test_failing_ci_still_comes_first(self):
-        self.assertEqual(decide(pr([verdict(CLEAN_AT, "changes-requested")], rollup(3077))), "fix-ci")
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "changes-requested")], failed_ci_rollup())), "fix-ci")
 
 
 class FailingCiTest(unittest.TestCase):
@@ -170,26 +177,52 @@ class FailingCiTest(unittest.TestCase):
     def test_failing_ci_goes_to_the_worker_after_any_verdict(self):
         for kind in ("clean", "approve", "changes-requested", "escalate"):
             with self.subTest(kind=kind):
-                self.assertEqual(decide(pr([verdict(CLEAN_AT, kind)], rollup(3077))), "fix-ci")
-        self.assertEqual(decide(pr([], rollup(3077))), "fix-ci")
+                self.assertEqual(decide(pr([verdict(CLEAN_AT, kind)], failed_ci_rollup())), "fix-ci")
+        self.assertEqual(decide(pr([], failed_ci_rollup())), "fix-ci")
 
     def test_needs_owner_does_not_hide_failing_ci(self):
         comments = [verdict(CLEAN_AT, "clean"), marker("2026-11-29T12:00:00Z", "worker-loop: needs-owner")]
-        self.assertEqual(decide(pr(comments, rollup(3077), labels=["needs-owner"])), "fix-ci")
+        self.assertEqual(decide(pr(comments, failed_ci_rollup(), labels=["needs-owner"])), "fix-ci")
 
     def test_open_blocker_does_not_hide_failing_ci(self):
-        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], rollup(3077)), blockers=[3124]), "fix-ci")
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], failed_ci_rollup()), blockers=[3124]), "fix-ci")
 
     def test_failing_ci_is_not_a_gatekeeper_update(self):
         # An owner comment after the verdict does not take failing CI away from the worker.
         comments = [verdict(CLEAN_AT, "clean"), plain("2026-11-29T12:00:00Z")]
-        self.assertEqual(decide(pr(comments, rollup(3077))), "fix-ci")
+        self.assertEqual(decide(pr(comments, failed_ci_rollup())), "fix-ci")
 
     def test_entry_lists_the_failed_check(self):
-        data = {**pr([verdict(CLEAN_AT, "clean")], rollup(3077)), "body": ""}
+        data = {**pr([verdict(CLEAN_AT, "clean")], failed_ci_rollup()), "body": ""}
         with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
             entry = pr_state.summarize(3122, ME)
         self.assertEqual((entry["action"], entry["ciFailing"]), ("fix-ci", ["test (windows-latest)"]))
+
+
+class CiWorkflowOnlyTest(unittest.TestCase):
+    """Only ci.yml counts as CI; the UI snapshot workflow is ignored."""
+
+    SNAPSHOT = [{"__typename": "CheckRun", "name": f"Snapshot ({os})", "workflowName": "UI snapshot",
+                 "status": "COMPLETED", "conclusion": conclusion, "startedAt": "2026-11-29T12:00:00Z"}
+                for os, conclusion in (("ubuntu-latest", "SUCCESS"), ("macos-15", "FAILURE"))]
+    RUNNING = [{**SNAPSHOT[0], "status": "IN_PROGRESS", "conclusion": ""}]
+
+    def test_workflow_name_matches_ci_yml(self):
+        ci = Path(__file__).resolve().parents[4] / ".github" / "workflows" / "ci.yml"
+        self.assertIn(f"name: {pr_state.CI_WORKFLOW}", ci.read_text(encoding="utf-8").splitlines())
+
+    def test_snapshot_checks_do_not_change_the_action(self):
+        clean = [verdict(CLEAN_AT, "clean")]
+        for snapshot in (self.SNAPSHOT, self.RUNNING):
+            self.assertEqual(decide(pr([], snapshot)), "review")
+            self.assertEqual(decide(pr(clean, snapshot)), "wait-ci")
+            self.assertEqual(decide(pr(clean, rollup(3122) + snapshot)), "review")
+
+    def test_entry_ignores_snapshot_checks(self):
+        data = {**pr([], self.SNAPSHOT), "body": ""}
+        with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
+            entry = pr_state.summarize(3122, ME)
+        self.assertEqual((entry["ciRan"], entry["ciFailing"]), (False, []))
 
 
 class NoUpdateTest(unittest.TestCase):

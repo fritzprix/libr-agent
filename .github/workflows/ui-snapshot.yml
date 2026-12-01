@@ -1,11 +1,8 @@
 name: UI snapshot
 
-# Same PR trigger gate as LibrAgent CI/CD (ci.yml): on pull_request events, only
-# the labeled event for gatekeeper:review-clean runs jobs. Other events produce
-# all-skipped runs, which the loop scripts ignore.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
     branches: [dev/0.9.x]
     paths:
       - 'src/**'
@@ -18,18 +15,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: >-
-    ${{ (github.event.action == 'synchronize' || github.event.label.name == 'gatekeeper:review-clean')
-    && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number)
-    || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   snapshot:
     name: Snapshot (${{ matrix.os }})
-    if: >
-      github.event_name != 'pull_request'
-      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

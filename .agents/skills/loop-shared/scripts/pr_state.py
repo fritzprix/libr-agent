@@ -30,9 +30,11 @@ gatekeeper removes it with every verdict.
   blocked             -           The linked issue has an open blocker.
   error               -           A GitHub lookup failed for this PR. Both loops skip it.
 
-CI checks come from the latest run of each workflow; runs where every job was
-skipped (PR events other than the `gatekeeper:review-clean` label) are ignored
-(`ci_checks.effective_checks`). `ciRan` and `ciFailing` describe the head.
+CI checks are those of the main CI workflow (`ci.yml`) only; other workflows,
+such as `UI snapshot`, are ignored. They come from its latest run; runs where
+every job was skipped (PR events other than the `gatekeeper:review-clean` label)
+are ignored (`ci_checks.effective_checks`). `ciRan` and `ciFailing` describe the
+head.
 
 Usage: pr_state.py [--pr N]   (prints one JSON entry per PR)
 """
@@ -61,6 +63,7 @@ WAIT_AFTER = {
 }
 PR_FIELDS = ("number,title,url,headRefName,headRefOid,baseRefName,isDraft,mergeable,"
              "statusCheckRollup,comments,labels,body")
+CI_WORKFLOW = "LibrAgent CI/CD"  # `name:` in .github/workflows/ci.yml
 GH_RETRY_DELAYS = (2.0, 5.0)
 DECLINED_ITEM = re.compile(r"\*\*(G\d+\.\d+)\*\*[^\n]*?\bdeclined\b", re.I)
 
@@ -85,6 +88,12 @@ def _name(check: dict) -> str:
     return check.get("name") or check.get("context") or ""
 
 
+def ci_checks(pr: dict) -> list[dict]:
+    """Effective head checks of the main CI workflow."""
+    rollup = pr.get("statusCheckRollup") or []
+    return effective_checks([c for c in rollup if c.get("workflowName") == CI_WORKFLOW])
+
+
 def failed(checks: list[dict]) -> list[str]:
     """Names of the failed head checks."""
     return [_name(c) for c in checks if check_state(c) in FAILED]
@@ -105,7 +114,7 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
     labels = {label["name"] for label in pr.get("labels") or []}
     verdicts, worker = parse_markers(comments, me)
     last = verdicts[-1] if verdicts else None
-    checks = effective_checks(pr.get("statusCheckRollup") or [])
+    checks = ci_checks(pr)
 
     failing = failed(checks)
     if failing:
@@ -153,7 +162,7 @@ def summarize(number: int, me: str) -> dict:
     verdicts, _ = parse_markers(pr.get("comments") or [], me)
     escalated = max((v["createdAt"] for v in verdicts if v["verdict"] == "escalate"), default="")
     reviewed = [v for v in verdicts if v["verdict"] != "escalate"]
-    checks = effective_checks(pr.get("statusCheckRollup") or [])
+    checks = ci_checks(pr)
     return {
         "number": pr["number"],
         "action": action,
