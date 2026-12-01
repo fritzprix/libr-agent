@@ -180,7 +180,8 @@ mod tests {
         }
         fn sync_webview_size(&self) -> Result<(), String> {
             // Records the logical content size the webview widget would be
-            // pinned to at this moment, like the Linux re-pin of #3163 G1.2.
+            // allocated at this moment, like the Linux size_allocate of
+            // #3163 G1.2.
             let inner = *self.state.inner.lock().unwrap();
             let logical = (
                 (inner.0 as f64 / self.scale).round() as i32,

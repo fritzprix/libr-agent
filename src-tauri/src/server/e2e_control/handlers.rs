@@ -333,9 +333,9 @@ pub trait ResizeWindow {
     }
     /// Bring the webview content up to the size the window system actually
     /// applied (#3163 G1.2). Called after every resize request settles,
-    /// before the read-back. The default does nothing; Linux re-pins the
-    /// webview widget, which wry leaves at its creation size inside a
-    /// `GtkFixed` that never resizes children.
+    /// before the read-back. The default does nothing; Linux allocates the
+    /// webview widget at the applied size, because wry leaves it at its
+    /// creation size inside a `GtkFixed` that never resizes children.
     fn sync_webview_size(&self) -> Result<(), String> {
         Ok(())
     }
@@ -369,27 +369,28 @@ impl<R: tauri::Runtime> ResizeWindow for tauri::WebviewWindow<R> {
         self.set_size(tauri::LogicalSize::new(width, height))
             .map_err(|error| format!("set_size failed: {error}"))
     }
-    /// Linux (#3163): tao 0.35's `WindowRequest::Size` reaches
-    /// `gtk_window_resize` on X11/mutter yet produces no configure
-    /// request, and wry pins the webview to its creation size inside a
-    /// `GtkFixed` that never resizes children. Both are forced from GTK
-    /// itself on the UI thread; see [`apply_linux_webview_pin`].
+    /// Linux (#3163 round 2): the plain `set_size` request is swallowed
+    /// on X11/mutter because wry pins the webview's `size_request` to the
+    /// window's creation size inside a `GtkFixed`, so GTK constrains the
+    /// request back to the old size and the window manager ignores the
+    /// identical ConfigureRequest. The repair drops that pin so the
+    /// request survives GTK's constraint pass, then issues the resize
+    /// directly on the `GdkWindow` (ConfigureRequest without the
+    /// constraint pass). See `resize_repair_linux` below.
     #[cfg(target_os = "linux")]
     fn repair_resize(&self, width: f64, height: f64) -> Result<(), String> {
-        let logical = (clamp_logical(width), clamp_logical(height));
-        let (sender, receiver) = mpsc::channel();
-        self.with_webview(move |webview| {
-            let _ = sender.send(apply_linux_webview_pin(&webview.inner(), logical));
+        let (width, height) = (clamp_logical(width), clamp_logical(height));
+        with_linux_webview_blocking(self, "repair_resize", move |widget| {
+            resize_repair_linux(widget, width, height)
         })
-        .map_err(|error| format!("repair_resize could not reach the UI thread: {error}"))?;
-        receiver
-            .recv_timeout(REPAIR_UI_CALL_TIMEOUT)
-            .map_err(|error| format!("repair_resize UI-thread call failed: {error}"))?
     }
-    /// Linux (#3163 G1.2): re-pin the webview widget to the inner size
-    /// the window system applied, so the WebKitGTK snapshot region
+    /// Linux (#3163 G1.2 + round-2 G1.3): allocate the webview widget at
+    /// the inner size the window system applied, so the WebKitGTK content
     /// follows every resize — the repaired one and the ones that landed
-    /// through the normal path.
+    /// through the normal path. This uses `size_allocate` (wry's own
+    /// follow-up mechanism for a webview in a fixed parent), never
+    /// `set_size_request`, because a size request on the child would
+    /// constrain the window's minimum size again and block shrinks.
     #[cfg(target_os = "linux")]
     fn sync_webview_size(&self) -> Result<(), String> {
         let (inner, scale) = self
@@ -400,18 +401,15 @@ impl<R: tauri::Runtime> ResizeWindow for tauri::WebviewWindow<R> {
         if !(scale.is_finite() && scale > 0.0) {
             return Err(format!("sync_webview_size: invalid scale {scale}"));
         }
-        let logical = (
+        let (width, height) = (
             clamp_logical((inner.0 as f64) / scale),
             clamp_logical((inner.1 as f64) / scale),
         );
-        let (sender, receiver) = mpsc::channel();
-        self.with_webview(move |webview| {
-            let _ = sender.send(apply_linux_webview_pin(&webview.inner(), logical));
+        with_linux_webview_blocking(self, "sync_webview_size", move |widget| {
+            use gtk::prelude::WidgetExt;
+            widget.size_allocate(&gtk::Allocation::new(0, 0, width, height));
+            Ok(())
         })
-        .map_err(|error| format!("sync_webview_size could not reach the UI thread: {error}"))?;
-        receiver
-            .recv_timeout(REPAIR_UI_CALL_TIMEOUT)
-            .map_err(|error| format!("sync_webview_size UI-thread call failed: {error}"))?
     }
     fn outer_size(&self) -> Result<(u32, u32), String> {
         self.outer_size()
@@ -427,6 +425,27 @@ impl<R: tauri::Runtime> ResizeWindow for tauri::WebviewWindow<R> {
 #[cfg(target_os = "linux")]
 const REPAIR_UI_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Run `f` with the window's live webview widget on the UI thread and
+/// wait for it, bounded by [`REPAIR_UI_CALL_TIMEOUT`] (#3163 G2.1 — both
+/// Linux size operations share this channel + `with_webview` + timed
+/// receive plumbing).
+#[cfg(target_os = "linux")]
+fn with_linux_webview_blocking<R: tauri::Runtime>(
+    window: &tauri::WebviewWindow<R>,
+    context: &str,
+    f: impl FnOnce(&webkit2gtk::WebView) -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
+    let (sender, receiver) = mpsc::channel();
+    window
+        .with_webview(move |webview| {
+            let _ = sender.send(f(&webview.inner()));
+        })
+        .map_err(|error| format!("{context} could not reach the UI thread: {error}"))?;
+    receiver
+        .recv_timeout(REPAIR_UI_CALL_TIMEOUT)
+        .map_err(|error| format!("{context} UI-thread call failed: {error}"))?
+}
+
 /// Clamp a logical pixel size into the range GTK accepts for a size
 /// request (#3163).
 #[cfg(target_os = "linux")]
@@ -434,41 +453,49 @@ fn clamp_logical(size: f64) -> i32 {
     size.round().clamp(1.0, i32::MAX as f64) as i32
 }
 
-/// Pin the webview widget to a content size on Linux (#3163). Runs on the
-/// UI thread inside `with_webview`, where the native handles are live.
+/// The Linux resize repair, run on the UI thread (#3163 round-2 G1.3).
 ///
-/// wry pins the webview to its creation size with
-/// `gtk_widget_set_size_request` inside a `GtkFixed`, which never resizes
-/// its children, so even a window resize that lands leaves the WebKitGTK
-/// snapshot region behind (S2). Re-pinning the widget fixes that — the
-/// content now follows the window — and it also grows the window:
-/// `GtkFixed` reports its children's size requests as its own, so a
-/// larger pin raises the window's minimum content size and GTK emits the
-/// configure request the window manager honours (S1 — the same configure
-/// path the issue's direct-X11 `ConfigureRequest` evidence shows works).
+/// wry parents the webview in a `GtkFixed` and pins its `size_request` to
+/// the window's creation size (wry 0.55.0 webkitgtk/mod.rs:615), so
+/// `gtk_window_resize` (tauri `Window::set_size` → tao → GTK) constrains
+/// the request back to that minimum (gtk/window.rs:3290) and the window
+/// manager ignores the identical ConfigureRequest — the request is
+/// swallowed. Two steps undo that:
 ///
-/// No minimum-size hint is set on the toplevel window itself: the pin
-/// rides on the content widget, and `sync_webview_size` re-pins it to the
-/// size that was actually applied, so a window-manager clamp still wins.
+/// 1. `set_size_request(-1, -1)` drops the creation pin, so the window's
+///    minimum becomes its natural minimum and a shrink request survives
+///    GTK's constraint pass; and
+/// 2. `gdk::Window::resize` issues the ConfigureRequest directly,
+///    bypassing `gtk_window_resize`'s constraint pass (the path GTK
+///    itself uses in gtk/window.rs:1444-1446), for both directions.
+///
+/// The webview content then follows via [`ResizeWindow::sync_webview_size`]
+/// (`size_allocate`, never a size request, so nothing re-pins the window).
 #[cfg(target_os = "linux")]
-fn apply_linux_webview_pin(
+fn resize_repair_linux(
     web_view: &webkit2gtk::WebView,
-    logical: (i32, i32),
+    width: i32,
+    height: i32,
 ) -> Result<(), String> {
-    // `upcast`/`downcast` live on glib's `Cast` trait in glib 0.18.
-    use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
+    // `upcast`/`downcast` live on glib's `Cast` trait in glib 0.18;
+    // `WidgetExt` provides `set_size_request`, `gtk::prelude` brings gdk's
+    // `WindowExt` (`resize`) into scope.
+    use gtk::prelude::{Cast, WidgetExt};
 
-    web_view.set_size_request(logical.0, logical.1);
+    // 1. Drop wry's creation pin so the window can shrink below the
+    //    creation size again.
+    web_view.set_size_request(-1, -1);
+    // 2. Resize the toplevel and its GdkWindow directly.
     let widget: gtk::Widget = web_view.clone().upcast();
-    widget.queue_resize();
-    if let Some(toplevel) = widget.toplevel() {
-        if let Ok(window) = toplevel.downcast::<gtk::Window>() {
-            // Belt and braces: the direct request alongside the
-            // min-size propagation from the child pin. On the broken
-            // stack this is the swallowed `gtk_window_resize`; on a
-            // healthy one it is the resize.
-            window.resize(logical.0, logical.1);
-        }
+    let toplevel = widget
+        .toplevel()
+        .ok_or_else(|| "resize repair: webview has no toplevel window".to_string())?;
+    let window: gtk::Window = toplevel
+        .downcast()
+        .map_err(|_| "resize repair: toplevel is not a gtk::Window".to_string())?;
+    window.resize(width, height);
+    if let Some(gdk_window) = window.window() {
+        gdk_window.resize(width, height);
     }
     Ok(())
 }
