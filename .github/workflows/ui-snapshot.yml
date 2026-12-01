@@ -5,8 +5,7 @@ on:
     types: [opened, synchronize, reopened]
     branches: [dev/0.9.x]
     paths:
-      - 'src/**'
-      - 'src-tauri/**'
+      - '.github/ui-snapshot.yaml'
       - '.github/workflows/ui-snapshot.yml'
       - 'scripts/ci-ui-snapshot.mjs'
   workflow_dispatch:

@@ -1,54 +1,22 @@
 // CI only: launch the debug build in an isolated profile, wait for the
-// UI, drive it to each entry of SCREENS through /api/e2e-control, capture one
-// PNG per entry, then kill only the process tree started here.
+// UI, drive it to each screen in .github/ui-snapshot.yaml through
+// /api/e2e-control, capture one PNG per screen, then kill only the process tree started here.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { parse } from 'yaml';
 
+// Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
-// The extension is never connected on CI, so the install steps list appears
-// once the Agent browser section has loaded its status.
-const BRIDGE_LOADED = `${PANEL} ol`;
-const BRIDGE_ADVANCED = `${PANEL} button[aria-controls][aria-expanded]:not([role])`;
-const CLEAR_BROWSER_DATA = `${PANEL} div.mt-8.border-t button`;
 
-// Screens to capture, saved as <name>.png. Add an entry to cover a new screen.
-// Every entry starts from the home route. Steps run in order:
-//   { goto: path }        router navigation
-//   { waitFor: selector } until a matching element has a size
-//   { click: selector }   DOM click
-//   { reveal: selector }  scroll the element into view
-const SCREENS = [
-  { name: 'home', steps: [{ waitFor: '[data-app-scroll-root] button' }] },
-  {
-    name: 'settings',
-    steps: [{ goto: '/settings' }, { waitFor: PANEL }],
-  },
-  {
-    name: 'settings-agent-browser-advanced-closed',
-    steps: [
-      { goto: '/settings?tab=system' },
-      { waitFor: BRIDGE_LOADED },
-      { waitFor: `${BRIDGE_ADVANCED}[aria-expanded="false"]` },
-      { reveal: CLEAR_BROWSER_DATA },
-      { waitFor: BRIDGE_LOADED },
-    ],
-  },
-  {
-    name: 'settings-agent-browser-advanced-open',
-    steps: [
-      { goto: '/settings?tab=system' },
-      { waitFor: BRIDGE_LOADED },
-      { click: BRIDGE_ADVANCED },
-      { waitFor: `${BRIDGE_ADVANCED}[aria-expanded="true"]` },
-      { reveal: CLEAR_BROWSER_DATA },
-      { waitFor: BRIDGE_LOADED },
-    ],
-  },
-];
+// Screens to capture come from .github/ui-snapshot.yaml.
+const { screens: SCREENS } = parse(
+  fs.readFileSync('.github/ui-snapshot.yaml', 'utf8'),
+);
+
 // Logical pixels. The default 800x600 window cuts off most of a settings
 // section; the OS may clamp this to the runner's screen.
 const WINDOW_SIZE = { width: 1000, height: 900 };
