@@ -25,7 +25,7 @@ LibrAgent `src-tauri/tests/*.rs` files are **separate Cargo test binaries** (~60
 
 ### When to run what
 
-Default **code review / local-change audit** is **diff-based static analysis**. Do **not** start heavy tests or builds unless the user explicitly asks (e.g. “테스트 돌려봐”, “run tests”, commit/PR readiness with tests). That matches `.agents/AGENTS.md` / `GEMINI.md`.
+Default **code review / local-change audit** is **diff-based static analysis**. Do **not** start heavy tests or builds unless the user explicitly asks (e.g. “테스트 돌려봐”, “run tests”, commit/PR readiness with tests). Do not run tests or builds unless asked.
 
 | Command                                   | When allowed                                                                                                                      |
 | ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
