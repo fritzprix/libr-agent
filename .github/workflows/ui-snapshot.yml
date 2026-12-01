@@ -1,0 +1,102 @@
+name: UI snapshot
+
+# Same PR trigger gate as LibrAgent CI/CD (ci.yml): on pull_request events, only
+# the labeled event for gatekeeper:review-clean runs jobs. Other events produce
+# all-skipped runs, which the loop scripts ignore.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    branches: [dev/0.9.x]
+    paths:
+      - 'src/**'
+      - 'src-tauri/**'
+      - '.github/workflows/ui-snapshot.yml'
+      - 'scripts/ci-ui-snapshot.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: >-
+    ${{ (github.event.action == 'synchronize' || github.event.label.name == 'gatekeeper:review-clean')
+    && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number)
+    || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    name: Snapshot (${{ matrix.os }})
+    if: >
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Ensure Cargo bin on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          cache-on-failure: true
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Tauri and Xvfb packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            libglib2.0-dev pkg-config libgtk-3-dev libpipewire-0.3-dev \
+            libclang-dev libegl-dev libgbm-dev libxkbcommon-dev \
+            xvfb xauth dbus-x11
+          echo "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Fix macOS SDKROOT for Rust linker
+        if: runner.os == 'macOS'
+        run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+
+      # Debug build: the E2E control plane only exists with debug_assertions.
+      - name: Build Tauri app (debug, no bundle)
+        shell: bash
+        run: |
+          start=$(date +%s)
+          pnpm tauri build --debug --no-bundle
+          echo "Build took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h .
+
+      - name: Launch in an isolated profile and capture UI
+        timeout-minutes: 10
+        run: node scripts/ci-ui-snapshot.mjs "${{ runner.temp }}/ui-snapshot"
+
+      - name: Upload snapshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: libragent-ui-snapshot-${{ matrix.os }}
+          path: ${{ runner.temp }}/ui-snapshot/
+          if-no-files-found: warn
+          retention-days: 7
