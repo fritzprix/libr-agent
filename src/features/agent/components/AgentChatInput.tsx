@@ -85,10 +85,8 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   const { availableTools: tools } = useSessionAgentTools();
 
   // Plugin slash commands for the `/` dropdown (#2922).
-  const {
-    commands: pluginCommands,
-    refresh: refreshPluginCommands,
-  } = usePluginCommands(session?.id);
+  const { commands: pluginCommands, refresh: refreshPluginCommands } =
+    usePluginCommands(session?.id);
 
   const {
     stage,

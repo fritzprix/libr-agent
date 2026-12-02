@@ -130,7 +130,9 @@ export async function setPluginSourceEnabled(
  * Only plugins with a recorded install commit are queried; a failed remote
  * check reports "no update".
  */
-export async function checkPluginSourceUpdates(): Promise<PluginUpdateStatus[]> {
+export async function checkPluginSourceUpdates(): Promise<
+  PluginUpdateStatus[]
+> {
   return safeInvoke<PluginUpdateStatus[]>('check_plugin_source_updates');
 }
 

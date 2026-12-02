@@ -462,7 +462,8 @@ export function useSkillsManagementPanel() {
           }
         }
         setUpdatesAvailable((current) => {
-          const next = JSON.stringify(current) === JSON.stringify(map) ? current : map;
+          const next =
+            JSON.stringify(current) === JSON.stringify(map) ? current : map;
           return next;
         });
       })

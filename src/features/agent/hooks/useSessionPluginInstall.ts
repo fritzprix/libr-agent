@@ -253,12 +253,7 @@ export function useSessionPluginInstall(sessionId: string | undefined) {
     const { sourceUrl, scope } = pendingUpdate;
     setIsInstalling(true);
     try {
-      const plan = await planPluginUpdate(
-        sourceUrl,
-        scope,
-        sessionId,
-        t,
-      );
+      const plan = await planPluginUpdate(sourceUrl, scope, sessionId, t);
       if (!plan) {
         return;
       }
@@ -295,13 +290,7 @@ export function useSessionPluginInstall(sessionId: string | undefined) {
     } finally {
       setIsInstalling(false);
     }
-  }, [
-    isInstalling,
-    pendingUpdate,
-    refreshAfterChange,
-    sessionId,
-    t,
-  ]);
+  }, [isInstalling, pendingUpdate, refreshAfterChange, sessionId, t]);
 
   /** Props for `PluginUpdateNoticeDialog` (#2927 D6). */
   const updateNoticeProps = {
