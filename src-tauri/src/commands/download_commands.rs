@@ -84,10 +84,9 @@ pub(crate) async fn save_bytes_via_dialog(
 
 /// Stream a workspace-scoped file directly to `dest_path` without buffering
 /// the entire file in memory (#3184).
-async fn copy_scoped_file_to_destination(
-    source_path: &Path,
-    dest_path: &Path,
-) -> Result<(), String> {
+/// One owner of the regular-file rule for scoped media sources (#3184):
+/// checked before the save dialog opens and again before the stream copy.
+async fn ensure_regular_file(source_path: &Path) -> Result<(), String> {
     let metadata = tokio::fs::metadata(source_path).await.map_err(|e| {
         format!(
             "Failed to read local media '{}': {e}",
@@ -100,6 +99,14 @@ async fn copy_scoped_file_to_destination(
             source_path.display()
         ));
     }
+    Ok(())
+}
+
+async fn copy_scoped_file_to_destination(
+    source_path: &Path,
+    dest_path: &Path,
+) -> Result<(), String> {
+    ensure_regular_file(source_path).await?;
 
     tokio::fs::copy(source_path, dest_path)
         .await
@@ -112,18 +119,8 @@ async fn save_file_via_dialog(
     file_name: String,
     source_path: &Path,
 ) -> Result<String, String> {
-    let metadata = tokio::fs::metadata(source_path).await.map_err(|e| {
-        format!(
-            "Failed to read local media '{}': {e}",
-            source_path.display()
-        )
-    })?;
-    if !metadata.is_file() {
-        return Err(format!(
-            "Local media '{}' is not a regular file",
-            source_path.display()
-        ));
-    }
+    // Fail before the dialog opens; the copy path re-checks through the same helper.
+    ensure_regular_file(source_path).await?;
 
     let Some(path_buf) = resolve_save_dialog_path(app_handle, &file_name).await? else {
         return Ok("Download cancelled by user".to_string());
