@@ -189,6 +189,10 @@ export function SkillsManagementPanelContent({
                     type="button"
                     variant="outline"
                     size="sm"
+                    aria-label={t(
+                      'settings.skills.openSystemDirectory',
+                      'Open system skills directory',
+                    )}
                     disabled={openingDirectory !== null}
                     onClick={() =>
                       void onOpenDirectory(systemDirectory, 'system')
@@ -235,6 +239,10 @@ export function SkillsManagementPanelContent({
                       type="button"
                       variant="outline"
                       size="sm"
+                      aria-label={t(
+                        'settings.skills.openUserDirectory',
+                        'Open user skills directory',
+                      )}
                       disabled={openingDirectory !== null}
                       onClick={() =>
                         void onOpenDirectory(userDirectory, 'user')
@@ -310,6 +318,10 @@ export function SkillsManagementPanelContent({
           </div>
           <div className="flex flex-col gap-2 md:flex-row">
             <Input
+              aria-label={t(
+                'settings.skills.githubInstallTitle',
+                'Install from a git repository',
+              )}
               value={repoUrl}
               onChange={(event) => onRepoUrlChange(event.target.value)}
               placeholder={t(
