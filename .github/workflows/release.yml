@@ -54,39 +54,39 @@ jobs:
             printf '%s\n' "$CHANGELOG_CONTENT"
             cat <<'EOF'
 
-## 📦 Installation
+          ## 📦 Installation
 
-### Windows
-Download and run `LibrAgent_x64_en-US.msi`
+          ### Windows
+          Download and run `LibrAgent_x64_en-US.msi`
 
-### macOS
-Download `LibrAgent_x64.dmg` (or silicon version if available), open it and drag the app to your Applications folder.
-If you use the `.app.tar.gz`, extract it first.
+          ### macOS
+          Download `LibrAgent_x64.dmg` (or silicon version if available), open it and drag the app to your Applications folder.
+          If you use the `.app.tar.gz`, extract it first.
 
-### Linux (Debian/Ubuntu)
-After downloading the `.deb` package:
-```bash
-sudo apt install -f
-```
-Or install dependencies manually:
-```bash
-sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-gtk3 gstreamer1.0-pulseaudio
-sudo dpkg -i LibrAgent_*_amd64.deb
-```
+          ### Linux (Debian/Ubuntu)
+          After downloading the `.deb` package:
+          ```bash
+          sudo apt install -f
+          ```
+          Or install dependencies manually:
+          ```bash
+          sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-gtk3 gstreamer1.0-pulseaudio
+          sudo dpkg -i LibrAgent_*_amd64.deb
+          ```
 
-### Linux (AppImage)
-Download `.AppImage`, make executable and run:
-```bash
-chmod +x LibrAgent_*.AppImage
-./LibrAgent_*.AppImage
-```
+          ### Linux (AppImage)
+          Download `.AppImage`, make executable and run:
+          ```bash
+          chmod +x LibrAgent_*.AppImage
+          ./LibrAgent_*.AppImage
+          ```
 
-## 🔧 Requirements
-- Windows 10+ / macOS 10.15+ / Linux (modern distribution)
-- 4GB RAM minimum, 8GB recommended
+          ## 🔧 Requirements
+          - Windows 10+ / macOS 10.15+ / Linux (modern distribution)
+          - 4GB RAM minimum, 8GB recommended
 
-See the assets below to download for your platform.
-EOF
+          See the assets below to download for your platform.
+          EOF
           } > "$NOTES_FILE"
 
           id=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq ".[] | select(.tag_name==\"${TAG}\") | .id")
