@@ -1,16 +1,22 @@
-use super::error::DbError;
+//! SQLite / SeaORM implementation of `SessionRepository`.
+
 use async_trait::async_trait;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter,
     QueryOrder, QuerySelect, Set,
 };
-use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 
 use crate::entity::{prelude::*, session};
 use crate::execution_mode::ExecutionMode;
-use crate::models::workspace_isolation::{DockerWorkspaceConfig, WorkspaceIsolationMode};
+use crate::repositories::error::DbError;
+
+use super::contract::SessionRepository;
+use super::search::session_search_condition;
+use super::types::{
+    SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionStatus,
+};
 
 const SESSION_UPSERT_COLUMNS: [session::Column; 25] = [
     session::Column::Name,
@@ -39,356 +45,6 @@ const SESSION_UPSERT_COLUMNS: [session::Column; 25] = [
     session::Column::DockerContainerName,
     session::Column::DockerHostWorkspacePath,
 ];
-
-fn normalize_session_search_query(search: Option<&str>) -> Option<String> {
-    search
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|value| value.to_lowercase())
-}
-
-/// Escape `!`, `%`, and `_` so LIKE matches them literally (`!` is the ESCAPE char).
-fn escape_like_pattern(query: &str) -> String {
-    query
-        .replace('!', "!!")
-        .replace('%', "!%")
-        .replace('_', "!_")
-}
-
-fn session_search_condition(search: Option<&str>) -> Option<Condition> {
-    let query = normalize_session_search_query(search)?;
-    let pattern = format!("%{}%", escape_like_pattern(&query));
-
-    Some(
-        Condition::any()
-            .add(Expr::cust_with_values(
-                "LOWER(IFNULL(name, '')) LIKE ? ESCAPE '!'",
-                [sea_orm::Value::from(pattern.clone())],
-            ))
-            .add(Expr::cust_with_values(
-                "LOWER(id) LIKE ? ESCAPE '!'",
-                [sea_orm::Value::from(pattern.clone())],
-            ))
-            .add(Expr::cust_with_values(
-                "assistant_id IN (SELECT id FROM assistants WHERE LOWER(name) LIKE ? ESCAPE '!' OR LOWER(config) LIKE ? ESCAPE '!')",
-                [
-                    sea_orm::Value::from(pattern.clone()),
-                    sea_orm::Value::from(pattern),
-                ],
-            )),
-    )
-}
-
-/// Session status enum representing the agent workflow state
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum SessionStatus {
-    Idle,
-    Busy,
-    Paused,
-    Error,
-    Queued,
-    Provisioning,
-}
-
-impl SessionStatus {
-    pub fn as_str(&self) -> &str {
-        match self {
-            SessionStatus::Idle => "idle",
-            SessionStatus::Busy => "busy",
-            SessionStatus::Paused => "paused",
-            SessionStatus::Error => "error",
-            SessionStatus::Queued => "queued",
-            SessionStatus::Provisioning => "provisioning",
-        }
-    }
-}
-
-impl FromStr for SessionStatus {
-    type Err = DbError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "idle" => Ok(SessionStatus::Idle),
-            "busy" => Ok(SessionStatus::Busy),
-            "paused" => Ok(SessionStatus::Paused),
-            "error" => Ok(SessionStatus::Error),
-            "queued" => Ok(SessionStatus::Queued),
-            "provisioning" => Ok(SessionStatus::Provisioning),
-            _ => Err(DbError::InvalidInput(format!(
-                "Invalid session status: {}",
-                s
-            ))),
-        }
-    }
-}
-
-/// Session attention reason used for notification-style unread state.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum SessionAttentionReason {
-    RecurringStop,
-    PendingApproval,
-}
-
-impl SessionAttentionReason {
-    pub fn as_str(&self) -> &str {
-        match self {
-            SessionAttentionReason::RecurringStop => "recurringStop",
-            SessionAttentionReason::PendingApproval => "pendingApproval",
-        }
-    }
-}
-
-impl FromStr for SessionAttentionReason {
-    type Err = DbError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "recurringStop" => Ok(SessionAttentionReason::RecurringStop),
-            "pendingApproval" => Ok(SessionAttentionReason::PendingApproval),
-            _ => Err(DbError::InvalidInput(format!(
-                "Invalid session attention reason: {}",
-                s
-            ))),
-        }
-    }
-}
-
-/// Session metadata stored in SQLite
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionMetadata {
-    pub id: String,
-    pub name: Option<String>,
-    pub status: SessionStatus,
-    pub model: String,
-    pub provider: String,
-    pub assistant_id: Option<String>,
-    pub parent_session_id: Option<String>,
-    pub lineage_id: Option<String>,
-    pub depth: Option<u32>,
-    pub max_depth: Option<u32>,
-    pub max_fanout: Option<u32>,
-    pub org_id: Option<String>,
-    pub org_name: Option<String>,
-    pub org_root_session_id: Option<String>,
-    pub created_at: i64,
-    pub updated_at: i64,
-    pub last_viewed_at: Option<i64>,
-    pub last_message_at: Option<i64>,
-    pub last_attention_at: Option<i64>,
-    pub last_attention_reason: Option<SessionAttentionReason>,
-    pub is_bookmarked: bool,
-    pub execution_mode: ExecutionMode,
-    pub workspace_override: Option<String>,
-    #[serde(default)]
-    pub workspace_isolation: WorkspaceIsolationMode,
-    pub docker_config: Option<DockerWorkspaceConfig>,
-    pub docker_container_name: Option<String>,
-    pub docker_host_workspace_path: Option<String>,
-    /// Why the session has its current status (for example a Docker setup failure).
-    /// Any status change without a reason clears it.
-    #[serde(default)]
-    pub status_reason: Option<String>,
-    /// Original session id when a `--session` headless run was written back
-    /// as a fork instead of merging (#2860); `None` for merged or fresh sessions.
-    #[serde(default)]
-    pub forked_from: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionListCursor {
-    pub updated_at: i64,
-    pub id: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SessionListPage {
-    pub items: Vec<SessionMetadata>,
-    pub next_cursor: Option<SessionListCursor>,
-}
-
-impl TryFrom<session::Model> for SessionMetadata {
-    type Error = DbError;
-
-    fn try_from(model: session::Model) -> Result<Self, Self::Error> {
-        let execution_mode = ExecutionMode::from_db(&model.execution_mode);
-        let workspace_isolation = WorkspaceIsolationMode::from_str(&model.workspace_isolation)
-            .map_err(|e| {
-                DbError::InvalidInput(format!(
-                    "Invalid workspace isolation for session {}: {}",
-                    model.id, e
-                ))
-            })?;
-        let docker_config = model
-            .docker_config_json
-            .as_deref()
-            .map(serde_json::from_str::<DockerWorkspaceConfig>)
-            .transpose()
-            .map_err(|e| {
-                DbError::InvalidInput(format!(
-                    "Invalid Docker config JSON for session {}: {}",
-                    model.id, e
-                ))
-            })?;
-        Ok(SessionMetadata {
-            id: model.id,
-            name: model.name,
-            status: SessionStatus::from_str(&model.status)?,
-            model: model.model,
-            provider: model.provider,
-            assistant_id: model.assistant_id,
-            parent_session_id: model.parent_session_id,
-            lineage_id: model.lineage_id,
-            depth: model.depth.and_then(|v| u32::try_from(v).ok()),
-            max_depth: model.max_depth.and_then(|v| u32::try_from(v).ok()),
-            max_fanout: model.max_fanout.and_then(|v| u32::try_from(v).ok()),
-            org_id: model.org_id,
-            org_name: model.org_name,
-            org_root_session_id: model.org_root_session_id,
-            created_at: model.created_at,
-            updated_at: model.updated_at,
-            last_viewed_at: model.last_viewed_at,
-            last_message_at: model.last_message_at,
-            last_attention_at: model.last_attention_at,
-            last_attention_reason: model
-                .last_attention_reason
-                .as_deref()
-                .map(SessionAttentionReason::from_str)
-                .transpose()?,
-            is_bookmarked: model.is_bookmarked,
-            execution_mode,
-            workspace_override: model.workspace_override,
-            workspace_isolation,
-            docker_config,
-            docker_container_name: model.docker_container_name,
-            docker_host_workspace_path: model.docker_host_workspace_path,
-            status_reason: model.status_reason,
-            forked_from: model.forked_from,
-        })
-    }
-}
-
-/// Session repository trait for abstraction and testability
-#[async_trait]
-pub trait SessionRepository: Send + Sync {
-    /// Insert or update session metadata
-    async fn upsert_session(&self, session: &SessionMetadata) -> Result<(), DbError>;
-
-    /// Get session metadata by ID
-    async fn get_session(&self, session_id: &str) -> Result<Option<SessionMetadata>, DbError>;
-
-    /// Update session status and replace its status reason (`None` clears it).
-    async fn update_status(
-        &self,
-        session_id: &str,
-        status: SessionStatus,
-        reason: Option<&str>,
-    ) -> Result<(), DbError>;
-
-    /// Update session configuration (model and/or provider)
-    async fn update_session_config(
-        &self,
-        session_id: &str,
-        model: Option<String>,
-        provider: Option<String>,
-    ) -> Result<(), DbError>;
-
-    /// Update the assistant binding for a session.
-    async fn update_assistant_id(
-        &self,
-        session_id: &str,
-        assistant_id: Option<String>,
-    ) -> Result<(), DbError>;
-
-    /// Update the user-visible session title without affecting activity ordering.
-    async fn update_name(&self, session_id: &str, name: String) -> Result<(), DbError>;
-
-    /// Get all sessions
-    async fn get_all_sessions(&self) -> Result<Vec<SessionMetadata>, DbError>;
-
-    /// Get all session IDs ordered by most recent activity
-    async fn get_all_session_ids(&self) -> Result<Vec<String>, DbError>;
-
-    /// List sessions ordered by most recent activity with cursor pagination.
-    ///
-    /// When `search` is non-empty (after trim), results are restricted to sessions
-    /// whose name/id or linked assistant name/config contain the query (case-insensitive).
-    /// `bookmarked_only` and `status` further narrow the page before the limit is applied.
-    async fn list_sessions(
-        &self,
-        cursor: Option<SessionListCursor>,
-        limit: u64,
-        search: Option<&str>,
-        bookmarked_only: bool,
-        status: Option<&str>,
-    ) -> Result<SessionListPage, DbError>;
-
-    /// List sessions that still have unread attention for notifications.
-    async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, DbError>;
-
-    /// Get direct child session IDs for a parent session ID
-    async fn get_child_session_ids(&self, parent_session_id: &str) -> Result<Vec<String>, DbError>;
-
-    /// Get direct child session metadata for a parent session ID, sorted by updated_at descending
-    async fn get_child_sessions(
-        &self,
-        parent_session_id: &str,
-    ) -> Result<Vec<SessionMetadata>, DbError>;
-
-    /// Get sessions belonging to a specific org ID, sorted by updated_at descending
-    async fn get_sessions_by_org_id(&self, org_id: &str) -> Result<Vec<SessionMetadata>, DbError>;
-
-    /// Delete a session
-    async fn delete_session(&self, session_id: &str) -> Result<(), DbError>;
-
-    /// Delete only this session, orphaning its direct children (set their parent_session_id to NULL)
-    async fn orphan_and_delete_session(&self, session_id: &str) -> Result<(), DbError>;
-
-    /// Toggle the bookmark flag for a session
-    async fn toggle_bookmark(&self, session_id: &str, bookmarked: bool) -> Result<(), DbError>;
-
-    /// Update execution mode for a session.
-    async fn update_execution_mode(
-        &self,
-        session_id: &str,
-        mode: ExecutionMode,
-    ) -> Result<(), DbError>;
-
-    /// Persist the workspace override path for a session (None clears it)
-    async fn update_workspace_override(
-        &self,
-        session_id: &str,
-        override_path: Option<String>,
-    ) -> Result<(), DbError>;
-
-    /// Persist org identity metadata for a session. Passing None clears the field.
-    async fn update_org_identity(
-        &self,
-        session_id: &str,
-        org_id: Option<String>,
-        org_name: Option<String>,
-        org_root_session_id: Option<String>,
-    ) -> Result<(), DbError>;
-
-    /// Persist the timestamp when the session was last viewed by the user.
-    async fn update_last_viewed_at(
-        &self,
-        session_id: &str,
-        last_viewed_at: i64,
-    ) -> Result<(), DbError>;
-
-    /// Persist an attention-worthy event for the session.
-    async fn update_attention(
-        &self,
-        session_id: &str,
-        last_attention_at: i64,
-        reason: SessionAttentionReason,
-    ) -> Result<(), DbError>;
-}
 
 /// SQLite implementation of SessionRepository using SeaORM
 #[derive(Debug, Clone)]
@@ -680,8 +336,6 @@ impl SessionRepository for SqliteSessionRepository {
     }
 
     async fn get_child_session_ids(&self, parent_session_id: &str) -> Result<Vec<String>, DbError> {
-        use sea_orm::{ColumnTrait, QueryFilter, QueryOrder};
-
         let ids: Vec<String> = Session::find()
             .select_only()
             .column(session::Column::Id)
@@ -699,8 +353,6 @@ impl SessionRepository for SqliteSessionRepository {
         &self,
         parent_session_id: &str,
     ) -> Result<Vec<SessionMetadata>, DbError> {
-        use sea_orm::{ColumnTrait, QueryFilter, QueryOrder};
-
         let models = Session::find()
             .filter(session::Column::ParentSessionId.eq(parent_session_id))
             .order_by_desc(session::Column::UpdatedAt)
@@ -712,8 +364,6 @@ impl SessionRepository for SqliteSessionRepository {
     }
 
     async fn get_sessions_by_org_id(&self, org_id: &str) -> Result<Vec<SessionMetadata>, DbError> {
-        use sea_orm::{ColumnTrait, QueryFilter, QueryOrder};
-
         let models = Session::find()
             .filter(session::Column::OrgId.eq(org_id))
             .order_by_desc(session::Column::UpdatedAt)
@@ -847,43 +497,5 @@ impl SessionRepository for SqliteSessionRepository {
         .await?;
 
         Ok(())
-    }
-}
-
-#[cfg(test)]
-impl SessionMetadata {
-    pub fn test_fixture(id: impl Into<String>) -> Self {
-        let id = id.into();
-        Self {
-            id: id.clone(),
-            name: Some(format!("Test {id}")),
-            status: SessionStatus::Idle,
-            model: "gpt-4".to_string(),
-            provider: "openai".to_string(),
-            assistant_id: None,
-            parent_session_id: None,
-            lineage_id: None,
-            depth: None,
-            max_depth: None,
-            max_fanout: None,
-            org_id: None,
-            org_name: None,
-            org_root_session_id: None,
-            created_at: 1234567890,
-            updated_at: 1234567890,
-            last_viewed_at: None,
-            last_message_at: None,
-            last_attention_at: None,
-            last_attention_reason: None,
-            is_bookmarked: false,
-            execution_mode: ExecutionMode::Normal,
-            workspace_override: None,
-            workspace_isolation: WorkspaceIsolationMode::default(),
-            docker_config: None,
-            docker_container_name: None,
-            docker_host_workspace_path: None,
-            status_reason: None,
-            forked_from: None,
-        }
     }
 }
