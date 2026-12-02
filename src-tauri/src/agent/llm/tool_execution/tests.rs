@@ -260,10 +260,11 @@ mod pending_approval_tests {
 
 mod hook_input_rewrite_tests {
     use super::super::approval::{build_pending_approval, ToolCallRef};
-    use super::super::run::{
-        apply_hook_input_rewrite, hard_approval_after_permission_rewrite, pre_execution_guards,
-        EffectiveCall, HookInputRewrite, PreExecutionGuards,
+    use super::super::pre_guards::{
+        apply_hook_input_rewrite, pre_execution_guards, EffectiveCall, HookInputRewrite,
+        PreExecutionGuards,
     };
+    use super::super::pre_tool_hooks::hard_approval_after_permission_rewrite;
     use crate::agent::events::AgentEvent;
     use crate::agent::state::{AgentSession, PendingApprovalKind};
     use crate::agent::tool_approvals::{ToolApprovalRequest, ToolExecutionPolicyDecision};
