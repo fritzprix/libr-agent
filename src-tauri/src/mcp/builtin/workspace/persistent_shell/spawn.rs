@@ -218,7 +218,7 @@ pub(super) mod kill_on_close_job {
         .as_ref()
     }
 
-    pub(super) fn assign_process(pid: u32) {
+    pub fn assign_process(pid: u32) {
         let Some(job) = job() else {
             warn!("Persistent shell PID {pid} is not covered by a kill-on-close job");
             return;
