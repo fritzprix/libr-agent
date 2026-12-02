@@ -174,21 +174,22 @@ Each stage below is broken into its constituent components with behavioral descr
 
 **Behavior:** React context providers consume backend events, manage local state, render UI components, handle streaming messages.
 
-| Component                             | Responsibility                                          |
-| ------------------------------------- | ------------------------------------------------------- |
-| `app/main.tsx`                        | Vite entry — React root with providers, logger init     |
-| `app/App.tsx`                         | Route definitions — 13 lazy-loaded routes               |
-| `context/AgentSessionContext.tsx`     | `AgentSessionProvider` — session state, event listeners |
-| `context/AgentSessionListContext.tsx` | Session list management                                 |
-| `context/AgentChatContext.tsx`        | Chat message state and streaming                        |
-| `context/LLMServiceContext.tsx`       | LLM service selection and configuration                 |
-| `context/MCPServerContext.tsx`        | MCP server state                                        |
-| `lib/backend/core.ts`                 | `safeInvoke()` — centralized Tauri command invocation   |
-| `lib/backend/agent-commands.ts`       | Agent-specific command wrappers                         |
-| `lib/ai-service/factory.ts`           | LLM provider factory                                    |
-| `lib/ai-service/openai.ts`            | OpenAI-compatible API implementation                    |
-| `lib/ai-service/anthropic.ts`         | Anthropic API implementation                            |
-| `lib/ai-service/gemini.ts`            | Google Gemini API implementation                        |
+| Component                                         | Responsibility                                                             |
+| ------------------------------------------------- | -------------------------------------------------------------------------- |
+| `app/main.tsx`                                    | Vite entry — React root with providers, logger init                        |
+| `app/App.tsx`                                     | Route definitions — 13 lazy-loaded routes                                  |
+| `context/AgentSessionContext.tsx`                 | `AgentSessionProvider` — session state, event listeners                    |
+| `context/AgentSessionListContext.tsx`             | Session list management                                                    |
+| `context/AgentChatContext.tsx`                    | Chat message state and streaming                                           |
+| `context/LLMServiceContext.tsx`                   | LLM service selection and configuration                                    |
+| `context/MCPServerContext.tsx`                    | MCP server state                                                           |
+| `lib/backend/core.ts`                             | `safeInvoke()` — centralized Tauri command invocation                      |
+| `lib/backend/agent-commands.ts`                   | Agent-specific command wrappers                                            |
+| `lib/ai-service/index.ts`                         | Shared LLM provider/model types and helper exports                         |
+| `lib/ai-service/custom-providers.ts`              | OpenAI-compatible custom endpoint config and resolution                    |
+| `lib/ai-service/fetch-dynamic-provider-models.ts` | Dynamic `list_llm_models` discovery and model cache wiring                 |
+| `lib/ai-service/stream-events.ts`                 | Stream event payload types consumed by the Rust stream UI listener         |
+| `src-tauri/llm-client/src/client.rs`              | Rust LLM executor (OpenAI, Anthropic, Gemini chat completions & streaming) |
 
 ### 2.7 Data Persistence Layer
 
@@ -565,15 +566,15 @@ Each stage below is broken into its constituent components with behavioral descr
 - **File:** `src/lib/backend/core.ts`
 - **Key Function:** `safeInvoke()` — centralized Tauri command invocation with error handling and logging
 
-#### `lib/ai-service/factory.ts` — LLM Provider Factory
+#### `lib/ai-service/` — AI Service Helpers
 
-- **File:** `src/lib/ai-service/factory.ts`
-- **Behavior:** Creates LLM provider instances based on configured provider type (OpenAI, Anthropic, Gemini, etc.)
+- **Files:** `src/lib/ai-service/index.ts`, `src/lib/ai-service/custom-providers.ts`, `src/lib/ai-service/fetch-dynamic-provider-models.ts`, `src/lib/ai-service/stream-events.ts`
+- **Behavior:** Shared TypeScript helpers for LLM provider configuration, custom OpenAI-compatible endpoints, dynamic model discovery/caching, capability lookups, and stream event UI types. Does not host provider SDK clients.
 
-#### `lib/ai-service/openai.ts` — OpenAI Provider
+#### `src-tauri/llm-client/` — Rust LLM Executor
 
-- **File:** `src/lib/ai-service/openai.ts`
-- **Behavior:** OpenAI-compatible API implementation — chat completions, streaming, tool calls
+- **Files:** `src-tauri/llm-client/src/client.rs`, `src-tauri/llm-client/src/openai.rs`, `src-tauri/llm-client/src/anthropic.rs`, `src-tauri/llm-client/src/gemini.rs`
+- **Behavior:** Native Rust LLM client and streaming executor handling chat completions, tool calls, and token streaming for all configured providers.
 
 ---
 
