@@ -25,24 +25,16 @@ fn infer_extension_from_mime_type(mime_type: &str) -> &str {
     }
 }
 
-pub(crate) async fn save_bytes_via_dialog(
+async fn resolve_save_dialog_path(
     app_handle: tauri::AppHandle,
-    file_name: String,
-    bytes: Vec<u8>,
-) -> Result<String, String> {
+    file_name: &str,
+) -> Result<Option<std::path::PathBuf>, String> {
     // E2E test hook (#2903): when the debug control plane armed a picker
     // override, resolve the dialog with it instead of waiting for a human.
     match crate::e2e_picker::take_picker_override() {
-        Some(crate::e2e_picker::PickerOverride::Cancel) => {
-            return Ok("Download cancelled by user".to_string());
-        }
+        Some(crate::e2e_picker::PickerOverride::Cancel) => return Ok(None),
         Some(crate::e2e_picker::PickerOverride::Path { path }) => {
-            let path_buf = std::path::PathBuf::from(&path);
-            tokio::fs::write(&path_buf, &bytes)
-                .await
-                .map_err(|e| format!("Failed to save file: {e}"))?;
-            log::info!("E2E picker override saved file to: {path_buf:?}");
-            return Ok(path_buf.to_string_lossy().into_owned());
+            return Ok(Some(std::path::PathBuf::from(path)));
         }
         None => {}
     }
@@ -52,7 +44,7 @@ pub(crate) async fn save_bytes_via_dialog(
     app_handle
         .dialog()
         .file()
-        .set_file_name(&file_name)
+        .set_file_name(file_name)
         .save_file(move |file_path_opt| {
             let path_result = match file_path_opt {
                 Some(save_path) => save_path
@@ -66,19 +58,78 @@ pub(crate) async fn save_bytes_via_dialog(
         });
 
     // Save dialogs are user-paced; allow several minutes before timing out.
-    let path_opt = match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
-        Ok(Ok(result)) => result?,
-        Ok(Err(_)) => return Err("Internal communication error".to_string()),
-        Err(_) => return Err("Dialog timeout - please try again".to_string()),
-    };
+    match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(_)) => Err("Internal communication error".to_string()),
+        Err(_) => Err("Dialog timeout - please try again".to_string()),
+    }
+}
 
-    let Some(path_buf) = path_opt else {
+pub(crate) async fn save_bytes_via_dialog(
+    app_handle: tauri::AppHandle,
+    file_name: String,
+    bytes: Vec<u8>,
+) -> Result<String, String> {
+    let Some(path_buf) = resolve_save_dialog_path(app_handle, &file_name).await? else {
         return Ok("Download cancelled by user".to_string());
     };
 
     tokio::fs::write(&path_buf, &bytes)
         .await
         .map_err(|e| format!("Failed to save file: {e}"))?;
+
+    log::info!("File downloaded successfully to: {path_buf:?}");
+    Ok(path_buf.to_string_lossy().into_owned())
+}
+
+/// Stream a workspace-scoped file directly to `dest_path` without buffering
+/// the entire file in memory (#3184).
+async fn copy_scoped_file_to_destination(
+    source_path: &Path,
+    dest_path: &Path,
+) -> Result<(), String> {
+    let metadata = tokio::fs::metadata(source_path).await.map_err(|e| {
+        format!(
+            "Failed to read local media '{}': {e}",
+            source_path.display()
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "Local media '{}' is not a regular file",
+            source_path.display()
+        ));
+    }
+
+    tokio::fs::copy(source_path, dest_path)
+        .await
+        .map_err(|e| format!("Failed to save file: {e}"))?;
+    Ok(())
+}
+
+async fn save_file_via_dialog(
+    app_handle: tauri::AppHandle,
+    file_name: String,
+    source_path: &Path,
+) -> Result<String, String> {
+    let metadata = tokio::fs::metadata(source_path).await.map_err(|e| {
+        format!(
+            "Failed to read local media '{}': {e}",
+            source_path.display()
+        )
+    })?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "Local media '{}' is not a regular file",
+            source_path.display()
+        ));
+    }
+
+    let Some(path_buf) = resolve_save_dialog_path(app_handle, &file_name).await? else {
+        return Ok("Download cancelled by user".to_string());
+    };
+
+    copy_scoped_file_to_destination(source_path, &path_buf).await?;
 
     log::info!("File downloaded successfully to: {path_buf:?}");
     Ok(path_buf.to_string_lossy().into_owned())
@@ -124,10 +175,21 @@ pub async fn download_media_file(
     data_base64: Option<String>,
     file_url: Option<String>,
 ) -> Result<String, String> {
-    let bytes = match (data_base64, file_url) {
-        (Some(base64), None) => general_purpose::STANDARD
-            .decode(base64)
-            .map_err(|e| format!("Invalid media base64 payload: {e}"))?,
+    let resolved_file_name = file_name.unwrap_or_else(|| {
+        format!(
+            "image-{}.{}",
+            chrono::Utc::now().timestamp_millis(),
+            infer_extension_from_mime_type(&mime_type)
+        )
+    });
+
+    match (data_base64, file_url) {
+        (Some(base64), None) => {
+            let bytes = general_purpose::STANDARD
+                .decode(base64)
+                .map_err(|e| format!("Invalid media base64 payload: {e}"))?;
+            save_bytes_via_dialog(app_handle, resolved_file_name, bytes).await
+        }
         (None, Some(url)) => {
             let parsed =
                 url::Url::parse(&url).map_err(|e| format!("Invalid file URL format: {e}"))?;
@@ -150,28 +212,11 @@ pub async fn download_media_file(
                 crate::session::resolve_session_workspace_dir(session_manager, &session_id).await?;
             let scoped_path =
                 resolve_workspace_scoped_file_path(&file_path, &workspace_dir).await?;
-            tokio::fs::read(&scoped_path).await.map_err(|e| {
-                format!(
-                    "Failed to read local media '{}': {e}",
-                    scoped_path.display()
-                )
-            })?
+            save_file_via_dialog(app_handle, resolved_file_name, &scoped_path).await
         }
-        (Some(_), Some(_)) => {
-            return Err("Provide either dataBase64 or fileUrl, not both".to_string())
-        }
-        (None, None) => return Err("Either dataBase64 or fileUrl is required".to_string()),
-    };
-
-    let resolved_file_name = file_name.unwrap_or_else(|| {
-        format!(
-            "image-{}.{}",
-            chrono::Utc::now().timestamp_millis(),
-            infer_extension_from_mime_type(&mime_type)
-        )
-    });
-
-    save_bytes_via_dialog(app_handle, resolved_file_name, bytes).await
+        (Some(_), Some(_)) => Err("Provide either dataBase64 or fileUrl, not both".to_string()),
+        (None, None) => Err("Either dataBase64 or fileUrl is required".to_string()),
+    }
 }
 
 /// Saves arbitrary binary bytes via the native Save File dialog.
@@ -248,4 +293,38 @@ pub async fn download_text_pdf(
     };
 
     save_bytes_via_dialog(app_handle, resolved_name, bytes).await
+}
+
+#[cfg(test)]
+mod streaming_download_tests {
+    use super::copy_scoped_file_to_destination;
+    use tempfile::tempdir;
+
+    #[tokio::test]
+    async fn copy_scoped_file_to_destination_streams_bytes_to_target() {
+        let dir = tempdir().expect("temp dir");
+        let src = dir.path().join("media.bin");
+        let dst = dir.path().join("saved.bin");
+        tokio::fs::write(&src, b"streamed-payload")
+            .await
+            .expect("write source");
+
+        copy_scoped_file_to_destination(&src, &dst)
+            .await
+            .expect("copy should succeed");
+
+        let copied = tokio::fs::read(&dst).await.expect("read destination");
+        assert_eq!(copied, b"streamed-payload");
+    }
+
+    #[tokio::test]
+    async fn copy_scoped_file_to_destination_rejects_directory_source() {
+        let dir = tempdir().expect("temp dir");
+        let dst = dir.path().join("saved.bin");
+
+        let err = copy_scoped_file_to_destination(dir.path(), &dst)
+            .await
+            .expect_err("directory must be rejected");
+        assert!(err.contains("not a regular file"), "{err}");
+    }
 }
