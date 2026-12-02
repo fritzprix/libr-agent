@@ -2,7 +2,6 @@
 //! without importing anything.
 
 use std::fs;
-use std::io::Read;
 use tauri::command;
 
 use crate::commands::migration_commands::crypto::decrypt_data;
@@ -10,6 +9,7 @@ use crate::commands::migration_commands::inspect::check_compatibility;
 use crate::commands::migration_commands::models::{
     OrgBundlePreview, SectionPreview, ORG_BUNDLE_KIND,
 };
+use crate::commands::migration_commands::zip_fs::DecompressionBudget;
 
 #[command]
 pub async fn inspect_org_bundle(
@@ -37,8 +37,12 @@ pub async fn inspect_org_bundle(
     let mut kind_ok = false;
 
     if let Ok(mut manifest_entry) = archive.by_name("manifest.json") {
-        let mut content = String::new();
-        if manifest_entry.read_to_string(&mut content).is_ok() {
+        // Bounded read under the decompression budget (#3183); a manifest
+        // larger than the JSON cap or unreadable is treated as absent.
+        let content = DecompressionBudget::new()
+            .read_entry_to_string("manifest.json", &mut manifest_entry)
+            .ok();
+        if let Some(content) = content {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
                 if v.get("kind").and_then(|k| k.as_str()) == Some(ORG_BUNDLE_KIND) {
                     kind_ok = true;

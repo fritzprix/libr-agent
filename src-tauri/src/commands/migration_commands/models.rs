@@ -5,6 +5,7 @@ use std::collections::HashMap;
 pub const CURRENT_FORMAT_VERSION: u32 = 1;
 pub const MIN_COMPATIBLE_VERSION: u32 = 1;
 pub const MAX_SINGLE_JSON_BYTES: u64 = 20 * 1024 * 1024; // 20 MB
+pub const MAX_SINGLE_FILE_BYTES: u64 = 50 * 1024 * 1024; // 50 MB
 pub const MAX_TOTAL_DECOMPRESSED_BYTES: u64 = 250 * 1024 * 1024; // 250 MB
 
 // --- DTO structs for serialization/deserialization to bypass non-deserializable Entity models ---

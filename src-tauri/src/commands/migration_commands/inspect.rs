@@ -1,12 +1,12 @@
 use std::fs;
-use std::io::Read;
 use tauri::command;
 
 use super::crypto::decrypt_data;
 use super::models::{
     CompatibilityStatus, MigrationPreview, SectionPreview, CURRENT_FORMAT_VERSION,
-    MAX_SINGLE_JSON_BYTES, MAX_TOTAL_DECOMPRESSED_BYTES, MIN_COMPATIBLE_VERSION,
+    MAX_SINGLE_JSON_BYTES, MIN_COMPATIBLE_VERSION,
 };
+use super::zip_fs::DecompressionBudget;
 
 pub fn check_compatibility(manifest_version: u32) -> CompatibilityStatus {
     if manifest_version < MIN_COMPATIBLE_VERSION {
@@ -48,33 +48,34 @@ pub async fn inspect_migration(
     let mut app_version = None;
     let mut exported_at = None;
     let mut sections = Vec::new();
-    let mut total_size_bytes = 0;
+    let mut total_size_bytes = 0u64;
+    let mut budget = DecompressionBudget::new();
 
-    // 1. Read manifest.json in memory
+    // 1. Read manifest.json in memory, bounded by the budget (#3183)
     if let Ok(mut manifest_entry) = archive.by_name("manifest.json") {
-        let mut content = String::new();
-        if manifest_entry.read_to_string(&mut content).is_ok() {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
-                format_version = v
-                    .get("format_version")
-                    .and_then(|x| x.as_u64())
-                    .unwrap_or(1) as u32;
-                app_version = v
-                    .get("app_version")
-                    .and_then(|x| x.as_str())
-                    .map(|s| s.to_string());
-                exported_at = v
-                    .get("exported_at")
-                    .and_then(|x| x.as_str())
-                    .map(|s| s.to_string());
-            }
+        let content = budget.read_entry_to_string("manifest.json", &mut manifest_entry)?;
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
+            format_version = v
+                .get("format_version")
+                .and_then(|x| x.as_u64())
+                .unwrap_or(1) as u32;
+            app_version = v
+                .get("app_version")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
+            exported_at = v
+                .get("exported_at")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string());
         }
     }
 
-    // 2. Scan entries in memory to count sizes and items without writing to disk
+    // 2. Scan entries in memory to count sizes and items without writing to disk.
+    // Actual streamed bytes are counted against the budget, not just the
+    // header-declared sizes, so forged headers cannot bypass the caps (#3183).
     let file_names: Vec<String> = archive.file_names().map(|n| n.to_string()).collect();
     let mut skills_count = 0;
-    let mut skills_size = 0;
+    let mut skills_size = 0u64;
 
     for name in file_names {
         if name == "manifest.json" {
@@ -83,41 +84,38 @@ pub async fn inspect_migration(
 
         let mut entry = archive.by_name(&name).map_err(|e| e.to_string())?;
         let entry_size = entry.size();
-        total_size_bytes += entry_size;
-
-        if total_size_bytes > MAX_TOTAL_DECOMPRESSED_BYTES {
-            return Err(
-                "마이그레이션 파일의 압축 해제 용량이 250MB 제한을 초과했습니다.".to_string(),
-            );
-        }
 
         if name.starts_with("user_skills/") {
             if entry.is_file() {
+                budget.check_declared_size(&name, entry_size)?;
                 skills_count += 1;
                 skills_size += entry_size;
+                total_size_bytes = total_size_bytes.saturating_add(entry_size);
+                budget.check_total(&name, total_size_bytes)?;
             }
             continue;
         }
 
         if entry.is_file() {
-            if entry_size > MAX_SINGLE_JSON_BYTES {
+            let content = budget.read_entry_to_string(&name, &mut entry)?;
+            let actual_size = content.len() as u64;
+            if actual_size > MAX_SINGLE_JSON_BYTES {
                 return Err(format!(
                     "마이그레이션 파일 내 특정 설정 파일의 용량이 너무 큽니다. (최대 20MB): {}",
                     name
                 ));
             }
+            total_size_bytes = total_size_bytes.saturating_add(actual_size);
+            budget.check_total(&name, total_size_bytes)?;
 
-            let mut content = String::new();
-            if entry.read_to_string(&mut content).is_ok() {
-                if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&content) {
-                    let item_count = json_val.as_array().map(|a| a.len()).unwrap_or(0);
-                    let sec_name = name.trim_end_matches(".json").to_string();
-                    sections.push(SectionPreview {
-                        name: sec_name,
-                        item_count,
-                        size_bytes: entry_size,
-                    });
-                }
+            if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&content) {
+                let item_count = json_val.as_array().map(|a| a.len()).unwrap_or(0);
+                let sec_name = name.trim_end_matches(".json").to_string();
+                sections.push(SectionPreview {
+                    name: sec_name,
+                    item_count,
+                    size_bytes: actual_size,
+                });
             }
         }
     }

@@ -2,6 +2,7 @@ use std::fs::{self, File};
 use tauri::Emitter;
 
 use crate::commands::migration_commands::models::MigrationSectionReport;
+use crate::commands::migration_commands::zip_fs::DecompressionBudget;
 use crate::mcp::builtin::utils::SecurityValidator;
 use crate::services::skill_service::get_user_skills_directory;
 
@@ -9,10 +10,11 @@ pub(super) fn restore_user_skills(
     window: &tauri::Window,
     zip_bytes: &[u8],
     conflict_strategy: &str,
+    budget: &mut DecompressionBudget,
 ) -> Result<MigrationSectionReport, String> {
     let mut skills_success = 0;
     let mut skills_skipped = 0;
-    let mut skills_errors = Vec::new();
+    let skills_errors = Vec::new();
 
     if let Ok(user_skills_dir) = get_user_skills_directory() {
         // If overwrite, clear target directory first
@@ -35,6 +37,8 @@ pub(super) fn restore_user_skills(
             if name.starts_with("user_skills/") {
                 let mut entry = archive.by_name(&name).map_err(|e| e.to_string())?;
                 if entry.is_file() {
+                    budget.check_declared_size(&name, entry.size())?;
+
                     let cleaned_name = name.strip_prefix("user_skills/").unwrap_or(&name);
                     // ZIP Slip Protection
                     let outpath = security_validator
@@ -53,11 +57,10 @@ pub(super) fn restore_user_skills(
                     }
 
                     let mut outfile = File::create(&outpath).map_err(|e| e.to_string())?;
-                    if let Err(e) = std::io::copy(&mut entry, &mut outfile) {
-                        skills_errors.push(format!(
-                            "Failed to copy skill file {:?}: {}",
-                            cleaned_name, e
-                        ));
+                    if let Err(e) = budget.copy_entry(&name, &mut entry, &mut outfile) {
+                        drop(outfile);
+                        fs::remove_file(&outpath).ok();
+                        return Err(e);
                     } else {
                         skills_success += 1;
                     }

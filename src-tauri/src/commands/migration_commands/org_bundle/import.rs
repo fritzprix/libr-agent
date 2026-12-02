@@ -4,7 +4,6 @@
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait};
 use std::collections::HashMap;
 use std::fs;
-use std::io::Read;
 use tauri::command;
 
 use crate::commands::migration_commands::crypto::decrypt_data;
@@ -14,7 +13,9 @@ use crate::commands::migration_commands::models::{
     AssistantRecord, CompatibilityStatus, McpServerRecord, MigrationSectionReport,
     OrgBundleImportResult, OrgBundleManifest, ORG_BUNDLE_KIND,
 };
-use crate::commands::migration_commands::zip_fs::{archive_has_file_prefix, extract_zip_prefix};
+use crate::commands::migration_commands::zip_fs::{
+    archive_has_file_prefix, extract_zip_prefix, DecompressionBudget,
+};
 use crate::lifecycle::database_backup::BackupManager;
 use crate::services::skill_service::get_assistant_skills_directory;
 use crate::session::get_session_manager;
@@ -66,12 +67,13 @@ async fn run_import_org_bundle(
         let mut archive = zip::ZipArchive::new(cursor)
             .map_err(|e| format!("올바른 ZIP 파일이 아닙니다: {}", e))?;
 
+        // All JSON sections are streamed under a shared decompression budget
+        // so forged headers cannot drive unbounded reads (#3183).
+        let mut budget = DecompressionBudget::new();
+
         let mut manifest: Option<OrgBundleManifest> = None;
         if let Ok(mut manifest_entry) = archive.by_name("manifest.json") {
-            let mut content = String::new();
-            manifest_entry
-                .read_to_string(&mut content)
-                .map_err(|e| e.to_string())?;
+            let content = budget.read_entry_to_string("manifest.json", &mut manifest_entry)?;
             let parsed: OrgBundleManifest =
                 serde_json::from_str(&content).map_err(|e| e.to_string())?;
             if parsed.kind != ORG_BUNDLE_KIND {
@@ -89,19 +91,13 @@ async fn run_import_org_bundle(
 
         let mut mcp_data: Vec<McpServerRecord> = Vec::new();
         if let Ok(mut entry) = archive.by_name("mcp_servers.json") {
-            let mut content = String::new();
-            entry
-                .read_to_string(&mut content)
-                .map_err(|e| e.to_string())?;
+            let content = budget.read_entry_to_string("mcp_servers.json", &mut entry)?;
             mcp_data = serde_json::from_str(&content).map_err(|e| e.to_string())?;
         }
 
         let mut assistants_data: Vec<AssistantRecord> = Vec::new();
         if let Ok(mut entry) = archive.by_name("assistants.json") {
-            let mut content = String::new();
-            entry
-                .read_to_string(&mut content)
-                .map_err(|e| e.to_string())?;
+            let content = budget.read_entry_to_string("assistants.json", &mut entry)?;
             assistants_data = serde_json::from_str(&content).map_err(|e| e.to_string())?;
         }
 
@@ -175,6 +171,8 @@ async fn run_import_org_bundle(
     let cursor = std::io::Cursor::new(&zip_bytes[..]);
     let mut archive =
         zip::ZipArchive::new(cursor).map_err(|e| format!("올바른 ZIP 파일이 아닙니다: {}", e))?;
+    // One budget spans every filesystem section of this import (#3183).
+    let mut budget = DecompressionBudget::new();
 
     let sanitized = sanitize_org_id_for_path(&manifest.org_id);
     let teamwork_import_path = base_dir
@@ -191,6 +189,7 @@ async fn run_import_org_bundle(
         "teamwork",
         &teamwork_import_path,
         &conflict_strategy,
+        &mut budget,
     )?;
     total_imported += tw_success;
     total_skipped += tw_skipped;
@@ -238,7 +237,13 @@ async fn run_import_org_bundle(
             fs::remove_dir_all(&target).ok();
         }
 
-        match extract_zip_prefix(&mut archive, &zip_prefix, &target, &conflict_strategy) {
+        match extract_zip_prefix(
+            &mut archive,
+            &zip_prefix,
+            &target,
+            &conflict_strategy,
+            &mut budget,
+        ) {
             Ok((s, k, errs)) => {
                 skills_success += s;
                 skills_skipped += k;
@@ -275,6 +280,7 @@ async fn run_import_org_bundle(
             "workspace_skills",
             &ws_skills_path,
             &conflict_strategy,
+            &mut budget,
         )?;
         total_imported += ws_success;
         total_skipped += ws_skipped;
