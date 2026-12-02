@@ -131,6 +131,57 @@ describe('ExtensionBridgeSettingsSection (#3187)', () => {
     expect(screen.getByText('Connected to your Chrome')).toBeInTheDocument();
   });
 
+  it('re-enables Refresh when a background poll supersedes a manual refresh', async () => {
+    let resolveManual!: (value: ExtensionBridgeStatus) => void;
+    let resolvePoll!: (value: ExtensionBridgeStatus) => void;
+    vi.mocked(getExtensionBridgeStatus)
+      .mockResolvedValueOnce(disconnectedStatus)
+      .mockImplementationOnce(
+        () =>
+          new Promise<ExtensionBridgeStatus>((resolve) => {
+            resolveManual = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<ExtensionBridgeStatus>((resolve) => {
+            resolvePoll = resolve;
+          }),
+      );
+
+    render(<ExtensionBridgeSettingsSection />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const refresh = screen.getByRole('button', { name: 'Refresh status' });
+    await act(async () => {
+      refresh.click();
+      await Promise.resolve();
+    });
+    expect(refresh).toBeDisabled();
+
+    await act(async () => {
+      vi.advanceTimersByTime(5000);
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      resolveManual(disconnectedStatus);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      resolvePoll(connectedStatus);
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getByRole('button', { name: 'Refresh status' }),
+    ).toBeEnabled();
+    expect(screen.getByText('Connected to your Chrome')).toBeInTheDocument();
+  });
+
   it('ignores in-flight status rejection after unmount', async () => {
     let rejectPending!: (reason?: unknown) => void;
     vi.mocked(getExtensionBridgeStatus).mockImplementationOnce(

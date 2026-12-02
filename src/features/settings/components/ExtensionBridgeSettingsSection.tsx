@@ -27,6 +27,7 @@ export function ExtensionBridgeSettingsSection() {
 
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
+  const manualRequestIdRef = useRef(0);
   const lastToastedErrorRef = useRef<string | null>(null);
 
   const refresh = useCallback(
@@ -34,6 +35,7 @@ export function ExtensionBridgeSettingsSection() {
       const background = options?.background === true;
       const requestId = ++requestIdRef.current;
       if (!background) {
+        manualRequestIdRef.current = requestId;
         setIsManualRefresh(true);
       }
       try {
@@ -63,11 +65,10 @@ export function ExtensionBridgeSettingsSection() {
           );
         }
       } finally {
-        if (
-          mountedRef.current &&
-          !background &&
-          requestId === requestIdRef.current
-        ) {
+        // A later background poll takes a newer request id and never sets
+        // isManualRefresh, so the click that did must clear it itself.
+        if (mountedRef.current && manualRequestIdRef.current === requestId) {
+          manualRequestIdRef.current = 0;
           setIsManualRefresh(false);
         }
       }
