@@ -6,7 +6,6 @@ use std::collections::HashMap;
 use std::fs;
 use tauri::command;
 
-use crate::commands::migration_commands::crypto::decrypt_data;
 use crate::commands::migration_commands::import::{import_assistants_data, import_mcp_data};
 use crate::commands::migration_commands::inspect::check_compatibility;
 use crate::commands::migration_commands::models::{
@@ -56,11 +55,7 @@ async fn run_import_org_bundle(
         return Err("지원되지 않는 충돌 해결 전략입니다.".to_string());
     }
 
-    let file_bytes = fs::read(&file_path).map_err(|e| format!("파일을 읽을 수 없습니다: {}", e))?;
-    let zip_bytes = match decrypt_data(&file_bytes, password.as_deref())? {
-        Some(decrypted) => decrypted,
-        None => file_bytes,
-    };
+    let zip_bytes = super::super::import::read_and_decrypt_zip(&file_path, password.as_deref())?;
 
     let (manifest, mcp_data, assistants_data) = {
         let cursor = std::io::Cursor::new(&zip_bytes[..]);

@@ -21,17 +21,51 @@ use super::inspect::check_compatibility;
 use super::models::{
     AssistantRecord, CompatibilityStatus, McpServerRecord, MigrationImportResult,
     MigrationSectionReport, PlaybookRecord, ScheduledTaskRecord, SettingsRecord,
+    MAX_TOTAL_DECOMPRESSED_BYTES,
 };
 use super::zip_fs::DecompressionBudget;
 
 pub(crate) use entities::{import_assistants_data, import_mcp_data};
 
-fn read_and_decrypt_zip(file_path: &str, password: Option<&str>) -> Result<Vec<u8>, String> {
-    let file_bytes = fs::read(file_path).map_err(|e| format!("파일을 읽을 수 없습니다: {}", e))?;
-    match decrypt_data(&file_bytes, password)? {
-        Some(decrypted) => Ok(decrypted),
-        None => Ok(file_bytes),
+pub(crate) fn check_file_size_bounded(file_path: &str) -> Result<(), String> {
+    let len = fs::metadata(file_path)
+        .map_err(|e| format!("파일을 읽을 수 없습니다: {}", e))?
+        .len();
+    if len > MAX_TOTAL_DECOMPRESSED_BYTES {
+        return Err(format!(
+            "마이그레이션 파일의 크기가 {}MB 제한을 초과했습니다.",
+            MAX_TOTAL_DECOMPRESSED_BYTES / (1024 * 1024)
+        ));
     }
+    Ok(())
+}
+
+pub(crate) fn read_and_decrypt_zip(
+    file_path: &str,
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    // Reject the file from its metadata before allocating it whole, and reject
+    // the decrypted buffer too, so neither stage keeps bytes above the total
+    // decompressed cap (#3183).
+    check_file_size_bounded(file_path)?;
+    let file_bytes = fs::read(file_path).map_err(|e| format!("파일을 읽을 수 없습니다: {}", e))?;
+    if file_bytes.len() as u64 > MAX_TOTAL_DECOMPRESSED_BYTES {
+        return Err(format!(
+            "마이그레이션 파일의 크기가 {}MB 제한을 초과했습니다.",
+            MAX_TOTAL_DECOMPRESSED_BYTES / (1024 * 1024)
+        ));
+    }
+    let zip_bytes = match decrypt_data(&file_bytes, password)? {
+        Some(decrypted) => decrypted,
+        None => file_bytes,
+    };
+    if zip_bytes.len() as u64 > MAX_TOTAL_DECOMPRESSED_BYTES {
+        return Err(format!(
+            "복호화 후 데이터 크기가 {}MB 제한을 초과했습니다.",
+            MAX_TOTAL_DECOMPRESSED_BYTES / (1024 * 1024)
+        ));
+    }
+    Ok(zip_bytes)
 }
 
 fn validate_archive_and_strategy(

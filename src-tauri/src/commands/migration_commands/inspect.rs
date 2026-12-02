@@ -1,7 +1,5 @@
-use std::fs;
 use tauri::command;
 
-use super::crypto::decrypt_data;
 use super::models::{
     CompatibilityStatus, MigrationPreview, SectionPreview, CURRENT_FORMAT_VERSION,
     MAX_SINGLE_JSON_BYTES, MIN_COMPATIBLE_VERSION,
@@ -33,12 +31,7 @@ pub async fn inspect_migration(
     file_path: String,
     password: Option<String>,
 ) -> Result<MigrationPreview, String> {
-    let file_bytes = fs::read(&file_path).map_err(|e| format!("파일을 읽을 수 없습니다: {}", e))?;
-
-    let zip_bytes = match decrypt_data(&file_bytes, password.as_deref())? {
-        Some(decrypted) => decrypted,
-        None => file_bytes,
-    };
+    let zip_bytes = super::import::read_and_decrypt_zip(&file_path, password.as_deref())?;
 
     let cursor = std::io::Cursor::new(&zip_bytes[..]);
     let mut archive =

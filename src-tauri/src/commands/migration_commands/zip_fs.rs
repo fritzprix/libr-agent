@@ -370,6 +370,28 @@ mod tests {
     }
 
     #[test]
+    fn file_size_gate_rejects_files_above_total_cap() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = temp_dir("size-gate");
+        let big = dir.join("big.bin");
+        let mut f = fs::File::create(&big).unwrap();
+        f.seek(SeekFrom::End(MAX_TOTAL_DECOMPRESSED_BYTES as i64)).unwrap();
+        f.write_all(b"x").unwrap();
+        drop(f);
+
+        let err = super::super::import::check_file_size_bounded(&big.to_string_lossy())
+            .expect_err("a file above the total cap must be rejected from metadata");
+        assert!(err.contains("제한을 초과했습니다"), "unexpected: {err}");
+
+        let small = dir.join("small.bin");
+        fs::write(&small, b"hello").unwrap();
+        super::super::import::check_file_size_bounded(&small.to_string_lossy())
+            .expect("a small file must pass the gate");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
     fn extract_zip_prefix_enforces_streamed_caps() {
         let dir = temp_dir("extract");
         let zip_bytes = make_zip(&[("prefix/a.txt", 4096)]);
