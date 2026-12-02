@@ -15,7 +15,10 @@ on:
 # The build job (Tauri bundles) runs only on push, never on PRs.
 #
 # Concurrency:
-# - push: one group per SHA, so a later push never cancels a pending run.
+# - push to dev/*: one group per ref with cancel-in-progress, so a later
+#   push cancels a pending or in-progress run for the same branch.
+# - push to main or master: one group per SHA, so a later push never
+#   cancels a pending run.
 # - PR review-clean label or synchronize: one group per PR with
 #   cancel-in-progress. A new push cancels the run for the old head; the next
 #   review-clean label starts a run for the new head.
@@ -24,7 +27,11 @@ concurrency:
   group: >-
     ${{
       github.event_name == 'push'
-      && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha)
+      && (
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha)
+        || format('{0}-{1}', github.workflow, github.ref)
+      )
       || (
         (github.event.action == 'synchronize' || github.event.label.name == 'gatekeeper:review-clean')
         && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number)
@@ -32,7 +39,7 @@ concurrency:
       )
     }}
   # Keep on one line: a multiline `${{ ... }}` scalar breaks YAML parsing.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master') }}
 
 jobs:
   test:
