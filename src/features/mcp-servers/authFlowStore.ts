@@ -92,7 +92,9 @@ export function beginAuthFlow(
     // successful flow that ends with no card mounted is still verified
     // (#3068 G2.1).
     record.verified =
-      outcome.kind === 'success' ? verifyAfterSettle(serverId) : record.verified;
+      outcome.kind === 'success'
+        ? verifyAfterSettle(serverId)
+        : record.verified;
     notify(serverId);
     flows.delete(serverId);
     return outcome;
@@ -123,8 +125,7 @@ export function applyBackendFlowOutcome(payload: OAuthFlowEndedPayload): void {
     : {
         kind: 'failure',
         message:
-          payload.message ??
-          'the authorization ended without storing a token',
+          payload.message ?? 'the authorization ended without storing a token',
       };
 
   const promise = Promise.resolve(outcome);

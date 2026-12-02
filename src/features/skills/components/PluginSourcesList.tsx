@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Loader2, RefreshCw, ToggleLeft, ToggleRight, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  Loader2,
+  RefreshCw,
+  ToggleLeft,
+  ToggleRight,
+  Trash2,
+} from 'lucide-react';
 import { Button } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import type { PluginSourceOverview } from '@/types/skills';
@@ -54,7 +61,10 @@ export function PluginSourcesList({
           const expanded = expandedId === source.id;
           const canUpdate = source.sourceUrl.startsWith('https://github.com');
           return (
-            <div key={source.id} className="rounded-md border bg-background p-3">
+            <div
+              key={source.id}
+              className="rounded-md border bg-background p-3"
+            >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 space-y-1">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -138,9 +148,7 @@ export function PluginSourcesList({
                     disabled={isBusy}
                     aria-label={t('settings.skills.pluginDetails', 'Details')}
                     title={t('settings.skills.pluginDetails', 'Details')}
-                    onClick={() =>
-                      setExpandedId(expanded ? null : source.id)
-                    }
+                    onClick={() => setExpandedId(expanded ? null : source.id)}
                   >
                     <ChevronDown
                       className={cn(
@@ -205,7 +213,8 @@ export function PluginSourcesList({
                           <li key={event}>
                             {event}
                             <span className="ml-2 text-xs">
-                              ({EXECUTED_HOOK_EVENTS.has(event)
+                              (
+                              {EXECUTED_HOOK_EVENTS.has(event)
                                 ? t(
                                     'settings.skills.hookStatusExecuted',
                                     'Executed',
@@ -213,7 +222,8 @@ export function PluginSourcesList({
                                 : t(
                                     'settings.skills.hookStatusStubbed',
                                     'Not supported',
-                                  )})
+                                  )}
+                              )
                             </span>
                           </li>
                         ))}

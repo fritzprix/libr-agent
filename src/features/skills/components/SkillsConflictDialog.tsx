@@ -231,7 +231,8 @@ export function SkillsConflictDialog({
                       </p>
                       {hook.httpHeaders ? (
                         <p className="whitespace-pre-line text-xs text-muted-foreground break-all font-mono">
-                          {t('settings.skills.hookHttpHeaders', 'Headers')}:{'\n'}
+                          {t('settings.skills.hookHttpHeaders', 'Headers')}:
+                          {'\n'}
                           {Object.entries(hook.httpHeaders)
                             .map(([name, value]) => `${name}: ${value}`)
                             .join('\n')}

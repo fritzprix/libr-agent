@@ -12,7 +12,9 @@ const timeFormatter = new Intl.DateTimeFormat(undefined, {
 function formatTime(unixSeconds: number): string {
   // The backend sends unix seconds (#2927 fixed the ISO-string assumption).
   const date = new Date(unixSeconds * 1000);
-  return Number.isNaN(date.getTime()) ? String(unixSeconds) : timeFormatter.format(date);
+  return Number.isNaN(date.getTime())
+    ? String(unixSeconds)
+    : timeFormatter.format(date);
 }
 
 function pluginVersionLabel(plugin: SessionPluginEntry): string {
