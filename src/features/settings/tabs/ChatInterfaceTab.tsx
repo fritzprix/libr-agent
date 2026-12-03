@@ -43,6 +43,7 @@ function TokenSliderField({
   presets,
   onChange,
 }: TokenSliderFieldProps) {
+  const { t } = useTranslation('common');
   const min = presets[0];
   const max = presets[presets.length - 1];
   const [draftValue, setDraftValue] = useState(() => String(value));
@@ -116,7 +117,11 @@ function TokenSliderField({
           max={SLIDER_MAX_POSITION}
           step={1}
           value={[sliderPosition]}
-          thumbLabel={`${label} slider`}
+          thumbLabel={t('settings.chatInterface.tokenSliderAriaLabel', {
+            label,
+            defaultValue: '{{label}} slider',
+          })}
+          thumbValueText={formatTokenValue(value)}
           onKeyDown={handleSliderKeyDown}
           onValueChange={([position]) => {
             const nextValue = sliderPositionToValue(position, min, max);
@@ -297,10 +302,14 @@ function ChatInterfaceTabComponent({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {localContextStrategy === 'window' && (
           <div className="min-w-0">
-            <label className="mb-2 block font-medium text-muted-foreground">
+            <label
+              htmlFor="settings-message-window-size"
+              className="mb-2 block font-medium text-muted-foreground"
+            >
               {t('settings.messageWindowSize', 'Message Window Size')}
             </label>
             <Input
+              id="settings-message-window-size"
               type="number"
               placeholder={t(
                 'settings.messageWindowSizePlaceholder',

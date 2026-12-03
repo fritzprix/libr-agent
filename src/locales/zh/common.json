@@ -483,7 +483,8 @@
       "diffContextLinesPlaceholder": "例如：3",
       "diffContextLinesDescription": "文件修改对比时，在变更周围显示的未修改代码行数（1-10）。",
       "decreaseDiffLines": "减少 diff 上下文行数",
-      "increaseDiffLines": "增加 diff 上下文行数"
+      "increaseDiffLines": "增加 diff 上下文行数",
+      "tokenSliderAriaLabel": "{{label}}滑块"
     },
     "display": {
       "fontFamilyOptions": {
