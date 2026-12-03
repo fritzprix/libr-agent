@@ -1,26 +1,20 @@
 //! `inspect_org_bundle`: read a bundle's manifest and section previews
 //! without importing anything.
 
-use std::fs;
-use std::io::Read;
 use tauri::command;
 
-use crate::commands::migration_commands::crypto::decrypt_data;
 use crate::commands::migration_commands::inspect::check_compatibility;
 use crate::commands::migration_commands::models::{
     OrgBundlePreview, SectionPreview, ORG_BUNDLE_KIND,
 };
+use crate::commands::migration_commands::zip_fs::DecompressionBudget;
 
 #[command]
 pub async fn inspect_org_bundle(
     file_path: String,
     password: Option<String>,
 ) -> Result<OrgBundlePreview, String> {
-    let file_bytes = fs::read(&file_path).map_err(|e| format!("파일을 읽을 수 없습니다: {}", e))?;
-    let zip_bytes = match decrypt_data(&file_bytes, password.as_deref())? {
-        Some(decrypted) => decrypted,
-        None => file_bytes,
-    };
+    let zip_bytes = super::super::import::read_and_decrypt_zip(&file_path, password.as_deref())?;
 
     let cursor = std::io::Cursor::new(&zip_bytes[..]);
     let mut archive =
@@ -37,8 +31,12 @@ pub async fn inspect_org_bundle(
     let mut kind_ok = false;
 
     if let Ok(mut manifest_entry) = archive.by_name("manifest.json") {
-        let mut content = String::new();
-        if manifest_entry.read_to_string(&mut content).is_ok() {
+        // Bounded read under the decompression budget (#3183); a manifest
+        // larger than the JSON cap or unreadable is treated as absent.
+        let content = DecompressionBudget::new()
+            .read_entry_to_string("manifest.json", &mut manifest_entry)
+            .ok();
+        if let Some(content) = content {
             if let Ok(v) = serde_json::from_str::<serde_json::Value>(&content) {
                 if v.get("kind").and_then(|k| k.as_str()) == Some(ORG_BUNDLE_KIND) {
                     kind_ok = true;

@@ -1,7 +1,7 @@
 mod crypto;
 mod export;
 mod fk;
-mod import;
+pub(crate) mod import;
 mod inspect;
 pub mod models;
 mod org_bundle;
