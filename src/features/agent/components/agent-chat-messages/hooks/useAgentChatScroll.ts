@@ -7,16 +7,11 @@ import type { useAgentChat } from '@/context/AgentChatContext';
 import type { useAgentSession } from '@/context/AgentSessionContext';
 import {
   INITIAL_FIRST_ITEM_INDEX,
-  BOTTOM_FOLLOW_RELEASE_SCROLL_DISTANCE,
   NEAR_TOP_SCROLL_THRESHOLD,
-  USER_SCROLL_INTENT_WINDOW_MS,
 } from '../types';
 import {
   getInitialTopMostItemIndex,
   getVisualBottomThreshold,
-  isTrustedVisualBottom,
-  isBottomAlignmentActive,
-  getScrollContentElement,
   isLayoutNeutralLatestMessageUpdate,
   isThinkingOnlyLatestMessageUpdate,
 } from '../utils';
@@ -26,6 +21,9 @@ import { useBottomAlignment } from './subhooks/useBottomAlignment';
 import { useScrollFollowState } from './subhooks/useScrollFollowState';
 import { useScrollScheduler } from './subhooks/useScrollScheduler';
 import { useHydrationTracking } from './subhooks/useHydrationTracking';
+import { useOlderMessagesLoader } from './subhooks/useOlderMessagesLoader';
+import { useScrollLayoutCallbacks } from './subhooks/useScrollLayoutCallbacks';
+import { useScrollDomListeners } from './subhooks/useScrollDomListeners';
 
 const logger = getLogger('AgentChatMessages');
 
@@ -45,6 +43,23 @@ export interface UseAgentChatScrollOptions {
   loadOlderMessages?: () => Promise<void>;
 }
 
+/**
+ * Top-level chat-scroll composition. Owns the shared refs and the DOM /
+ * session lifecycle effects' seams, and composes:
+ *
+ * - `useScrollFollowState` — pinned / follow / history-browsing state
+ * - `usePrependPreservation` — firstItemIndex shifting on older-page prepends
+ * - `useBottomAlignment` — bottom-alignment state machine
+ * - `useScrollScheduler` — scheduled scroll-to-bottom
+ * - `useHydrationTracking` — first-hydration bottom scroll
+ * - `useOlderMessagesLoader` — older-page pagination + follow pause
+ * - `useScrollLayoutCallbacks` — Virtuoso / ResizeObserver layout callbacks
+ * - `useScrollDomListeners` — scroll/wheel/touchmove listeners + observers
+ *
+ * Effect order across the composition is significant (older-page pause →
+ * session reset → unmount cleanup → DOM listeners/observers → reactive
+ * auto-scroll); keep subhook call sites in that order.
+ */
 export function useAgentChatScroll({
   groupedMessages,
   sessionId,
@@ -218,206 +233,43 @@ export function useAgentChatScroll({
     logScrollState,
   });
 
-  // Older-page fetch changes header height before messages arrive. Pause follow
-  // immediately so ResizeObserver / height churn cannot yank to bottom.
-  useEffect(() => {
-    if (!isLoadingOlderMessages) {
-      return;
-    }
-
-    isPreservingPrependPositionRef.current = true;
-    // Treat as away-from-bottom so resumeBottomFollow('bottom-context-restored')
-    // cannot re-arm follow while older messages are loading.
-    visualBottomRef.current = false;
-    enterHistoryBrowsing('loading-older-messages');
-    abortBottomAlignment('loading-older-messages');
-    clearScheduledAutoScroll();
-    pauseBottomFollow('loading-older-messages');
-    setEffectivePinnedState(false);
-    logScrollState('loading-older:armed');
-  }, [
-    abortBottomAlignment,
-    clearScheduledAutoScroll,
-    enterHistoryBrowsing,
-    isLoadingOlderMessages,
-    isPreservingPrependPositionRef,
-    logScrollState,
-    pauseBottomFollow,
-    setEffectivePinnedState,
-    visualBottomRef,
-  ]);
-
-  const requestOlderMessages = useCallback(
-    (reason: 'start-reached' | 'dom-near-top' | 'manual-load-older') => {
-      if (
-        !hasOlderMessagesRef.current ||
-        isLoadingOlderMessagesRef.current ||
-        olderLoadInFlightRef.current ||
-        !loadOlderMessagesRef.current
-      ) {
-        return;
-      }
-
-      // Pause follow only when an older-page load will actually run — a wasted
-      // startReached on empty mount must not unpin / skip hydration scroll.
-      olderLoadInFlightRef.current = true;
-      visualBottomRef.current = false;
-      enterHistoryBrowsing(reason);
-      abortBottomAlignment(reason);
-      clearScheduledAutoScroll();
-      pauseBottomFollow(reason);
-      setEffectivePinnedState(false);
-      logScrollState(`${reason}:pause-follow`);
-
-      void Promise.resolve(loadOlderMessagesRef.current())
-        .catch(() => {
-          // Swallowed: loadOlderMessages already handles and logs errors.
-        })
-        .finally(() => {
-          olderLoadInFlightRef.current = false;
-        });
-    },
-    [
+  // 6. Older-messages pagination (effect + triggers)
+  const { requestOlderMessages, handleReachTop, handleManualLoadOlder } =
+    useOlderMessagesLoader({
+      isLoadingOlderMessages,
+      hasOlderMessagesRef,
+      isLoadingOlderMessagesRef,
+      loadOlderMessagesRef,
+      olderLoadInFlightRef,
+      visualBottomRef,
+      isPreservingPrependPositionRef,
+      enterHistoryBrowsing,
       abortBottomAlignment,
       clearScheduledAutoScroll,
-      enterHistoryBrowsing,
-      logScrollState,
       pauseBottomFollow,
       setEffectivePinnedState,
-      visualBottomRef,
-    ],
-  );
-
-  const handleReachTop = useCallback(() => {
-    requestOlderMessages('start-reached');
-  }, [requestOlderMessages]);
-
-  const handleManualLoadOlder = useCallback(() => {
-    requestOlderMessages('manual-load-older');
-  }, [requestOlderMessages]);
-
-  const handleResizeObserverLayoutChange = useCallback(
-    (reason: 'content-resize-observer' | 'scroller-resize-observer') => {
-      if (prependCount > 0 || isPreservingPrependPositionRef.current) {
-        return;
-      }
-
-      // Mid upward-read: height changes must not force-follow the stream.
-      if (upwardReleaseDistanceRef.current > 0 && !visualBottomRef.current) {
-        markBottomAlignmentLayoutChanged(reason);
-        return;
-      }
-
-      markBottomAlignmentLayoutChanged(reason);
-      scheduleBottomAlignmentVerification(
-        reason,
-        visualBottomRef.current,
-        virtuosoAtBottomRef.current,
-      );
-      if (
-        !shouldFollowLatestRef.current &&
-        !visualBottomRef.current &&
-        !isBottomAlignmentActive(bottomAlignmentPhaseRef.current)
-      ) {
-        return;
-      }
-
-      scheduleScrollToBottom(reason, virtuosoAtBottomRef.current);
-    },
-    [
-      isPreservingPrependPositionRef,
-      markBottomAlignmentLayoutChanged,
-      bottomAlignmentPhaseRef,
-      prependCount,
-      scheduleBottomAlignmentVerification,
-      scheduleScrollToBottom,
-      shouldFollowLatestRef,
-      upwardReleaseDistanceRef,
-      visualBottomRef,
-    ],
-  );
-
-  const handleVirtuosoAtBottomStateChange = useCallback(
-    (atBottom: boolean) => {
-      virtuosoAtBottomRef.current = atBottom;
-      logScrollState('virtuoso:atBottomStateChange', {
-        atBottom,
-      });
-      if (atBottom) {
-        scheduleBottomAlignmentVerification(
-          'at-bottom-state-change',
-          visualBottomRef.current,
-          atBottom,
-        );
-      }
-    },
-    [logScrollState, scheduleBottomAlignmentVerification, visualBottomRef],
-  );
-
-  const handleTotalListHeightChanged = useCallback(
-    (height: number) => {
-      logScrollState('virtuoso:totalListHeightChanged', {
-        height,
-      });
-      if (groupedMessageCountRef.current === 0) {
-        logScrollState('virtuoso:totalListHeightChanged:skip', {
-          height,
-        });
-        return;
-      }
-
-      if (prependCount > 0 || isPreservingPrependPositionRef.current) {
-        logScrollState('virtuoso:totalListHeightChanged:prepend-skip', {
-          height,
-          prependCount,
-        });
-        return;
-      }
-
-      if (upwardReleaseDistanceRef.current > 0 && !visualBottomRef.current) {
-        markBottomAlignmentLayoutChanged('total-list-height-changed');
-        logScrollState('virtuoso:totalListHeightChanged:upward-skip', {
-          height,
-          upwardReleaseDistance: upwardReleaseDistanceRef.current,
-        });
-        return;
-      }
-
-      markBottomAlignmentLayoutChanged('total-list-height-changed');
-      scheduleBottomAlignmentVerification(
-        'total-list-height-changed',
-        visualBottomRef.current,
-        virtuosoAtBottomRef.current,
-      );
-
-      if (
-        !isBottomAlignmentActive(bottomAlignmentPhaseRef.current) &&
-        !shouldFollowLatestRef.current
-      ) {
-        logScrollState('virtuoso:totalListHeightChanged:skip', {
-          height,
-        });
-        return;
-      }
-
-      scheduleScrollToBottom(
-        'total-list-height-changed',
-        virtuosoAtBottomRef.current,
-      );
-    },
-    [
-      bottomAlignmentPhaseRef,
-      isPreservingPrependPositionRef,
       logScrollState,
-      markBottomAlignmentLayoutChanged,
-      prependCount,
-      scheduleBottomAlignmentVerification,
-      scheduleScrollToBottom,
-      shouldFollowLatestRef,
-      upwardReleaseDistanceRef,
-      visualBottomRef,
-    ],
-  );
+    });
+
+  // 7. Virtuoso / ResizeObserver layout callbacks
+  const {
+    handleResizeObserverLayoutChange,
+    handleVirtuosoAtBottomStateChange,
+    handleTotalListHeightChanged,
+  } = useScrollLayoutCallbacks({
+    groupedMessageCountRef,
+    prependCount,
+    virtuosoAtBottomRef,
+    isPreservingPrependPositionRef,
+    upwardReleaseDistanceRef,
+    visualBottomRef,
+    shouldFollowLatestRef,
+    bottomAlignmentPhaseRef,
+    markBottomAlignmentLayoutChanged,
+    scheduleBottomAlignmentVerification,
+    scheduleScrollToBottom,
+    logScrollState,
+  });
 
   // Session change only. Callbacks live in a ref so scroller attach / rerenders
   // cannot re-trigger force bottom (`session-changed` bypasses all suppressors).
@@ -496,177 +348,34 @@ export function useAgentChatScroll({
     prependStabilizeTimeoutRef,
   ]);
 
-  // DOM scroll listener
-  useEffect(() => {
-    if (!scrollerElement) {
-      return;
-    }
-
-    const updatePinnedState = () => {
-      const currentScrollTop = scrollerElement.scrollTop;
-      const previousScrollTop = previousScrollTopRef.current;
-      const scrollDelta =
-        previousScrollTop === null ? 0 : currentScrollTop - previousScrollTop;
-      previousScrollTopRef.current = currentScrollTop;
-      scrollTopRef.current = currentScrollTop;
-      const distanceFromBottom =
-        scrollerElement.scrollHeight -
-        currentScrollTop -
-        scrollerElement.clientHeight;
-      const isSelfScroll = performance.now() < selfScrollIgnoreUntilRef.current;
-
-      // Prepend/older-page layout can briefly report distanceFromBottom≈0 while
-      // scrollTop is still at the top. Never treat that as "reached bottom".
-      const trustedVisualBottom = isTrustedVisualBottom(
-        distanceFromBottom,
-        currentScrollTop,
-        {
-          threshold: bottomThreshold,
-          scrollHeight: scrollerElement.scrollHeight,
-          clientHeight: scrollerElement.clientHeight,
-        },
-      );
-      visualBottomRef.current = trustedVisualBottom;
-
-      if (trustedVisualBottom) {
-        upwardReleaseDistanceRef.current = 0;
-        // Leave history browsing only when the user is actually at the latest
-        // end — not when top-edge / collapsed-height falsely reports bottom.
-        if (isHistoryBrowsingRef.current) {
-          if (currentScrollTop > NEAR_TOP_SCROLL_THRESHOLD) {
-            exitHistoryBrowsing('bottom-reached');
-            resumeBottomFollow('bottom-reached');
-          }
-        } else {
-          resumeBottomFollow('bottom-reached');
-        }
-      } else {
-        if (scrollDelta > 0) {
-          upwardReleaseDistanceRef.current = 0;
-        } else if (
-          !isPreservingPrependPositionRef.current &&
-          scrollDelta < 0 &&
-          !isSelfScroll &&
-          (!isStreamingContentGrowthRef.current ||
-            performance.now() < userScrollIntentUntilRef.current)
-        ) {
-          upwardReleaseDistanceRef.current += Math.abs(scrollDelta);
-          if (
-            shouldFollowLatestRef.current &&
-            upwardReleaseDistanceRef.current >=
-              BOTTOM_FOLLOW_RELEASE_SCROLL_DISTANCE
-          ) {
-            abortBottomAlignment('explicit-scroll-up');
-            clearScheduledAutoScroll();
-            pauseBottomFollow('explicit-scroll-up');
-          }
-        }
-
-        if (
-          shouldFollowLatestRef.current &&
-          !isPreservingPrependPositionRef.current &&
-          !isSelfScroll &&
-          currentScrollTop <= NEAR_TOP_SCROLL_THRESHOLD
-        ) {
-          enterHistoryBrowsing('reached-top');
-          abortBottomAlignment('reached-top');
-          clearScheduledAutoScroll();
-          pauseBottomFollow('reached-top');
-        }
-      }
-
-      // Level-edge fallback: Virtuoso startReached is one-shot and can be
-      // consumed before hasOlderMessages is known. Re-arm load when the user
-      // (re-)enters the near-top band after leaving it. Skip the first sample
-      // and trusted visual-bottom (short chats fit both top and bottom).
-      const isNearTop = currentScrollTop <= NEAR_TOP_SCROLL_THRESHOLD;
-      if (
-        isNearTop &&
-        !wasNearTopRef.current &&
-        previousScrollTop !== null &&
-        !isSelfScroll &&
-        !trustedVisualBottom
-      ) {
-        requestOlderMessages('dom-near-top');
-      }
-      wasNearTopRef.current = isNearTop;
-
-      if (!trustedVisualBottom && !shouldFollowLatestRef.current) {
-        virtuosoAtBottomRef.current = false;
-        abortBottomAlignment('visual-bottom-lost');
-        clearScheduledAutoScroll();
-      }
-
-      scheduleBottomAlignmentVerification(
-        'scroll:updatePinnedState',
-        trustedVisualBottom,
-        virtuosoAtBottomRef.current,
-      );
-
-      setEffectivePinnedState(
-        trustedVisualBottom || shouldFollowLatestRef.current,
-      );
-      logScrollState('scroll:updatePinnedState', {
-        currentScrollTop,
-        scrollDelta,
-        distanceFromBottom,
-        trustedVisualBottom,
-        isSelfScroll,
-        upwardReleaseDistance: upwardReleaseDistanceRef.current,
-      });
-    };
-
-    const markUserScrollIntent = () => {
-      userScrollIntentUntilRef.current =
-        performance.now() + USER_SCROLL_INTENT_WINDOW_MS;
-    };
-
-    const handleScroll = () => {
-      updatePinnedState();
-    };
-
-    const handleWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) {
-        markUserScrollIntent();
-      }
-    };
-
-    const handleTouchMove = () => {
-      markUserScrollIntent();
-    };
-
-    scrollerElement.addEventListener('scroll', handleScroll, { passive: true });
-    scrollerElement.addEventListener('wheel', handleWheel, { passive: true });
-    scrollerElement.addEventListener('touchmove', handleTouchMove, {
-      passive: true,
-    });
-    updatePinnedState();
-
-    return () => {
-      scrollerElement.removeEventListener('scroll', handleScroll);
-      scrollerElement.removeEventListener('wheel', handleWheel);
-      scrollerElement.removeEventListener('touchmove', handleTouchMove);
-    };
-  }, [
-    abortBottomAlignment,
-    bottomThreshold,
-    clearScheduledAutoScroll,
-    enterHistoryBrowsing,
-    exitHistoryBrowsing,
-    isHistoryBrowsingRef,
-    isPreservingPrependPositionRef,
-    logScrollState,
-    pauseBottomFollow,
-    requestOlderMessages,
-    resumeBottomFollow,
-    scheduleBottomAlignmentVerification,
+  // 8. DOM scroll/wheel/touch listeners + content/scroller ResizeObservers
+  useScrollDomListeners({
     scrollerElement,
+    bottomThreshold,
+    previousScrollTopRef,
+    scrollTopRef,
+    wasNearTopRef,
+    userScrollIntentUntilRef,
+    isStreamingContentGrowthRef,
     selfScrollIgnoreUntilRef,
-    setEffectivePinnedState,
-    shouldFollowLatestRef,
     upwardReleaseDistanceRef,
     visualBottomRef,
-  ]);
+    shouldFollowLatestRef,
+    isHistoryBrowsingRef,
+    isPreservingPrependPositionRef,
+    virtuosoAtBottomRef,
+    requestOlderMessages,
+    enterHistoryBrowsing,
+    exitHistoryBrowsing,
+    resumeBottomFollow,
+    pauseBottomFollow,
+    abortBottomAlignment,
+    clearScheduledAutoScroll,
+    scheduleBottomAlignmentVerification,
+    setEffectivePinnedState,
+    logScrollState,
+    handleResizeObserverLayoutChange,
+  });
 
   const handleManualScrollToBottom = useCallback(() => {
     visualBottomRef.current = true;
@@ -690,42 +399,6 @@ export function useAgentChatScroll({
     upwardReleaseDistanceRef,
     visualBottomRef,
   ]);
-
-  // Content ResizeObserver
-  useEffect(() => {
-    const content = getScrollContentElement(scrollerElement);
-
-    if (!content || typeof ResizeObserver === 'undefined') {
-      return;
-    }
-
-    const observer = new ResizeObserver(() => {
-      handleResizeObserverLayoutChange('content-resize-observer');
-    });
-
-    observer.observe(content);
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [handleResizeObserverLayoutChange, scrollerElement]);
-
-  // Scroller ResizeObserver
-  useEffect(() => {
-    if (!scrollerElement || typeof ResizeObserver === 'undefined') {
-      return;
-    }
-
-    const observer = new ResizeObserver(() => {
-      handleResizeObserverLayoutChange('scroller-resize-observer');
-    });
-
-    observer.observe(scrollerElement);
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [handleResizeObserverLayoutChange, scrollerElement]);
 
   // Reactive state change tracking
   useEffect(() => {
