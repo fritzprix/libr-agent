@@ -375,7 +375,8 @@ mod tests {
         let dir = temp_dir("size-gate");
         let big = dir.join("big.bin");
         let mut f = fs::File::create(&big).unwrap();
-        f.seek(SeekFrom::End(MAX_TOTAL_DECOMPRESSED_BYTES as i64)).unwrap();
+        f.seek(SeekFrom::End(MAX_TOTAL_DECOMPRESSED_BYTES as i64))
+            .unwrap();
         f.write_all(b"x").unwrap();
         drop(f);
 
