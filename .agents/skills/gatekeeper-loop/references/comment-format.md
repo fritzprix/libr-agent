@@ -62,6 +62,23 @@ CI passed at <short-sha> on every job.
 <the declined items or the security or intent question, both positions with file:line, and the decision needed>
 ```
 
+## Code quality score
+
+Every verdict ends with this block:
+
+```markdown
+### Code quality score
+
+Total **<sum>/100**.
+
+- **Correctness incl. boundary conditions (<n>/30)** — `<file>:<line>` — <one-line rationale>.
+- **Tests exercise the real production code path (<n>/20)** — `<file>:<line>` — <one-line rationale>.
+- **Simplicity (KISS/YAGNI) (<n>/15)** — `<file>:<line>` — <one-line rationale>.
+- **Readability and naming (<n>/15)** — `<file>:<line>` — <one-line rationale>.
+- **Error handling and robustness (<n>/10)** — `<file>:<line>` — <one-line rationale>.
+- **Scope discipline (<n>/10)** — `<file>:<line>` — <one-line rationale>.
+```
+
 ## Worker response
 
 The worker posts one `response` for each `changes-requested` verdict, after its push, with the same round number, and then adds `worker:done`. The label, not the comment, gives the PR back to the gatekeeper. It is the only worker answer kind. Answer every `G` item on its own line, in this form. The queue counts `declined` per item id.
