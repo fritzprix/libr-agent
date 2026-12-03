@@ -425,18 +425,50 @@ async fn inject_outcome_reports_started_and_busy_deferral() {
     assert!(outcome.workflow_started);
     assert_eq!(outcome.deferred_reason, None);
 
-    // Deferred branch: a Busy session must be deferred with the reason set.
+    // Deferred branch: a Busy session whose workflow is actually running must
+    // be deferred with the reason set. #3210: the status alone is no longer
+    // enough — the guard defers only while `is_running` holds.
     let busy_session_id = "inject-outcome-busy";
     let busy_harness = Harness::new(busy_session_id, SessionStatus::Busy).await;
+    busy_harness
+        .active_sessions
+        .write()
+        .await
+        .get_mut(busy_session_id)
+        .expect("session in memory")
+        .is_running = true;
     let outcome = busy_harness
         .inject_messages(vec![user_message(busy_session_id, "go")])
         .await
         .expect("inject must succeed");
-    assert!(!outcome.workflow_started, "a Busy session must not start");
+    assert!(
+        !outcome.workflow_started,
+        "a running Busy session must not start"
+    );
     assert_eq!(
         outcome.deferred_reason,
         Some(MessageInjectionDeferral::Busy),
         "the deferral must name the Busy guard"
+    );
+
+    // Repair branch (#3210): Busy with no running workflow is a stale crash
+    // marker; the next injection must repair the state and start instead of
+    // deferring forever.
+    let stale_session_id = "inject-outcome-stale-busy";
+    let stale_harness = Harness::new(stale_session_id, SessionStatus::Busy).await;
+    let outcome = stale_harness
+        .inject_messages(vec![user_message(stale_session_id, "go")])
+        .await
+        .expect("inject must succeed");
+    assert!(
+        outcome.workflow_started,
+        "a stale Busy session (no running workflow) must repair and start"
+    );
+    assert_eq!(outcome.deferred_reason, None);
+    assert_eq!(
+        stale_harness.in_memory_status().await,
+        SessionStatus::Queued,
+        "the started workflow must have left Busy behind"
     );
 }
 

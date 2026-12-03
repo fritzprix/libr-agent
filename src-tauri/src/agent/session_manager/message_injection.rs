@@ -88,11 +88,23 @@ pub async fn inject_messages_with_dispatcher(
         // Starting a workflow here would reset_session_execution_state and clear
         // the in-flight compact.
         let compaction_in_flight = session.compaction.snapshot().await.is_in_flight();
+        // A production status transition to Busy always sets `is_running` in
+        // the same step (status.rs `apply_session_status`), so Busy with
+        // `is_running == false` is a stale crash marker (e.g. resumed before
+        // startup recovery). Deferring on it would queue injections forever,
+        // so repair-and-start instead (#3210).
+        let busy_and_running = session.metadata.status == SessionStatus::Busy && session.is_running;
 
         // Evaluate the guards in fixed order so the reported deferral reason is
         // deterministic (#3131 G1.3).
-        if session.metadata.status == SessionStatus::Busy {
+        if busy_and_running {
             (false, Some(MessageInjectionDeferral::Busy))
+        } else if session.metadata.status == SessionStatus::Busy {
+            log::warn!(
+                "Repairing stale Busy status (no running workflow) while injecting into session {} (#3210)",
+                session_id
+            );
+            (true, None)
         } else if session.metadata.status == SessionStatus::Queued {
             (false, Some(MessageInjectionDeferral::Queued))
         } else if is_transitioning_to_busy_or_queued {

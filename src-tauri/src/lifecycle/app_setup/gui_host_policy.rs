@@ -52,6 +52,21 @@ fn recorder(steps: Arc<Mutex<Vec<&'static str>>>, name: &'static str) -> impl Fn
     }
 }
 
+/// Recovery as a future (#3210): records start and end so the tests can pin
+/// that the scheduler starts only after recovery has ended, not merely after
+/// it began. The yield lets a scheduler started too early slip ahead.
+fn async_recorder(
+    steps: Arc<Mutex<Vec<&'static str>>>,
+    start: &'static str,
+    end: &'static str,
+) -> impl std::future::Future<Output = ()> {
+    async move {
+        steps.lock().unwrap().push(start);
+        tokio::task::yield_now().await;
+        steps.lock().unwrap().push(end);
+    }
+}
+
 fn steps_of(run: &Arc<Mutex<Vec<&'static str>>>) -> Vec<&'static str> {
     run.lock().unwrap().clone()
 }
@@ -62,7 +77,7 @@ async fn failed_bind_skips_recovery_scheduler_and_publish_wait() {
     let steps = Arc::new(Mutex::new(Vec::new()));
     let result = run_gui_host_startup(
         bind_err(steps.clone()),
-        recorder(steps.clone(), "recovery"),
+        async_recorder(steps.clone(), "recovery-start", "recovery-end"),
         recorder(steps.clone(), "scheduler"),
         wait_err(steps.clone()),
     )
@@ -80,7 +95,7 @@ async fn successful_bind_runs_recovery_then_scheduler_then_publish_wait() {
     let steps = Arc::new(Mutex::new(Vec::new()));
     let result = run_gui_host_startup(
         bind_ok(steps.clone()),
-        recorder(steps.clone(), "recovery"),
+        async_recorder(steps.clone(), "recovery-start", "recovery-end"),
         recorder(steps.clone(), "scheduler"),
         wait_ok(steps.clone()),
     )
@@ -91,8 +106,8 @@ async fn successful_bind_runs_recovery_then_scheduler_then_publish_wait() {
     );
     assert_eq!(
         steps_of(&steps),
-        vec!["bind", "recovery", "scheduler", "wait"],
-        "the startup order is bind first, then recovery, scheduler, publish wait"
+        vec!["bind", "recovery-start", "recovery-end", "scheduler", "wait"],
+        "the startup order is bind first, then recovery to completion, the scheduler, publish wait (#3210)"
     );
 }
 
@@ -101,7 +116,7 @@ async fn failed_publish_wait_fails_startup_after_started_steps() {
     let steps = Arc::new(Mutex::new(Vec::new()));
     let result = run_gui_host_startup(
         bind_ok(steps.clone()),
-        recorder(steps.clone(), "recovery"),
+        async_recorder(steps.clone(), "recovery-start", "recovery-end"),
         recorder(steps.clone(), "scheduler"),
         wait_err(steps.clone()),
     )
@@ -112,7 +127,13 @@ async fn failed_publish_wait_fails_startup_after_started_steps() {
     );
     assert_eq!(
         steps_of(&steps),
-        vec!["bind", "recovery", "scheduler", "wait"],
+        vec![
+            "bind",
+            "recovery-start",
+            "recovery-end",
+            "scheduler",
+            "wait"
+        ],
     );
 }
 

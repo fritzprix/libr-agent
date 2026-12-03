@@ -87,6 +87,7 @@ pub mod repeated_thinking_recovery_tests;
 pub mod resume_proxy_rehydration_tests;
 pub mod runtime_state_sequence_tests;
 pub mod rust_executor_session_tests;
+pub mod scheduled_callback_busy_restart_tests;
 pub mod scheduled_task_policy_tests;
 pub mod scheduled_task_session_callback_tests;
 pub mod scheduled_task_timezone_tests;
