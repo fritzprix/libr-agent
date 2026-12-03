@@ -89,16 +89,24 @@ pub(crate) async fn activate_resumed_session(
             "Session {} not in memory, initializing new active session state",
             session_id
         );
+        // #3210 G1.1: a freshly loaded session cannot have a running workflow
+        // in this process, so a stored `Busy` is a crash marker — but only
+        // when no other live backend serves the profile. There that Busy may
+        // be its running session, so it stays untouched (same rule as startup
+        // recovery, #2855); the injection guard applies the same gate.
+        let repair_allowed = crate::agent::lifecycle::stale_busy_repair_allowed();
         let mut loaded = session.clone();
-        if loaded.status == SessionStatus::Busy {
-            // #3210: nothing runs this session in this process; a stored Busy
-            // is a crash marker. Repair it so injections are not deferred
-            // forever. Startup recovery persists the same transition.
+        loaded.status = cold_load_status(loaded.status, repair_allowed);
+        if loaded.status != session.status {
             log::warn!(
                 "Repairing stale Busy status to Paused for freshly resumed session {} (#3210)",
                 session_id
             );
-            loaded.status = SessionStatus::Paused;
+        } else if loaded.status == SessionStatus::Busy {
+            log::info!(
+                "Keeping Busy status for freshly resumed session {}: another live backend serves this profile (#3210)",
+                session_id
+            );
         }
         // Resume historically initializes an empty registry (caller arg unused).
         active.insert(
@@ -109,6 +117,15 @@ pub(crate) async fn activate_resumed_session(
                 compact_context_record,
             ),
         );
+    }
+}
+
+/// #3210: the cold-load status rule, pure so the other-backend case is
+/// testable without a live backend record.
+fn cold_load_status(stored: SessionStatus, repair_allowed: bool) -> SessionStatus {
+    match stored {
+        SessionStatus::Busy if repair_allowed => SessionStatus::Paused,
+        other => other,
     }
 }
 
@@ -420,5 +437,28 @@ mod tests {
             "a stored Busy must be repaired to Paused on cold load"
         );
         assert!(!loaded.is_running);
+    }
+
+    #[test]
+    fn cold_load_status_repairs_stale_busy_only_without_another_backend() {
+        // #3210 G1.1: with another live backend on the profile, that Busy
+        // may be its running workflow, so the repair must not apply.
+        assert_eq!(
+            cold_load_status(SessionStatus::Busy, true),
+            SessionStatus::Paused
+        );
+        assert_eq!(
+            cold_load_status(SessionStatus::Busy, false),
+            SessionStatus::Busy,
+            "another live backend owns the Busy session; keep it untouched"
+        );
+        assert_eq!(
+            cold_load_status(SessionStatus::Idle, true),
+            SessionStatus::Idle
+        );
+        assert_eq!(
+            cold_load_status(SessionStatus::Paused, false),
+            SessionStatus::Paused
+        );
     }
 }

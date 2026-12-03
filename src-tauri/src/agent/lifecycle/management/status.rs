@@ -376,6 +376,16 @@ fn wake_status_waiters(session_id: &str) {
     }
 }
 
+/// #3210 G1.1 — one rule for "Busy is stale". `is_running` is per process,
+/// so a `Busy` session with no running workflow here is only a crash marker
+/// when no other live backend serves this profile — the same condition
+/// startup recovery checks before resetting Busy/Queued sessions (#2855).
+/// With another live backend up, that Busy may be its running workflow and
+/// must not be repaired or started from this process.
+pub fn stale_busy_repair_allowed() -> bool {
+    !crate::server::backend_descriptor::profile_has_other_backend()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
