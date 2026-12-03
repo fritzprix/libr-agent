@@ -1578,7 +1578,10 @@
         "actionInstall": "インストール",
         "actionUninstall": "アンインストール",
         "disabled": "無効",
-        "version": "バージョン"
+        "version": "バージョン",
+        "loading": "プラグインを読み込んでいます...",
+        "error": "プラグインを読み込めませんでした。",
+        "retry": "再試行"
       }
     },
     "panels": {

@@ -1578,7 +1578,10 @@
         "actionInstall": "Instalado",
         "actionUninstall": "Desinstalado",
         "disabled": "desativado",
-        "version": "Versão"
+        "version": "Versão",
+        "loading": "Carregando plugins...",
+        "error": "Não foi possível carregar os plugins.",
+        "retry": "Tentar novamente"
       }
     },
     "panels": {

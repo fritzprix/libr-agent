@@ -14,13 +14,18 @@ export function isSessionPluginsKey(key: unknown): boolean {
 
 /** Active (global + session) plugins and the install history of a session. */
 export function useSessionPlugins(sessionId: string | undefined) {
-  const { data, isLoading, mutate } = useSWR(
+  const { data, error, isLoading, mutate } = useSWR<
+    SessionPluginsOverview,
+    Error
+  >(
     sessionId ? ([SESSION_PLUGINS_KEY, sessionId] as const) : null,
-    ([, id]): Promise<SessionPluginsOverview> => listSessionPlugins(id),
+    (key: readonly [typeof SESSION_PLUGINS_KEY, string]) =>
+      listSessionPlugins(key[1]),
     {
-      onError: (error) => logger.warn('Failed to load session plugins', error),
+      onError: (fetchError) =>
+        logger.warn('Failed to load session plugins', fetchError),
     },
   );
 
-  return { overview: data, isLoading, refresh: mutate };
+  return { overview: data, isLoading, error, refresh: mutate };
 }

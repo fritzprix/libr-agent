@@ -1578,7 +1578,10 @@
         "actionInstall": "已安装",
         "actionUninstall": "已卸载",
         "disabled": "已停用",
-        "version": "版本"
+        "version": "版本",
+        "loading": "正在加载插件...",
+        "error": "无法加载插件。",
+        "retry": "重试"
       }
     },
     "panels": {

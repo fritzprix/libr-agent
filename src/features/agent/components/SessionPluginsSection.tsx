@@ -1,6 +1,7 @@
 import { Puzzle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useSessionPlugins } from '@/features/agent/hooks/useSessionPlugins';
 import type { SessionPluginEntry } from '@/types/skills';
 
@@ -92,9 +93,12 @@ export function SessionPluginsSection({
   sessionId: string | undefined;
 }) {
   const { t } = useTranslation();
-  const { overview } = useSessionPlugins(sessionId);
+  const { overview, isLoading, error, refresh } = useSessionPlugins(sessionId);
   const active = overview?.active ?? [];
   const history = overview?.history ?? [];
+  const showLoading = overview === undefined && isLoading;
+  const showError = overview === undefined && !isLoading && error !== undefined;
+  const showEmpty = overview !== undefined && active.length === 0;
 
   return (
     <section
@@ -110,17 +114,40 @@ export function SessionPluginsSection({
           </span>
         ) : null}
       </h3>
-      {active.length === 0 ? (
+      {showLoading ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t('agent.toolsModal.plugins.loading')}
+        </p>
+      ) : null}
+      {showError ? (
+        <div className="flex flex-col items-start gap-2">
+          <p className="text-sm text-muted-foreground" role="alert">
+            {t('agent.toolsModal.plugins.error')}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void refresh();
+            }}
+          >
+            {t('agent.toolsModal.plugins.retry')}
+          </Button>
+        </div>
+      ) : null}
+      {showEmpty ? (
         <p className="text-sm text-muted-foreground">
           {t('agent.toolsModal.plugins.empty')}
         </p>
-      ) : (
+      ) : null}
+      {overview !== undefined && active.length > 0 ? (
         <ul className="min-w-0 space-y-2">
           {active.map((plugin) => (
             <PluginRow key={`${plugin.scope}:${plugin.id}`} plugin={plugin} />
           ))}
         </ul>
-      )}
+      ) : null}
       {history.length > 0 ? (
         <details className="min-w-0 rounded-lg border border-border/35 bg-background/70 px-3 py-2">
           <summary className="cursor-pointer select-none text-xs font-medium text-muted-foreground">
