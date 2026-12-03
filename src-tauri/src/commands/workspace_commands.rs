@@ -207,11 +207,53 @@ pub async fn read_local_file_as_base64(
         crate::session::resolve_session_workspace_dir(session_manager, &session_id).await?;
     let file_path = resolve_workspace_scoped_file_path(&file_path, &workspace_dir).await?;
 
-    let bytes = tokio::fs::read(&file_path)
+    let bytes = read_file_bounded(&file_path, crate::config::max_file_size()).await?;
+
+    Ok(general_purpose::STANDARD.encode(bytes))
+}
+
+/// Read a local file into memory only if its size does not exceed `max_bytes`.
+///
+/// Checks metadata before allocating and bounds the actual read via `take(max_bytes + 1)`
+/// so a growing file or special file cannot trigger unbounded allocation (#3184).
+pub(crate) async fn read_file_bounded(
+    file_path: &Path,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    use tokio::io::AsyncReadExt;
+
+    let metadata = tokio::fs::metadata(file_path).await.map_err(|e| {
+        format!(
+            "Failed to read local file metadata '{}': {e}",
+            file_path.display()
+        )
+    })?;
+    if metadata.len() > max_bytes as u64 {
+        return Err(format!(
+            "Local file '{}' exceeds the maximum allowed size of {max_bytes} bytes",
+            file_path.display()
+        ));
+    }
+
+    let file = tokio::fs::File::open(file_path)
+        .await
+        .map_err(|e| format!("Failed to open local file '{}': {e}", file_path.display()))?;
+    let mut buffer = Vec::new();
+    let read_limit = (max_bytes as u64).saturating_add(1);
+    let bytes_read = file
+        .take(read_limit)
+        .read_to_end(&mut buffer)
         .await
         .map_err(|e| format!("Failed to read local file '{}': {e}", file_path.display()))?;
 
-    Ok(general_purpose::STANDARD.encode(bytes))
+    if bytes_read > max_bytes {
+        return Err(format!(
+            "Local file '{}' exceeds the maximum allowed size of {max_bytes} bytes",
+            file_path.display()
+        ));
+    }
+
+    Ok(buffer)
 }
 
 #[tauri::command]
@@ -345,5 +387,39 @@ pub fn probe_runtime_binaries() -> RuntimeProbeResult {
         npx: command_exists("npx"),
         python: command_exists("python3") || command_exists("python"),
         uv: command_exists("uv"),
+    }
+}
+
+#[cfg(test)]
+mod bounded_read_tests {
+    use super::read_file_bounded;
+    use std::io::Write;
+    use tempfile::NamedTempFile;
+
+    #[tokio::test]
+    async fn read_file_bounded_allows_files_up_to_limit() {
+        let mut file = NamedTempFile::new().expect("temp file");
+        file.write_all(b"hello!").expect("write bytes");
+        file.flush().expect("flush");
+
+        let exact = read_file_bounded(file.path(), 6)
+            .await
+            .expect("exact limit should succeed");
+        assert_eq!(exact, b"hello!");
+    }
+
+    #[tokio::test]
+    async fn read_file_bounded_rejects_oversized_file() {
+        let mut file = NamedTempFile::new().expect("temp file");
+        file.write_all(b"1234567").expect("write bytes");
+        file.flush().expect("flush");
+
+        let err = read_file_bounded(file.path(), 6)
+            .await
+            .expect_err("file over limit must be rejected");
+        assert!(
+            err.contains("exceeds the maximum allowed size of 6 bytes"),
+            "{err}"
+        );
     }
 }
