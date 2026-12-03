@@ -54,7 +54,11 @@ pub(crate) async fn load_session_for_resume(
 ///
 /// When the session is already loaded, metadata is replaced and the stable
 /// prompt cache is cleared so the next LLM call rebuilds it. Transient fields
-/// (running state, messages, cancellation) stay untouched.
+/// (running state, messages, cancellation) stay untouched. The live `status`
+/// and `status_reason` also stay: a resume must not overwrite them with a
+/// stored row that may predate startup recovery (#3210). A freshly loaded
+/// session cannot have a running workflow, so a stored `Busy` crash marker is
+/// repaired to `Paused` — the same target startup recovery uses.
 pub(crate) async fn activate_resumed_session(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session: &SessionMetadata,
@@ -67,7 +71,11 @@ pub(crate) async fn activate_resumed_session(
             "Session {} already active in memory, updating metadata only",
             session_id
         );
+        let live_status = existing_session.metadata.status.clone();
+        let live_status_reason = existing_session.metadata.status_reason.clone();
         existing_session.metadata = session.clone();
+        existing_session.metadata.status = live_status;
+        existing_session.metadata.status_reason = live_status_reason;
         // Invalidate cached stable prompt — metadata (assistant binding, name) may have
         // changed between sessions, so it must be rebuilt on the next LLM call.
         *existing_session.cached_stable_prompt.write().await = None;
@@ -81,15 +89,43 @@ pub(crate) async fn activate_resumed_session(
             "Session {} not in memory, initializing new active session state",
             session_id
         );
+        // #3210 G1.1: a freshly loaded session cannot have a running workflow
+        // in this process, so a stored `Busy` is a crash marker — but only
+        // when no other live backend serves the profile. There that Busy may
+        // be its running session, so it stays untouched (same rule as startup
+        // recovery, #2855); the injection guard applies the same gate.
+        let repair_allowed = crate::agent::lifecycle::stale_busy_repair_allowed();
+        let mut loaded = session.clone();
+        loaded.status = cold_load_status(loaded.status, repair_allowed);
+        if loaded.status != session.status {
+            log::warn!(
+                "Repairing stale Busy status to Paused for freshly resumed session {} (#3210)",
+                session_id
+            );
+        } else if loaded.status == SessionStatus::Busy {
+            log::info!(
+                "Keeping Busy status for freshly resumed session {}: another live backend serves this profile (#3210)",
+                session_id
+            );
+        }
         // Resume historically initializes an empty registry (caller arg unused).
         active.insert(
             session_id.to_string(),
             AgentSession::new(
-                session.clone(),
+                loaded,
                 Arc::new(ContextRegistry::new()),
                 compact_context_record,
             ),
         );
+    }
+}
+
+/// #3210: the cold-load status rule, pure so the other-backend case is
+/// testable without a live backend record.
+fn cold_load_status(stored: SessionStatus, repair_allowed: bool) -> SessionStatus {
+    match stored {
+        SessionStatus::Busy if repair_allowed => SessionStatus::Paused,
+        other => other,
     }
 }
 
@@ -329,6 +365,100 @@ mod tests {
                 .name
                 .as_deref(),
             Some("resume-cold-resume")
+        );
+    }
+
+    #[tokio::test]
+    async fn activate_resumed_session_keeps_live_status_of_an_active_session() {
+        // #3210: a stored row that predates startup recovery (Busy crash
+        // marker) must not overwrite the live status of an active session.
+        let session_id = "already-active-status";
+        let stored = SessionMetadata {
+            status: SessionStatus::Busy,
+            status_reason: Some("crash marker".to_string()),
+            ..host_session(session_id, None)
+        };
+        let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+
+        let active = AgentSession::new(
+            SessionMetadata {
+                status: SessionStatus::Paused,
+                status_reason: Some("recovered".to_string()),
+                ..host_session(session_id, None)
+            },
+            Arc::new(ContextRegistry::new()),
+            None,
+        );
+        active_sessions
+            .write()
+            .await
+            .insert(session_id.to_string(), active);
+
+        activate_resumed_session(&active_sessions, &stored, None).await;
+
+        let guard = active_sessions.read().await;
+        let loaded = guard.get(session_id).expect("still active");
+        assert_eq!(
+            loaded.metadata.status,
+            SessionStatus::Paused,
+            "the live status must survive a resume that carries a stale stored status"
+        );
+        assert_eq!(
+            loaded.metadata.status_reason.as_deref(),
+            Some("recovered"),
+            "the live status reason must survive too"
+        );
+        assert_eq!(
+            loaded.metadata.name.as_deref(),
+            Some("resume-already-active-status"),
+            "stored fields such as the name still update"
+        );
+        assert!(!loaded.is_running);
+    }
+
+    #[tokio::test]
+    async fn activate_resumed_session_repairs_stale_busy_on_cold_load() {
+        // #3210: a freshly loaded session cannot be running in this process,
+        // so a stored Busy is a crash marker and must not block injections.
+        let session_id = "cold-resume-stale-busy";
+        let stored = SessionMetadata {
+            status: SessionStatus::Busy,
+            ..host_session(session_id, None)
+        };
+        let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+
+        activate_resumed_session(&active_sessions, &stored, None).await;
+
+        let guard = active_sessions.read().await;
+        let loaded = guard.get(session_id).expect("loaded");
+        assert_eq!(
+            loaded.metadata.status,
+            SessionStatus::Paused,
+            "a stored Busy must be repaired to Paused on cold load"
+        );
+        assert!(!loaded.is_running);
+    }
+
+    #[test]
+    fn cold_load_status_repairs_stale_busy_only_without_another_backend() {
+        // #3210 G1.1: with another live backend on the profile, that Busy
+        // may be its running workflow, so the repair must not apply.
+        assert_eq!(
+            cold_load_status(SessionStatus::Busy, true),
+            SessionStatus::Paused
+        );
+        assert_eq!(
+            cold_load_status(SessionStatus::Busy, false),
+            SessionStatus::Busy,
+            "another live backend owns the Busy session; keep it untouched"
+        );
+        assert_eq!(
+            cold_load_status(SessionStatus::Idle, true),
+            SessionStatus::Idle
+        );
+        assert_eq!(
+            cold_load_status(SessionStatus::Paused, false),
+            SessionStatus::Paused
         );
     }
 }

@@ -56,6 +56,44 @@ impl MessageInjectionOutcome {
     }
 }
 
+/// #3210 G1.1: the injection guard as a pure decision so the stale-`Busy`
+/// rule and the other-backend case are testable without a live backend
+/// record. `Some(deferral)` defers; `None` starts the workflow.
+///
+/// A production transition to Busy always sets `is_running` in the same step
+/// (status.rs `apply_session_status`), so Busy with `is_running == false` is
+/// stale *for this process*. It is repaired and started only when no other
+/// live backend serves the profile (`stale_busy_repair_allowed`, same rule as
+/// startup recovery, #2855); otherwise that Busy may be the other backend's
+/// running workflow and the injection defers.
+fn injection_start_decision(
+    status: &SessionStatus,
+    is_running: bool,
+    is_transitioning_to_busy_or_queued: bool,
+    compaction_in_flight: bool,
+    stale_busy_repair_allowed: bool,
+) -> Option<MessageInjectionDeferral> {
+    // Guards keep the fixed order so the reported deferral reason stays
+    // deterministic (#3131 G1.3).
+    if *status == SessionStatus::Busy && is_running {
+        Some(MessageInjectionDeferral::Busy)
+    } else if *status == SessionStatus::Busy {
+        if stale_busy_repair_allowed {
+            None
+        } else {
+            Some(MessageInjectionDeferral::Busy)
+        }
+    } else if *status == SessionStatus::Queued {
+        Some(MessageInjectionDeferral::Queued)
+    } else if is_transitioning_to_busy_or_queued {
+        Some(MessageInjectionDeferral::StatusTransition)
+    } else if compaction_in_flight {
+        Some(MessageInjectionDeferral::CompactionInFlight)
+    } else {
+        None
+    }
+}
+
 /// Dispatcher-injected core of [`inject_messages`]: evaluates the deferral
 /// guards, persists/enqueues the messages, and (when starting a workflow)
 /// resets execution state, bumps the per-session workflow-execution id,
@@ -70,6 +108,8 @@ pub async fn inject_messages_with_dispatcher(
     session_id: String,
     messages: Vec<Message>,
 ) -> Result<MessageInjectionOutcome, String> {
+    // Read the multi-backend rule outside the session lock (#3210).
+    let repair_allowed = crate::agent::lifecycle::stale_busy_repair_allowed();
     let (should_trigger_workflow, deferred) = {
         let sessions = active_sessions.read().await;
         let session = sessions
@@ -89,18 +129,22 @@ pub async fn inject_messages_with_dispatcher(
         // the in-flight compact.
         let compaction_in_flight = session.compaction.snapshot().await.is_in_flight();
 
-        // Evaluate the guards in fixed order so the reported deferral reason is
-        // deterministic (#3131 G1.3).
-        if session.metadata.status == SessionStatus::Busy {
-            (false, Some(MessageInjectionDeferral::Busy))
-        } else if session.metadata.status == SessionStatus::Queued {
-            (false, Some(MessageInjectionDeferral::Queued))
-        } else if is_transitioning_to_busy_or_queued {
-            (false, Some(MessageInjectionDeferral::StatusTransition))
-        } else if compaction_in_flight {
-            (false, Some(MessageInjectionDeferral::CompactionInFlight))
-        } else {
-            (true, None)
+        let decision = injection_start_decision(
+            &session.metadata.status,
+            session.is_running,
+            is_transitioning_to_busy_or_queued,
+            compaction_in_flight,
+            repair_allowed,
+        );
+        if decision.is_none() && session.metadata.status == SessionStatus::Busy {
+            log::warn!(
+                "Repairing stale Busy status (no running workflow) while injecting into session {} (#3210)",
+                session_id
+            );
+        }
+        match decision {
+            None => (true, None),
+            Some(reason) => (false, Some(reason)),
         }
     };
 
@@ -434,5 +478,66 @@ impl AgentSessionManager {
         } else {
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    fn decide(
+        status: SessionStatus,
+        is_running: bool,
+        stale_busy_repair_allowed: bool,
+    ) -> Option<MessageInjectionDeferral> {
+        injection_start_decision(&status, is_running, false, false, stale_busy_repair_allowed)
+    }
+
+    #[test]
+    fn running_busy_defers() {
+        assert_eq!(
+            decide(SessionStatus::Busy, true, true),
+            Some(MessageInjectionDeferral::Busy),
+            "a Busy session with a running workflow always defers"
+        );
+    }
+
+    #[test]
+    fn stale_busy_repair_starts_without_another_backend() {
+        assert_eq!(
+            decide(SessionStatus::Busy, false, true),
+            None,
+            "Busy with no running workflow and no other live backend is a crash marker: repair and start"
+        );
+    }
+
+    #[test]
+    fn stale_busy_defers_when_another_backend_is_live() {
+        // #3210 G1.1: the other-backend case. That Busy may be the other
+        // backend's running workflow (is_running is per process), so this
+        // process must not repair or start on it — same rule as startup
+        // recovery skipping (#2855).
+        assert_eq!(
+            decide(SessionStatus::Busy, false, false),
+            Some(MessageInjectionDeferral::Busy),
+            "with another live backend the stale-Busy repair is not allowed"
+        );
+    }
+
+    #[test]
+    fn other_guards_keep_their_order() {
+        assert_eq!(
+            decide(SessionStatus::Queued, false, true),
+            Some(MessageInjectionDeferral::Queued)
+        );
+        assert_eq!(
+            injection_start_decision(&SessionStatus::Idle, false, true, false, true),
+            Some(MessageInjectionDeferral::StatusTransition)
+        );
+        assert_eq!(
+            injection_start_decision(&SessionStatus::Idle, false, false, true, true),
+            Some(MessageInjectionDeferral::CompactionInFlight)
+        );
+        assert_eq!(decide(SessionStatus::Idle, false, true), None);
     }
 }
