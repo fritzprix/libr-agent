@@ -972,5 +972,75 @@ describe('ServerCard', () => {
       expect(screen.queryByTestId('oauth-disconnect')).not.toBeInTheDocument();
       expect(screen.queryByTestId('oauth-result')).not.toBeInTheDocument();
     });
+
+    it('does not re-run OAuth status queries when server.authentication is cloned with the same type (#3189)', async () => {
+      vi.mocked(hasOAuthToken).mockResolvedValue(true);
+      vi.mocked(isOAuthFlowActive).mockResolvedValue(false);
+
+      const { rerender } = renderCard(
+        <ServerCard
+          server={oauthServer}
+          onEdit={noop}
+          onDelete={noop}
+          onToggleActive={noop}
+        />,
+      );
+
+      expect(
+        await screen.findByTestId('oauth-disconnect'),
+      ).toBeInTheDocument();
+      expect(hasOAuthToken).toHaveBeenCalledTimes(1);
+      expect(isOAuthFlowActive).toHaveBeenCalledTimes(1);
+
+      // Re-render with a fresh server & authentication object whose type is unchanged.
+      rerender(
+        <MemoryRouter>
+          <ServerCard
+            server={{
+              ...oauthServer,
+              authentication: { ...oauthServer.authentication! },
+            }}
+            onEdit={noop}
+            onDelete={noop}
+            onToggleActive={noop}
+          />
+        </MemoryRouter>,
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(hasOAuthToken).toHaveBeenCalledTimes(1);
+      expect(isOAuthFlowActive).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores late OAuth IPC completions after unmount (#3189)', async () => {
+      let resolveToken!: (value: boolean) => void;
+      let resolveActive!: (value: boolean) => void;
+      vi.mocked(hasOAuthToken).mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveToken = resolve;
+          }),
+      );
+      vi.mocked(isOAuthFlowActive).mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveActive = resolve;
+          }),
+      );
+
+      const { unmount } = renderOauthCard();
+      unmount();
+
+      await act(async () => {
+        resolveToken(true);
+        resolveActive(true);
+        await Promise.resolve();
+      });
+
+      expect(takeOAuthFlowLastOutcome).not.toHaveBeenCalled();
+    });
   });
 });

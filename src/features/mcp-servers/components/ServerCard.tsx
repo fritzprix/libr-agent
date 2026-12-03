@@ -122,14 +122,21 @@ export const ServerCard = React.memo(
     const [pendingElapsedSec, setPendingElapsedSec] = useState(0);
     const [isOpeningWizard, setIsOpeningWizard] = useState(false);
 
+    const authType = server.authentication?.type;
+
     useEffect(() => {
-      if (server.authentication?.type !== 'oauth2.1') return;
+      if (authType !== 'oauth2.1') return;
+      let cancelled = false;
       // Cards without a local promise learn endings from the backend emit
       // (and a takeable last outcome only while waiting) (#3040 G3.1 / G4.1).
       ensureOAuthFlowEndedListener();
       hasOAuthToken(server.id)
-        .then(setHasToken)
-        .catch(() => setHasToken(false));
+        .then((value) => {
+          if (!cancelled) setHasToken(value);
+        })
+        .catch(() => {
+          if (!cancelled) setHasToken(false);
+        });
 
       // Sync from the flow store first (flows started in this app session,
       // including ones begun by a card that has since unmounted, #3040 G2.2),
@@ -143,12 +150,18 @@ export const ServerCard = React.memo(
           setAuthNotice(null);
           // Connected state always comes from the keychain (#3040 G4.1).
           void hasOAuthToken(server.id)
-            .then(setHasToken)
-            .catch(() => setHasToken(false));
+            .then((value) => {
+              if (!cancelled) setHasToken(value);
+            })
+            .catch(() => {
+              if (!cancelled) setHasToken(false);
+            });
           // The flow store runs the single probe per settle even with no
           // card mounted (#3068 G2.1); revalidate after that verification
           // attempt, whether it succeeded or was logged as failed.
-          void record.verified.finally(() => onRevalidateRef.current?.());
+          void record.verified.finally(() => {
+            if (!cancelled) onRevalidateRef.current?.();
+          });
         } else {
           setAuthNotice(classifyAuthFailure(record.settled.message));
         }
@@ -167,6 +180,7 @@ export const ServerCard = React.memo(
         }
         isOAuthFlowActive(server.id)
           .then(async (backendActive) => {
+            if (cancelled) return;
             // A flow may have started in the store while this check was in
             // flight; never override it with a stale answer.
             if (getAuthFlow(server.id) !== null) return;
@@ -180,7 +194,7 @@ export const ServerCard = React.memo(
             if (!waitingForBackendFlowRef.current) return;
             try {
               const last = await takeOAuthFlowLastOutcome(server.id);
-              if (getAuthFlow(server.id) !== null) return;
+              if (cancelled || getAuthFlow(server.id) !== null) return;
               if (!last) {
                 waitingForBackendFlowRef.current = false;
                 return;
@@ -190,14 +204,19 @@ export const ServerCard = React.memo(
               // Backend unreachable: keep waiting until the emit arrives.
             }
           })
-          .catch(() => setIsAuthorizing(false));
+          .catch(() => {
+            if (!cancelled) setIsAuthorizing(false);
+          });
       };
 
       waitingForBackendFlowRef.current = false;
       const unsubscribe = subscribeToAuthFlow(server.id, sync);
       sync();
-      return unsubscribe;
-    }, [server.id, server.authentication]);
+      return () => {
+        cancelled = true;
+        unsubscribe();
+      };
+    }, [server.id, authType]);
 
     useEffect(() => {
       if (verificationStatus !== 'pending') {
