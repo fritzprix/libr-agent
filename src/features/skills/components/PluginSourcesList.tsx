@@ -146,6 +146,7 @@ export function PluginSourcesList({
                     variant="outline"
                     size="sm"
                     disabled={isBusy}
+                    aria-expanded={expanded}
                     aria-label={t('settings.skills.pluginDetails', 'Details')}
                     title={t('settings.skills.pluginDetails', 'Details')}
                     onClick={() => setExpandedId(expanded ? null : source.id)}
@@ -181,6 +182,11 @@ export function PluginSourcesList({
                     variant="outline"
                     size="sm"
                     disabled={isBusy || removingId === source.id}
+                    aria-label={t(
+                      'settings.skills.removePlugin',
+                      'Remove plugin',
+                    )}
+                    title={t('settings.skills.removePlugin', 'Remove plugin')}
                     onClick={() => void onRemove(source.id)}
                   >
                     {removingId === source.id ? (

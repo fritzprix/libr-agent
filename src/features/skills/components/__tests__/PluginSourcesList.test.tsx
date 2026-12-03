@@ -136,3 +136,46 @@ describe('PluginSourcesList plugin manifest display (#2921)', () => {
     expect(screen.getByText('plugin-aabbccddeeff0011')).toBeInTheDocument();
   });
 });
+
+describe('PluginSourcesList accessibility (#3213)', () => {
+  it('exposes accessible name and tooltip on the remove button and invokes onRemove', () => {
+    const onRemove = vi.fn();
+    render(
+      <PluginSourcesList
+        sources={[source()]}
+        isBusy={false}
+        removingId={null}
+        onUpdate={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRemove={onRemove}
+      />,
+    );
+
+    const removeButton = screen.getByRole('button', { name: 'Remove plugin' });
+    expect(removeButton).toHaveAttribute('title', 'Remove plugin');
+    fireEvent.click(removeButton);
+    expect(onRemove).toHaveBeenCalledWith('plugin-aabbccddeeff0011');
+  });
+
+  it('toggles aria-expanded on the details button', () => {
+    render(
+      <PluginSourcesList
+        sources={[source()]}
+        isBusy={false}
+        removingId={null}
+        onUpdate={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    const detailsButton = screen.getByRole('button', { name: 'Details' });
+    expect(detailsButton).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(detailsButton);
+    expect(detailsButton).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(detailsButton);
+    expect(detailsButton).toHaveAttribute('aria-expanded', 'false');
+  });
+});

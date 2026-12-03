@@ -911,6 +911,7 @@
       "pluginOwnedTooltip": "Von einem Plugin installiert. Entfernen Sie das Plugin, um es zu löschen.",
       "disablePlugin": "Plugin deaktivieren",
       "enablePlugin": "Plugin aktivieren",
+      "removePlugin": "Plugin entfernen",
       "pluginDetails": "Details",
       "pluginSourceEnabled": "Plugin aktiviert.",
       "pluginSourceDisabled": "Plugin deaktiviert. Es bleibt installiert; starte eine Sitzung neu oder tippe /reload, um es anzuwenden.",
