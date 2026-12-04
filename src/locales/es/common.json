@@ -483,7 +483,8 @@
       "diffContextLinesPlaceholder": "ej., 3",
       "diffContextLinesDescription": "Número de líneas sin cambios que se mostrarán alrededor de las modificaciones (1-10).",
       "decreaseDiffLines": "Disminuir líneas de contexto diff",
-      "increaseDiffLines": "Aumentar líneas de contexto diff"
+      "increaseDiffLines": "Aumentar líneas de contexto diff",
+      "tokenSliderAriaLabel": "Control deslizante de {{label}}"
     },
     "display": {
       "fontFamilyOptions": {

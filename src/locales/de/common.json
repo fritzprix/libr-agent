@@ -483,7 +483,8 @@
       "diffContextLinesPlaceholder": "z.B. 3",
       "diffContextLinesDescription": "Anzahl unveränderter Zeilen, die um Änderungen herum angezeigt werden (1–10).",
       "decreaseDiffLines": "Diff-Kontextzeilen verringern",
-      "increaseDiffLines": "Diff-Kontextzeilen erhöhen"
+      "increaseDiffLines": "Diff-Kontextzeilen erhöhen",
+      "tokenSliderAriaLabel": "{{label}}-Schieberegler"
     },
     "display": {
       "fontFamilyOptions": {

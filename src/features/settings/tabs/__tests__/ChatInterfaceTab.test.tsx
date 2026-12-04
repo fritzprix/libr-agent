@@ -32,7 +32,23 @@ if (!('ResizeObserver' in globalThis)) {
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, defaultValue?: string) => defaultValue || key,
+    t: (
+      key: string,
+      defaultValueOrOptions?:
+        | string
+        | { defaultValue?: string; label?: string },
+    ) => {
+      if (typeof defaultValueOrOptions === 'string') {
+        return defaultValueOrOptions || key;
+      }
+      if (defaultValueOrOptions?.defaultValue) {
+        return defaultValueOrOptions.defaultValue.replace(
+          '{{label}}',
+          defaultValueOrOptions.label ?? '',
+        );
+      }
+      return key;
+    },
   }),
 }));
 
@@ -386,5 +402,40 @@ describe('ChatInterfaceTab', () => {
         2048,
       );
     });
+
+    it('announces formatted token values via aria-valuetext on slider thumbs (#3215)', () => {
+      renderCompact(49152, 12288);
+
+      expect(inputSlider()).toHaveAttribute('aria-valuetext', '48K');
+      expect(outputSlider()).toHaveAttribute('aria-valuetext', '12K');
+    });
+  });
+
+  it('associates the Message Window Size label with its numeric input (#3215)', () => {
+    const onWindowSizeChange = vi.fn();
+    render(
+      <ChatInterfaceTab
+        localContextStrategy="window"
+        localWindowSize={50}
+        localMaxInputContext={DEFAULT_SETTING.maxInputContext}
+        localToolCallGroupVisibleCount={
+          DEFAULT_SETTING.toolCallGroupVisibleCount
+        }
+        localAdvancedSettings={TEST_ADVANCED_SETTINGS}
+        onContextStrategyChange={vi.fn()}
+        onWindowSizeChange={onWindowSizeChange}
+        onMaxInputContextChange={vi.fn()}
+        onToolCallGroupVisibleCountChange={vi.fn()}
+        onAdvancedSettingsChange={vi.fn()}
+      />,
+    );
+
+    const windowSizeInput = screen.getByRole('spinbutton', {
+      name: 'Message Window Size',
+    });
+    expect(windowSizeInput).toHaveValue(50);
+
+    fireEvent.change(windowSizeInput, { target: { value: '75' } });
+    expect(onWindowSizeChange).toHaveBeenCalledWith(75);
   });
 });

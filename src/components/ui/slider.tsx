@@ -8,8 +8,10 @@ const Slider = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof SliderPrimitive.Root> & {
     /** Accessible name for the draggable thumb, which carries role="slider". */
     thumbLabel?: string;
+    /** Human-readable value text for the thumb (useful for non-linear tracks). */
+    thumbValueText?: string;
   }
->(({ className, thumbLabel, ...props }, ref) => (
+>(({ className, thumbLabel, thumbValueText, ...props }, ref) => (
   <SliderPrimitive.Root
     ref={ref}
     className={cn(
@@ -23,6 +25,7 @@ const Slider = React.forwardRef<
     </SliderPrimitive.Track>
     <SliderPrimitive.Thumb
       aria-label={thumbLabel}
+      aria-valuetext={thumbValueText}
       className="block h-4 w-4 rounded-full border border-primary/50 bg-background shadow transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
     />
   </SliderPrimitive.Root>

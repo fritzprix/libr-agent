@@ -483,7 +483,8 @@
       "diffContextLinesPlaceholder": "예: 3",
       "diffContextLinesDescription": "파일 수정 전후를 비교할 때 변경 지점 주변에 함께 표시할 코드 줄 수입니다 (1~10).",
       "decreaseDiffLines": "Diff 컨텍스트 라인 줄이기",
-      "increaseDiffLines": "Diff 컨텍스트 라인 늘리기"
+      "increaseDiffLines": "Diff 컨텍스트 라인 늘리기",
+      "tokenSliderAriaLabel": "{{label}} 슬라이더"
     },
     "display": {
       "fontFamilyOptions": {
