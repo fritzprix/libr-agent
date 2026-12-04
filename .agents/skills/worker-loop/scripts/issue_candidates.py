@@ -124,14 +124,15 @@ def waiting_reason(
     return None, answer
 
 
-def list_closing_prs(run_gh: Callable[..., str] = gh) -> list[dict]:
+def list_closing_prs(run_gh: Callable[..., str] | None = None) -> list[dict]:
     """Open PRs plus merged PRs (two queries so open PRs keep their own 100-slot limit)."""
+    run = gh if run_gh is None else run_gh
     fields = "number,title,body,headRefName,state,mergedAt"
     open_prs = json.loads(
-        run_gh("pr", "list", "--state", "open", "--limit", "100", "--json", fields)
+        run("pr", "list", "--state", "open", "--limit", "100", "--json", fields)
     )
     merged_prs = json.loads(
-        run_gh("pr", "list", "--state", "merged", "--limit", "100", "--json", fields)
+        run("pr", "list", "--state", "merged", "--limit", "100", "--json", fields)
     )
     return list(open_prs) + list(merged_prs)
 
