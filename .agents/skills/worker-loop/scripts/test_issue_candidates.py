@@ -255,6 +255,58 @@ class CoveringMergedPrTest(unittest.TestCase):
         self.assertEqual([p["number"] for p in covering], [7])
 
 
+class ListCandidatesCoveringTest(unittest.TestCase):
+    """G2.2: race/reopen rules must hold through list_candidates, not only the helper."""
+
+    def _issue(self, number, updated_at):
+        return {
+            "number": number,
+            "title": f"issue {number}",
+            "body": "",
+            "labels": [{"name": "approved"}],
+            "assignees": [],
+            "url": f"https://example/{number}",
+            "updatedAt": updated_at,
+        }
+
+    def candidates_for(self, issues, open_prs=(), merged_prs=()):
+        def fake(*args):
+            if args[:2] == ("api", "user"):
+                return "me\n"
+            if args[:3] == ("issue", "list", "--state"):
+                return json.dumps(list(issues))
+            if args[:2] == ("pr", "list"):
+                state = args[args.index("--state") + 1]
+                if state == "open":
+                    return json.dumps(list(open_prs))
+                if state == "merged":
+                    return json.dumps(list(merged_prs))
+            if args[0] == "api" and args[1].endswith("/sub_issues"):
+                return "[]"
+            if args[0] == "api" and args[1].endswith("/dependencies/blocked_by"):
+                return "[]"
+            raise ValueError(f"Unexpected gh call: {args}")
+
+        with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake), \
+             unittest.mock.patch.object(issue_candidates.worker_claims, "load_claims", return_value={}):
+            return issue_candidates.list_candidates("worker")
+
+    def test_merged_pr_newer_than_issue_excludes_via_list_candidates(self):
+        issues = [self._issue(3, "2026-06-01T00:00:00Z")]
+        merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-02T00:00:00Z"}]
+        candidates, excluded = self.candidates_for(issues, merged_prs=merged)
+        self.assertEqual(candidates, [])
+        self.assertEqual(excluded[0]["number"], 3)
+        self.assertIn("#7", excluded[0]["reason"])
+
+    def test_merged_pr_older_than_issue_is_candidate_via_list_candidates(self):
+        issues = [self._issue(3, "2026-06-03T00:00:00Z")]
+        merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
+        candidates, excluded = self.candidates_for(issues, merged_prs=merged)
+        self.assertEqual([c["number"] for c in candidates], [3])
+        self.assertEqual(excluded, [])
+
+
 class ParentIssueExclusionTest(unittest.TestCase):
     """Issue #3030: parent issues with sub-issues are excluded even without `epic` label."""
 
