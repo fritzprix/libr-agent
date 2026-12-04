@@ -32,7 +32,6 @@ Tasks: `security`, `e2e`, `uiux`, `regression`, `usage-logs`, `doc-drift`, `clea
 
 ```json
 {
-  "scheduler": { "kind": "scheduled_task", "id": "task-123" },
   "lastRun": { "security": 1761900000 },
   "periods": { "e2e": 43200, "e2e-plan": 43200 },
   "maxNewIssues": { "security": 5 },
