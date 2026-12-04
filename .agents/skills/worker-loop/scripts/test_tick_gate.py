@@ -263,7 +263,7 @@ class PendingApprovedIssueTest(unittest.TestCase):
         self.assertEqual(self.pending([approvals_issue(9, ["approved"]), approvals_issue(3, ["approved"])]), 3)
 
     def test_issue_covered_by_an_open_pr_is_skipped(self):
-        prs = [{"number": 7, "title": "Fixes #3", "body": "", "headRefName": "fix/slug-3"}]
+        prs = [{"number": 7, "title": "Fixes #3", "body": "", "headRefName": "fix/slug-3", "state": "OPEN"}]
         self.assertEqual(self.pending([approvals_issue(3, ["approved"]), approvals_issue(5, ["approved"])], prs=prs), 5)
 
     def test_issue_claimed_by_another_worker_is_skipped(self):
