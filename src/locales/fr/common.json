@@ -1580,7 +1580,10 @@
         "actionInstall": "Installé",
         "actionUninstall": "Désinstallé",
         "disabled": "désactivé",
-        "version": "Version"
+        "version": "Version",
+        "loading": "Chargement des plugins...",
+        "error": "Impossible de charger les plugins.",
+        "retry": "Réessayer"
       }
     },
     "panels": {

@@ -1580,7 +1580,10 @@
         "actionInstall": "Installiert",
         "actionUninstall": "Deinstalliert",
         "disabled": "deaktiviert",
-        "version": "Version"
+        "version": "Version",
+        "loading": "Plugins werden geladen...",
+        "error": "Plugins konnten nicht geladen werden.",
+        "retry": "Erneut versuchen"
       }
     },
     "panels": {
