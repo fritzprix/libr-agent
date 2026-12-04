@@ -8,10 +8,12 @@
 
 mod circuit_break;
 mod handlers;
+mod interactions;
 mod token;
 pub mod ui;
 pub mod ui_plan;
 mod ui_snapshot;
+mod window;
 
 use std::convert::Infallible;
 use std::sync::Arc;
