@@ -2,7 +2,7 @@
 
 | Category | Points | What to judge |
 | -------- | -----: | ------------- |
-| Correctness incl. boundary conditions | 30 | Behavior matches intent; null/empty/error/edge paths; no logic bugs in changed code. When the diff deletes or changes a guard, wait, or check: score above 15 only if the review cites, for each one, the commit that added it, the code path it protected (file:line), and why that path is now safe. Without that evidence, score this category at most 15. |
+| Correctness incl. boundary conditions | 30 | Behavior matches intent; null/empty/error/edge paths; no logic bugs in changed code. When the diff deletes or changes a guard, wait, or check: score above 15 only if the review cites, for each one, the commit that added it, the code path it protected (file:line), and why that path is now safe. Without that evidence, score this category at most 15. If any requirement row is `not met`, score Correctness at most 15. |
 | Tests exercise the real production code path | 20 | Tests hit the same modules/APIs users get—not only hand-built fixtures, stubs, or duplicated logic in the test file |
 | Simplicity (KISS/YAGNI) | 15 | No needless layers, abstractions, or heuristics beyond what the issue needs |
 | Readability and naming | 15 | Names and structure make the diff easy to follow |
