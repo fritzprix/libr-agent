@@ -11,7 +11,7 @@ Pipeline: `producer-loop` files an issue (`auto:producer`) -> `gatekeeper-loop` 
 
 ## Commands
 
-Same grammar as `worker-loop`. Arming and disarming use the adapters in [../worker-loop/references/scheduling.md](../worker-loop/references/scheduling.md); use the prompt shown below instead of `/worker-loop`, and record the scheduler under `scheduler` in this loop's `state.json`.
+Same grammar as `worker-loop`. With an interval, this loop must run again at that interval through the harness, with the prompt shown below; record the scheduler under `scheduler` in this loop's `state.json`.
 
 The base is the current branch of the main checkout (`python3 .agents/skills/loop-shared/scripts/loop_base.py show`), read again on each tick.
 

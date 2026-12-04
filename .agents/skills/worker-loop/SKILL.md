@@ -62,4 +62,4 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 
 E2E: follow the `libr-e2e-verify` skill and its [nested dev instance](../libr-e2e-verify/references/nested-dev-instance.md) reference.
 
-Scheduling: [references/scheduling.md](references/scheduling.md).
+Commands: `/worker-loop` runs one tick now. `/worker-loop 10m` keeps a recurring tick at that interval (default `10m`) through the harness, then runs one tick now. `/worker-loop status` prints `worker_state.py status`, `gh issue list --label needs-owner`, and `gh pr list --label needs-owner`, and does no work. `/worker-loop stop` stops the recurring tick; running ticks finish.

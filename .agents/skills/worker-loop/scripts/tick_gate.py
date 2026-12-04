@@ -6,8 +6,7 @@ another slot's run died with `current` work (one `ORPHANED <slot> <ref> ...`
 line per such slot; `worker_worktree.py takeover` resumes it), or when
 `next_item.py` finds work: a PR that needs the worker or a free `approved`
 issue. It returns NOOP only when none of these exist, so a tick never idles
-while work exists. NOOP exits 1, so an external scheduler
-(`python3 tick_gate.py && ...`) does not start the agent.
+while work exists. NOOP exits 1.
 
 Exit codes:
   0 - RUN (there is work)

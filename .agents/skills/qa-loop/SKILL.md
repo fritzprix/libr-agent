@@ -11,7 +11,7 @@ This loop does not write product or test code. Tickets go through the normal pip
 
 ## Commands
 
-Same grammar as `worker-loop`. Arm and disarm with [../worker-loop/references/scheduling.md](../worker-loop/references/scheduling.md); the prompt is `/qa_loop`.
+Same grammar as `worker-loop`. With an interval, this loop must run again at that interval through the harness; the prompt is `/qa_loop`.
 
 | Command            | Behavior                                                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
