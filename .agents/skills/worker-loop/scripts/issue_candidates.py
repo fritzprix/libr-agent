@@ -50,7 +50,7 @@ def gh(*args: str) -> str:
 
 
 def closing_pr_map(prs: list[dict]) -> dict[int, list[int]]:
-    """Issue number -> open PR numbers that close it."""
+    """Issue number -> numbers of the given PRs that close it."""
     closing: dict[int, list[int]] = {}
     for pr in prs:
         for ref in closing_refs(pr):
@@ -91,7 +91,7 @@ def exclusion_reason(
     if assignees and me not in assignees:
         return f"assigned to {', '.join(assignees)}"
     if number in closing_pr:
-        return f"closed by open PR #{', #'.join(map(str, closing_pr[number]))}"
+        return f"closed by open or merged PR #{', #'.join(map(str, closing_pr[number]))}"
     if run_gh is not None:
         children = sub_issues(number, run_gh)
         if children:
@@ -124,10 +124,12 @@ def waiting_reason(
     return None, answer
 
 
-def list_open_prs() -> list[dict]:
-    return json.loads(
-        gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,body,headRefName")
+def list_closing_prs() -> list[dict]:
+    """Open and merged PRs. A merged PR closes its issues even while the issue is still open."""
+    prs = json.loads(
+        gh("pr", "list", "--state", "all", "--limit", "100", "--json", "number,title,body,headRefName,state")
     )
+    return [pr for pr in prs if pr.get("state") in ("OPEN", "MERGED")]
 
 
 def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dict]]:
@@ -138,7 +140,7 @@ def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dic
         gh("issue", "list", "--state", "open", "--label", APPROVED_LABEL, "--limit", str(limit), "--json",
            "number,title,body,labels,assignees,url,updatedAt")
     )
-    closing_pr = closing_pr_map(list_open_prs())
+    closing_pr = closing_pr_map(list_closing_prs())
 
     candidates, excluded = [], []
     for issue in issues:

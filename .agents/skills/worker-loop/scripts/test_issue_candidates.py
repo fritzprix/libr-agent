@@ -4,6 +4,7 @@
 import json
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 _LOOP_SHARED = Path(__file__).resolve().parents[2] / "loop-shared" / "scripts"
@@ -168,6 +169,22 @@ class ClosingPrMapTest(unittest.TestCase):
 
     def test_no_prs_maps_to_nothing(self):
         self.assertEqual(issue_candidates.closing_pr_map([]), {})
+
+
+class ClosingPrsTest(unittest.TestCase):
+    def closing(self, *prs):
+        listed = json.dumps([{**pr(n, body=f"Fixes #{issue}"), "state": state} for n, issue, state in prs])
+        with unittest.mock.patch.object(issue_candidates, "gh", return_value=listed):
+            return issue_candidates.closing_pr_map(issue_candidates.list_closing_prs())
+
+    def test_open_issue_with_merged_pr_is_excluded(self):
+        self.assertIn("#7", reason(["approved"], number=3, closing=self.closing((7, 3, "MERGED"))))
+
+    def test_open_issue_with_open_pr_is_excluded(self):
+        self.assertIn("#7", reason(["approved"], number=3, closing=self.closing((7, 3, "OPEN"))))
+
+    def test_open_issue_with_closed_unmerged_pr_is_a_candidate(self):
+        self.assertIsNone(reason(["approved"], number=3, closing=self.closing((7, 3, "CLOSED"))))
 
 
 class ParentIssueExclusionTest(unittest.TestCase):

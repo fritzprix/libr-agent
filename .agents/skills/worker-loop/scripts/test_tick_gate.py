@@ -51,11 +51,11 @@ class TickGateTest(unittest.TestCase):
         no_processes = patch.object(tick_gate.worker_state, "_process_info_lookup", lambda pid: None)
         no_processes.start()
         self.addCleanup(no_processes.stop)
-        # list_open_prs uses issue_candidates' own gh wrapper, which patching
+        # list_closing_prs uses issue_candidates' own gh wrapper, which patching
         # tick_gate.gh does not cover. Unpatched, a test reads the real repo.
-        no_open_prs = patch.object(issue_candidates, "list_open_prs", return_value=[])
-        no_open_prs.start()
-        self.addCleanup(no_open_prs.stop)
+        no_prs = patch.object(issue_candidates, "list_closing_prs", return_value=[])
+        no_prs.start()
+        self.addCleanup(no_prs.stop)
         no_items = patch.object(tick_gate.next_item, "next_item", return_value=None)
         no_items.start()
         self.addCleanup(no_items.stop)
@@ -251,7 +251,7 @@ class PendingApprovedIssueTest(unittest.TestCase):
             raise ValueError(f"Unexpected gh call: {args}")
 
         with patch.object(issue_candidates, "gh", side_effect=_gh), \
-             patch.object(issue_candidates, "list_open_prs", return_value=list(prs)), \
+             patch.object(issue_candidates, "list_closing_prs", return_value=list(prs)), \
              patch.object(issue_candidates.worker_claims, "load_claims", return_value=claims or {}):
             candidates, _ = issue_candidates.list_candidates(worker)
             return candidates[0]["number"] if candidates else None
