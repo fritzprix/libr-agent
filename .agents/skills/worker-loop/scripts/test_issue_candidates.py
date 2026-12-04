@@ -173,8 +173,25 @@ class ClosingPrMapTest(unittest.TestCase):
 
 class ClosingPrsTest(unittest.TestCase):
     def closing(self, *prs):
-        listed = json.dumps([{**pr(n, body=f"Fixes #{issue}"), "state": state} for n, issue, state in prs])
-        with unittest.mock.patch.object(issue_candidates, "gh", return_value=listed):
+        by_state = {"OPEN": [], "MERGED": []}
+        for n, issue, state in prs:
+            entry = {
+                **pr(n, body=f"Fixes #{issue}"),
+                "state": state,
+                "mergedAt": "2026-06-01T00:00:00Z",
+            }
+            if state in by_state:
+                by_state[state].append(entry)
+
+        def fake(*args):
+            state = args[args.index("--state") + 1]
+            if state == "open":
+                return json.dumps(by_state["OPEN"])
+            if state == "merged":
+                return json.dumps(by_state["MERGED"])
+            raise AssertionError(f"unexpected --state {state}: {args}")
+
+        with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake):
             return issue_candidates.closing_pr_map(issue_candidates.list_closing_prs())
 
     def test_open_issue_with_merged_pr_is_excluded(self):
@@ -185,6 +202,57 @@ class ClosingPrsTest(unittest.TestCase):
 
     def test_open_issue_with_closed_unmerged_pr_is_a_candidate(self):
         self.assertIsNone(reason(["approved"], number=3, closing=self.closing((7, 3, "CLOSED"))))
+
+    def test_open_pr_survives_100_newer_merged_prs(self):
+        """G1.1: open and merged use separate --limit 100 queries."""
+        open_listed = [{**pr(7, body="Fixes #3"), "state": "OPEN", "mergedAt": None}]
+        merged_listed = [
+            {**pr(1000 + i, body=f"Fixes #{2000 + i}"), "state": "MERGED",
+             "mergedAt": "2026-12-01T00:00:00Z"}
+            for i in range(100)
+        ]
+        seen_states: list[str] = []
+
+        def fake(*args):
+            state = args[args.index("--state") + 1]
+            seen_states.append(state)
+            if state == "open":
+                return json.dumps(open_listed)
+            if state == "merged":
+                return json.dumps(merged_listed)
+            raise AssertionError(args)
+
+        with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake):
+            listed = issue_candidates.list_closing_prs()
+        self.assertEqual(seen_states, ["open", "merged"])
+        self.assertEqual(len(listed), 101)
+        self.assertIn(7, {p["number"] for p in listed})
+        closing = issue_candidates.closing_pr_map(listed)
+        self.assertIn(7, closing[3])
+
+
+class CoveringMergedPrTest(unittest.TestCase):
+    """G1.2: a merged PR covers an issue only while merge is not older than issue update."""
+
+    def test_merged_pr_covers_issue_during_close_race(self):
+        prs = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-02T00:00:00Z"}]
+        issues = [{"number": 3, "updatedAt": "2026-06-01T00:00:00Z"}]
+        covering = issue_candidates.covering_prs_for_issues(prs, issues)
+        self.assertEqual([p["number"] for p in covering], [7])
+        self.assertIn(3, issue_candidates.closing_pr_map(covering))
+
+    def test_reopened_issue_after_merge_is_not_covered(self):
+        prs = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
+        issues = [{"number": 3, "updatedAt": "2026-06-03T00:00:00Z"}]
+        covering = issue_candidates.covering_prs_for_issues(prs, issues)
+        self.assertEqual(covering, [])
+        self.assertEqual(issue_candidates.closing_pr_map(covering), {})
+
+    def test_open_pr_covers_regardless_of_issue_updated_at(self):
+        prs = [{**pr(7, body="Fixes #3"), "state": "OPEN", "mergedAt": None}]
+        issues = [{"number": 3, "updatedAt": "2026-12-01T00:00:00Z"}]
+        covering = issue_candidates.covering_prs_for_issues(prs, issues)
+        self.assertEqual([p["number"] for p in covering], [7])
 
 
 class ParentIssueExclusionTest(unittest.TestCase):

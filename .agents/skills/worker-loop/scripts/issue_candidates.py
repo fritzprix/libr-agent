@@ -124,12 +124,41 @@ def waiting_reason(
     return None, answer
 
 
-def list_closing_prs() -> list[dict]:
-    """Open and merged PRs. A merged PR closes its issues even while the issue is still open."""
-    prs = json.loads(
-        gh("pr", "list", "--state", "all", "--limit", "100", "--json", "number,title,body,headRefName,state")
+def list_closing_prs(run_gh: Callable[..., str] = gh) -> list[dict]:
+    """Open PRs plus merged PRs (two queries so open PRs keep their own 100-slot limit)."""
+    fields = "number,title,body,headRefName,state,mergedAt"
+    open_prs = json.loads(
+        run_gh("pr", "list", "--state", "open", "--limit", "100", "--json", fields)
     )
-    return [pr for pr in prs if pr.get("state") in ("OPEN", "MERGED")]
+    merged_prs = json.loads(
+        run_gh("pr", "list", "--state", "merged", "--limit", "100", "--json", fields)
+    )
+    return list(open_prs) + list(merged_prs)
+
+
+def covering_prs_for_issues(prs: list[dict], issues: list[dict]) -> list[dict]:
+    """Open PRs always; a merged PR only while its merge is not older than the issue update.
+
+    After a merge, `close-linked-issues` closes the issue within seconds. During that
+    window the issue is still open and `updatedAt` is older than `mergedAt`, so the
+    merged PR still covers it. If the owner later reopens and re-approves, `updatedAt`
+    moves past `mergedAt` and the issue can be picked again.
+    """
+    issue_updated = {i["number"]: i.get("updatedAt") or "" for i in issues}
+    covering: list[dict] = []
+    for pr in prs:
+        state = pr.get("state")
+        if state == "OPEN":
+            covering.append(pr)
+            continue
+        if state != "MERGED":
+            continue
+        merged_at = pr.get("mergedAt") or ""
+        for ref in closing_refs(pr):
+            if ref in issue_updated and merged_at >= issue_updated[ref]:
+                covering.append(pr)
+                break
+    return covering
 
 
 def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dict]]:
@@ -140,7 +169,7 @@ def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dic
         gh("issue", "list", "--state", "open", "--label", APPROVED_LABEL, "--limit", str(limit), "--json",
            "number,title,body,labels,assignees,url,updatedAt")
     )
-    closing_pr = closing_pr_map(list_closing_prs())
+    closing_pr = closing_pr_map(covering_prs_for_issues(list_closing_prs(), issues))
 
     candidates, excluded = [], []
     for issue in issues:
