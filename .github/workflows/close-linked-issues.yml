@@ -5,6 +5,13 @@ name: Close linked issues on merge
 #
 # pull_request_target runs this file from the default branch and never checks
 # out PR code; the PR title/body are read as data only, so fork PRs are safe.
+#
+# Since 2026-12-02 GitHub's default Actions event policy blocks
+# pull_request_target on public repositories: every run then ends in
+# startup_failure with no jobs and no log (see #3252). This repository keeps
+# an Actions event policy that explicitly allows the event (Settings ->
+# GitHub Actions -> General -> Policies). If linked issues stop closing after
+# a merge and the runs show "Startup failure", restore that policy first.
 on:
   pull_request_target:
     types: [closed]
