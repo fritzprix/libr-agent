@@ -92,15 +92,21 @@ export function LayeredPendingQueue({
           return (
             <div
               key={item.id}
+              data-pending-card=""
+              data-front={isFront ? 'true' : 'false'}
               className={cn(
-                'absolute inset-x-0 rounded-xl border border-border/50 bg-background/80 px-3 py-2 shadow-sm backdrop-blur-md supports-[backdrop-filter]:bg-background/55 transition-all duration-200 ease-out motion-reduce:transition-none',
+                'w-full rounded-xl border border-border/50 bg-background/80 px-3 py-2 shadow-sm backdrop-blur-md supports-[backdrop-filter]:bg-background/55 transition-all duration-200 ease-out motion-reduce:transition-none',
+                // The front card stays in normal flow in both states so the
+                // container height follows that card. Hover then cannot move
+                // the front card out from under the pointer.
+                isFront || expanded ? 'relative' : 'absolute inset-x-0',
                 // Collapsed: only the front card receives pointer events so tap
                 // expands / cancels on touch devices without hover.
                 !expanded && !isFront && 'pointer-events-none',
-                expanded && 'pointer-events-auto relative mb-1.5 last:mb-0',
+                expanded && 'pointer-events-auto mb-1.5 last:mb-0',
               )}
               style={
-                expanded
+                expanded || isFront
                   ? {
                       opacity: 1,
                       transform: 'none',
