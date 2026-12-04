@@ -911,6 +911,7 @@
       "pluginOwnedTooltip": "由插件安装。删除该插件才能将其删除。",
       "disablePlugin": "停用插件",
       "enablePlugin": "启用插件",
+      "removePlugin": "删除插件",
       "pluginDetails": "详情",
       "pluginSourceEnabled": "插件已启用。",
       "pluginSourceDisabled": "插件已停用。它仍保持安装；重新打开会话或输入 /reload 后生效。",

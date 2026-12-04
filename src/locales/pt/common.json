@@ -911,6 +911,7 @@
       "pluginOwnedTooltip": "Instalado por um plugin. Remova o plugin para excluí-lo.",
       "disablePlugin": "Desativar plugin",
       "enablePlugin": "Ativar plugin",
+      "removePlugin": "Remover plugin",
       "pluginDetails": "Detalhes",
       "pluginSourceEnabled": "Plugin ativado.",
       "pluginSourceDisabled": "Plugin desativado. Ele continua instalado; reinicie uma sessão ou digite /reload para aplicar.",
