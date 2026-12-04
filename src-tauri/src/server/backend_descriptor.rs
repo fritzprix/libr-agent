@@ -18,8 +18,9 @@
 //! recorded, proving the pid still belongs to the backend that wrote it
 //! (#3234). The port check covers a crashed backend whose pid the OS has
 //! since given to an unrelated process. Records whose pid is definitively
-//! dead, and records whose live pid is proven to be a different process,
-//! are swept away.
+//! dead, records whose live pid is proven to be a different process, and
+//! pre-marker records that have outlived the startup grace window — crash
+//! residue that can never prove its writer — are swept away.
 
 use serde::{Deserialize, Serialize};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
@@ -133,13 +134,15 @@ fn record_identity(record_marker: Option<i64>, live_marker: Option<i64>) -> Reco
 /// Scan for live records of other runtimes on this database and return the
 /// most recently started one. Records of definitively-dead pids are swept,
 /// and so are records whose live pid is proven not to be the process that
-/// wrote them (#3234).
+/// wrote them, and pre-marker records past the startup grace window
+/// (#3234). `now_ms` is wall-clock milliseconds, for the grace check.
 fn find_live_backend_with_probes(
     db_path: &Path,
     own_pid: u32,
     pid_probe: impl Fn(u32) -> Option<bool>,
     marker_probe: impl Fn(u32) -> Option<i64>,
     port_accepts: impl Fn(u16) -> bool,
+    now_ms: i64,
 ) -> Option<BackendDescriptor> {
     let prefix = format!(
         "{}{RECORD_INFIX}",
@@ -181,16 +184,33 @@ fn find_live_backend_with_probes(
             continue;
         };
         // A record whose content disagrees with its file name is broken.
-        if descriptor.pid != pid || descriptor.port == 0 || !port_accepts(descriptor.port) {
+        if descriptor.pid != pid || descriptor.port == 0 {
             continue;
         }
         // A live pid is not the backend: if the start marker proves the pid
         // now belongs to a different process, the record is crash residue
-        // under pid reuse and gets swept, not trusted (#3234).
+        // under pid reuse and gets swept, not trusted (#3234). Checked
+        // before the port probe so reused-pid records whose port is shut
+        // get swept too, not just the ones whose port answers.
         if record_identity(descriptor.start_marker, marker_probe(pid))
             == RecordIdentity::ProvenDifferent
         {
             let _ = std::fs::remove_file(entry.path());
+            continue;
+        }
+        // Upgrade residue (#3234): a record written before start markers
+        // existed can never prove its writer. Past the startup grace
+        // window it is crash residue — a live backend publishes a marked
+        // record of its own at boot — so it is swept instead of blocking
+        // recovery forever. Within the window the legacy live rule still
+        // applies, covering a pre-marker build that is still booting.
+        if descriptor.start_marker.is_none()
+            && now_ms.saturating_sub(descriptor.started_at_ms) >= STARTUP_GRACE_MS
+        {
+            let _ = std::fs::remove_file(entry.path());
+            continue;
+        }
+        if !port_accepts(descriptor.port) {
             continue;
         }
         let newer = newest
@@ -217,6 +237,7 @@ pub fn find_live_backend() -> Option<BackendDescriptor> {
         probe_pid,
         probe_start_marker,
         loopback_port_accepts,
+        chrono::Utc::now().timestamp_millis(),
     )
 }
 
@@ -233,6 +254,7 @@ pub fn find_chat_backend() -> Option<BackendDescriptor> {
         probe_pid,
         probe_start_marker,
         loopback_port_accepts,
+        chrono::Utc::now().timestamp_millis(),
     )
 }
 
@@ -242,10 +264,16 @@ fn chat_backend_from(
     pid_probe: impl Fn(u32) -> Option<bool>,
     marker_probe: impl Fn(u32) -> Option<i64>,
     port_accepts: impl Fn(u16) -> bool,
+    now_ms: i64,
 ) -> Option<BackendDescriptor> {
-    if let Some(other) =
-        find_live_backend_with_probes(db_path, own_pid, &pid_probe, &marker_probe, &port_accepts)
-    {
+    if let Some(other) = find_live_backend_with_probes(
+        db_path,
+        own_pid,
+        &pid_probe,
+        &marker_probe,
+        &port_accepts,
+        now_ms,
+    ) {
         return Some(other);
     }
     let descriptor = read_descriptor(&record_path_for(db_path, own_pid))?;
@@ -270,7 +298,9 @@ fn chat_backend_from(
 /// (#2823). An unprovable pid counts as nothing — per [`probe_pid`]'s
 /// contract, nothing may be gated on a record nobody can verify. A record
 /// whose live pid is proven not to be the process that wrote it (start
-/// marker differs) is not another backend and is swept (#3234).
+/// marker differs) is not another backend and is swept; a pre-marker
+/// record past the startup grace window is upgrade residue and is swept
+/// too (#3234).
 pub fn other_backend_record() -> Option<PathBuf> {
     let db_path = DB_PATH.get()?;
     other_backend_record_for(
@@ -338,6 +368,16 @@ fn other_backend_record_for(
         // startup recovery again (#3234).
         if record_identity(descriptor.start_marker, marker_probe(pid))
             == RecordIdentity::ProvenDifferent
+        {
+            let _ = std::fs::remove_file(entry.path());
+            continue;
+        }
+        // Upgrade residue (#3234), same rule as [`find_live_backend_with_probes`]:
+        // a marker-less record past the grace window can never be a live
+        // post-marker backend, so it is swept rather than left to block
+        // recovery whenever its pid is reused and a port answers.
+        if descriptor.start_marker.is_none()
+            && now_ms.saturating_sub(descriptor.started_at_ms) >= STARTUP_GRACE_MS
         {
             let _ = std::fs::remove_file(entry.path());
             continue;
@@ -483,7 +523,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let db = dir.path().join("app.db");
         write_record(&db, &record(100, 3030, 100));
-        write_record(&db, &record(200, 3131, 200));
+        write_record(&db, &record_with_marker(200, 3131, 200, Some(5)));
         write_record(&db, &record(300, 3232, 300));
 
         // pid 100 is dead, pid 200 is alive on an open port, pid 300 is us.
@@ -491,10 +531,11 @@ mod tests {
             &db,
             300,
             |pid| Some(pid == 200),
-            |_pid| None,
+            |_pid| Some(5),
             |port| port == 3131,
+            1_000_000_000_000,
         );
-        assert_eq!(found, Some(record(200, 3131, 200)));
+        assert_eq!(found, Some(record_with_marker(200, 3131, 200, Some(5))));
         // The dead record was swept; the live and our own records remain.
         assert!(!record_path_for(&db, 100).exists());
         assert!(record_path_for(&db, 200).exists());
@@ -505,17 +546,18 @@ mod tests {
     fn the_newest_live_record_wins_when_two_backends_are_up() {
         let dir = tempdir().unwrap();
         let db = dir.path().join("app.db");
-        write_record(&db, &record(100, 3030, 100));
-        write_record(&db, &record(200, 3131, 200));
+        write_record(&db, &record_with_marker(100, 3030, 100, Some(7)));
+        write_record(&db, &record_with_marker(200, 3131, 200, Some(7)));
 
         let found = find_live_backend_with_probes(
             &db,
             1,
             |pid| Some(pid == 100 || pid == 200),
-            |_pid| None,
+            |_pid| Some(7),
             |port| port == 3030 || port == 3131,
+            1_000_000_000_000,
         );
-        assert_eq!(found, Some(record(200, 3131, 200)));
+        assert_eq!(found, Some(record_with_marker(200, 3131, 200, Some(7))));
     }
 
     #[test]
@@ -524,7 +566,14 @@ mod tests {
         let db = dir.path().join("app.db");
         write_record(&db, &record(100, 3030, 100));
 
-        let found = find_live_backend_with_probes(&db, 1, |_pid| None, |_pid| None, |_port| true);
+        let found = find_live_backend_with_probes(
+            &db,
+            1,
+            |_pid| None,
+            |_pid| None,
+            |_port| true,
+            1_000_000_000_000,
+        );
         assert_eq!(found, None);
         assert!(record_path_for(&db, 100).exists());
     }
@@ -542,8 +591,14 @@ mod tests {
         )
         .unwrap();
 
-        let found =
-            find_live_backend_with_probes(&db, 1, |_pid| Some(true), |_pid| None, |_port| true);
+        let found = find_live_backend_with_probes(
+            &db,
+            1,
+            |_pid| Some(true),
+            |_pid| None,
+            |_port| true,
+            1_000_000_000_000,
+        );
         assert_eq!(found, None);
         assert!(record_path_for(&db, 100).exists());
         assert!(record_path_for(&db, 102).exists());
@@ -578,6 +633,7 @@ mod tests {
             probe_pid,
             probe_start_marker,
             loopback_port_accepts,
+            chrono::Utc::now().timestamp_millis(),
         );
         assert_eq!(found, None);
     }
@@ -619,13 +675,21 @@ mod tests {
         let first_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let first_port = first_listener.local_addr().unwrap().port();
         let first_pid = first.id();
-        write_record(&db, &record(first_pid, first_port, 100));
+        // Real markers of the real processes: a post-marker backend's
+        // records prove identity and stay live regardless of age.
+        write_record(
+            &db,
+            &record_with_marker(first_pid, first_port, 100, probe_start_marker(first_pid)),
+        );
 
         let second = spawn_stalling_process();
         let second_listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let second_port = second_listener.local_addr().unwrap().port();
         let second_pid = second.id();
-        write_record(&db, &record(second_pid, second_port, 200));
+        write_record(
+            &db,
+            &record_with_marker(second_pid, second_port, 200, probe_start_marker(second_pid)),
+        );
 
         // This process is the third runtime guarding its startup recovery.
         let find = || {
@@ -635,6 +699,7 @@ mod tests {
                 probe_pid,
                 probe_start_marker,
                 loopback_port_accepts,
+                chrono::Utc::now().timestamp_millis(),
             )
         };
 
@@ -685,6 +750,7 @@ mod tests {
             probe_pid,
             probe_start_marker,
             loopback_port_accepts,
+            chrono::Utc::now().timestamp_millis(),
         );
         assert_eq!(found.map(|d| d.port), Some(port));
         // The host is not "another" backend.
@@ -693,7 +759,8 @@ mod tests {
             own,
             probe_pid,
             probe_start_marker,
-            loopback_port_accepts
+            loopback_port_accepts,
+            chrono::Utc::now().timestamp_millis(),
         )
         .is_none());
     }
@@ -721,7 +788,8 @@ mod tests {
         )
         .is_none());
         // Pid reuse: the pid is alive, but the recorded port never answers
-        // and the record is older than the startup grace window.
+        // and the record is older than the startup grace window. As
+        // pre-marker residue it is swept outright (#3234).
         assert!(other_backend_record_for(
             &db,
             1,
@@ -731,13 +799,66 @@ mod tests {
             now_ms
         )
         .is_none());
-        // A live pid whose port answers counts, and the caller gets the
-        // record path to name in its report. (No start marker on this
-        // record: identity is unprovable, so the legacy rule applies.)
+        assert!(!record_path_for(&db, 100).exists());
+    }
+
+    /// Upgrade path for #3234: crash residue from a pre-marker build —
+    /// no `startMarker` — whose pid is later reused and whose port
+    /// answers (possibly to this very process). It can never prove its
+    /// writer, so past the grace window both live-record paths sweep it
+    /// instead of leaving `profile_has_other_backend()` stuck true.
+    #[test]
+    fn a_pre_marker_record_past_the_grace_window_is_swept_as_upgrade_residue() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("app.db");
+        let now_ms = 1_000_000_000_000i64;
+
+        write_record(&db, &record(100, 3030, 1));
+        let found = find_live_backend_with_probes(
+            &db,
+            1,
+            |_pid| Some(true),
+            |_pid| Some(22),
+            |_port| true,
+            now_ms,
+        );
+        assert_eq!(found, None);
+        assert!(!record_path_for(&db, 100).exists());
+
+        write_record(&db, &record(100, 3030, 1));
+        assert!(other_backend_record_for(
+            &db,
+            1,
+            |_pid| Some(true),
+            |_pid| Some(22),
+            |_port| true,
+            now_ms
+        )
+        .is_none());
+        assert!(!record_path_for(&db, 100).exists());
+    }
+
+    /// Detection of a real second backend must survive the sweep: a
+    /// pre-marker build that is still booting (within the grace window)
+    /// counts even though its record can carry no marker at all.
+    #[test]
+    fn a_pre_marker_record_within_the_grace_window_still_counts() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("app.db");
+        let now_ms = 1_700_000_000_000i64;
+        write_record(&db, &record(100, 3030, now_ms - 1_000));
         assert_eq!(
-            other_backend_record_for(&db, 1, |_pid| Some(true), |_pid| None, |_port| true, now_ms),
+            other_backend_record_for(
+                &db,
+                1,
+                |_pid| Some(true),
+                |_pid| None,
+                |_port| false,
+                now_ms
+            ),
             Some(record_path_for(&db, 100))
         );
+        assert!(record_path_for(&db, 100).exists());
     }
 
     #[test]
@@ -765,8 +886,14 @@ mod tests {
         let db = dir.path().join("app.db");
         write_record(&db, &record_with_marker(100, 3030, 1, Some(11)));
 
-        let found =
-            find_live_backend_with_probes(&db, 1, |_pid| Some(true), |_pid| Some(22), |_port| true);
+        let found = find_live_backend_with_probes(
+            &db,
+            1,
+            |_pid| Some(true),
+            |_pid| Some(22),
+            |_port| true,
+            1_000_000_000_000,
+        );
         assert_eq!(found, None);
         assert!(!record_path_for(&db, 100).exists());
 
@@ -792,8 +919,14 @@ mod tests {
         let db = dir.path().join("app.db");
         write_record(&db, &record_with_marker(100, 3030, 1, Some(11)));
 
-        let found =
-            find_live_backend_with_probes(&db, 1, |_pid| Some(true), |_pid| Some(11), |_port| true);
+        let found = find_live_backend_with_probes(
+            &db,
+            1,
+            |_pid| Some(true),
+            |_pid| Some(11),
+            |_port| true,
+            1_000_000_000_000,
+        );
         assert_eq!(found, Some(record_with_marker(100, 3030, 1, Some(11))));
         assert!(record_path_for(&db, 100).exists());
 
@@ -865,13 +998,13 @@ mod tests {
         let dir = tempdir().unwrap();
         let primary = dir.path().join("libragent_v2.db");
         let isolated = dir.path().join("other.db");
-        write_record(&primary, &record(100, 3030, 1));
+        write_record(&primary, &record_with_marker(100, 3030, 1, Some(9)));
         let now_ms = 1_000_000_000_000i64;
         assert!(other_backend_record_for(
             &primary,
             1,
             |_pid| Some(true),
-            |_pid| None,
+            |_pid| Some(9),
             |_port| true,
             now_ms
         )
