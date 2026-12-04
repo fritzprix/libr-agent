@@ -77,7 +77,7 @@ pub(super) fn inspect_command_paths(
                 };
             }
 
-            if let Some(reason) = detect_sensitive_glob_match(
+            if let Some(reason) = detect_sensitive_path_reference(
                 &word,
                 &cwd,
                 &shell_variables,
@@ -88,20 +88,6 @@ pub(super) fn inspect_command_paths(
                     blocked_reason: Some(reason),
                     approval_reasons,
                 };
-            }
-
-            if let Some(candidate_path) = resolve_candidate_path(&word, &cwd, &shell_variables) {
-                if candidate_targets_sensitive_path(&candidate_path, &mut sensitive_path_cache) {
-                    return ShellPathInspection {
-                        blocked_is_app_database: false,
-                        blocked_reason: Some(format!(
-                            "command references protected path '{}' (resolved to '{}')",
-                            word,
-                            candidate_path.display()
-                        )),
-                        approval_reasons,
-                    };
-                }
             }
         }
     }
@@ -195,6 +181,42 @@ fn app_database_block_reason(path: &Path) -> String {
         "LibrAgent's own database ('{}') is protected: shell access to it (read, copy, link, replace) is not allowed by any method. Change MCP servers, agents, skills, and settings with the tool__* / agent__* tools instead",
         path.display()
     )
+}
+
+/// First protected-path hit for `token`: the token itself, a glob match inside it,
+/// or the value part of a `--flag=<path>` or `key=<path>` token (#3255). The `=`
+/// handling mirrors `detect_app_database_reference`.
+fn detect_sensitive_path_reference(
+    token: &str,
+    cwd: &Path,
+    shell_variables: &HashMap<String, String>,
+    sensitive_path_cache: &mut HashMap<PathBuf, bool>,
+) -> Option<String> {
+    // `dd of=<path>`, `--output=<path>`: the path follows the last '='.
+    if let Some((_, value)) = token.rsplit_once('=') {
+        if let Some(reason) =
+            detect_sensitive_path_reference(value, cwd, shell_variables, sensitive_path_cache)
+        {
+            return Some(reason);
+        }
+    }
+
+    if let Some(reason) =
+        detect_sensitive_glob_match(token, cwd, shell_variables, sensitive_path_cache)
+    {
+        return Some(reason);
+    }
+
+    let candidate_path = resolve_candidate_path(token, cwd, shell_variables)?;
+    if candidate_targets_sensitive_path(&candidate_path, sensitive_path_cache) {
+        return Some(format!(
+            "command references protected path '{}' (resolved to '{}')",
+            token,
+            candidate_path.display()
+        ));
+    }
+
+    None
 }
 
 /// First path (direct or glob match) in `token` that is one of LibrAgent's database files.

@@ -228,4 +228,32 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn protected_paths_are_blocked_in_direct_and_flag_value_forms() {
+        for command in [
+            "cat ~/.ssh/authorized_keys",
+            "cat --output=~/.ssh/authorized_keys",
+            "rsync --files-from=~/.ssh/known_hosts . /tmp",
+            "dd if=/dev/zero of=~/.bashrc",
+        ] {
+            let decision = evaluate(command, false);
+            assert_eq!(
+                decision.action,
+                ShellPolicyAction::Block,
+                "{command} should block a protected path"
+            );
+        }
+    }
+
+    #[test]
+    fn flag_value_plain_paths_stay_allowed() {
+        for command in ["git log --format=%H", "grep --include=*.rs pattern ."] {
+            assert_eq!(
+                evaluate(command, false).action,
+                ShellPolicyAction::Allow,
+                "{command} should stay allowed"
+            );
+        }
+    }
 }
