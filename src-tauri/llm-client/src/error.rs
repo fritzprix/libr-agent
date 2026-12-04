@@ -23,6 +23,48 @@ pub struct LlmError {
     pub message: String,
     /// HTTP status, when the provider sent one.
     pub status: Option<u16>,
+    /// The `error` object of a JSON error body, when the body carried one.
+    /// Lets callers match provider fields instead of the wrapped message.
+    /// Boxed to keep `LlmError` small in `Result` returns.
+    pub provider_error: Option<Box<ProviderError>>,
+}
+
+/// Fields of the `error` object inside a provider's JSON error body.
+///
+/// `code` keeps only string codes; some servers put an integer there
+/// (llama.cpp sends `400`), and those carry no matchable meaning.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProviderError {
+    pub message: Option<String>,
+    /// The `type` field, named here so it does not clash with `LlmError::code`.
+    pub error_type: Option<String>,
+    pub param: Option<String>,
+    pub code: Option<String>,
+}
+
+impl ProviderError {
+    /// The `error` object of `body`, when `body` is JSON with one.
+    fn from_body(body: &str) -> Option<Self> {
+        let value: serde_json::Value = serde_json::from_str(body).ok()?;
+        let error = value.get("error")?;
+        let text = |field: &str| {
+            error
+                .get(field)
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+        };
+        let parsed = Self {
+            message: text("message"),
+            error_type: text("type"),
+            param: text("param"),
+            code: text("code"),
+        };
+        (parsed.message.is_some()
+            || parsed.error_type.is_some()
+            || parsed.param.is_some()
+            || parsed.code.is_some())
+        .then_some(parsed)
+    }
 }
 
 /// How much of an error body is kept for the user-facing message.
@@ -35,6 +77,7 @@ impl LlmError {
             code,
             message: message.into(),
             status: None,
+            provider_error: None,
         }
     }
 
@@ -49,6 +92,7 @@ impl LlmError {
         };
         Self {
             status: Some(status),
+            provider_error: ProviderError::from_body(body).map(Box::new),
             ..Self::new(kind, code, message)
         }
     }
@@ -112,5 +156,40 @@ mod tests {
     fn a_long_error_body_is_cut() {
         let error = LlmError::from_http_status(500, &"x".repeat(5_000));
         assert!(error.message.len() < 700);
+    }
+
+    #[test]
+    fn an_openai_error_body_exposes_its_fields() {
+        let body = r#"{"error":{"message":"Unsupported value: 'medium' is not supported with the 'o1' model.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}}"#;
+        let error = LlmError::from_http_status(400, body);
+        let provider = error.provider_error.expect("fields are parsed");
+        assert_eq!(provider.code.as_deref(), Some("unsupported_value"));
+        assert_eq!(provider.param.as_deref(), Some("reasoning.effort"));
+        assert_eq!(
+            provider.error_type.as_deref(),
+            Some("invalid_request_error")
+        );
+        assert!(provider
+            .message
+            .as_deref()
+            .is_some_and(|m| m.starts_with("Unsupported value")));
+    }
+
+    #[test]
+    fn an_integer_code_is_not_a_string_code() {
+        let body = r#"{"error":{"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: none, low","type":"invalid_request_error","code":400}}"#;
+        let error = LlmError::from_http_status(400, body);
+        let provider = error.provider_error.expect("fields are parsed");
+        assert_eq!(provider.code, None);
+        assert_eq!(
+            provider.error_type.as_deref(),
+            Some("invalid_request_error")
+        );
+    }
+
+    #[test]
+    fn a_plain_text_error_body_has_no_parsed_fields() {
+        let error = LlmError::from_http_status(400, "bad request");
+        assert_eq!(error.provider_error, None);
     }
 }

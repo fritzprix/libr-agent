@@ -542,6 +542,7 @@ impl StreamParser for AnthropicStream {
             tool_calls,
             usage,
             finish_reason,
+            effort_omitted: None,
         }
     }
 }

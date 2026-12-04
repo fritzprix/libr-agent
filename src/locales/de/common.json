@@ -1748,6 +1748,7 @@
       "playbookStartedAutomatically": "Playbook automatisch gestartet",
       "failedToStartPlaybookWorkflow": "Playbook-Workflow konnte nicht gestartet werden",
       "sessionContextUnavailable": "Sitzungskontext ist nicht verfügbar.",
+      "effortOmittedNotice": "Dieser Server unterstützt {{effort}} nicht. Der Standardwert wird angewendet.",
       "sessionNotFoundOrFailed": "Sitzung nicht gefunden oder Laden fehlgeschlagen.",
       "yoloModeActive": "YOLO-Modus aktiv",
       "fullAutoModeActive": "Full-Auto-Modus aktiv"

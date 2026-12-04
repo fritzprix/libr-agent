@@ -3,7 +3,7 @@ use super::config::{
     no_compaction_parent, no_session_manager, route, route_for, unavailable, Route,
 };
 use super::convert;
-use super::events::{fallback_notice_event, stream_delta_event};
+use super::events::{effort_omitted_event, fallback_notice_event, stream_delta_event};
 use super::settings::{runtime_error, FallbackModel};
 use super::tasks::{cancel, spawn_tracked, IN_FLIGHT};
 use crate::agent::llm::types::{AgentRuntimeErrorType, CompletionRequest};
@@ -70,6 +70,7 @@ fn client_errors_keep_their_kind_and_code() {
             code: "RUST_EXECUTOR_HTTP",
             message: "boom".to_string(),
             status: None,
+            provider_error: None,
         });
         assert_eq!(
             std::mem::discriminant(&error.error_type),
@@ -108,6 +109,7 @@ fn the_assistant_message_answers_the_request_it_was_made_for() {
             details: None,
         }),
         finish_reason: Some("stop".to_string()),
+        effort_omitted: None,
     };
 
     let message = assistant_message(&request, chat);
@@ -161,6 +163,31 @@ fn a_fallback_notice_names_the_status_the_model_and_the_raw_error() {
             "fallbackProvider": "openai",
             "fallbackModel": "gpt-4o-mini",
             "errorMessage": "LLM provider returned HTTP 400: context length exceeded: request is too large",
+        })
+    );
+}
+
+#[test]
+fn an_effort_omitted_notice_names_the_session_and_the_sent_level() {
+    let request = CompletionRequest {
+        session_id: "s1".to_string(),
+        response_message_id: "resp-1".to_string(),
+        messages: Vec::new(),
+        model: "gpt-5".to_string(),
+        provider: "openai".to_string(),
+        system_prompt: None,
+        max_tokens: None,
+        available_tools: None,
+    };
+
+    let event = serde_json::to_value(effort_omitted_event(&request, "medium")).unwrap();
+
+    assert_eq!(
+        event,
+        json!({
+            "type": "llmEffortOmitted",
+            "sessionId": "s1",
+            "effort": "medium",
         })
     );
 }

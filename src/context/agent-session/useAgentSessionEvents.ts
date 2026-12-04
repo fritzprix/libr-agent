@@ -6,6 +6,7 @@ import { openAgentSession } from '@/lib/backend/agent-commands';
 import { isSessionNotFoundError } from '@/lib/backend/session-errors';
 import { getAssistant } from '@/lib/backend/assistants';
 import { getLogger } from '@/lib/logger';
+import i18n from '@/lib/i18n';
 import { mapSessionMetadataToAgentSession } from '@/lib/session-metadata';
 import {
   rustMessageToMessage,
@@ -389,6 +390,23 @@ export function useAgentSessionEvents(
                   statusCode: payload.statusCode,
                   fallbackProvider: payload.fallbackProvider,
                   fallbackModel: payload.fallbackModel,
+                });
+                break;
+              }
+
+              case 'llmEffortOmitted': {
+                // The server rejected this effort; the client omits it now
+                // and the model default answers (#3256). One toast per event;
+                // the backend fires it only the first time per server+model.
+                toast.info(
+                  i18n.t('agent.chat.effortOmittedNotice', {
+                    effort: payload.effort,
+                  }),
+                  { id: `effort-omitted:${sessionId}` },
+                );
+                logger.info('Completion omitted a rejected reasoning effort', {
+                  sessionId,
+                  effort: payload.effort,
                 });
                 break;
               }

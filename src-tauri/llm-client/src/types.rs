@@ -195,6 +195,10 @@ pub struct CompletedChat {
     pub tool_calls: Vec<ToolCall>,
     pub usage: Option<Usage>,
     pub finish_reason: Option<String>,
+    /// The effort level sent when the provider rejected it and the retry
+    /// without it succeeded (#3256). Set only the first time a server, model,
+    /// and effort are newly marked; a listener can show the notice once.
+    pub effort_omitted: Option<String>,
 }
 
 #[cfg(test)]

@@ -1776,6 +1776,7 @@
       "playbookStartedAutomatically": "Playbook started automatically",
       "failedToStartPlaybookWorkflow": "Failed to start playbook workflow",
       "sessionContextUnavailable": "Session context is unavailable.",
+      "effortOmittedNotice": "This server does not support {{effort}}. The default is applied.",
       "sessionNotFoundOrFailed": "Session not found or failed to load.",
       "yoloModeActive": "YOLO Mode Active",
       "fullAutoModeActive": "Full Auto Active"
