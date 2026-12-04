@@ -62,8 +62,9 @@ pub(crate) fn process_is_alive(pid: u32) -> io::Result<bool> {
 }
 
 /// The OS start marker of `pid` in a platform's own unit — Linux clock
-/// ticks since boot, Windows 100-ns FILETIME intervals — or `None` when
-/// it cannot be read. The units are **not** milliseconds; only equality
+/// ticks since boot, Windows 100-ns FILETIME intervals, macOS microseconds
+/// since the epoch — or `None` when it cannot be read. The units are
+/// **not** milliseconds; only equality
 /// between two readings of the same pid is meaningful: equal readings
 /// identify the same process lifetime, different ones mean pid reuse.
 ///
@@ -119,11 +120,38 @@ pub(crate) fn process_start_marker(pid: u32) -> Option<i64> {
     Some(((creation.dwHighDateTime as i64) << 32) | (creation.dwLowDateTime as i64))
 }
 
+/// See the [`process_start_marker`] contract above.
+#[cfg(target_os = "macos")]
+pub(crate) fn process_start_marker(pid: u32) -> Option<i64> {
+    // `proc_pidinfo(PROC_PIDTBSDINFO)` fills the libc-defined
+    // `proc_bsdinfo`, whose `pbi_start_tv*` pair is the process start
+    // time in seconds and microseconds since the epoch (#3234).
+    let Ok(pid_t) = i32::try_from(pid) else {
+        return None;
+    };
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // Safety: the buffer is exactly `size` bytes of writable memory.
+    let written = unsafe {
+        libc::proc_pidinfo(
+            pid_t,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            &mut info as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    if written != size {
+        return None;
+    }
+    Some(info.pbi_start_tvsec as i64 * 1_000_000 + info.pbi_start_tvusec as i64)
+}
+
 /// See the [`process_start_marker`] contract above: no probe available.
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 pub(crate) fn process_start_marker(_pid: u32) -> Option<i64> {
-    // No dependency-free probe exists here (e.g. macOS). Ownership then
-    // relies on the heartbeat timeout instead, which is the universal path.
+    // No probe exists for this platform. Ownership then relies on the
+    // heartbeat timeout instead, which is the universal path.
     None
 }
 
@@ -164,5 +192,20 @@ mod proven_dead_tests {
     #[test]
     fn only_a_positive_death_proof_counts_as_dead() {
         assert!(probe_proves_dead(Ok(false)));
+    }
+
+    /// Backend-record identity on macOS (#3234) depends on the probe
+    /// reading a real marker; a `None` stub would leave macOS on the
+    /// pre-fix live-record rule.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_reads_a_start_marker_for_a_live_process() {
+        let own = std::process::id();
+        let marker = process_start_marker(own);
+        assert!(
+            marker.is_some(),
+            "the macOS probe must read our own start marker"
+        );
+        assert_eq!(marker, process_start_marker(own), "readings must be stable");
     }
 }

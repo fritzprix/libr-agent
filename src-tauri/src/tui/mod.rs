@@ -320,6 +320,7 @@ mod tests {
             pid,
             port,
             started_at_ms: 1,
+            start_marker: None,
         }
     }
 
