@@ -35,11 +35,11 @@ Scope: <what the PR claims and whether the diff does it>
 
 ## Gatekeeper · reviewed clean · CI starts now
 
-### Checked
+### Requirements
 
-- `<requirement from the linked issue>` — `<file>:<line>` (<how it is met>).
-- `<earlier G item or owner comment>` — `<file>:<line>`.
-- Security (when the diff touches it): <what you checked> — `<file>:<line>`.
+| Requirement | Evidence | Status |
+| ----------- | -------- | ------ |
+| <requirement from the linked issue, earlier G item, or owner comment> | `<file>:<line>` or <run URL or attached image> | met or not met |
 ```
 
 ```markdown
@@ -49,9 +49,9 @@ Scope: <what the PR claims and whether the diff does it>
 
 CI passed at <short-sha> on every job.
 
-### Checked
+### Requirements
 
-<the Checked list of the review>
+<the Requirements table of the review, with current status>
 ```
 
 ```markdown
