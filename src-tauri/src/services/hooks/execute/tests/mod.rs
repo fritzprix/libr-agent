@@ -24,6 +24,8 @@ mod http_limits;
 mod lifecycle;
 mod matcher;
 mod session_plugins;
+#[cfg(windows)]
+mod windows_quoted_path;
 
 /// Rewrite a source's hooks.json and re-approve it, simulating a plugin
 /// update between two SessionStart runs of the same session.
