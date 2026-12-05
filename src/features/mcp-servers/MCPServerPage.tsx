@@ -68,7 +68,7 @@ export default function MCPServerPage() {
                 {t('mcpServer.toolsView', 'Tools')}
               </TabsTrigger>
               <TabsTrigger value="skills">
-                {t('mcpServer.skillsView', 'Skills')}
+                {t('mcpServer.pluginsView', 'Plugins')}
               </TabsTrigger>
             </TabsList>
 

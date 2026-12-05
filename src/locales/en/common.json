@@ -916,11 +916,9 @@
       "approveMcpHint": "Approved MCP servers start automatically when a session opens. Approved hook events also run automatically; unsupported ones are skipped.",
       "mcpEnvNames": "env: {{names}}",
       "mcpHeaderNames": "headers: {{names}}",
-      "installWithMcp": "Install and approve servers",
       "approveHooksToolApprovalHint": "This plugin includes PreToolUse hooks that can allow, ask for confirmation on, or block tool calls.",
       "installWithoutHooks": "Install without hook approval",
-      "installWithHooks": "Install and approve hooks",
-      "pluginSourcesTitle": "Installed plugin sources",
+      "pluginSourcesTitle": "Installed plugins",
       "hooksApproved": "Hooks approved and may run",
       "hooksNotApproved": "Hooks installed but not approved to run",
       "hookEvents": "Hook events",
@@ -950,7 +948,27 @@
       "pluginUpdateNoticeBody": "An update re-downloads the plugin. It can change the plugin MCP servers and hooks, and those can run code on your machine. Agreeing approves this whole update, including any changed MCP servers and hooks.",
       "pluginUpdateAgree": "Agree & update",
       "pluginUpdateAvailable": "update available",
-      "pluginUpdatedReload": "Plugin updated. It applies when a session opens again; type /reload to apply it now."
+      "pluginUpdatedReload": "Plugin updated. It applies when a session opens again; type /reload to apply it now.",
+      "pluginSourcesEmpty": "No plugins installed yet. Install one from a git repository below, or drag a plugin folder onto this panel.",
+      "standaloneSkillsTitle": "Standalone skills",
+      "standaloneSkillsDescription": "Skills installed on their own, without a plugin.",
+      "partCountSkills": "{{count}} skills",
+      "partCountAgents": "{{count}} agents",
+      "partCountServers": "{{count}} MCP servers",
+      "partCountCommands": "{{count}} commands",
+      "partCountHooks": "{{count}} hooks",
+      "pluginToggleEnabled": "Enabled",
+      "pluginToggleDisabled": "Disabled",
+      "pluginToggleHint": "Applies from the next session",
+      "removePluginDialogTitle": "Remove this plugin?",
+      "removePluginDialogLead": "Removing a plugin deletes everything it installed:",
+      "removePluginRemovesData": "the plugin data folder",
+      "removePluginRemovesConfig": "the stored config and secure values",
+      "installAndApprove": "Install and approve",
+      "managerTitle": "Installed plugins and skills",
+      "managerDescription": "Install plugins — or a single skill folder on its own — into LibrAgent-managed storage. System skills stay read-only, while user skills can be added, replaced, or reset safely.",
+      "dropZoneTitle": "Drop a plugin folder, .skill, or .zip to install",
+      "githubInstallDescription": "Public repositories are downloaded, scanned for plugins and SKILL.md packages, and then installed into managed user storage."
     },
     "dev": {
       "devOnly": "DEV ONLY"
@@ -1132,7 +1150,8 @@
       "toolsCount_one": "({{count}} tool)",
       "toolsCount_other": "({{count}} tools)"
     },
-    "cancelAuthorize": "Cancel"
+    "cancelAuthorize": "Cancel",
+    "pluginsView": "Plugins"
   },
   "playbook": {
     "title": "Playbooks",

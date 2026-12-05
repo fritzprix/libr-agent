@@ -7,7 +7,24 @@ import { PluginSourcesList } from '../PluginSourcesList';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (_key: string, fallback?: string) => fallback ?? _key,
+    t: (
+      _key: string,
+      fallback?: string | { defaultValue?: string; count?: number },
+    ) => {
+      let text = _key;
+      if (typeof fallback === 'string') text = fallback;
+      else if (fallback && typeof fallback === 'object' && fallback.defaultValue) {
+        text = fallback.defaultValue;
+      }
+      if (
+        fallback &&
+        typeof fallback === 'object' &&
+        typeof fallback.count === 'number'
+      ) {
+        text = text.replace(/\{\{count\}\}/g, String(fallback.count));
+      }
+      return text;
+    },
   }),
 }));
 
@@ -21,6 +38,10 @@ function source(
     hookEvents: ['SessionStart', 'SessionEnd', 'PostToolUseFailure'],
     hooksApproved: true,
     enabled: true,
+    agentCount: 2,
+    mcpServerCount: 1,
+    commandCount: 3,
+    hookCount: 2,
     ...overrides,
   };
 }
@@ -92,6 +113,104 @@ describe('PluginSourcesList enabled state (#2927)', () => {
   });
 });
 
+// #3279: the toggle states its state and when it takes effect.
+describe('PluginSourcesList toggle labeling (#3279)', () => {
+  it('shows a text label and the next-session hint on the toggle', () => {
+    render(
+      <PluginSourcesList
+        sources={[source()]}
+        isBusy={false}
+        removingId={null}
+        onUpdate={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Disable plugin' })).toHaveTextContent(
+      'Enabled',
+    );
+    expect(
+      screen.getByText('Applies from the next session'),
+    ).toBeInTheDocument();
+  });
+});
+
+// #3279: every part the plugin ships is counted on the row.
+describe('PluginSourcesList part counts (#3279)', () => {
+  it('shows skills, agents, servers, commands, and hooks counts without expanding', () => {
+    render(
+      <PluginSourcesList
+        sources={[source()]}
+        isBusy={false}
+        removingId={null}
+        onUpdate={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('1 skills · 2 agents · 1 MCP servers · 3 commands · 2 hooks')).toBeInTheDocument();
+  });
+});
+
+// #3279: removal confirms first and lists what it deletes.
+describe('PluginSourcesList removal confirmation (#3279)', () => {
+  it('asks before removing and lists the parts the removal deletes', () => {
+    const onRemove = vi.fn();
+    render(
+      <PluginSourcesList
+        sources={[source()]}
+        isBusy={false}
+        removingId={null}
+        onUpdate={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRemove={onRemove}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plugin' }));
+
+    // Nothing is removed before the user confirms.
+    expect(onRemove).not.toHaveBeenCalled();
+    expect(screen.getByText('Remove this plugin?')).toBeInTheDocument();
+    expect(
+      screen.getByText('Removing a plugin deletes everything it installed:'),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('1 skills').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2 agents').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('1 MCP servers').length).toBeGreaterThan(0);
+    expect(screen.getByText('the plugin data folder')).toBeInTheDocument();
+    expect(
+      screen.getByText('the stored config and secure values'),
+    ).toBeInTheDocument();
+
+    const actionButtons = screen.getAllByRole('button', {
+      name: 'Remove plugin',
+    });
+    fireEvent.click(actionButtons[actionButtons.length - 1]);
+    expect(onRemove).toHaveBeenCalledWith('plugin-aabbccddeeff0011');
+  });
+
+  it('removes nothing when the dialog is cancelled', () => {
+    const onRemove = vi.fn();
+    render(
+      <PluginSourcesList
+        sources={[source()]}
+        isBusy={false}
+        removingId={null}
+        onUpdate={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRemove={onRemove}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove plugin' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+});
+
 // #2921: manifest metadata from `.claude-plugin/plugin.json` must be shown
 // instead of the raw source id.
 describe('PluginSourcesList plugin manifest display (#2921)', () => {
@@ -138,8 +257,7 @@ describe('PluginSourcesList plugin manifest display (#2921)', () => {
 });
 
 describe('PluginSourcesList accessibility (#3213)', () => {
-  it('exposes accessible name and tooltip on the remove button and invokes onRemove', () => {
-    const onRemove = vi.fn();
+  it('exposes accessible name and tooltip on the remove button', () => {
     render(
       <PluginSourcesList
         sources={[source()]}
@@ -147,14 +265,12 @@ describe('PluginSourcesList accessibility (#3213)', () => {
         removingId={null}
         onUpdate={vi.fn()}
         onToggleEnabled={vi.fn()}
-        onRemove={onRemove}
+        onRemove={vi.fn()}
       />,
     );
 
     const removeButton = screen.getByRole('button', { name: 'Remove plugin' });
     expect(removeButton).toHaveAttribute('title', 'Remove plugin');
-    fireEvent.click(removeButton);
-    expect(onRemove).toHaveBeenCalledWith('plugin-aabbccddeeff0011');
   });
 
   it('toggles aria-expanded on the details button', () => {
@@ -177,5 +293,43 @@ describe('PluginSourcesList accessibility (#3213)', () => {
 
     fireEvent.click(detailsButton);
     expect(detailsButton).toHaveAttribute('aria-expanded', 'false');
+  });
+});
+
+// #3279: an empty list teaches how to install; standalone skills get their
+// own group.
+describe('PluginSourcesList empty state and standalone skills (#3279)', () => {
+  it('shows an install hint when nothing is installed', () => {
+    render(
+      <PluginSourcesList
+        sources={[]}
+        isBusy={false}
+        removingId={null}
+        onUpdate={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.getByText(/No plugins installed yet/),
+    ).toBeInTheDocument();
+  });
+
+  it('lists standalone skills in their own group', () => {
+    render(
+      <PluginSourcesList
+        sources={[]}
+        isBusy={false}
+        removingId={null}
+        standaloneSkills={['lonely-skill']}
+        onUpdate={vi.fn()}
+        onToggleEnabled={vi.fn()}
+        onRemove={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Standalone skills')).toBeInTheDocument();
+    expect(screen.getByText('lonely-skill')).toBeInTheDocument();
   });
 });

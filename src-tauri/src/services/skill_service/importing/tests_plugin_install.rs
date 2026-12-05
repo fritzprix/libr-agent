@@ -571,3 +571,55 @@ async fn install_hooks_only_plugin_records_hook_files() {
         "the hooks-only plugin records its hook files"
     );
 }
+
+// #3279: the overview carries the counts the Extensions list shows, so a row
+// can state what a plugin contains without expanding it.
+#[test]
+fn overview_counts_plugin_parts() {
+    let temp = tempfile::tempdir().unwrap();
+    let scan_root = temp.path().join("plugin");
+    let plugins_dir = temp.path().join("store");
+    write_valid_skill(&scan_root.join("skills").join("alpha"), "alpha");
+    fs::create_dir_all(scan_root.join("agents")).unwrap();
+    fs::write(
+        scan_root.join("agents").join("reviewer.md"),
+        "---\nname: reviewer\n---\n",
+    )
+    .unwrap();
+    fs::create_dir_all(scan_root.join("commands")).unwrap();
+    fs::write(
+        scan_root.join("commands").join("hello.md"),
+        "---\ndescription: hi\n---\n",
+    )
+    .unwrap();
+    fs::create_dir_all(scan_root.join("hooks")).unwrap();
+    fs::write(
+        scan_root.join("hooks").join("hooks.json"),
+        r#"{"hooks":{"SessionStart":[{"command":"echo hi"}]}}"#,
+    )
+    .unwrap();
+    fs::write(
+        scan_root.join(".mcp.json"),
+        r#"{"mcpServers":{"one":{"command":"x"},"two":{"command":"y"}}}"#,
+    )
+    .unwrap();
+
+    install_plugin_source(
+        &scan_root,
+        "test://counts",
+        &["alpha".to_string()],
+        true,
+        &plugins_dir,
+    )
+    .unwrap();
+
+    let overviews =
+        super::super::plugin_sources::list_plugin_source_overviews_in(&plugins_dir).unwrap();
+    assert_eq!(overviews.len(), 1);
+    let overview = &overviews[0];
+    assert_eq!(overview.skill_names, vec!["alpha".to_string()]);
+    assert_eq!(overview.agent_count, 1);
+    assert_eq!(overview.command_count, 1);
+    assert_eq!(overview.mcp_server_count, 2);
+    assert_eq!(overview.hook_count, 1);
+}

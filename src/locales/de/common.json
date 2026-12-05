@@ -916,11 +916,9 @@
       "approveMcpHint": "Freigegebene MCP-Server starten automatisch, wenn eine Sitzung geöffnet wird. Freigegebene Hook-Events werden ebenfalls automatisch ausgeführt; nicht unterstützte werden übersprungen.",
       "mcpEnvNames": "env: {{names}}",
       "mcpHeaderNames": "headers: {{names}}",
-      "installWithMcp": "Installieren und Server freigeben",
       "approveHooksToolApprovalHint": "Dieses Plugin enthält PreToolUse-Hooks, die Tool-Aufrufe erlauben, zur Bestätigung auffordern oder blockieren können.",
       "installWithoutHooks": "Ohne Hook-Freigabe installieren",
-      "installWithHooks": "Installieren und Hooks freigeben",
-      "pluginSourcesTitle": "Installierte Plugin-Quellen",
+      "pluginSourcesTitle": "Installierte Plugins",
       "hooksApproved": "Hooks freigegeben und dürfen ausgeführt werden",
       "hooksNotApproved": "Hooks installiert, aber nicht zur Ausführung freigegeben",
       "hookEvents": "Hook-Events",
@@ -950,7 +948,27 @@
       "pluginUpdateNoticeBody": "Ein Update lädt das Plugin neu herunter. Es kann die MCP-Server und Hooks des Plugins ändern, und diese können Code auf Ihrem Computer ausführen. Ihre Zustimmung genehmigt das gesamte Update, einschließlich geänderter MCP-Server und Hooks.",
       "pluginUpdateAgree": "Zustimmen & aktualisieren",
       "pluginUpdateAvailable": "Update verfügbar",
-      "pluginUpdatedReload": "Plugin aktualisiert. Es greift, wenn eine Sitzung neu geöffnet wird; geben Sie /reload ein, um es sofort anzuwenden."
+      "pluginUpdatedReload": "Plugin aktualisiert. Es greift, wenn eine Sitzung neu geöffnet wird; geben Sie /reload ein, um es sofort anzuwenden.",
+      "pluginSourcesEmpty": "Noch keine Plugins installiert. Installiere eines aus einem Git-Repository unten oder ziehe einen Plugin-Ordner auf dieses Panel.",
+      "standaloneSkillsTitle": "Einzelne Skills",
+      "standaloneSkillsDescription": "Allein installierte Skills, ohne ein Plugin.",
+      "partCountSkills": "{{count}} Skills",
+      "partCountAgents": "{{count}} Agenten",
+      "partCountServers": "{{count}} MCP-Server",
+      "partCountCommands": "{{count}} Befehle",
+      "partCountHooks": "{{count}} Hooks",
+      "pluginToggleEnabled": "Aktiviert",
+      "pluginToggleDisabled": "Deaktiviert",
+      "pluginToggleHint": "Gilt ab der nächsten Sitzung",
+      "removePluginDialogTitle": "Dieses Plugin entfernen?",
+      "removePluginDialogLead": "Das Entfernen löscht alles, was das Plugin installiert hat:",
+      "removePluginRemovesData": "den Plugin-Datenordner",
+      "removePluginRemovesConfig": "die gespeicherte Konfiguration und sicheren Werte",
+      "installAndApprove": "Installieren und genehmigen",
+      "managerTitle": "Installierte Plugins und Skills",
+      "managerDescription": "Installiere Plugins – oder einen einzelnen Skill-Ordner – in den von LibrAgent verwalteten Speicher. System-Skills bleiben schreibgeschützt; Benutzerskills können sicher hinzugefügt, ersetzt oder zurückgesetzt werden.",
+      "dropZoneTitle": "Zum Installieren einen Plugin-Ordner, .skill oder .zip hier ablegen",
+      "githubInstallDescription": "Öffentliche Repositories werden heruntergeladen, nach Plugins und SKILL.md-Paketen durchsucht und in den verwalteten Benutzerspeicher installiert."
     },
     "dev": {
       "devOnly": "NUR ENTWICKLUNG"
@@ -1132,7 +1150,8 @@
       "toolsCount_one": "({{count}} Tool)",
       "toolsCount_other": "({{count}} Tools)"
     },
-    "cancelAuthorize": "Abbrechen"
+    "cancelAuthorize": "Abbrechen",
+    "pluginsView": "Plugins"
   },
   "playbook": {
     "title": "Playbooks",

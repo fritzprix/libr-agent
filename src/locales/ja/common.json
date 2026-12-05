@@ -916,11 +916,9 @@
       "approveMcpHint": "承認済みの MCP サーバーはセッション開始時に自動起動します。承認済みのフックイベントも自動実行され、未対応のものはスキップされます。",
       "mcpEnvNames": "env: {{names}}",
       "mcpHeaderNames": "headers: {{names}}",
-      "installWithMcp": "インストールしてサーバーを承認",
       "approveHooksToolApprovalHint": "このプラグインには、ツール呼び出しを許可、確認要求、またはブロックできる PreToolUse フックが含まれています。",
       "installWithoutHooks": "フックを承認せずにインストール",
-      "installWithHooks": "フックを承認してインストール",
-      "pluginSourcesTitle": "インストール済みのプラグインソース",
+      "pluginSourcesTitle": "インストール済みプラグイン",
       "hooksApproved": "フックは承認済みで実行可能です",
       "hooksNotApproved": "フックはインストール済みですが、実行は承認されていません",
       "hookEvents": "フックイベント",
@@ -950,7 +948,27 @@
       "pluginUpdateNoticeBody": "更新はプラグインを再ダウンロードします。プラグインのMCPサーバーとフックが変わる可能性があり、それらはあなたのマシンでコードを実行できます。同意すると、変更されたMCPサーバーとフックを含む更新全体を承認します。",
       "pluginUpdateAgree": "同意して更新",
       "pluginUpdateAvailable": "更新あり",
-      "pluginUpdatedReload": "プラグインを更新しました。セッションを再度開いたときに適用されます。今すぐ適用するには /reload を入力してください。"
+      "pluginUpdatedReload": "プラグインを更新しました。セッションを再度開いたときに適用されます。今すぐ適用するには /reload を入力してください。",
+      "pluginSourcesEmpty": "インストール済みのプラグインはありません。下の Git リポジトリからインストールするか、プラグインフォルダをこのパネルにドラッグしてください。",
+      "standaloneSkillsTitle": "単独スキル",
+      "standaloneSkillsDescription": "プラグインなしで単独インストールされたスキルです。",
+      "partCountSkills": "スキル {{count}} 件",
+      "partCountAgents": "エージェント {{count}} 件",
+      "partCountServers": "MCP サーバー {{count}} 件",
+      "partCountCommands": "コマンド {{count}} 件",
+      "partCountHooks": "フック {{count}} 件",
+      "pluginToggleEnabled": "有効",
+      "pluginToggleDisabled": "無効",
+      "pluginToggleHint": "次のセッションから適用されます",
+      "removePluginDialogTitle": "このプラグインを削除しますか？",
+      "removePluginDialogLead": "削除すると、プラグインがインストールしたすべてが削除されます：",
+      "removePluginRemovesData": "プラグインのデータフォルダ",
+      "removePluginRemovesConfig": "保存済みの設定とセキュリティ値",
+      "installAndApprove": "インストールして承認",
+      "managerTitle": "インストール済みプラグインとスキル",
+      "managerDescription": "プラグイン（または単一のスキルフォルダ）を LibrAgent 管理ストレージにインストールします。システムスキルは読み取り専用のまま、ユーザースキルは安全に追加・交換・リセットできます。",
+      "dropZoneTitle": "プラグインフォルダ、.skill、.zip をドロップしてインストール",
+      "githubInstallDescription": "公開リポジトリをダウンロードし、プラグインと SKILL.md パッケージをスキャンして、管理ユーザーストレージにインストールします。"
     },
     "dev": {
       "devOnly": "開発専用"
@@ -1132,7 +1150,8 @@
       "toolsCount_one": "({{count}} 個のツール)",
       "toolsCount_other": "({{count}} 個のツール)"
     },
-    "cancelAuthorize": "キャンセル"
+    "cancelAuthorize": "キャンセル",
+    "pluginsView": "プラグイン"
   },
   "playbook": {
     "title": "プレイブック",
