@@ -1748,6 +1748,7 @@
       "playbookStartedAutomatically": "Roteiro iniciado automaticamente",
       "failedToStartPlaybookWorkflow": "Falha ao iniciar o fluxo do roteiro",
       "sessionContextUnavailable": "O contexto da sessão não está disponível.",
+      "effortOmittedNotice": "Este servidor não suporta {{effort}}. O padrão será aplicado.",
       "sessionNotFoundOrFailed": "Sessão não encontrada ou falha ao carregar.",
       "yoloModeActive": "Modo YOLO ativo",
       "fullAutoModeActive": "Modo Full Auto ativo"

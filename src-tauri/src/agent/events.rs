@@ -255,6 +255,12 @@ pub enum AgentEvent {
         error_message: String,
     },
 
+    /// A provider rejected the reasoning effort level and the retry without it
+    /// succeeded (#3256). The level is now omitted for this server, model, and
+    /// effort for the rest of the process. `effort` is the level that was sent.
+    #[serde(rename_all = "camelCase")]
+    LlmEffortOmitted { session_id: String, effort: String },
+
     /// The Rust LLM executor threw away the attempt it was streaming and
     /// will answer again under the same `responseMessageId` (#3089).
     ///
@@ -486,6 +492,9 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
                 .map(|status| status.to_string())
                 .unwrap_or_else(|| "-".to_string())
         ),
+        AgentEvent::LlmEffortOmitted { session_id, effort } => {
+            format!("LlmEffortOmitted(session={session_id}, effort={effort})")
+        }
         AgentEvent::LlmStreamReset {
             session_id,
             response_message_id,

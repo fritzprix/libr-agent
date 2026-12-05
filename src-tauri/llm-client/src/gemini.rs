@@ -515,6 +515,7 @@ impl StreamParser for GeminiStream {
             tool_calls: self.tool_calls,
             usage: self.usage,
             finish_reason,
+            effort_omitted: None,
         }
     }
 }

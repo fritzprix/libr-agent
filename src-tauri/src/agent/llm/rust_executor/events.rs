@@ -57,6 +57,16 @@ pub(super) fn fallback_notice_event(
     }
 }
 
+/// The notice that a provider rejected the effort level and the client now
+/// omits it for this server, model, and effort (#3256). `effort` is the level
+/// that was sent.
+pub(super) fn effort_omitted_event(request: &CompletionRequest, effort: &str) -> AgentEvent {
+    AgentEvent::LlmEffortOmitted {
+        session_id: request.session_id.clone(),
+        effort: effort.to_string(),
+    }
+}
+
 /// Where an executor result is delivered: the session manager in the app.
 ///
 /// A trait so a test can deliver through the real session handlers without a
@@ -83,6 +93,11 @@ pub trait ResponseSink: Send + Sync {
     /// Sync and best effort like [`Self::llm_stream_delta`]: a lost notice only
     /// hides the explanation; the fallback answer still arrives.
     fn llm_fallback_notice(&self, _event: AgentEvent) {}
+
+    /// A provider rejected the effort level and the retry without it succeeded
+    /// (#3256). Best effort like the other notices: a lost notice only hides
+    /// the toast; the answer arrives with the model default.
+    fn llm_effort_omitted(&self, _event: AgentEvent) {}
 
     async fn llm_response(&self, session_id: String, message: Message) -> Result<(), String>;
     async fn llm_error(&self, session_id: String, error: AgentRuntimeError) -> Result<(), String>;
@@ -120,6 +135,13 @@ impl ResponseSink for AgentSessionManager {
         let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit the fallback notice: {error}");
+        }
+    }
+
+    fn llm_effort_omitted(&self, event: AgentEvent) {
+        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        if let Err(error) = dispatcher.emit_agent_event(event) {
+            log::debug!("Rust LLM executor: could not emit the effort-omitted notice: {error}");
         }
     }
 

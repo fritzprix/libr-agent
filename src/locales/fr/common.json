@@ -1748,6 +1748,7 @@
       "playbookStartedAutomatically": "Scénario démarré automatiquement",
       "failedToStartPlaybookWorkflow": "Échec du démarrage du workflow du scénario",
       "sessionContextUnavailable": "Le contexte de session est indisponible.",
+      "effortOmittedNotice": "Ce serveur ne prend pas en charge {{effort}}. La valeur par défaut est appliquée.",
       "sessionNotFoundOrFailed": "Session introuvable ou chargement impossible.",
       "yoloModeActive": "Mode YOLO actif",
       "fullAutoModeActive": "Mode Full Auto actif"

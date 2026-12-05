@@ -88,9 +88,46 @@ pub trait ChatProvider: Send + Sync {
 
     /// A body to send once more after `error` rejected `body`, or `None` when
     /// no change can fix the error. The client sends the new body one time.
-    fn body_after_error(&self, _body: &Value, _error: &LlmError) -> Option<Value> {
-        None
+    ///
+    /// The default covers OpenAI shape A and llama.cpp shape B effort
+    /// rejections (#3256): the retry drops `reasoning_effort` and changes
+    /// nothing else, so the server answers with its model default.
+    fn body_after_error(&self, body: &Value, error: &LlmError) -> Option<Value> {
+        if !is_effort_rejection(error) {
+            return None;
+        }
+        let mut retry = body.clone();
+        retry.as_object_mut()?.remove("reasoning_effort")?;
+        Some(retry)
     }
+}
+
+/// True when `error` is an effort rejection per the detection contract (#3256).
+///
+/// Shape A (OpenAI): HTTP 400, string `code` `unsupported_value`, and `param`
+/// `reasoning_effort` or `reasoning.effort`.
+/// Shape B (llama.cpp): HTTP 400, `type` `invalid_request_error`, and a
+/// message that starts with `reasoning_effort "` and contains
+/// `is not supported by the chat template`. Matched on the parsed body
+/// fields, never on the wrapped client message.
+pub fn is_effort_rejection(error: &LlmError) -> bool {
+    if error.status != Some(400) {
+        return false;
+    }
+    let Some(provider) = error.provider_error.as_ref() else {
+        return false;
+    };
+    let shape_a = provider.code.as_deref() == Some("unsupported_value")
+        && matches!(
+            provider.param.as_deref(),
+            Some("reasoning_effort") | Some("reasoning.effort")
+        );
+    let shape_b = provider.error_type.as_deref() == Some("invalid_request_error")
+        && provider.message.as_deref().is_some_and(|message| {
+            message.starts_with("reasoning_effort \"")
+                && message.contains("is not supported by the chat template")
+        });
+    shape_a || shape_b
 }
 
 /// The built-in `openai` provider: OpenAI or a server at its Base URL setting.

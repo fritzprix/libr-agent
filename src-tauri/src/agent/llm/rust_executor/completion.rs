@@ -1,6 +1,9 @@
 use super::config::ExecutorConfig;
 use super::convert::{self, GenerationOptions};
-use super::events::{fallback_notice_event, stream_delta_event, stream_reset_event, ResponseSink};
+use super::events::{
+    effort_omitted_event, fallback_notice_event, stream_delta_event, stream_reset_event,
+    ResponseSink,
+};
 use super::media_assist_fallback::{
     messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
     remember_strip_for_route, should_attempt_media_assist_fallback, should_strip_for_route,
@@ -251,6 +254,11 @@ async fn complete_once(
                 .with_code("RUST_EXECUTOR_EMPTY_RESPONSE"),
             ));
         }
+    }
+    // The provider rejected the effort and the retry without it succeeded:
+    // tell the chat once (#3256). Set only when the client newly marks it.
+    if let Some(effort) = &chat.effort_omitted {
+        sink.llm_effort_omitted(effort_omitted_event(request, effort));
     }
     Ok(chat)
 }
