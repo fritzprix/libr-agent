@@ -140,5 +140,15 @@ describe('HubHintCard', () => {
       .parentElement as HTMLElement;
     expect(buttonRow.className).toContain('shrink-0');
     expect(buttonRow.className).not.toContain('flex-wrap');
+
+    // The row layout follows the card's own width (#3266 owner decision):
+    // a `@container` wrapper drives `@xl:` container queries, not window
+    // breakpoints.
+    const card = screen.getByTestId('hub-hint-card');
+    expect(card.parentElement?.className).toContain('@container');
+    expect(card.className).toContain('@xl:flex-row');
+    expect(card.className).not.toMatch(/\bsm:/);
+    expect(buttonRow.className).toContain('@xl:self-center');
+    expect(buttonRow.className).not.toMatch(/\bsm:/);
   });
 });
