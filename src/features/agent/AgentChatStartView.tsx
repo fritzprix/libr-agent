@@ -264,6 +264,7 @@ export default function AgentChatStartView() {
       const message = error instanceof Error ? error.message : String(error);
       toast.error(
         t('agent.start.restartFailed', {
+          message,
           defaultValue: message,
         }),
       );
@@ -474,7 +475,7 @@ export default function AgentChatStartView() {
               data-testid="dismiss-runtime-button"
               className="absolute top-2 right-2 h-7 w-7 text-muted-foreground hover:text-foreground"
               aria-label={t('agent.start.dismissRuntime', {
-                defaultValue: '런타임 안내 닫기',
+                defaultValue: 'Dismiss runtime notice',
               })}
               onClick={handleDismissRuntime}
             >
@@ -485,13 +486,13 @@ export default function AgentChatStartView() {
               <div className="space-y-1">
                 <h3 className="text-sm font-semibold text-foreground">
                   {t('agent.start.runtimeBannerTitle', {
-                    defaultValue: '런타임 환경 준비 (Node.js / npx)',
+                    defaultValue: 'Runtime environment setup (Node.js / npx)',
                   })}
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   {t('agent.start.runtimeBannerDesc', {
                     defaultValue:
-                      '확장 MCP 서버(npx)를 쓰려면 Node.js가 필요합니다. App Wizard로 설치한 뒤, PATH 반영을 위해 앱을 재시작하세요.',
+                      'Node.js is required to use extended MCP servers (npx). Install it with App Wizard, then restart the app so the PATH change takes effect.',
                   })}
                 </p>
               </div>
@@ -509,7 +510,7 @@ export default function AgentChatStartView() {
               >
                 <Wrench className="h-4 w-4" />
                 {t('agent.start.openAppWizard', {
-                  defaultValue: 'App Wizard 열기',
+                  defaultValue: 'Open App Wizard',
                 })}
               </Button>
               <Button
@@ -524,7 +525,7 @@ export default function AgentChatStartView() {
               >
                 <RefreshCw className="h-4 w-4" />
                 {t('agent.start.recheckRuntime', {
-                  defaultValue: '다시 확인',
+                  defaultValue: 'Recheck',
                 })}
               </Button>
               <Button
@@ -540,7 +541,7 @@ export default function AgentChatStartView() {
               >
                 <RotateCcw className="h-4 w-4" />
                 {t('agent.start.restartApp', {
-                  defaultValue: '앱 재시작',
+                  defaultValue: 'Restart app',
                 })}
               </Button>
             </div>
@@ -577,7 +578,7 @@ export default function AgentChatStartView() {
               data-testid="dismiss-recipe-button"
               className="absolute top-2 right-2 h-7 w-7 text-muted-foreground hover:text-foreground"
               aria-label={t('agent.start.dismissRecipe', {
-                defaultValue: '추천 레시피 닫기',
+                defaultValue: 'Dismiss featured recipe',
               })}
               onClick={handleDismissRecipe}
             >

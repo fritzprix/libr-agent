@@ -466,7 +466,7 @@ describe('AgentChatStartView', () => {
 
     fireEvent.click(
       getByRole('button', {
-        name: /App Wizard 열기/i,
+        name: /Open App Wizard/i,
       }),
     );
     await waitFor(() => {

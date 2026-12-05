@@ -1796,7 +1796,15 @@
       "startingSession": "세션 시작 중...",
       "featuredRecipeTitle": "5분 만에 만드는 나만의 모닝 브리핑 비서",
       "featuredRecipeDesc": "Hacker News의 테크 트렌드와 Yahoo Finance 실시간 지표를 결합해 매일 아침 브리핑합니다.",
-      "startWalkthrough": "가이드 워크스루 시작"
+      "startWalkthrough": "가이드 워크스루 시작",
+      "dismissRuntime": "런타임 안내 닫기",
+      "runtimeBannerTitle": "런타임 환경 준비 (Node.js / npx)",
+      "runtimeBannerDesc": "확장 MCP 서버(npx)를 쓰려면 Node.js가 필요합니다. App Wizard로 설치한 뒤, PATH 반영을 위해 앱을 재시작하세요.",
+      "openAppWizard": "App Wizard 열기",
+      "recheckRuntime": "다시 확인",
+      "restartApp": "앱 재시작",
+      "restartFailed": "앱 재시작에 실패했습니다: {{message}}",
+      "dismissRecipe": "추천 레시피 닫기"
     },
     "chat": {
       "loadingSession": "세션 불러오는 중...",

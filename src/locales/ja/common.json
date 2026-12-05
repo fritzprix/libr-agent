@@ -1800,7 +1800,15 @@
       "startingSession": "セッションを開始中...",
       "featuredRecipeTitle": "5分で作る自分だけのモーニングブリーフィングアシスタント",
       "featuredRecipeDesc": "Hacker News のテックトレンドと Yahoo Finance のリアルタイム指標を組み合わせ、毎朝ブリーフィングを行います。",
-      "startWalkthrough": "ガイド付きウォークスルーを開始"
+      "startWalkthrough": "ガイド付きウォークスルーを開始",
+      "dismissRuntime": "ランタイムの案内を閉じる",
+      "runtimeBannerTitle": "ランタイム環境の準備 (Node.js / npx)",
+      "runtimeBannerDesc": "拡張MCPサーバー (npx) を使用するにはNode.jsが必要です。App Wizardからインストールし、PATHの変更を反映するためにアプリを再起動してください。",
+      "openAppWizard": "App Wizardを開く",
+      "recheckRuntime": "再確認",
+      "restartApp": "アプリを再起動",
+      "restartFailed": "アプリの再起動に失敗しました: {{message}}",
+      "dismissRecipe": "おすすめレシピを閉じる"
     },
     "chat": {
       "loadingSession": "セッションを読み込み中...",

@@ -1800,7 +1800,15 @@
       "startingSession": "Iniciando sesión...",
       "featuredRecipeTitle": "Cree su asistente de resumen matutino en 5 minutos",
       "featuredRecipeDesc": "Combine tendencias tecnológicas de Hacker News con indicadores de Yahoo Finance en tiempo real para un resumen diario.",
-      "startWalkthrough": "Iniciar recorrido guiado"
+      "startWalkthrough": "Iniciar recorrido guiado",
+      "dismissRuntime": "Cerrar aviso de runtime",
+      "runtimeBannerTitle": "Configuración del entorno de ejecución (Node.js / npx)",
+      "runtimeBannerDesc": "Node.js es necesario para usar servidores MCP extendidos (npx). Instálalo con el App Wizard y reinicia la aplicación para que el cambio de PATH surta efecto.",
+      "openAppWizard": "Abrir App Wizard",
+      "recheckRuntime": "Volver a comprobar",
+      "restartApp": "Reiniciar aplicación",
+      "restartFailed": "Error al reiniciar la aplicación: {{message}}",
+      "dismissRecipe": "Cerrar receta recomendada"
     },
     "chat": {
       "loadingSession": "Cargando sesión...",
