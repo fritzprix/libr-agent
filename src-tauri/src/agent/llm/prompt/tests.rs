@@ -22,7 +22,9 @@ async fn first_prompt_waits_for_inflight_hook_context() {
         end_hook_run(&sid_task);
     });
 
-    let (cacheable, _volatile) = build_volatile_sections_split(None, None, None, Some(sid)).await;
+    let (cacheable, _volatile, has_turn_hook_context) =
+        build_volatile_sections_split(None, None, None, Some(sid)).await;
+    assert!(!has_turn_hook_context);
     assert!(cacheable.contains("## Plugin Hook Context"));
     assert!(
         cacheable.contains("superpowers bootstrap"),
@@ -40,18 +42,76 @@ async fn turn_hook_context_is_injected_once_into_volatile_prompt() {
     clear_hook_context(sid);
     push_turn_hook_context(sid, "user-prompt-submit extra context");
 
-    let (cacheable_1, volatile_1) =
+    let (cacheable_1, volatile_1, has_turn_hook_context_1) =
         build_volatile_sections_split(None, None, None, Some(sid)).await;
+    assert!(has_turn_hook_context_1);
     assert!(!cacheable_1.contains("user-prompt-submit extra context"));
     assert!(volatile_1.contains("## Plugin Hook Turn Context"));
     assert!(volatile_1.contains("user-prompt-submit extra context"));
 
-    let (_cacheable_2, volatile_2) =
+    let (_cacheable_2, volatile_2, has_turn_hook_context_2) =
         build_volatile_sections_split(None, None, None, Some(sid)).await;
+    assert!(!has_turn_hook_context_2);
     assert!(
         !volatile_2.contains("user-prompt-submit extra context"),
         "turn hook context must be consumed on the first LLM request of the turn"
     );
+    clear_hook_context(sid);
+}
+
+#[tokio::test]
+async fn turn_hook_context_reaches_next_request_even_with_previous_snapshot() {
+    use crate::agent::llm::{build_request_layout_with_inject_state, SessionContextInjectState};
+    use crate::models::chat::{Message, MessageSource};
+    use crate::services::hooks::context::{clear_hook_context, push_turn_hook_context};
+
+    let sid = "prompt-turn-hook-context-force-fresh";
+    clear_hook_context(sid);
+    push_turn_hook_context(sid, "precompact-marker-xyz");
+
+    let (_cacheable, volatile, has_turn_hook_context) =
+        build_volatile_sections_split(None, None, None, Some(sid)).await;
+    assert!(has_turn_hook_context);
+
+    let messages = vec![
+        Message::new_compact_summary_message(sid, "compacted summary".to_string(), 1),
+        Message {
+            id: "assistant-1".to_string(),
+            role: "assistant".to_string(),
+            ..Message::new_user_message(sid.to_string(), "previous reply".to_string(), None, None)
+        },
+        Message::new_user_message(
+            sid.to_string(),
+            "next turn".to_string(),
+            Some(MessageSource::Ui),
+            None,
+        ),
+    ];
+    let state = SessionContextInjectState {
+        current: Some(volatile),
+        previous: Some("stale-previous-sc".to_string()),
+        turns_since_force_fresh: 1,
+        has_turn_hook_context,
+    };
+    let (layout, outcome) = build_request_layout_with_inject_state(
+        "openai",
+        sid,
+        Some("system".to_string()),
+        state,
+        messages,
+    );
+    assert!(outcome.force_fresh);
+    let injected = layout
+        .messages
+        .iter()
+        .find(|m| m.is_request_layout_scaffolding_message())
+        .expect("synthetic session context message");
+    let text = match &injected.content[0] {
+        crate::mcp::types::MCPContent::Text { text, .. } => text.as_str(),
+        other => panic!("expected text content, got {other:?}"),
+    };
+    assert!(text.contains("precompact-marker-xyz"));
+    assert!(!text.contains("stale-previous-sc"));
     clear_hook_context(sid);
 }
 
@@ -131,7 +191,9 @@ async fn first_prompt_waits_through_session_start_runner() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 
-    let (cacheable, _volatile) = build_volatile_sections_split(None, None, None, Some(&sid)).await;
+    let (cacheable, _volatile, has_turn_hook_context) =
+        build_volatile_sections_split(None, None, None, Some(&sid)).await;
+    assert!(!has_turn_hook_context);
     assert!(
         cacheable.contains("slow hook body"),
         "first prompt must carry the hook output: {cacheable}"
@@ -146,7 +208,9 @@ async fn prompt_without_hook_run_does_not_wait() {
     // No marker, no context: the prompt path proceeds immediately.
     let sid = "test-prompt-hook-wait-none";
     crate::services::hooks::clear_hook_context(sid);
-    let (cacheable, _volatile) = build_volatile_sections_split(None, None, None, Some(sid)).await;
+    let (cacheable, _volatile, has_turn_hook_context) =
+        build_volatile_sections_split(None, None, None, Some(sid)).await;
+    assert!(!has_turn_hook_context);
     assert!(!cacheable.contains("## Plugin Hook Context"));
 }
 

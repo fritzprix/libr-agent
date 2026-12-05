@@ -177,11 +177,19 @@ async fn load_soul_instruction(session_id: &str) -> Option<(String, String)> {
 /// Rust owns the final request layout. Callers pass both parts into the backend
 /// request-layout builder, which decides whether volatile context becomes part
 /// of the stable prompt or a synthetic tail message for the target provider.
+/// Split session system prompt output: cacheable stable prompt, optional volatile
+/// session context, and whether turn-level hook context was consumed for this request.
+pub(crate) struct SessionSystemPromptSplit {
+    pub stable_prompt: String,
+    pub session_context: Option<String>,
+    pub has_turn_hook_context: bool,
+}
+
 pub(crate) async fn build_session_system_prompt_split(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
     session_id: &str,
-) -> Result<(String, Option<String>), String> {
+) -> Result<SessionSystemPromptSplit, String> {
     // --- Read session state under a short-lived read lock ---
     let (session_metadata, context_registry, cached_stable_prompt_arc) = {
         let active = active_sessions.read().await;
@@ -251,7 +259,7 @@ pub(crate) async fn build_session_system_prompt_split(
 
     // --- Build per-turn sections fresh each call ---
     let proxy = proxy_manager.get_proxy(session_id).await;
-    let (cacheable_context, volatile) = build_volatile_sections_split(
+    let (cacheable_context, volatile, has_turn_hook_context) = build_volatile_sections_split(
         Some(context_registry),
         proxy,
         agent_config.id.as_deref(),
@@ -271,7 +279,11 @@ pub(crate) async fn build_session_system_prompt_split(
         Some(volatile)
     };
 
-    Ok((stable_prompt, session_context))
+    Ok(SessionSystemPromptSplit {
+        stable_prompt,
+        session_context,
+        has_turn_hook_context,
+    })
 }
 
 async fn build_and_cache_stable_prefix(
@@ -330,8 +342,11 @@ pub async fn build_session_system_prompt(
     proxy_manager: &Arc<MCPServiceProxyManager>,
     session_id: &str,
 ) -> Result<String, String> {
-    let (stable_prompt, session_context) =
-        build_session_system_prompt_split(active_sessions, proxy_manager, session_id).await?;
+    let SessionSystemPromptSplit {
+        stable_prompt,
+        session_context,
+        ..
+    } = build_session_system_prompt_split(active_sessions, proxy_manager, session_id).await?;
 
     if let Some(volatile) = session_context {
         Ok(format!("{}\n{}", stable_prompt, volatile))
@@ -362,7 +377,7 @@ pub async fn build_system_prompt(
         soul_instruction,
         workspace_instructions,
     );
-    let (cacheable_context, volatile) =
+    let (cacheable_context, volatile, _has_turn_hook_context) =
         build_volatile_sections_split(context_registry, proxy, agent_config.id.as_deref(), None)
             .await;
 
@@ -514,15 +529,16 @@ fn split_service_context_prompts(
 }
 
 /// Build the per-turn prompt sections, split into a cacheable stable-service
-/// fragment and a volatile fragment.
+/// fragment, a volatile fragment, and whether turn-level hook context was consumed.
 async fn build_volatile_sections_split(
     context_registry: Option<Arc<crate::agent::context::registry::ContextRegistry>>,
     proxy: Option<Arc<MCPServiceProxy>>,
     assistant_id: Option<&str>,
     session_id: Option<&str>,
-) -> (String, String) {
+) -> (String, String, bool) {
     let mut cacheable_parts: Vec<String> = Vec::new();
     let mut volatile_parts: Vec<String> = Vec::new();
+    let mut has_turn_hook_context = false;
 
     if let Some(session_id) = session_id {
         // #2812 G3.1: a SessionStart hook that is still running has an
@@ -539,6 +555,7 @@ async fn build_volatile_sections_split(
         if let Some(turn_context) = crate::services::hooks::take_turn_hook_context(session_id) {
             let trimmed = turn_context.trim();
             if !trimmed.is_empty() {
+                has_turn_hook_context = true;
                 volatile_parts.push("\n\n## Plugin Hook Turn Context\n".to_string());
                 volatile_parts.push(trimmed.to_string());
             }
@@ -575,7 +592,11 @@ async fn build_volatile_sections_split(
         }
     }
 
-    (cacheable_parts.join("\n"), volatile_parts.join("\n"))
+    (
+        cacheable_parts.join("\n"),
+        volatile_parts.join("\n"),
+        has_turn_hook_context,
+    )
 }
 
 #[cfg(test)]

@@ -258,7 +258,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
     let compact_trigger = pre_compact_trigger_label(resume_completion_after_compact);
     let pre_compact_params = build_pre_compact_params(session_id, compact_trigger);
     // The result is applied, not discarded (#3004): a `PreCompact` hook's
-    // `additionalContext` reaches the resume request that follows this compaction,
+    // `additionalContext` is queued for the next LLM request of this session,
     // and a `continue: false` records its `stopReason` for the same request.
     let pre_compact_outcome = crate::services::hooks::dispatch_hook_event(
         crate::services::hooks::HookEvent::PreCompact,
@@ -648,7 +648,7 @@ pub async fn trigger_manual_compaction_for_session(
 ///
 /// - `continue: false` stops compaction with `stopReason` (does not push to model context).
 /// - `decision: "block"` blocks compaction with its reason.
-/// - Otherwise `additionalContext` is queued for the resumed turn.
+/// - Otherwise `additionalContext` is queued for the next LLM request of this session.
 pub(crate) fn apply_pre_compact_hook_outcome(
     session_id: &str,
     outcome: &crate::services::hooks::HookDispatchResult,

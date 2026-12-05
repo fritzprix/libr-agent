@@ -29,6 +29,8 @@ pub struct SessionContextInjectState {
     pub previous: Option<String>,
     /// Completions since the last force-fresh inject (heartbeat).
     pub turns_since_force_fresh: u32,
+    /// True when this request consumed queued turn-level hook `additionalContext`.
+    pub has_turn_hook_context: bool,
 }
 
 /// Result of resolving what to inject and what to persist for the next turn.
@@ -131,7 +133,11 @@ pub fn should_force_fresh_session_context(
     messages: &[Message],
     previous: Option<&str>,
     turns_since_force_fresh: u32,
+    has_turn_hook_context: bool,
 ) -> bool {
+    if has_turn_hook_context {
+        return true;
+    }
     if previous.is_none() {
         return true;
     }
@@ -170,6 +176,7 @@ pub fn resolve_session_context_inject(
         messages,
         state.previous.as_deref(),
         state.turns_since_force_fresh,
+        state.has_turn_hook_context,
     );
 
     let inject_text = if force_fresh {
@@ -245,6 +252,7 @@ pub fn build_request_layout(
             current: session_context,
             previous: None,
             turns_since_force_fresh: 0,
+            has_turn_hook_context: false,
         },
         messages,
     )
