@@ -196,6 +196,11 @@ fn validate_fetched_tree(dir: &Path, max_bytes: u64) -> Result<(), String> {
 /// The clone's `.git` metadata is removed before scanning so the installed
 /// plugin copy carries no repository state and `git status`-style names
 /// cannot leak into skill discovery.
+///
+/// Serves the **plugin install path only** (`prepare_plugin_source_import`,
+/// #3278 review S1.2): it never refuses a source without SKILL.md, because a
+/// plugin may carry only agents or hooks. Plain skill imports must keep using
+/// `prepare_local_skill_import`, which still requires SKILL.md.
 pub(in crate::services::skill_service) async fn prepare_git_skill_import(
     source: String,
     clone_url: String,

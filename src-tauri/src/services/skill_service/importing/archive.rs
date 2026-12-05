@@ -111,6 +111,11 @@ fn stage_local_skill_import(
     })
 }
 
+/// Stage a GitHub source for the **plugin install path only**
+/// (`prepare_plugin_source_import`, #3278 review S1.2): it never refuses a
+/// source without SKILL.md, because a plugin may carry only agents or hooks.
+/// Plain skill imports must keep using `prepare_local_skill_import`, which
+/// still requires SKILL.md.
 pub(in crate::services::skill_service) async fn prepare_github_skill_import(
     repo_url: String,
 ) -> Result<PreparedSkillImport, String> {
