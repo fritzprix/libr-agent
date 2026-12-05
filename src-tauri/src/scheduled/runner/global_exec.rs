@@ -121,7 +121,9 @@ pub(super) async fn execute_global_task(
             (sid, false)
         }
         TaskSessionResolution::Create(sid) => {
-            let task_name = format!("⏰ {}", task.name);
+            // #3265: store the task name as-is; the sidebar marks task-owned
+            // sessions with a CalendarClock icon instead of a name prefix.
+            let task_name = task.name.clone();
             manager
                 .create_session(
                     sid.clone(),
