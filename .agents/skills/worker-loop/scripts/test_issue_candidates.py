@@ -257,6 +257,28 @@ class CoveringMergedPrTest(unittest.TestCase):
         self.assertEqual(covering, {3: [7]})
 
 
+class ReopenedEventTimesTest(unittest.TestCase):
+    """G5.1: paginate events; parse one timestamp per line across pages."""
+
+    def test_paginate_reads_reopened_on_a_later_page(self):
+        seen: list[tuple] = []
+
+        def fake(*args):
+            seen.append(args)
+            self.assertIn("--paginate", args)
+            self.assertIn(
+                '.[] | select(.event == "reopened") | .created_at',
+                args,
+            )
+            # First page empty of reopens; later page yields the reopen (line-based).
+            return "2026-06-02T00:00:00Z\n"
+
+        with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake):
+            times = issue_candidates.reopened_event_times(3)
+        self.assertEqual(times, ["2026-06-02T00:00:00Z"])
+        self.assertTrue(any("--paginate" in call for call in seen))
+
+
 class ListCandidatesCoveringTest(unittest.TestCase):
     """Owner rule through list_candidates: reopened events, not updatedAt."""
 
@@ -270,6 +292,13 @@ class ListCandidatesCoveringTest(unittest.TestCase):
             "url": f"https://example/{number}",
             "updatedAt": updated_at,
         }
+
+    @staticmethod
+    def _events_path(args):
+        for arg in args:
+            if isinstance(arg, str) and "/issues/" in arg and arg.endswith("/events"):
+                return arg
+        return None
 
     def candidates_for(self, issues, open_prs=(), merged_prs=(), events_by_issue=None):
         events_by_issue = events_by_issue or {}
@@ -286,13 +315,20 @@ class ListCandidatesCoveringTest(unittest.TestCase):
                     return json.dumps(list(open_prs))
                 if state == "merged":
                     return json.dumps(list(merged_prs))
-            if args[0] == "api" and "/issues/" in args[1] and args[1].endswith("/events"):
-                number = int(args[1].split("/issues/", 1)[1].split("/", 1)[0])
+            events_path = self._events_path(args)
+            if args[0] == "api" and events_path is not None:
+                self.assertIn("--paginate", args)
+                number = int(events_path.split("/issues/", 1)[1].split("/", 1)[0])
                 event_calls.append(number)
-                return json.dumps(list(events_by_issue.get(number, [])))
-            if args[0] == "api" and args[1].endswith("/sub_issues"):
+                # Line-based jq output across pages.
+                return "\n".join(events_by_issue.get(number, [])) + (
+                    "\n" if events_by_issue.get(number) else ""
+                )
+            if args[0] == "api" and any(isinstance(a, str) and a.endswith("/sub_issues") for a in args):
                 return "[]"
-            if args[0] == "api" and args[1].endswith("/dependencies/blocked_by"):
+            if args[0] == "api" and any(
+                isinstance(a, str) and a.endswith("/dependencies/blocked_by") for a in args
+            ):
                 return "[]"
             raise ValueError(f"Unexpected gh call: {args}")
 
@@ -330,6 +366,17 @@ class ListCandidatesCoveringTest(unittest.TestCase):
         self.assertEqual(event_calls, [])
         self.assertEqual([c["number"] for c in candidates], [5])
         self.assertEqual(excluded[0]["number"], 3)
+
+    def test_reopened_on_later_page_makes_candidate(self):
+        # G5.1: reopen only on a later page (line after earlier empty pages).
+        issues = [self._issue(3, "2026-06-03T00:00:00Z")]
+        merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
+        (candidates, excluded), event_calls = self.candidates_for(
+            issues, merged_prs=merged, events_by_issue={3: ["2026-06-02T12:00:00Z"]}
+        )
+        self.assertEqual([c["number"] for c in candidates], [3])
+        self.assertEqual(excluded, [])
+        self.assertEqual(event_calls, [3])
 
 
 class ParentIssueExclusionTest(unittest.TestCase):

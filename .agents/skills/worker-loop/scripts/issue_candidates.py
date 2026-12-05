@@ -137,14 +137,19 @@ def list_closing_prs() -> list[dict]:
 
 
 def reopened_event_times(number: int) -> list[str]:
-    """ISO timestamps of `reopened` events on the issue (raises GhError on failure)."""
+    """ISO timestamps of `reopened` events on the issue (raises GhError on failure).
+
+    Uses `--paginate` so a reopen on a later page is not missed. The jq filter
+    prints one timestamp per line so multi-page output stays parseable.
+    """
     out = gh(
         "api",
+        "--paginate",
         f"repos/{{owner}}/{{repo}}/issues/{number}/events",
         "--jq",
-        '[.[] | select(.event == "reopened") | .created_at]',
+        '.[] | select(.event == "reopened") | .created_at',
     )
-    return list(json.loads(out or "[]"))
+    return [line for line in out.splitlines() if line.strip()]
 
 
 def covering_prs_for_issues(prs: list[dict], issue_numbers: set[int]) -> dict[int, list[int]]:
