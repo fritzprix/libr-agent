@@ -167,9 +167,8 @@ pub async fn start_workflow<R: tauri::Runtime>(
     // --- STANDARD START WORKFLOW (Idle/Paused) ---
 
     // UserPromptSubmit hook (#2925): runs before queueing/sending the prompt.
-    // A `block` decision stops the prompt and returns the reason; `additionalContext`
-    // is queued into per-turn volatile hook context for this turn's LLM request.
-    crate::services::hooks::reset_stop_hook_continuations(&session_id);
+    // The dispatch itself is shared with the message-injection path (#3268),
+    // so follow-up prompts see the same hook behavior as this first prompt.
     let prompt_text = user_message
         .content
         .iter()
@@ -178,20 +177,7 @@ pub async fn start_workflow<R: tauri::Runtime>(
             _ => None,
         })
         .unwrap_or_default();
-    let mut prompt_submit_params = crate::services::hooks::HookEnvelopeParams::new(
-        &session_id,
-        std::path::PathBuf::from("."),
-        crate::services::hooks::HookEvent::UserPromptSubmit,
-    );
-    prompt_submit_params.prompt = Some(prompt_text);
-    let prompt_hook_outcome = crate::services::hooks::dispatch_hook_event(
-        crate::services::hooks::HookEvent::UserPromptSubmit,
-        "",
-        &prompt_submit_params,
-        &session_id,
-    )
-    .await;
-    evaluate_user_prompt_hook_outcome(&session_id, prompt_hook_outcome)?;
+    dispatch_user_prompt_submit_hook(&session_id, &prompt_text).await?;
 
     // Update status to Queued immediately
     crate::agent::lifecycle::update_session_status(
@@ -470,6 +456,36 @@ pub(crate) async fn ensure_proxy_ready(
     proxy_manager
         .wait_until_proxy_ready(session_id, timeout_secs)
         .await
+}
+
+/// Dispatch the `UserPromptSubmit` hook for a prompt that starts a workflow
+/// and apply its outcome (#2925, #3268). One shared function for both entry
+/// paths — `start_workflow` here and the message-injection path
+/// (`session_manager::message_injection`) — so follow-up prompts from the
+/// chat input, the Session API `POST /messages`, and `agent__messageToSession`
+/// see the same block and `additionalContext` behavior as the first prompt.
+pub(crate) async fn dispatch_user_prompt_submit_hook(
+    session_id: &str,
+    prompt_text: &str,
+) -> Result<(), String> {
+    // A `block` decision stops the prompt and returns the reason;
+    // `additionalContext` is queued into per-turn volatile hook context for
+    // this turn's LLM request.
+    crate::services::hooks::reset_stop_hook_continuations(session_id);
+    let mut params = crate::services::hooks::HookEnvelopeParams::new(
+        session_id,
+        std::path::PathBuf::from("."),
+        crate::services::hooks::HookEvent::UserPromptSubmit,
+    );
+    params.prompt = Some(prompt_text.to_string());
+    let outcome = crate::services::hooks::dispatch_hook_event(
+        crate::services::hooks::HookEvent::UserPromptSubmit,
+        "",
+        &params,
+        session_id,
+    )
+    .await;
+    evaluate_user_prompt_hook_outcome(session_id, outcome)
 }
 
 /// Apply `UserPromptSubmit` hook outcome before queueing the prompt (#2925 G1.2).
