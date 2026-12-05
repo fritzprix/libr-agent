@@ -99,6 +99,44 @@ pub(super) async fn validate_assistant_id(
     }
 }
 
+/// Resolve the `createScheduledTask` workspace choice (#3264).
+///
+/// `workspaceOverride` is required and accepts three kinds of value:
+/// - an absolute path: the task runs in that folder (returned trimmed;
+///   existence checks stay in the async `validate_workspace_override`),
+/// - `current` / `.` / `inherit`: the caller's effective workspace path,
+/// - `default`: no override; the task runs in the session's default workspace.
+///
+/// `Ok(None)` means "store no override". `Err` carries a user-facing message.
+pub(super) fn resolve_workspace_choice(
+    raw: Option<&Value>,
+    caller_workspace: Option<&std::path::Path>,
+) -> Result<Option<String>, String> {
+    const REQUIRED_MESSAGE: &str = "workspaceOverride is required. Provide one of: \
+        an absolute path (the task runs in that folder), \
+        `current` (also `.` or `inherit`, to run in the calling session's workspace), or \
+        `default` (to run in the session's default workspace without an override).";
+    let Some(value) = raw else {
+        return Err(REQUIRED_MESSAGE.to_string());
+    };
+    let value = value.as_str().ok_or(REQUIRED_MESSAGE)?;
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(REQUIRED_MESSAGE.to_string());
+    }
+    if trimmed.eq_ignore_ascii_case("default") {
+        return Ok(None);
+    }
+    if crate::mcp::builtin::agent::handlers::is_inherit_workspace_override(trimmed) {
+        let caller = caller_workspace.ok_or(
+            "workspaceOverride `current` requires a calling session with a workspace, but none \
+                was provided. Use an absolute path or `default` instead.",
+        )?;
+        return Ok(Some(caller.to_string_lossy().into_owned()));
+    }
+    Ok(Some(trimmed.to_string()))
+}
+
 pub(super) async fn validate_workspace_override(
     path_str: &str,
 ) -> Result<(), crate::mcp::types::MCPResult> {

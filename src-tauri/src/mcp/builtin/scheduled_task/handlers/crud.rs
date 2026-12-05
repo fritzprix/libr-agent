@@ -21,8 +21,8 @@ use super::args::{
 };
 use super::validate::{
     check_session_ownership, collect_changed_field, parse_args, parse_execution_mode_for_create,
-    parse_execution_mode_for_update, service_error_result, validate_assistant_id,
-    validate_workspace_override,
+    parse_execution_mode_for_update, resolve_workspace_choice, service_error_result,
+    validate_assistant_id, validate_workspace_override,
 };
 
 pub async fn handle_create_scheduled_task(
@@ -39,6 +39,9 @@ pub async fn handle_create_scheduled_task(
         Err(result) => return Ok(result),
     };
 
+    // Keep the raw JSON value: the parsed struct cannot distinguish a missing
+    // `workspaceOverride` from an explicit null (#3264).
+    let workspace_choice_raw = args.get("workspaceOverride").cloned();
     let args: CreateScheduledTaskArgs = match parse_args(args, "createScheduledTask") {
         Ok(value) => value,
         Err(result) => return Ok(result),
@@ -47,7 +50,31 @@ pub async fn handle_create_scheduled_task(
     if let Err(result) = validate_assistant_id(&args.assistant_id).await {
         return Ok(result);
     }
-    if let Some(workspace_override) = args.workspace_override.as_deref() {
+    // #3264: workspaceOverride is a required, explicit choice. Resolve it before
+    // touching the repository so a missing or ambiguous value never creates a task.
+    let needs_caller_workspace = args
+        .workspace_override
+        .as_deref()
+        .map(str::trim)
+        .map(crate::mcp::builtin::agent::handlers::is_inherit_workspace_override)
+        .unwrap_or(false);
+    let caller_workspace = if needs_caller_workspace {
+        session_id.as_deref().and_then(|id| {
+            crate::session::get_session_manager()
+                .ok()
+                .map(|manager| manager.get_session_workspace_dir_by_id(id))
+        })
+    } else {
+        None
+    };
+    let workspace_override = match resolve_workspace_choice(
+        workspace_choice_raw.as_ref(),
+        caller_workspace.as_deref(),
+    ) {
+        Ok(choice) => choice,
+        Err(message) => return Ok(invalid_input_error(&message, ToolGroup::ScheduledTask)),
+    };
+    if let Some(workspace_override) = workspace_override.as_deref() {
         if let Err(result) = validate_workspace_override(workspace_override).await {
             return Ok(result);
         }
@@ -67,7 +94,7 @@ pub async fn handle_create_scheduled_task(
             execution_mode,
             created_by_session_id: session_id,
             session_id: None,
-            workspace_override: args.workspace_override,
+            workspace_override,
             reset_planning_state: args.reset_planning_state.unwrap_or(false),
             next_run_at: None,
         },
