@@ -166,17 +166,6 @@ async fn load_soul_instruction(session_id: &str) -> Option<(String, String)> {
     load_first_instruction_file(&workspace, SOUL_INSTRUCTION_FILES).await
 }
 
-/// Build the stable prefix and volatile sections separately for a session.
-///
-/// Returns `(stable_prompt, session_context)` where:
-/// - `stable_prompt` — sections 1–4 plus service-context blocks explicitly marked
-///   `ContextVolatility::Stable`. This forms the most reusable per-turn prefix.
-/// - `session_context` — rebuilt fresh on every LLM call: context providers plus
-///   non-stable service tool state.
-///
-/// Rust owns the final request layout. Callers pass both parts into the backend
-/// request-layout builder, which decides whether volatile context becomes part
-/// of the stable prompt or a synthetic tail message for the target provider.
 /// Split session system prompt output: cacheable stable prompt, optional volatile
 /// session context, and whether turn-level hook context was consumed for this request.
 pub(crate) struct SessionSystemPromptSplit {
@@ -185,6 +174,19 @@ pub(crate) struct SessionSystemPromptSplit {
     pub has_turn_hook_context: bool,
 }
 
+/// Build the stable prefix and volatile sections separately for a session.
+///
+/// Returns a [`SessionSystemPromptSplit`] where:
+/// - `stable_prompt` — sections 1–4 plus service-context blocks explicitly marked
+///   `ContextVolatility::Stable`. This forms the most reusable per-turn prefix.
+/// - `session_context` — rebuilt fresh on every LLM call: context providers plus
+///   non-stable service tool state.
+/// - `has_turn_hook_context` — `true` when `take_turn_hook_context` consumed
+///   non-empty queued hook `additionalContext` for this request.
+///
+/// Rust owns the final request layout. Callers pass both parts into the backend
+/// request-layout builder, which decides whether volatile context becomes part
+/// of the stable prompt or a synthetic tail message for the target provider.
 pub(crate) async fn build_session_system_prompt_split(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
@@ -377,6 +379,8 @@ pub async fn build_system_prompt(
         soul_instruction,
         workspace_instructions,
     );
+    // Safe to ignore `has_turn_hook_context`: `session_id` is `None`, so this
+    // pure helper never reads or consumes the per-session turn hook queue.
     let (cacheable_context, volatile, _has_turn_hook_context) =
         build_volatile_sections_split(context_registry, proxy, agent_config.id.as_deref(), None)
             .await;
