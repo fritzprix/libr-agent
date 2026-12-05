@@ -136,28 +136,47 @@ def list_closing_prs() -> list[dict]:
     return list(open_prs) + list(merged_prs)
 
 
-def covering_prs_for_issues(prs: list[dict], issues: list[dict]) -> list[dict]:
-    """Open PRs always; a merged PR only while its merge is not older than the issue update.
+def reopened_event_times(number: int) -> list[str]:
+    """ISO timestamps of `reopened` events on the issue (raises GhError on failure)."""
+    out = gh(
+        "api",
+        f"repos/{{owner}}/{{repo}}/issues/{number}/events",
+        "--jq",
+        '[.[] | select(.event == "reopened") | .created_at]',
+    )
+    return list(json.loads(out or "[]"))
 
-    After a merge, `close-linked-issues` closes the issue within seconds. During that
-    window the issue is still open and `updatedAt` is older than `mergedAt`, so the
-    merged PR still covers it. If the owner later reopens and re-approves, `updatedAt`
-    moves past `mergedAt` and the issue can be picked again.
+
+def covering_prs_for_issues(prs: list[dict], issue_numbers: set[int]) -> dict[int, list[int]]:
+    """Issue number -> PR numbers that currently cover it.
+
+    Open PRs always cover. A merged PR covers each open issue it closes, except when
+    that issue has a `reopened` event after the PR `mergedAt`. Issue events are
+    fetched only for open issues that have at least one merged closing PR.
     """
-    issue_updated = {i["number"]: i.get("updatedAt") or "" for i in issues}
-    covering: list[dict] = []
+    covering: dict[int, list[int]] = {}
+    merged_for: dict[int, list[tuple[int, str]]] = {}
     for pr in prs:
         state = pr.get("state")
+        number = pr["number"]
         if state == "OPEN":
-            covering.append(pr)
+            for ref in closing_refs(pr):
+                if ref in issue_numbers:
+                    covering.setdefault(ref, []).append(number)
             continue
         if state != "MERGED":
             continue
         merged_at = pr.get("mergedAt") or ""
         for ref in closing_refs(pr):
-            if ref in issue_updated and merged_at >= issue_updated[ref]:
-                covering.append(pr)
-                break
+            if ref in issue_numbers:
+                merged_for.setdefault(ref, []).append((number, merged_at))
+
+    for issue_num, links in merged_for.items():
+        times = reopened_event_times(issue_num)
+        for pr_number, merged_at in links:
+            if any(t > merged_at for t in times):
+                continue
+            covering.setdefault(issue_num, []).append(pr_number)
     return covering
 
 
@@ -169,7 +188,9 @@ def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dic
         gh("issue", "list", "--state", "open", "--label", APPROVED_LABEL, "--limit", str(limit), "--json",
            "number,title,body,labels,assignees,url,updatedAt")
     )
-    closing_pr = closing_pr_map(covering_prs_for_issues(list_closing_prs(), issues))
+    closing_pr = covering_prs_for_issues(
+        list_closing_prs(), {issue["number"] for issue in issues}
+    )
 
     candidates, excluded = [], []
     for issue in issues:

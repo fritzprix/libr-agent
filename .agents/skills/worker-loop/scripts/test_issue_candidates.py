@@ -232,31 +232,33 @@ class ClosingPrsTest(unittest.TestCase):
 
 
 class CoveringMergedPrTest(unittest.TestCase):
-    """G1.2: a merged PR covers an issue only while merge is not older than issue update."""
+    """Merged PR covers unless the issue has a reopened event after mergedAt."""
 
-    def test_merged_pr_covers_issue_during_close_race(self):
+    def test_merged_pr_covers_without_reopened_event(self):
         prs = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-02T00:00:00Z"}]
-        issues = [{"number": 3, "updatedAt": "2026-06-01T00:00:00Z"}]
-        covering = issue_candidates.covering_prs_for_issues(prs, issues)
-        self.assertEqual([p["number"] for p in covering], [7])
-        self.assertIn(3, issue_candidates.closing_pr_map(covering))
+        with unittest.mock.patch.object(issue_candidates, "reopened_event_times", return_value=[]):
+            covering = issue_candidates.covering_prs_for_issues(prs, {3})
+        self.assertEqual(covering, {3: [7]})
 
-    def test_reopened_issue_after_merge_is_not_covered(self):
+    def test_reopened_after_merge_drops_cover(self):
         prs = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
-        issues = [{"number": 3, "updatedAt": "2026-06-03T00:00:00Z"}]
-        covering = issue_candidates.covering_prs_for_issues(prs, issues)
-        self.assertEqual(covering, [])
-        self.assertEqual(issue_candidates.closing_pr_map(covering), {})
+        with unittest.mock.patch.object(
+            issue_candidates, "reopened_event_times", return_value=["2026-06-03T00:00:00Z"]
+        ):
+            covering = issue_candidates.covering_prs_for_issues(prs, {3})
+        self.assertEqual(covering, {})
 
-    def test_open_pr_covers_regardless_of_issue_updated_at(self):
+    def test_open_pr_covers_without_events_lookup(self):
         prs = [{**pr(7, body="Fixes #3"), "state": "OPEN", "mergedAt": None}]
-        issues = [{"number": 3, "updatedAt": "2026-12-01T00:00:00Z"}]
-        covering = issue_candidates.covering_prs_for_issues(prs, issues)
-        self.assertEqual([p["number"] for p in covering], [7])
+        with unittest.mock.patch.object(
+            issue_candidates, "reopened_event_times", side_effect=AssertionError("no events")
+        ):
+            covering = issue_candidates.covering_prs_for_issues(prs, {3})
+        self.assertEqual(covering, {3: [7]})
 
 
 class ListCandidatesCoveringTest(unittest.TestCase):
-    """G2.2: race/reopen rules must hold through list_candidates, not only the helper."""
+    """Owner rule through list_candidates: reopened events, not updatedAt."""
 
     def _issue(self, number, updated_at):
         return {
@@ -269,7 +271,10 @@ class ListCandidatesCoveringTest(unittest.TestCase):
             "updatedAt": updated_at,
         }
 
-    def candidates_for(self, issues, open_prs=(), merged_prs=()):
+    def candidates_for(self, issues, open_prs=(), merged_prs=(), events_by_issue=None):
+        events_by_issue = events_by_issue or {}
+        event_calls: list[int] = []
+
         def fake(*args):
             if args[:2] == ("api", "user"):
                 return "me\n"
@@ -281,6 +286,10 @@ class ListCandidatesCoveringTest(unittest.TestCase):
                     return json.dumps(list(open_prs))
                 if state == "merged":
                     return json.dumps(list(merged_prs))
+            if args[0] == "api" and "/issues/" in args[1] and args[1].endswith("/events"):
+                number = int(args[1].split("/issues/", 1)[1].split("/", 1)[0])
+                event_calls.append(number)
+                return json.dumps(list(events_by_issue.get(number, [])))
             if args[0] == "api" and args[1].endswith("/sub_issues"):
                 return "[]"
             if args[0] == "api" and args[1].endswith("/dependencies/blocked_by"):
@@ -289,22 +298,38 @@ class ListCandidatesCoveringTest(unittest.TestCase):
 
         with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake), \
              unittest.mock.patch.object(issue_candidates.worker_claims, "load_claims", return_value={}):
-            return issue_candidates.list_candidates("worker")
+            return issue_candidates.list_candidates("worker"), event_calls
 
-    def test_merged_pr_newer_than_issue_excludes_via_list_candidates(self):
-        issues = [self._issue(3, "2026-06-01T00:00:00Z")]
-        merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-02T00:00:00Z"}]
-        candidates, excluded = self.candidates_for(issues, merged_prs=merged)
+    def test_merged_pr_covers_when_updated_after_merge_without_reopen(self):
+        # Owner (a): issue touched after mergedAt, no reopened event → still covered.
+        issues = [self._issue(3, "2026-06-03T00:00:00Z")]
+        merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
+        (candidates, excluded), event_calls = self.candidates_for(
+            issues, merged_prs=merged, events_by_issue={3: []}
+        )
         self.assertEqual(candidates, [])
         self.assertEqual(excluded[0]["number"], 3)
         self.assertIn("#7", excluded[0]["reason"])
+        self.assertEqual(event_calls, [3])
 
-    def test_merged_pr_older_than_issue_is_candidate_via_list_candidates(self):
+    def test_merged_pr_with_reopened_after_merge_is_candidate(self):
+        # Owner (b): reopened event after mergedAt → candidate.
         issues = [self._issue(3, "2026-06-03T00:00:00Z")]
         merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
-        candidates, excluded = self.candidates_for(issues, merged_prs=merged)
+        (candidates, excluded), event_calls = self.candidates_for(
+            issues, merged_prs=merged, events_by_issue={3: ["2026-06-02T00:00:00Z"]}
+        )
         self.assertEqual([c["number"] for c in candidates], [3])
         self.assertEqual(excluded, [])
+        self.assertEqual(event_calls, [3])
+
+    def test_no_merged_closing_pr_makes_no_events_call(self):
+        issues = [self._issue(3, "2026-06-03T00:00:00Z"), self._issue(5, "2026-06-03T00:00:00Z")]
+        open_prs = [{**pr(7, body="Fixes #3"), "state": "OPEN", "mergedAt": None}]
+        (candidates, excluded), event_calls = self.candidates_for(issues, open_prs=open_prs)
+        self.assertEqual(event_calls, [])
+        self.assertEqual([c["number"] for c in candidates], [5])
+        self.assertEqual(excluded[0]["number"], 3)
 
 
 class ParentIssueExclusionTest(unittest.TestCase):
