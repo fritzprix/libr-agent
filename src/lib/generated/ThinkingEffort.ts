@@ -3,4 +3,4 @@
 /**
  * Extended reasoning effort preset.
  */
-export type ThinkingEffort = "off" | "low" | "medium" | "high" | "auto";
+export type ThinkingEffort = "off" | "low" | "medium" | "high" | "xhigh" | "max" | "auto";

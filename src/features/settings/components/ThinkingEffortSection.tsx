@@ -17,6 +17,8 @@ const THINKING_EFFORT_LABELS: Record<ThinkingEffort, string> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
+  xhigh: 'XHigh',
+  max: 'Max',
   auto: 'Auto',
 };
 

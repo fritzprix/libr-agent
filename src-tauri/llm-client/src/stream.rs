@@ -253,7 +253,7 @@ impl StreamParser for OpenAiStream {
             tool_calls,
             usage: self.usage,
             finish_reason: self.finish_reason,
-            effort_omitted: None,
+            effort_fallback: None,
         }
     }
 }

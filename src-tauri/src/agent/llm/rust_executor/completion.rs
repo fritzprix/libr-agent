@@ -257,8 +257,8 @@ async fn complete_once(
     }
     // The provider rejected the effort and the retry without it succeeded:
     // tell the chat once (#3256). Set only when the client newly marks it.
-    if let Some(effort) = &chat.effort_omitted {
-        sink.llm_effort_omitted(effort_omitted_event(request, effort));
+    if let Some(fallback) = &chat.effort_fallback {
+        sink.llm_effort_omitted(effort_omitted_event(request, fallback));
     }
     Ok(chat)
 }

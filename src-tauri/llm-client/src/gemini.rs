@@ -57,7 +57,8 @@ fn thinking_budget(effort: ThinkingEffort) -> Option<i64> {
         ThinkingEffort::Off => None,
         ThinkingEffort::Low => Some(1024),
         ThinkingEffort::Medium => Some(8192),
-        ThinkingEffort::High => Some(24576),
+        // Gemini has no levels above `high`; `xhigh` and `max` reuse it (#3275).
+        ThinkingEffort::High | ThinkingEffort::Xhigh | ThinkingEffort::Max => Some(24576),
         ThinkingEffort::Auto => Some(-1),
     }
 }
@@ -515,7 +516,7 @@ impl StreamParser for GeminiStream {
             tool_calls: self.tool_calls,
             usage: self.usage,
             finish_reason,
-            effort_omitted: None,
+            effort_fallback: None,
         }
     }
 }
@@ -688,6 +689,9 @@ mod tests {
         assert_eq!(budget(ThinkingEffort::Low), Some(json!(1024)));
         assert_eq!(budget(ThinkingEffort::Medium), Some(json!(8192)));
         assert_eq!(budget(ThinkingEffort::High), Some(json!(24576)));
+        // `xhigh` and `max` reuse the `high` budget (#3275).
+        assert_eq!(budget(ThinkingEffort::Xhigh), Some(json!(24576)));
+        assert_eq!(budget(ThinkingEffort::Max), Some(json!(24576)));
     }
 
     #[test]

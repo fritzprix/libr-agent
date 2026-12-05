@@ -1809,6 +1809,7 @@
       "playbookStartedAutomatically": "已自动启动剧本",
       "failedToStartPlaybookWorkflow": "启动剧本工作流失败",
       "sessionContextUnavailable": "会话上下文不可用。",
+      "effortFallbackNotice": "此服务器不支持 {{effort}}。将改为应用 {{applied}}。",
       "effortOmittedNotice": "此服务器不支持 {{effort}}。将应用默认值。",
       "sessionNotFoundOrFailed": "未找到会话或加载失败。",
       "yoloModeActive": "YOLO 模式已激活",

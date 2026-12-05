@@ -57,13 +57,17 @@ pub(super) fn fallback_notice_event(
     }
 }
 
-/// The notice that a provider rejected the effort level and the client now
-/// omits it for this server, model, and effort (#3256). `effort` is the level
-/// that was sent.
-pub(super) fn effort_omitted_event(request: &CompletionRequest, effort: &str) -> AgentEvent {
+/// The notice that a provider rejected the effort level and a retry with a
+/// lower level or none succeeded (#3256, #3275). `fallback` carries the level
+/// that was sent and the level the retry applied.
+pub(super) fn effort_omitted_event(
+    request: &CompletionRequest,
+    fallback: &llm_client::EffortFallback,
+) -> AgentEvent {
     AgentEvent::LlmEffortOmitted {
         session_id: request.session_id.clone(),
-        effort: effort.to_string(),
+        effort: fallback.sent.clone(),
+        applied: fallback.applied.clone(),
     }
 }
 

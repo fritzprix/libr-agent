@@ -35,7 +35,7 @@ pub use provider::{
 };
 pub use stream::{OpenAiStream, StreamParser, StreamStep};
 pub use types::{
-    ChatMessage, ChatRequest, CompletedChat, ContentPart, Role, StreamDelta, ThinkingEffort,
-    ToolCall, ToolCallDelta, ToolCallFunction, ToolCallFunctionDelta, ToolSpec, Usage,
-    UsageDetails,
+    ChatMessage, ChatRequest, CompletedChat, ContentPart, EffortFallback, Role, StreamDelta,
+    ThinkingEffort, ToolCall, ToolCallDelta, ToolCallFunction, ToolCallFunctionDelta, ToolSpec,
+    Usage, UsageDetails,
 };
