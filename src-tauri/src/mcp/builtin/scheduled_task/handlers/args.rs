@@ -10,7 +10,10 @@ pub struct CreateScheduledTaskArgs {
     pub(super) schedule_timezone: Option<String>,
     pub(super) assistant_id: String,
     pub(super) message: String,
-    pub(super) workspace_override: Option<String>,
+    // `workspaceOverride` is intentionally not a struct field: the handler
+    // keeps the raw JSON value and `resolve_workspace_choice` is the single
+    // decider, so an invalid value gets the three-value error instead of a
+    // generic serde failure (#3264, gatekeeper S1.1 on #3270).
     #[serde(default)]
     pub(super) reset_planning_state: Option<bool>,
 }

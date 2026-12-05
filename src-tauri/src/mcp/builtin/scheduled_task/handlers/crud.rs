@@ -52,18 +52,13 @@ pub async fn handle_create_scheduled_task(
     }
     // #3264: workspaceOverride is a required, explicit choice. Resolve it before
     // touching the repository so a missing or ambiguous value never creates a task.
-    let needs_caller_workspace = args
-        .workspace_override
-        .as_deref()
-        .map(str::trim)
-        .map(crate::mcp::builtin::agent::handlers::is_inherit_workspace_override)
-        .unwrap_or(false);
-    let caller_workspace = if needs_caller_workspace {
-        session_id.as_deref().and_then(|id| {
-            crate::session::get_session_manager()
-                .ok()
-                .map(|manager| manager.get_session_workspace_dir_by_id(id))
-        })
+    // The resolver is the single decider of which value kinds are accepted; the
+    // handler only supplies the caller workspace (like `spawn.rs`) and lets a
+    // session-manager failure surface instead of masquerading as `current`
+    // without a session.
+    let caller_workspace = if let Some(id) = session_id.as_deref() {
+        let manager = crate::session::get_session_manager()?;
+        Some(manager.get_session_workspace_dir_by_id(id))
     } else {
         None
     };
