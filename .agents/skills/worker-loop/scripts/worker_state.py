@@ -65,6 +65,7 @@ _WIN_STILL_ACTIVE = 259  # STILL_ACTIVE is 0x00000103, not 0x100
 # OpenProcess: this code means the PID does not exist. Any other error
 # (including ERROR_ACCESS_DENIED = 5) means the process is alive.
 _WIN_ERROR_INVALID_PARAMETER = 87
+_WIN_TH32CS_SNAPPROCESS = 0x2  # CreateToolhelp32Snapshot: list all processes
 
 # --- Timing constants (#3135): defined once here, imported everywhere. Env overrides stay. ---
 # A lease nobody renewed for this long is abandoned, unless a live PID proves
@@ -205,7 +206,7 @@ def _process_info(pid: int) -> ProcessInfo | None:
     if _process_info_lookup is not None:
         return _process_info_lookup(pid)
     if sys.platform == "win32":
-        return None
+        return _win_process_info(pid)
     if Path("/proc/self/stat").exists():
         try:
             comm = Path(f"/proc/{pid}/comm").read_text().strip()
@@ -235,7 +236,8 @@ def _pid_start(pid: int) -> str | None:
 
 
 def _comm_base(comm: str) -> str:
-    return comm.rsplit("/", 1)[-1].lower()
+    base = comm.rsplit("/", 1)[-1].lower()
+    return base[: -len(".exe")] if base.endswith(".exe") else base
 
 
 def _is_transient_shell(info: ProcessInfo) -> bool:
@@ -273,9 +275,9 @@ def _is_session_holder(info: ProcessInfo) -> bool:
 def resolve_holder(explicit: int | None = None) -> tuple[int | None, str | None]:
     """(pid, kind) of the process that outlives this tick; kind is 'session' or 'app'.
 
-    Walks parent processes through /proc or `ps`. Windows has neither, so hosts
-    there are anonymous unless they pass --pid or a session ID. Tests inject a
-    lookup and exercise the walk on every platform.
+    Walks parent processes through /proc, `ps`, or the Windows process snapshot
+    (which gives names and parents but no command lines). Tests inject a lookup
+    and exercise the walk on every platform.
     """
     env = os.environ.get(_HOLDER_ENV)
     declared = explicit if explicit is not None else (int(env) if env else None)
@@ -342,6 +344,52 @@ def resolve_owner(explicit_pid: int | None = None, session: str | None = None) -
     if kind == "app":
         return Owner(f"app:{pid}:{start}", "app", pid, start, False)
     return Owner(f"anon:{uuid.uuid4().hex}", "anon")
+
+
+def _win_process_info(pid: int) -> ProcessInfo | None:
+    """Image name and parent PID of `pid` from a toolhelp snapshot; None if it is not running.
+
+    The snapshot has no command line, so `cmdline` is empty.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessEntry32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = (
+        wintypes.HANDLE,
+        ctypes.POINTER(ProcessEntry32W),
+    )
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(_WIN_TH32CS_SNAPPROCESS, 0)
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        return None
+    try:
+        entry = ProcessEntry32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            if entry.th32ProcessID == pid:
+                return ProcessInfo(comm=entry.szExeFile, cmdline=[], ppid=entry.th32ParentProcessID)
+            found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        return None
+    finally:
+        kernel32.CloseHandle(snapshot)
 
 
 def _win_pid_start(pid: int) -> str | None:

@@ -278,6 +278,17 @@ class HolderResolutionTest(unittest.TestCase):
         }
         self.assertEqual(self.resolve(chain, 10), (11, "session"))
 
+    def test_windows_image_names_carry_no_command_line(self):
+        chain = {
+            30: worker_state.ProcessInfo("python.exe", [], 31),
+            31: worker_state.ProcessInfo("bash.exe", [], 32),
+            32: worker_state.ProcessInfo("claude.exe", [], 33),
+            33: worker_state.ProcessInfo("pwsh.exe", [], 1),
+        }
+        self.assertEqual(self.resolve(chain, 30), (32, "session"))
+        chain[32] = worker_state.ProcessInfo("LibrAgent.exe", [], 33)
+        self.assertEqual(self.resolve(chain, 30), (32, "app"))
+
     def test_cursor_agent_has_no_holder(self):
         chain = {
             601: worker_state.ProcessInfo("python3", ["python3", "tick_gate.py"], 602),
@@ -326,6 +337,27 @@ class WindowsProbeTest(unittest.TestCase):
                 kernel32.OpenProcess.assert_called_once()
                 kernel32.GetExitCodeProcess.assert_not_called()
                 kernel32.CloseHandle.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == "win32", "needs the Windows process snapshot")
+    def test_process_info_reads_name_and_parent_of_a_running_process(self):
+        info = worker_state._process_info(os.getpid())
+        self.assertEqual(info.ppid, os.getppid())
+        self.assertEqual(worker_state._comm_base(info.comm), Path(sys.executable).stem.lower())
+        self.assertIsNone(worker_state._process_info(0x7FFFFFF0))
+
+    @unittest.skipUnless(sys.platform == "win32", "needs Windows processes")
+    def test_a_tick_under_a_claude_process_is_bound_to_that_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            claude = Path(tmp) / "claude.exe"
+            shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe", claude)
+            code = "import json, worker_state; print(json.dumps(worker_state.resolve_holder()))"
+            env = {k: v for k, v in os.environ.items() if k != "WORKER_LOOP_HOLDER_PID"}
+            proc = subprocess.Popen(
+                [str(claude), "/c", sys.executable, "-c", code],
+                cwd=Path(__file__).parent, env=env, stdout=subprocess.PIPE, text=True,
+            )
+            out, _ = proc.communicate(timeout=30)
+        self.assertEqual(json.loads(out), [proc.pid, "session"])
 
     def test_own_start_time_is_readable_and_stable(self):
         start = worker_state._pid_start(os.getpid())
