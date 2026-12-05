@@ -50,7 +50,7 @@ def gh(*args: str) -> str:
 
 
 def closing_pr_map(prs: list[dict]) -> dict[int, list[int]]:
-    """Issue number -> open PR numbers that close it."""
+    """Issue number -> numbers of the given PRs that close it."""
     closing: dict[int, list[int]] = {}
     for pr in prs:
         for ref in closing_refs(pr):
@@ -91,7 +91,7 @@ def exclusion_reason(
     if assignees and me not in assignees:
         return f"assigned to {', '.join(assignees)}"
     if number in closing_pr:
-        return f"closed by open PR #{', #'.join(map(str, closing_pr[number]))}"
+        return f"closed by open or merged PR #{', #'.join(map(str, closing_pr[number]))}"
     if run_gh is not None:
         children = sub_issues(number, run_gh)
         if children:
@@ -124,10 +124,65 @@ def waiting_reason(
     return None, answer
 
 
-def list_open_prs() -> list[dict]:
-    return json.loads(
-        gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,body,headRefName")
+def list_closing_prs() -> list[dict]:
+    """Open PRs plus merged PRs (two queries so open PRs keep their own 100-slot limit)."""
+    fields = "number,title,body,headRefName,state,mergedAt"
+    open_prs = json.loads(
+        gh("pr", "list", "--state", "open", "--limit", "100", "--json", fields)
     )
+    merged_prs = json.loads(
+        gh("pr", "list", "--state", "merged", "--limit", "100", "--json", fields)
+    )
+    return list(open_prs) + list(merged_prs)
+
+
+def reopened_event_times(number: int) -> list[str]:
+    """ISO timestamps of `reopened` events on the issue (raises GhError on failure).
+
+    Uses `--paginate` so a reopen on a later page is not missed. The jq filter
+    prints one timestamp per line so multi-page output stays parseable.
+    """
+    out = gh(
+        "api",
+        "--paginate",
+        f"repos/{{owner}}/{{repo}}/issues/{number}/events",
+        "--jq",
+        '.[] | select(.event == "reopened") | .created_at',
+    )
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def covering_prs_for_issues(prs: list[dict], issue_numbers: set[int]) -> dict[int, list[int]]:
+    """Issue number -> PR numbers that currently cover it.
+
+    Open PRs always cover. A merged PR covers each open issue it closes, except when
+    that issue has a `reopened` event after the PR `mergedAt`. Issue events are
+    fetched only for open issues that have at least one merged closing PR.
+    """
+    covering: dict[int, list[int]] = {}
+    merged_for: dict[int, list[tuple[int, str]]] = {}
+    for pr in prs:
+        state = pr.get("state")
+        number = pr["number"]
+        if state == "OPEN":
+            for ref in closing_refs(pr):
+                if ref in issue_numbers:
+                    covering.setdefault(ref, []).append(number)
+            continue
+        if state != "MERGED":
+            continue
+        merged_at = pr.get("mergedAt") or ""
+        for ref in closing_refs(pr):
+            if ref in issue_numbers:
+                merged_for.setdefault(ref, []).append((number, merged_at))
+
+    for issue_num, links in merged_for.items():
+        times = reopened_event_times(issue_num)
+        for pr_number, merged_at in links:
+            if any(t > merged_at for t in times):
+                continue
+            covering.setdefault(issue_num, []).append(pr_number)
+    return covering
 
 
 def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dict]]:
@@ -138,7 +193,9 @@ def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dic
         gh("issue", "list", "--state", "open", "--label", APPROVED_LABEL, "--limit", str(limit), "--json",
            "number,title,body,labels,assignees,url,updatedAt")
     )
-    closing_pr = closing_pr_map(list_open_prs())
+    closing_pr = covering_prs_for_issues(
+        list_closing_prs(), {issue["number"] for issue in issues}
+    )
 
     candidates, excluded = [], []
     for issue in issues:

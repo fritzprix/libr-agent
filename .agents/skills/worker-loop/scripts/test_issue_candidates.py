@@ -4,6 +4,7 @@
 import json
 import sys
 import unittest
+import unittest.mock
 from pathlib import Path
 
 _LOOP_SHARED = Path(__file__).resolve().parents[2] / "loop-shared" / "scripts"
@@ -168,6 +169,214 @@ class ClosingPrMapTest(unittest.TestCase):
 
     def test_no_prs_maps_to_nothing(self):
         self.assertEqual(issue_candidates.closing_pr_map([]), {})
+
+
+class ClosingPrsTest(unittest.TestCase):
+    def closing(self, *prs):
+        by_state = {"OPEN": [], "MERGED": []}
+        for n, issue, state in prs:
+            entry = {
+                **pr(n, body=f"Fixes #{issue}"),
+                "state": state,
+                "mergedAt": "2026-06-01T00:00:00Z",
+            }
+            if state in by_state:
+                by_state[state].append(entry)
+
+        def fake(*args):
+            state = args[args.index("--state") + 1]
+            if state == "open":
+                return json.dumps(by_state["OPEN"])
+            if state == "merged":
+                return json.dumps(by_state["MERGED"])
+            raise AssertionError(f"unexpected --state {state}: {args}")
+
+        with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake):
+            return issue_candidates.closing_pr_map(issue_candidates.list_closing_prs())
+
+    def test_open_issue_with_merged_pr_is_excluded(self):
+        self.assertIn("#7", reason(["approved"], number=3, closing=self.closing((7, 3, "MERGED"))))
+
+    def test_open_issue_with_open_pr_is_excluded(self):
+        self.assertIn("#7", reason(["approved"], number=3, closing=self.closing((7, 3, "OPEN"))))
+
+    def test_open_issue_with_closed_unmerged_pr_is_a_candidate(self):
+        self.assertIsNone(reason(["approved"], number=3, closing=self.closing((7, 3, "CLOSED"))))
+
+    def test_open_pr_survives_100_newer_merged_prs(self):
+        """G1.1: open and merged use separate --limit 100 queries."""
+        open_listed = [{**pr(7, body="Fixes #3"), "state": "OPEN", "mergedAt": None}]
+        merged_listed = [
+            {**pr(1000 + i, body=f"Fixes #{2000 + i}"), "state": "MERGED",
+             "mergedAt": "2026-12-01T00:00:00Z"}
+            for i in range(100)
+        ]
+        seen_states: list[str] = []
+
+        def fake(*args):
+            state = args[args.index("--state") + 1]
+            seen_states.append(state)
+            if state == "open":
+                return json.dumps(open_listed)
+            if state == "merged":
+                return json.dumps(merged_listed)
+            raise AssertionError(args)
+
+        with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake):
+            listed = issue_candidates.list_closing_prs()
+        self.assertEqual(seen_states, ["open", "merged"])
+        self.assertEqual(len(listed), 101)
+        self.assertIn(7, {p["number"] for p in listed})
+        closing = issue_candidates.closing_pr_map(listed)
+        self.assertIn(7, closing[3])
+
+
+class CoveringMergedPrTest(unittest.TestCase):
+    """Merged PR covers unless the issue has a reopened event after mergedAt."""
+
+    def test_merged_pr_covers_without_reopened_event(self):
+        prs = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-02T00:00:00Z"}]
+        with unittest.mock.patch.object(issue_candidates, "reopened_event_times", return_value=[]):
+            covering = issue_candidates.covering_prs_for_issues(prs, {3})
+        self.assertEqual(covering, {3: [7]})
+
+    def test_reopened_after_merge_drops_cover(self):
+        prs = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
+        with unittest.mock.patch.object(
+            issue_candidates, "reopened_event_times", return_value=["2026-06-03T00:00:00Z"]
+        ):
+            covering = issue_candidates.covering_prs_for_issues(prs, {3})
+        self.assertEqual(covering, {})
+
+    def test_open_pr_covers_without_events_lookup(self):
+        prs = [{**pr(7, body="Fixes #3"), "state": "OPEN", "mergedAt": None}]
+        with unittest.mock.patch.object(
+            issue_candidates, "reopened_event_times", side_effect=AssertionError("no events")
+        ):
+            covering = issue_candidates.covering_prs_for_issues(prs, {3})
+        self.assertEqual(covering, {3: [7]})
+
+
+class ReopenedEventTimesTest(unittest.TestCase):
+    """G5.1: paginate events; parse one timestamp per line across pages."""
+
+    def test_paginate_reads_reopened_on_a_later_page(self):
+        seen: list[tuple] = []
+
+        def fake(*args):
+            seen.append(args)
+            self.assertIn("--paginate", args)
+            self.assertIn(
+                '.[] | select(.event == "reopened") | .created_at',
+                args,
+            )
+            # First page empty of reopens; later page yields the reopen (line-based).
+            return "2026-06-02T00:00:00Z\n"
+
+        with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake):
+            times = issue_candidates.reopened_event_times(3)
+        self.assertEqual(times, ["2026-06-02T00:00:00Z"])
+        self.assertTrue(any("--paginate" in call for call in seen))
+
+
+class ListCandidatesCoveringTest(unittest.TestCase):
+    """Owner rule through list_candidates: reopened events, not updatedAt."""
+
+    def _issue(self, number, updated_at):
+        return {
+            "number": number,
+            "title": f"issue {number}",
+            "body": "",
+            "labels": [{"name": "approved"}],
+            "assignees": [],
+            "url": f"https://example/{number}",
+            "updatedAt": updated_at,
+        }
+
+    @staticmethod
+    def _events_path(args):
+        for arg in args:
+            if isinstance(arg, str) and "/issues/" in arg and arg.endswith("/events"):
+                return arg
+        return None
+
+    def candidates_for(self, issues, open_prs=(), merged_prs=(), events_by_issue=None):
+        events_by_issue = events_by_issue or {}
+        event_calls: list[int] = []
+
+        def fake(*args):
+            if args[:2] == ("api", "user"):
+                return "me\n"
+            if args[:3] == ("issue", "list", "--state"):
+                return json.dumps(list(issues))
+            if args[:2] == ("pr", "list"):
+                state = args[args.index("--state") + 1]
+                if state == "open":
+                    return json.dumps(list(open_prs))
+                if state == "merged":
+                    return json.dumps(list(merged_prs))
+            events_path = self._events_path(args)
+            if args[0] == "api" and events_path is not None:
+                self.assertIn("--paginate", args)
+                number = int(events_path.split("/issues/", 1)[1].split("/", 1)[0])
+                event_calls.append(number)
+                # Line-based jq output across pages.
+                return "\n".join(events_by_issue.get(number, [])) + (
+                    "\n" if events_by_issue.get(number) else ""
+                )
+            if args[0] == "api" and any(isinstance(a, str) and a.endswith("/sub_issues") for a in args):
+                return "[]"
+            if args[0] == "api" and any(
+                isinstance(a, str) and a.endswith("/dependencies/blocked_by") for a in args
+            ):
+                return "[]"
+            raise ValueError(f"Unexpected gh call: {args}")
+
+        with unittest.mock.patch.object(issue_candidates, "gh", side_effect=fake), \
+             unittest.mock.patch.object(issue_candidates.worker_claims, "load_claims", return_value={}):
+            return issue_candidates.list_candidates("worker"), event_calls
+
+    def test_merged_pr_covers_when_updated_after_merge_without_reopen(self):
+        # Owner (a): issue touched after mergedAt, no reopened event → still covered.
+        issues = [self._issue(3, "2026-06-03T00:00:00Z")]
+        merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
+        (candidates, excluded), event_calls = self.candidates_for(
+            issues, merged_prs=merged, events_by_issue={3: []}
+        )
+        self.assertEqual(candidates, [])
+        self.assertEqual(excluded[0]["number"], 3)
+        self.assertIn("#7", excluded[0]["reason"])
+        self.assertEqual(event_calls, [3])
+
+    def test_merged_pr_with_reopened_after_merge_is_candidate(self):
+        # Owner (b): reopened event after mergedAt → candidate.
+        issues = [self._issue(3, "2026-06-03T00:00:00Z")]
+        merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
+        (candidates, excluded), event_calls = self.candidates_for(
+            issues, merged_prs=merged, events_by_issue={3: ["2026-06-02T00:00:00Z"]}
+        )
+        self.assertEqual([c["number"] for c in candidates], [3])
+        self.assertEqual(excluded, [])
+        self.assertEqual(event_calls, [3])
+
+    def test_no_merged_closing_pr_makes_no_events_call(self):
+        issues = [self._issue(3, "2026-06-03T00:00:00Z"), self._issue(5, "2026-06-03T00:00:00Z")]
+        open_prs = [{**pr(7, body="Fixes #3"), "state": "OPEN", "mergedAt": None}]
+        (candidates, excluded), event_calls = self.candidates_for(issues, open_prs=open_prs)
+        self.assertEqual(event_calls, [])
+        self.assertEqual([c["number"] for c in candidates], [5])
+        self.assertEqual(excluded[0]["number"], 3)
+
+    def test_reopened_on_later_page_makes_candidate(self):
+        # G5.1: reopen only on a later page (line after earlier empty pages).
+        issues = [self._issue(3, "2026-06-03T00:00:00Z")]
+        merged = [{**pr(7, body="Fixes #3"), "state": "MERGED", "mergedAt": "2026-06-01T00:00:00Z"}]
+        (candidates, excluded), event_calls = self.candidates_for(
+            issues, merged_prs=merged, events_by_issue={3: ["2026-06-02T12:00:00Z"]}
+        )
+        self.assertEqual([c["number"] for c in candidates], [3])
+        self.assertEqual(excluded, [])
+        self.assertEqual(event_calls, [3])
 
 
 class ParentIssueExclusionTest(unittest.TestCase):
