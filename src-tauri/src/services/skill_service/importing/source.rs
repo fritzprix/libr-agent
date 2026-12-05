@@ -7,8 +7,9 @@
 //! the existing ones, untouched.
 
 use super::super::contracts::{PreparedSkillImport, GIT_CLONE_TIMEOUT_SECS, MAX_CLONE_TREE_BYTES};
-use super::super::scanning::discover_skill_roots;
-use super::archive::{build_temp_root, prepare_github_skill_import, prepare_local_skill_import};
+use super::super::scanning::discover_skill_roots_allow_empty;
+use super::archive::{build_temp_root, prepare_github_skill_import, prepare_local_plugin_import};
+use super::plugin_install::ensure_plugin_has_parts;
 use crate::utils::platform::suppress_console_window_async;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -227,7 +228,10 @@ pub(in crate::services::skill_service) async fn prepare_git_skill_import(
         if git_dir.exists() {
             std::fs::remove_dir_all(&git_dir).map_err(|error| error.to_string())?;
         }
-        discover_skill_roots(&scan_dir)
+        // Plugin path (#3269): a repository without any SKILL.md is staged
+        // with no skills; `prepare_plugin_source_import` refuses it only when
+        // it also carries no agents and no hooks.
+        discover_skill_roots_allow_empty(&scan_dir)
     })
     .await
     .map_err(|error| format!("Task join error: {error}"))??;
@@ -269,19 +273,27 @@ fn resolve_local_source(source: &str, workspace_dir: Option<&Path>) -> Result<St
 /// the generic git clone path, or the existing local importer (#2928).
 /// `workspace_dir` is the session workspace a relative local path resolves
 /// against; without one, a relative local path is refused (G2.4).
+///
+/// #3269: skills, agents, and hooks are separate plugin parts, so a source
+/// with no SKILL.md still stages here; [`ensure_plugin_has_parts`] refuses it
+/// only when it carries no skills, no agents, and no hooks. Plain skill
+/// imports do not go through this function and keep the strict error.
 pub(in crate::services::skill_service) async fn prepare_plugin_source_import(
     source: String,
     workspace_dir: Option<&Path>,
 ) -> Result<PreparedSkillImport, String> {
-    match classify_install_source(&source)? {
+    let prepared = match classify_install_source(&source)? {
         InstallSourceKind::GitHub => prepare_github_skill_import(source).await,
         InstallSourceKind::Git { url, git_ref } => {
             prepare_git_skill_import(source, url, git_ref, None).await
         }
         InstallSourceKind::Local => {
-            prepare_local_skill_import(resolve_local_source(source.trim(), workspace_dir)?).await
+            prepare_local_plugin_import(resolve_local_source(source.trim(), workspace_dir)?).await
         }
-    }
+    };
+    let prepared = prepared?;
+    ensure_plugin_has_parts(&prepared)?;
+    Ok(prepared)
 }
 
 #[cfg(test)]

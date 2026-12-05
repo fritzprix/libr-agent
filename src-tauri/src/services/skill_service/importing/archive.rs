@@ -3,7 +3,9 @@ use super::super::contracts::{
     MAX_GITHUB_ARCHIVE_BYTES,
 };
 use super::super::github::parse_github_repo_url;
-use super::super::scanning::{copy_dir_recursive, discover_skill_roots};
+use super::super::scanning::{
+    copy_dir_recursive, discover_skill_roots, discover_skill_roots_allow_empty,
+};
 use crate::session::get_session_manager;
 use reqwest::header::USER_AGENT;
 use std::fs;
@@ -24,15 +26,46 @@ pub(super) fn build_temp_root() -> Result<PathBuf, String> {
 pub(super) async fn prepare_local_skill_import(
     file_path: String,
 ) -> Result<PreparedSkillImport, String> {
-    let temp_root = build_temp_root()?;
-    tokio::task::spawn_blocking(move || prepare_local_skill_import_blocking(&temp_root, &file_path))
-        .await
-        .map_err(|error| format!("Task join error: {}", error))?
+    prepare_local_import(file_path, false).await
 }
 
+/// Plugin variant of [`prepare_local_skill_import`] (#3269): a local source
+/// with no SKILL.md is staged with no skills instead of erroring. The
+/// plugin-parts check in `prepare_plugin_source_import` then refuses a
+/// plugin that also has no agents and no hooks. Plain skill imports keep
+/// the strict error via [`prepare_local_skill_import`].
+pub(in crate::services::skill_service) async fn prepare_local_plugin_import(
+    file_path: String,
+) -> Result<PreparedSkillImport, String> {
+    prepare_local_import(file_path, true).await
+}
+
+async fn prepare_local_import(
+    file_path: String,
+    allow_empty_skills: bool,
+) -> Result<PreparedSkillImport, String> {
+    let temp_root = build_temp_root()?;
+    tokio::task::spawn_blocking(move || {
+        stage_local_skill_import(&temp_root, &file_path, allow_empty_skills)
+    })
+    .await
+    .map_err(|error| format!("Task join error: {}", error))?
+}
+
+/// Test-only entry (re-exported by `importing::mod` under `cfg(test)`):
+/// the plain, strict staging the plugin install no longer uses (#3269).
+#[cfg(test)]
 pub(in crate::services::skill_service) fn prepare_local_skill_import_blocking(
     temp_root: &Path,
     file_path: &str,
+) -> Result<PreparedSkillImport, String> {
+    stage_local_skill_import(temp_root, file_path, false)
+}
+
+fn stage_local_skill_import(
+    temp_root: &Path,
+    file_path: &str,
+    allow_empty_skills: bool,
 ) -> Result<PreparedSkillImport, String> {
     let temp_dir = tempfile::Builder::new()
         .prefix("skill-import-")
@@ -65,7 +98,11 @@ pub(in crate::services::skill_service) fn prepare_local_skill_import_blocking(
         return Err("Invalid source path".to_string());
     }
 
-    let discovered_skills = discover_skill_roots(&staging_dir)?;
+    let discovered_skills = if allow_empty_skills {
+        discover_skill_roots_allow_empty(&staging_dir)?
+    } else {
+        discover_skill_roots(&staging_dir)?
+    };
     Ok(PreparedSkillImport {
         _temp_dir: temp_dir,
         scan_root: staging_dir,
@@ -173,7 +210,10 @@ pub(in crate::services::skill_service) async fn prepare_github_skill_import(
             repo_root
         };
 
-        let discovered_skills = discover_skill_roots(&scan_root)?;
+        // Plugin path (#3269): a repository without any SKILL.md is staged
+        // with no skills; `prepare_plugin_source_import` refuses it only when
+        // it also carries no agents and no hooks.
+        let discovered_skills = discover_skill_roots_allow_empty(&scan_root)?;
         Ok(PreparedSkillImport {
             _temp_dir: temp_dir,
             scan_root,

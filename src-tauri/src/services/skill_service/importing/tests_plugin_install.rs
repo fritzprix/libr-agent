@@ -1,10 +1,14 @@
 use super::super::contracts::{
-    DiscoveredSkillRoot, PreparedSkillImport, SkillMetadata, SKILL_FILE_NAME,
+    DiscoveredSkillRoot, PreparedSkillImport, SkillImportKind, SkillMetadata, SKILL_FILE_NAME,
 };
 use super::super::scanning::parse_skill_metadata;
-use super::plugin_install::{install_plugin_source, namescope_plugin_skills, plugin_source_id};
+use super::super::scanning::{discover_skill_roots, discover_skill_roots_allow_empty};
+use super::plugin_install::{
+    ensure_plugin_has_parts, install_plugin_source, namescope_plugin_skills, plugin_source_id,
+};
 use super::preview::build_import_preview;
 use super::tests_hook_preview::{write_manifest, write_valid_skill};
+use super::user_install::{install_prepared_import, ImportTarget};
 use std::collections::HashSet;
 use std::fs;
 
@@ -365,5 +369,205 @@ fn absent_default_enabled_installs_enabled() {
             .unwrap()
             .manifest
             .enabled
+    );
+}
+// #3269: skills, agents, and hooks are separate plugin parts. A plugin with
+// only agents or only hooks installs; a plugin with none of the three is
+// refused; plain skill imports keep the "No skills (SKILL.md) found" error.
+
+fn write_agent(scan_root: &std::path::Path) {
+    let agents = scan_root.join("agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::write(
+        agents.join("reviewer.md"),
+        "---\nname: reviewer\ndescription: A test agent\n---\nReview the code.\n",
+    )
+    .unwrap();
+}
+
+fn write_hooks(scan_root: &std::path::Path) {
+    let hooks = scan_root.join("hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    fs::write(
+        hooks.join("hooks.json"),
+        r#"{"hooks":{"SessionStart":[{"command":"echo hi"}]}}"#,
+    )
+    .unwrap();
+}
+
+fn partless_prepared(
+    temp: tempfile::TempDir,
+    scan_root: std::path::PathBuf,
+) -> PreparedSkillImport {
+    PreparedSkillImport {
+        _temp_dir: temp,
+        scan_root,
+        source_key: "test://parts".to_string(),
+        discovered_skills: vec![],
+    }
+}
+
+#[test]
+fn ensure_plugin_has_parts_accepts_agents_only_plugin() {
+    let temp = tempfile::tempdir().unwrap();
+    let scan_root = temp.path().join("plugin");
+    fs::create_dir_all(&scan_root).unwrap();
+    write_agent(&scan_root);
+    let prepared = partless_prepared(temp, scan_root);
+
+    ensure_plugin_has_parts(&prepared).unwrap();
+}
+
+#[test]
+fn ensure_plugin_has_parts_accepts_hooks_only_plugin() {
+    let temp = tempfile::tempdir().unwrap();
+    let scan_root = temp.path().join("plugin");
+    fs::create_dir_all(&scan_root).unwrap();
+    write_hooks(&scan_root);
+    let prepared = partless_prepared(temp, scan_root);
+
+    ensure_plugin_has_parts(&prepared).unwrap();
+}
+
+#[test]
+fn ensure_plugin_has_parts_rejects_plugin_without_any_part() {
+    let temp = tempfile::tempdir().unwrap();
+    let scan_root = temp.path().join("plugin");
+    fs::create_dir_all(&scan_root).unwrap();
+    write_manifest(&scan_root, r#"{ "name": "empty" }"#);
+    let prepared = partless_prepared(temp, scan_root);
+
+    let err = ensure_plugin_has_parts(&prepared).unwrap_err();
+    assert!(
+        err.contains("agents") && err.contains("hooks"),
+        "error names the missing parts: {err}"
+    );
+}
+
+#[test]
+fn plain_skill_import_keeps_the_no_skills_error() {
+    let temp = tempfile::tempdir().unwrap();
+    let scan_root = temp.path().join("plugin");
+    fs::create_dir_all(&scan_root).unwrap();
+
+    // The plain import scan still refuses a source with no SKILL.md …
+    let err = discover_skill_roots(&scan_root).unwrap_err();
+    assert!(
+        err.contains("No skills (SKILL.md)"),
+        "plain error kept: {err}"
+    );
+    // … while the plugin staging path stages it with no skills.
+    assert!(discover_skill_roots_allow_empty(&scan_root)
+        .unwrap()
+        .is_empty());
+}
+
+/// #3269: an agents-only plugin stages, previews as a Plugin, and a global
+/// install records its source so the agent sync has a record to read.
+#[tokio::test]
+async fn install_agents_only_plugin_records_source_as_plugin() {
+    use crate::services::hooks::registry::get_source_in;
+
+    let temp = tempfile::tempdir().unwrap();
+    let scan_root = temp.path().join("plugin");
+    fs::create_dir_all(&scan_root).unwrap();
+    write_agent(&scan_root);
+    write_manifest(&scan_root, r#"{ "name": "agents-only" }"#);
+    let mut prepared = partless_prepared(temp, scan_root.clone());
+    ensure_plugin_has_parts(&prepared).unwrap();
+
+    let target = tempfile::tempdir().unwrap();
+    let system = tempfile::tempdir().unwrap();
+    let preview = build_import_preview(
+        &mut prepared,
+        target.path(),
+        "global",
+        "user",
+        system.path(),
+        &[],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        preview.kind,
+        SkillImportKind::Plugin,
+        "an agents-only source is a plugin, not a skill bundle"
+    );
+
+    let skills_dir = tempfile::tempdir().unwrap();
+    let plugins_dir = tempfile::tempdir().unwrap();
+    let result = install_prepared_import(
+        prepared,
+        preview,
+        false,
+        vec![],
+        false,
+        ImportTarget {
+            skills_dir: skills_dir.path().to_path_buf(),
+            plugins_dir: plugins_dir.path().to_path_buf(),
+            always_record_source: false,
+            owner_source_id: None,
+        },
+    )
+    .unwrap();
+    assert!(result.imported_names.is_empty());
+
+    let record = get_source_in(plugins_dir.path(), &plugin_source_id("test://parts")).unwrap();
+    assert!(
+        record.manifest.skill_names.is_empty(),
+        "the source records no skills"
+    );
+}
+
+/// #3269: a hooks-only plugin installs with its hook files recorded.
+#[tokio::test]
+async fn install_hooks_only_plugin_records_hook_files() {
+    use crate::services::hooks::registry::get_source_in;
+
+    let temp = tempfile::tempdir().unwrap();
+    let scan_root = temp.path().join("plugin");
+    fs::create_dir_all(&scan_root).unwrap();
+    write_hooks(&scan_root);
+    let mut prepared = partless_prepared(temp, scan_root.clone());
+    ensure_plugin_has_parts(&prepared).unwrap();
+
+    let target = tempfile::tempdir().unwrap();
+    let system = tempfile::tempdir().unwrap();
+    let preview = build_import_preview(
+        &mut prepared,
+        target.path(),
+        "global",
+        "user",
+        system.path(),
+        &[],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.kind, SkillImportKind::Plugin);
+
+    let skills_dir = tempfile::tempdir().unwrap();
+    let plugins_dir = tempfile::tempdir().unwrap();
+    install_prepared_import(
+        prepared,
+        preview,
+        false,
+        vec![],
+        true,
+        ImportTarget {
+            skills_dir: skills_dir.path().to_path_buf(),
+            plugins_dir: plugins_dir.path().to_path_buf(),
+            always_record_source: false,
+            owner_source_id: None,
+        },
+    )
+    .unwrap();
+
+    let record = get_source_in(plugins_dir.path(), &plugin_source_id("test://parts")).unwrap();
+    assert_eq!(
+        record.manifest.hook_files,
+        vec!["hooks/hooks.json".to_string()],
+        "the hooks-only plugin records its hook files"
     );
 }

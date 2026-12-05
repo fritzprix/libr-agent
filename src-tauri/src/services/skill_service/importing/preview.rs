@@ -132,7 +132,12 @@ pub(in crate::services::skill_service) async fn build_import_preview(
     // header names (values never) — so the one-time approval is informed.
     let declared_servers = collect_plugin_mcp_servers(&prepared.scan_root, manifest.as_ref())?;
     let mcp_servers = build_mcp_preview_entries(&declared_servers);
-    let kind = if hooks.is_empty() && mcp_servers.is_empty() {
+    // #3269: agents are a plugin part too. An agents-only source must
+    // classify as a Plugin, or a global install would record no source
+    // manifest and its agents would never sync to the assistant store.
+    let plugin_agents =
+        super::super::plugin_agents::plugin_agent_previews(&prepared.scan_root, manifest.as_ref());
+    let kind = if hooks.is_empty() && mcp_servers.is_empty() && plugin_agents.is_empty() {
         SkillImportKind::SkillBundle
     } else {
         SkillImportKind::Plugin
@@ -176,10 +181,7 @@ pub(in crate::services::skill_service) async fn build_import_preview(
             &prepared.scan_root,
             manifest.as_ref(),
         ),
-        plugin_agents: super::super::plugin_agents::plugin_agent_previews(
-            &prepared.scan_root,
-            manifest.as_ref(),
-        ),
+        plugin_agents,
         plugin_manifest: manifest.as_ref().map(|manifest| PluginManifestSummary {
             name: manifest.name.clone(),
             version: manifest.version.clone(),
