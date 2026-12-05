@@ -968,7 +968,17 @@
       "managerTitle": "Extensions et skills installés",
       "managerDescription": "Installez des extensions — ou un dossier de skill seul — dans le stockage géré par LibrAgent. Les skills système restent en lecture seule, et les skills utilisateur peuvent être ajoutés, remplacés ou réinitialisés en toute sécurité.",
       "dropZoneTitle": "Déposez un dossier d'extension, .skill ou .zip pour installer",
-      "githubInstallDescription": "Les dépôts publics sont téléchargés, analysés pour détecter les extensions et les paquets SKILL.md, puis installés dans le stockage utilisateur géré."
+      "githubInstallDescription": "Les dépôts publics sont téléchargés, analysés pour détecter les extensions et les paquets SKILL.md, puis installés dans le stockage utilisateur géré.",
+      "partCountSkills_one": "{{count}} skill",
+      "partCountSkills_other": "{{count}} skills",
+      "partCountAgents_one": "{{count}} agent",
+      "partCountAgents_other": "{{count}} agents",
+      "partCountServers_one": "{{count}} serveur MCP",
+      "partCountServers_other": "{{count}} serveurs MCP",
+      "partCountCommands_one": "{{count}} commande",
+      "partCountCommands_other": "{{count}} commandes",
+      "partCountHooks_one": "{{count}} hook",
+      "partCountHooks_other": "{{count}} hooks"
     },
     "dev": {
       "devOnly": "DEV UNIQUEMENT"

@@ -87,8 +87,8 @@ pub struct PluginSourceOverview {
     pub mcp_server_count: usize,
     /// How many `commands/*.md` the plugin ships (#3279).
     pub command_count: usize,
-    /// How many hook config sources (files plus inline objects) the plugin
-    /// declared (#3279).
+    /// How many hook events the plugin declared (#3279); the same list the
+    /// expanded row shows.
     pub hook_count: usize,
 }
 

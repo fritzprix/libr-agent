@@ -968,7 +968,17 @@
       "managerTitle": "已安装的插件和技能",
       "managerDescription": "将插件（或单个技能文件夹）安装到 LibrAgent 管理的存储中。系统技能保持只读，用户技能可以安全地添加、替换或重置。",
       "dropZoneTitle": "拖动插件文件夹、.skill 或 .zip 进行安装",
-      "githubInstallDescription": "公开仓库将被下载，扫描插件和 SKILL.md 包，然后安装到托管用户存储中。"
+      "githubInstallDescription": "公开仓库将被下载，扫描插件和 SKILL.md 包，然后安装到托管用户存储中。",
+      "partCountSkills_other": "{{count}} 个技能",
+      "partCountAgents_other": "{{count}} 个代理",
+      "partCountServers_other": "{{count}} 个 MCP 服务器",
+      "partCountCommands_other": "{{count}} 个命令",
+      "partCountHooks_other": "{{count}} 个钩子",
+      "partCountSkills_one": "{{count}} 个技能",
+      "partCountAgents_one": "{{count}} 个代理",
+      "partCountServers_one": "{{count}} 个 MCP 服务器",
+      "partCountCommands_one": "{{count}} 个命令",
+      "partCountHooks_one": "{{count}} 个钩子"
     },
     "dev": {
       "devOnly": "仅限开发"

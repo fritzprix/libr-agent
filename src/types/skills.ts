@@ -61,7 +61,7 @@ export interface PluginSourceOverview {
   mcpServerCount: number;
   /** How many `commands/*.md` the plugin ships (#3279). */
   commandCount: number;
-  /** How many hook config sources the plugin declared (#3279). */
+  /** How many hook events the plugin declared (#3279). */
   hookCount: number;
 }
 

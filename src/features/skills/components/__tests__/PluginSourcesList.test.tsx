@@ -2,26 +2,42 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 
+import en from '@/locales/en/common.json';
 import type { PluginSourceOverview } from '@/types/skills';
 import { PluginSourcesList } from '../PluginSourcesList';
 
+function lookupEn(path: string): string | undefined {
+  let cur: unknown = en;
+  for (const part of path.split('.')) {
+    if (typeof cur !== 'object' || cur === null) return undefined;
+    cur = (cur as Record<string, unknown>)[part];
+  }
+  return typeof cur === 'string' ? cur : undefined;
+}
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    // Resolves keys and i18next-style `_one`/`_other` plurals against the
+    // real en locale so count labels are tested as shipped (#3279 S1.2).
     t: (
-      _key: string,
-      fallback?: string | { defaultValue?: string; count?: number },
+      key: string,
+      fallback?: string | { defaultValue?: string; [k: string]: unknown },
     ) => {
-      let text = _key;
-      if (typeof fallback === 'string') text = fallback;
-      else if (fallback && typeof fallback === 'object' && fallback.defaultValue) {
-        text = fallback.defaultValue;
+      const opts = typeof fallback === 'object' && fallback !== null ? fallback : undefined;
+      let text = lookupEn(key);
+      if (text === undefined) {
+        text = typeof fallback === 'string' ? fallback : opts?.defaultValue;
       }
-      if (
-        fallback &&
-        typeof fallback === 'object' &&
-        typeof fallback.count === 'number'
-      ) {
-        text = text.replace(/\{\{count\}\}/g, String(fallback.count));
+      if (text === undefined) return key;
+      const count = opts && typeof opts.count === 'number' ? opts.count : undefined;
+      if (count !== undefined) {
+        const plural = lookupEn(`${key}_${count === 1 ? 'one' : 'other'}`);
+        if (plural !== undefined) text = plural;
+      }
+      if (opts) {
+        text = text.replace(/\{\{(\w+)\}\}/g, (_m, name: string) =>
+          opts[name] === undefined ? '' : String(opts[name]),
+        );
       }
       return text;
     },
@@ -150,7 +166,7 @@ describe('PluginSourcesList part counts (#3279)', () => {
       />,
     );
 
-    expect(screen.getByText('1 skills · 2 agents · 1 MCP servers · 3 commands · 2 hooks')).toBeInTheDocument();
+    expect(screen.getByText('1 skill · 2 agents · 1 MCP server · 3 commands · 2 hooks')).toBeInTheDocument();
   });
 });
 
@@ -177,9 +193,9 @@ describe('PluginSourcesList removal confirmation (#3279)', () => {
     expect(
       screen.getByText('Removing a plugin deletes everything it installed:'),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('1 skills').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('1 skill').length).toBeGreaterThan(0);
     expect(screen.getAllByText('2 agents').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('1 MCP servers').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('1 MCP server').length).toBeGreaterThan(0);
     expect(screen.getByText('the plugin data folder')).toBeInTheDocument();
     expect(
       screen.getByText('the stored config and secure values'),

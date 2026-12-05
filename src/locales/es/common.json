@@ -968,7 +968,17 @@
       "managerTitle": "Plugins y skills instalados",
       "managerDescription": "Instala plugins — o una carpeta de skill por separado — en el almacenamiento gestionado por LibrAgent. Los skills del sistema siguen siendo de solo lectura, y los skills de usuario se pueden agregar, reemplazar o restablecer con seguridad.",
       "dropZoneTitle": "Suelta una carpeta de plugin, .skill o .zip para instalar",
-      "githubInstallDescription": "Los repositorios públicos se descargan, se analizan en busca de plugins y paquetes SKILL.md, y se instalan en el almacenamiento de usuario gestionado."
+      "githubInstallDescription": "Los repositorios públicos se descargan, se analizan en busca de plugins y paquetes SKILL.md, y se instalan en el almacenamiento de usuario gestionado.",
+      "partCountSkills_one": "{{count}} skill",
+      "partCountSkills_other": "{{count}} skills",
+      "partCountAgents_one": "{{count}} agente",
+      "partCountAgents_other": "{{count}} agentes",
+      "partCountServers_one": "{{count}} servidor MCP",
+      "partCountServers_other": "{{count}} servidores MCP",
+      "partCountCommands_one": "{{count}} comando",
+      "partCountCommands_other": "{{count}} comandos",
+      "partCountHooks_one": "{{count}} hook",
+      "partCountHooks_other": "{{count}} hooks"
     },
     "dev": {
       "devOnly": "SOLO DESARROLLO"

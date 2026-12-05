@@ -38,6 +38,10 @@ pub(super) fn list_plugin_source_overviews_in(
                 super::plugin_agents::discover_agent_files(&record.root_dir, manifest_ref).len();
             let command_count =
                 super::plugin_commands::plugin_command_names(&record.root_dir, manifest_ref).len();
+            // #3279 S1.1: the row says "N hooks", so count hook events (the
+            // same list the expanded row shows), not config files. Borrow the
+            // length before `hook_events` moves into the overview.
+            let hook_count = hook_events.len();
             PluginSourceOverview {
                 id: record.manifest.source_id.clone(),
                 source_url: record.manifest.source_url.clone(),
@@ -60,7 +64,7 @@ pub(super) fn list_plugin_source_overviews_in(
                 agent_count,
                 mcp_server_count: record.manifest.mcp_servers.len(),
                 command_count,
-                hook_count: record.manifest.hook_files.len() + record.manifest.inline_hooks.len(),
+                hook_count,
             }
         })
         .collect::<Vec<_>>();
