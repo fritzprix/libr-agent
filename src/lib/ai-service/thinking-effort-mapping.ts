@@ -15,5 +15,7 @@ export const THINKING_EFFORT_VALUES = [
   'low',
   'medium',
   'high',
+  'xhigh',
+  'max',
   'auto',
 ] as const satisfies readonly ThinkingEffort[];

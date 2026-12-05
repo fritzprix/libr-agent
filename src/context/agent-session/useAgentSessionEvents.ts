@@ -395,18 +395,25 @@ export function useAgentSessionEvents(
               }
 
               case 'llmEffortOmitted': {
-                // The server rejected this effort; the client omits it now
-                // and the model default answers (#3256). One toast per event;
-                // the backend fires it only the first time per server+model.
+                // The server rejected this effort; the client now remembers
+                // the level the retry applied (#3256, #3275). One toast per
+                // event; the backend fires it only the first time per
+                // server+model+effort.
                 toast.info(
-                  i18n.t('agent.chat.effortOmittedNotice', {
-                    effort: payload.effort,
-                  }),
+                  payload.applied
+                    ? i18n.t('agent.chat.effortFallbackNotice', {
+                        effort: payload.effort,
+                        applied: payload.applied,
+                      })
+                    : i18n.t('agent.chat.effortOmittedNotice', {
+                        effort: payload.effort,
+                      }),
                   { id: `effort-omitted:${sessionId}` },
                 );
-                logger.info('Completion omitted a rejected reasoning effort', {
+                logger.info('Completion fell back from a rejected reasoning effort', {
                   sessionId,
                   effort: payload.effort,
+                  applied: payload.applied,
                 });
                 break;
               }

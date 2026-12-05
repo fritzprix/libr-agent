@@ -57,6 +57,8 @@ pub trait ChatProvider: Send + Sync {
             ThinkingEffort::Low => "low",
             ThinkingEffort::Medium | ThinkingEffort::Auto => "medium",
             ThinkingEffort::High => "high",
+            ThinkingEffort::Xhigh => "xhigh",
+            ThinkingEffort::Max => "max",
         };
         body["reasoning_effort"] = json!(level);
     }
@@ -87,17 +89,28 @@ pub trait ChatProvider: Send + Sync {
     }
 
     /// A body to send once more after `error` rejected `body`, or `None` when
-    /// no change can fix the error. The client sends the new body one time.
+    /// no change can fix the error.
     ///
     /// The default covers OpenAI shape A and llama.cpp shape B effort
-    /// rejections (#3256): the retry drops `reasoning_effort` and changes
-    /// nothing else, so the server answers with its model default.
+    /// rejections (#3256, #3275): `xhigh` and `max` first retry as `high`
+    /// (they are OpenAI levels some servers do not accept); any other
+    /// rejected value drops `reasoning_effort`, so the server answers with
+    /// its model default. Nothing else changes. The client walks the result
+    /// while it keeps getting rejected, so each step is sent at most once.
     fn body_after_error(&self, body: &Value, error: &LlmError) -> Option<Value> {
         if !is_effort_rejection(error) {
             return None;
         }
         let mut retry = body.clone();
-        retry.as_object_mut()?.remove("reasoning_effort")?;
+        let object = retry.as_object_mut()?;
+        match object.get("reasoning_effort")?.as_str()? {
+            "xhigh" | "max" => {
+                object.insert("reasoning_effort".to_string(), json!("high"));
+            }
+            _ => {
+                object.remove("reasoning_effort")?;
+            }
+        }
         Some(retry)
     }
 }
@@ -710,6 +723,8 @@ mod tests {
         assert_eq!(effort(ThinkingEffort::Low), Some(json!("low")));
         assert_eq!(effort(ThinkingEffort::Auto), Some(json!("medium")));
         assert_eq!(effort(ThinkingEffort::High), Some(json!("high")));
+        assert_eq!(effort(ThinkingEffort::Xhigh), Some(json!("xhigh")));
+        assert_eq!(effort(ThinkingEffort::Max), Some(json!("max")));
     }
 
     #[test]

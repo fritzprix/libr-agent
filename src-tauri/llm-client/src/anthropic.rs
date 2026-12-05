@@ -67,6 +67,8 @@ fn thinking_budget(effort: ThinkingEffort, max_tokens: u32) -> Option<u32> {
         ThinkingEffort::Low => 1024,
         ThinkingEffort::Medium | ThinkingEffort::Auto => 8192,
         ThinkingEffort::High => 24576,
+        ThinkingEffort::Xhigh => 32768,
+        ThinkingEffort::Max => 65536,
     };
     let budget = preset.min(max_tokens.saturating_sub(1));
     (budget >= MIN_THINKING_BUDGET).then_some(budget)
@@ -542,7 +544,7 @@ impl StreamParser for AnthropicStream {
             tool_calls,
             usage,
             finish_reason,
-            effort_omitted: None,
+            effort_fallback: None,
         }
     }
 }
@@ -735,6 +737,23 @@ mod tests {
         // High asks for more than the default limit, so it is cut below it.
         assert_eq!(
             body(ThinkingEffort::High, None)["thinking"]["budget_tokens"],
+            DEFAULT_MAX_TOKENS - 1
+        );
+        // `xhigh` and `max` (#3275): bigger budgets, still capped below the limit.
+        assert_eq!(
+            body(ThinkingEffort::Xhigh, Some(40_000))["thinking"]["budget_tokens"],
+            32768
+        );
+        assert_eq!(
+            body(ThinkingEffort::Max, Some(70_000))["thinking"]["budget_tokens"],
+            65536
+        );
+        assert_eq!(
+            body(ThinkingEffort::Xhigh, None)["thinking"]["budget_tokens"],
+            DEFAULT_MAX_TOKENS - 1
+        );
+        assert_eq!(
+            body(ThinkingEffort::Max, None)["thinking"]["budget_tokens"],
             DEFAULT_MAX_TOKENS - 1
         );
         // No room for the smallest budget: no thinking, temperature kept.

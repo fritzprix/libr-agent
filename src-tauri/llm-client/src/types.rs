@@ -27,6 +27,10 @@ pub enum ThinkingEffort {
     Low,
     Medium,
     High,
+    /// OpenAI's deeper level than `high`; servers may reject it (#3275).
+    Xhigh,
+    /// The deepest OpenAI level; servers may reject it (#3275).
+    Max,
     Auto,
 }
 
@@ -38,6 +42,8 @@ impl ThinkingEffort {
             "low" => Some(Self::Low),
             "medium" => Some(Self::Medium),
             "high" => Some(Self::High),
+            "xhigh" => Some(Self::Xhigh),
+            "max" => Some(Self::Max),
             "auto" => Some(Self::Auto),
             _ => None,
         }
@@ -185,6 +191,17 @@ impl StreamDelta {
     }
 }
 
+/// What happened to the configured effort when a server rejected it
+/// (#3256, #3275).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffortFallback {
+    /// The level sent on the first attempt, for example `xhigh`.
+    pub sent: String,
+    /// The level applied on the retry, or `None` when the parameter was
+    /// dropped and the server answered with its model default.
+    pub applied: Option<String>,
+}
+
 /// What one completed call produced.
 #[derive(Debug, Default, PartialEq)]
 pub struct CompletedChat {
@@ -195,10 +212,11 @@ pub struct CompletedChat {
     pub tool_calls: Vec<ToolCall>,
     pub usage: Option<Usage>,
     pub finish_reason: Option<String>,
-    /// The effort level sent when the provider rejected it and the retry
-    /// without it succeeded (#3256). Set only the first time a server, model,
-    /// and effort are newly marked; a listener can show the notice once.
-    pub effort_omitted: Option<String>,
+    /// The configured effort a server rejected and the retry with a lower
+    /// level or none succeeded (#3256, #3275). Set only the first time a
+    /// server, model, and effort are newly marked; a listener can show the
+    /// notice once.
+    pub effort_fallback: Option<EffortFallback>,
 }
 
 #[cfg(test)]

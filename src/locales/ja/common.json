@@ -1809,6 +1809,7 @@
       "playbookStartedAutomatically": "プレイブックが自動的に開始されました",
       "failedToStartPlaybookWorkflow": "プレイブックワークフローの開始に失敗しました",
       "sessionContextUnavailable": "セッションコンテキストを利用できません。",
+      "effortFallbackNotice": "このサーバーは {{effort}} をサポートしていません。代わりに {{applied}}が適用されます。",
       "effortOmittedNotice": "このサーバーは {{effort}} をサポートしていません。デフォルトが適用されます。",
       "sessionNotFoundOrFailed": "セッションが見つからないか、読み込みに失敗しました。",
       "yoloModeActive": "YOLO モードが有効です",

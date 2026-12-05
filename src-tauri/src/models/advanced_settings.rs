@@ -295,6 +295,8 @@ mod tests {
             ThinkingEffort::Low => "low",
             ThinkingEffort::Medium => "medium",
             ThinkingEffort::High => "high",
+            ThinkingEffort::Xhigh => "xhigh",
+            ThinkingEffort::Max => "max",
             ThinkingEffort::Auto => "auto",
         }
     }

@@ -138,12 +138,16 @@ export type AgentEventPayload =
       errorMessage: string;
     }
   | {
-      /** The provider rejected the effort and the retry without it succeeded
-       * (#3256). The level is now omitted for this server and model. */
+      /** The provider rejected the effort and a retry with a lower level or
+       * none succeeded (#3256, #3275). The result is now remembered for this
+       * server and model. */
       type: 'llmEffortOmitted';
       sessionId: string;
       /** The effort level that was sent, for example `medium`. */
       effort: string;
+      /** The level the retry applied, for example `high`; absent when the
+       * retry dropped the parameter and the model default answered. */
+      applied?: string;
     }
   | {
       /** The executor threw away the streamed attempt and will answer again

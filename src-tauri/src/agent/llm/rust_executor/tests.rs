@@ -109,7 +109,7 @@ fn the_assistant_message_answers_the_request_it_was_made_for() {
             details: None,
         }),
         finish_reason: Some("stop".to_string()),
-        effort_omitted: None,
+        effort_fallback: None,
     };
 
     let message = assistant_message(&request, chat);
@@ -180,8 +180,28 @@ fn an_effort_omitted_notice_names_the_session_and_the_sent_level() {
         available_tools: None,
     };
 
-    let event = serde_json::to_value(effort_omitted_event(&request, "medium")).unwrap();
+    let fallback = llm_client::EffortFallback {
+        sent: "medium".to_string(),
+        applied: Some("high".to_string()),
+    };
+    let event = serde_json::to_value(effort_omitted_event(&request, &fallback)).unwrap();
 
+    assert_eq!(
+        event,
+        json!({
+            "type": "llmEffortOmitted",
+            "sessionId": "s1",
+            "effort": "medium",
+            "applied": "high",
+        })
+    );
+
+    // A retry that dropped the parameter carries no `applied`.
+    let dropped = llm_client::EffortFallback {
+        sent: "medium".to_string(),
+        applied: None,
+    };
+    let event = serde_json::to_value(effort_omitted_event(&request, &dropped)).unwrap();
     assert_eq!(
         event,
         json!({

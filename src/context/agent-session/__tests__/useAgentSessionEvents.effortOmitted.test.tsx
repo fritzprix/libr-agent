@@ -28,8 +28,8 @@ vi.mock('sonner', () => ({
 
 vi.mock('@/lib/i18n', () => ({
   default: {
-    t: (key: string, params?: { effort?: string }) =>
-      `t:${key}:${params?.effort ?? ''}`,
+    t: (key: string, params?: { effort?: string; applied?: string }) =>
+      `t:${key}:${params?.effort ?? ''}:${params?.applied ?? ''}`,
   },
 }));
 
@@ -98,6 +98,7 @@ function effortOmittedEvent(
   sessionId: string,
   effort: string,
   id: number,
+  applied?: string,
 ): Event<AgentEventPayload> {
   return {
     event: 'agent:event',
@@ -106,6 +107,7 @@ function effortOmittedEvent(
       type: 'llmEffortOmitted',
       sessionId,
       effort,
+      ...(applied === undefined ? {} : { applied }),
     },
   };
 }
@@ -142,6 +144,24 @@ describe('useAgentSessionEvents llmEffortOmitted (#3256)', () => {
     ];
     expect(message).toContain('medium');
     expect(options?.id).toBe(`effort-omitted:${SESSION_ID}`);
+  });
+
+  it('names the applied level when the retry used one (#3275)', async () => {
+    const { toast } = await import('sonner');
+    renderSessionEvents();
+    await waitFor(() => {
+      expect(agentEventHandler).toBeDefined();
+    });
+
+    act(() => {
+      agentEventHandler?.(effortOmittedEvent(SESSION_ID, 'xhigh', 1, 'high'));
+    });
+
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    const [message] = vi.mocked(toast.info).mock.calls[0] as unknown as [string];
+    expect(message).toContain('effortFallbackNotice');
+    expect(message).toContain('xhigh');
+    expect(message).toContain('high');
   });
 
   it('ignores an effort notice that belongs to another session', async () => {

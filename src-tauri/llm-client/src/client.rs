@@ -3,10 +3,10 @@
 use crate::error::{ErrorKind, LlmError};
 use crate::provider::ChatProvider;
 use crate::stream::LineBuffer;
-use crate::types::{ChatRequest, CompletedChat, StreamDelta, UsageDetails};
+use crate::types::{ChatRequest, CompletedChat, EffortFallback, StreamDelta, UsageDetails};
 use futures::StreamExt;
-use serde_json::Value;
-use std::collections::HashSet;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -31,11 +31,14 @@ static HTTP_CLIENT: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(||
 });
 
 /// `(base URL, model, configured effort)` triples whose server rejected the
-/// effort and answers with its model default (#3256). Process memory only: a
-/// restart sends the configured effort again, and changing the effort setting
-/// is a different triple.
-static EFFORT_OMISSIONS: LazyLock<RwLock<HashSet<(String, String, String)>>> =
-    LazyLock::new(|| RwLock::new(HashSet::new()));
+/// configured effort, mapped to the level the retry applied (#3256, #3275):
+/// `Some(level)` means that level is sent from the first attempt, `None`
+/// means the parameter is dropped and the server answers with its model
+/// default. Process memory only: a restart sends the configured effort
+/// again, and changing the effort setting is a different triple.
+type EffortFallbacks = RwLock<HashMap<(String, String, String), Option<String>>>;
+
+static EFFORT_FALLBACKS: LazyLock<EffortFallbacks> = LazyLock::new(|| RwLock::new(HashMap::new()));
 
 /// How often a failed call is tried again before the response starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -208,64 +211,91 @@ pub async fn complete_with_deltas(
         log::warn!("system proxy pre-resolve failed for LLM URL: {e}");
     }
     let mut body = provider.build_body(request);
-    // A server that rejected this effort before answers with its model
-    // default: omit the parameter from the first attempt (#3256).
-    let sent_level = body
+    // A server that rejected this effort before gets the level its retry
+    // proved to work from the first attempt (#3256, #3275).
+    let configured_level = body
         .get("reasoning_effort")
         .and_then(Value::as_str)
         .map(str::to_string);
-    let omission_key = (
+    let fallback_key = (
         provider.endpoint().base_url.clone(),
         request.model.clone(),
         format!("{:?}", request.thinking_effort),
     );
-    if sent_level.is_some()
-        && EFFORT_OMISSIONS
+    if configured_level.is_some() {
+        let known = EFFORT_FALLBACKS
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .contains(&omission_key)
-    {
-        if let Some(object) = body.as_object_mut() {
-            object.remove("reasoning_effort");
+            .get(&fallback_key)
+            .cloned();
+        if let Some(applied) = known {
+            match applied {
+                Some(level) => body["reasoning_effort"] = json!(level),
+                None => {
+                    if let Some(object) = body.as_object_mut() {
+                        object.remove("reasoning_effort");
+                    }
+                }
+            }
         }
     }
     // Request start is taken before send_with_retries so TTFT includes any retry backoff.
     let mut request_start = Instant::now();
-    let mut effort_notice: Option<String> = None;
+    let mut effort_notice: Option<EffortFallback> = None;
     let response = match send_with_retries(client, provider, &url, &body, retry).await {
         Ok(response) => response,
-        // A provider may know a change to the body that fixes the error; it is
-        // sent once, whatever `retry` says.
-        Err(error) => match provider.body_after_error(&body, &error) {
-            Some(fixed) => {
+        // A provider may know a change to the body that fixes the error; the
+        // fix is sent once, whatever `retry` says. `xhigh` and `max` first
+        // retry as `high`, and a rejected `high` drops the parameter, so the
+        // ladder walks at most two steps (#3256, #3275).
+        Err(error) => {
+            let mut sent = body;
+            // `latest` drives the ladder; `error` is shown when the ladder is
+            // exhausted, because it explains the first rejection (#3256).
+            let mut latest = error.clone();
+            let mut fixed_response = None;
+            while fixed_response.is_none() {
+                let Some(fixed) = provider.body_after_error(&sent, &latest) else {
+                    break;
+                };
                 request_start = Instant::now();
                 match send_with_retries(client, provider, &url, &fixed, retry).await {
                     Ok(response) => {
-                        // The fixed body dropped the effort the first body
-                        // sent: remember it, and notice it only once (#3256).
-                        let dropped = body
-                            .get("reasoning_effort")
-                            .and_then(Value::as_str)
-                            .filter(|_| fixed.get("reasoning_effort").is_none())
-                            .map(str::to_string);
-                        if let Some(level) = dropped {
-                            let newly = EFFORT_OMISSIONS
-                                .write()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .insert(omission_key);
-                            if newly {
-                                effort_notice = Some(level);
-                            }
-                        }
-                        response
+                        fixed_response = Some(response);
+                        sent = fixed;
                     }
-                    // The server rejected the fixed body too: show the
-                    // original error, which explains the first rejection.
-                    Err(_) => return Err(error),
+                    // The server rejected the fixed body too. If another fix
+                    // exists, walk the ladder.
+                    Err(rejected) => {
+                        sent = fixed;
+                        latest = rejected;
+                    }
                 }
             }
-            None => return Err(error),
-        },
+            match fixed_response {
+                Some(response) => {
+                    // The ladder changed the effort the first body sent:
+                    // remember the level that worked, and notice it only once.
+                    let applied = sent
+                        .get("reasoning_effort")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let newly = EFFORT_FALLBACKS
+                        .write()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .insert(fallback_key, applied.clone())
+                        .is_none();
+                    if let (true, Some(level)) = (newly, configured_level) {
+                        effort_notice = Some(EffortFallback {
+                            sent: level,
+                            applied,
+                        });
+                    }
+                    response
+                }
+                None => return Err(error),
+            }
+        }
     };
 
     let stream_error =
@@ -303,7 +333,7 @@ pub async fn complete_with_deltas(
     let finished_at = Instant::now();
     let mut chat = parser.finish();
     attach_timing(&mut chat, request_start, first_token_at, finished_at);
-    chat.effort_omitted = effort_notice;
+    chat.effort_fallback = effort_notice;
     Ok(chat)
 }
 
@@ -723,7 +753,13 @@ mod tests {
         let mut expected = bodies[0].clone();
         expected.as_object_mut().unwrap().remove("reasoning_effort");
         assert_eq!(bodies[1], expected, "the retry changes the effort only");
-        assert_eq!(chat.effort_omitted.as_deref(), Some("medium"));
+        assert_eq!(
+            chat.effort_fallback,
+            Some(EffortFallback {
+                sent: "medium".to_string(),
+                applied: None,
+            })
+        );
     }
 
     #[tokio::test]
@@ -747,7 +783,112 @@ mod tests {
         assert_eq!(bodies.len(), 2, "one retry only");
         assert_eq!(bodies[0]["reasoning_effort"], "medium");
         assert!(bodies[1].get("reasoning_effort").is_none());
-        assert_eq!(chat.effort_omitted.as_deref(), Some("medium"));
+        assert_eq!(
+            chat.effort_fallback,
+            Some(EffortFallback {
+                sent: "medium".to_string(),
+                applied: None,
+            })
+        );
+    }
+
+    /// #3275: a rejected `xhigh` first retries as `high`, not as no parameter.
+    #[tokio::test]
+    async fn a_rejected_xhigh_retries_once_as_high() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(400, SHAPE_A),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        let chat = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Xhigh),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the retry as high succeeds");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 2, "one retry only");
+        assert_eq!(bodies[0]["reasoning_effort"], "xhigh");
+        assert_eq!(bodies[1]["reasoning_effort"], "high");
+        assert_eq!(
+            chat.effort_fallback,
+            Some(EffortFallback {
+                sent: "xhigh".to_string(),
+                applied: Some("high".to_string()),
+            })
+        );
+    }
+
+    /// #3275: when `max` and the `high` retry are both rejected, the final
+    /// attempt drops the parameter; each step is sent at most once.
+    #[tokio::test]
+    async fn a_rejected_max_walks_the_ladder_to_no_parameter() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 | 1 => status(400, SHAPE_A),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        let chat = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Max),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the final attempt without the parameter succeeds");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 3, "max, high, then no parameter");
+        assert_eq!(bodies[0]["reasoning_effort"], "max");
+        assert_eq!(bodies[1]["reasoning_effort"], "high");
+        assert!(bodies[2].get("reasoning_effort").is_none());
+        assert_eq!(
+            chat.effort_fallback,
+            Some(EffortFallback {
+                sent: "max".to_string(),
+                applied: None,
+            })
+        );
+    }
+
+    /// #3275: the level a ladder proved to work is sent from the first
+    /// attempt of later requests; the notice fires only once.
+    #[tokio::test]
+    async fn the_level_a_retry_proved_works_is_used_from_the_first_attempt() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(400, SHAPE_A),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        complete(
+            &provider,
+            &effort_request(ThinkingEffort::Xhigh),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the first call succeeds on the high retry");
+        let repeated = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Xhigh),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the later call succeeds on the first attempt");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 3, "calls: reject, high retry, remembered");
+        assert_eq!(
+            bodies[2]["reasoning_effort"], "high",
+            "the later request starts at the level that worked"
+        );
+        assert_eq!(repeated.effort_fallback, None, "the notice fires only once");
     }
 
     #[tokio::test]
@@ -818,8 +959,8 @@ mod tests {
             bodies[3]["reasoning_effort"], "high",
             "a changed setting is sent"
         );
-        assert_eq!(repeated.effort_omitted, None, "the notice fires only once");
-        assert_eq!(changed.effort_omitted, None);
+        assert_eq!(repeated.effort_fallback, None, "the notice fires only once");
+        assert_eq!(changed.effort_fallback, None);
     }
 
     #[tokio::test]
