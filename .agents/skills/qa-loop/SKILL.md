@@ -11,7 +11,7 @@ This loop does not write product or test code. Tickets go through the normal pip
 
 ## Commands
 
-Same grammar as `worker-loop`. With an interval, this loop must run again at that interval through the harness; the prompt is `/qa_loop`.
+Same grammar as `worker-loop`. With an interval, this loop must run again at that interval; the prompt is `/qa_loop`.
 
 | Command            | Behavior                                                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -19,7 +19,7 @@ Same grammar as `worker-loop`. With an interval, this loop must run again at tha
 | `/qa_loop 30m`     | Arm a recurring cycle (prompt `/qa_loop`), then run one now.                                                                   |
 | `/qa_loop <scope>` | Run one cycle for a path (for example `src-tauri/src/headless`).                                                               |
 | `/qa_loop status`  | `gh issue list --search "Found by qa-loop" --state open`, the open `auto:e2e` issues, and the last report comment. Do no work. |
-| `/qa_loop stop`    | Disarm: delete the schedule of this loop from the harness scheduler.                                                           |
+| `/qa_loop stop`    | Disarm: delete the schedule of this loop.                                                                                      |
 
 ## Cycle
 
