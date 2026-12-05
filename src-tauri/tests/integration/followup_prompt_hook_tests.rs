@@ -20,7 +20,9 @@ use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
 use tauri_mcp_agent_lib::agent::events::{AgentEvent, AgentEventDispatcher};
 use tauri_mcp_agent_lib::agent::llm::types::{CompactStateEvent, CompletionCancelRequest};
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
-use tauri_mcp_agent_lib::agent::session_manager::inject_messages_with_dispatcher;
+use tauri_mcp_agent_lib::agent::session_manager::{
+    inject_messages_with_dispatcher, MessageInjectionDeferral,
+};
 use tauri_mcp_agent_lib::agent::state::{
     AgentSession, CompactionRuntimeState, PendingEventManager,
 };
@@ -465,5 +467,144 @@ mod unix_tests {
         );
 
         let _ = std::fs::remove_file(&marker);
+    }
+
+    /// #3276 G1.1: a second injection that arrives while the (slow) hook of
+    /// the first is running defers with `StatusTransition` instead of starting
+    /// a second workflow on the same session.
+    #[tokio::test]
+    async fn concurrent_injection_during_slow_hook_is_deferred() {
+        let _guard = TEST_GUARD.lock().await;
+        let dir = std::env::temp_dir();
+        let started = dir.join(format!(
+            "followup-hook-slow-started-{}-{}.txt",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&started);
+        let command = format!(
+            "touch '{}'; sleep 2; printf '%s' '{{\"additionalContext\":\"slow-hook-context\"}}'",
+            started.display()
+        );
+        let _root = install_user_prompt_plugin(&command);
+
+        let sid = format!("followup-hook-slow-{}", uuid::Uuid::new_v4());
+        let harness = Harness::new(&sid, SessionStatus::Idle).await;
+
+        // First injection: its hook takes ~2 s. Run it on its own task.
+        let repo = Arc::clone(&harness.session_repo);
+        let sessions = Arc::clone(&harness.active_sessions);
+        let proxy = Arc::clone(&harness.proxy_manager);
+        let sid_for_task = sid.clone();
+        let first = tokio::spawn(async move {
+            let message = user_message(&sid_for_task, "slow follow-up");
+            inject_messages_with_dispatcher(
+                &repo,
+                &sessions,
+                &proxy,
+                &NoopDispatcher,
+                sid_for_task,
+                vec![message],
+            )
+            .await
+        });
+
+        // Wait until the hook process is actually running (the claim is set
+        // before the dispatch, so by then the session must be claimed).
+        for _ in 0..100 {
+            if started.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(started.exists(), "slow hook never started");
+
+        // Second injection during the hook run: deferred, not a second start.
+        let second = inject_messages_with_dispatcher(
+            &harness.session_repo,
+            &harness.active_sessions,
+            &harness.proxy_manager,
+            &NoopDispatcher,
+            sid.clone(),
+            vec![user_message(&sid, "racing follow-up")],
+        )
+        .await
+        .expect("deferred injection returns an outcome");
+        assert!(
+            !second.workflow_started,
+            "a second injection must not start a workflow while the hook runs"
+        );
+        assert_eq!(
+            second.deferred_reason,
+            Some(MessageInjectionDeferral::StatusTransition)
+        );
+
+        // The first injection still starts once its hook finishes.
+        let first_outcome = first
+            .await
+            .expect("first injection task")
+            .expect("first injection succeeds");
+        assert!(first_outcome.workflow_started);
+
+        let _ = std::fs::remove_file(&started);
+    }
+
+    /// #3276 G1.1: after a `block` decision the claim is cleared, so the next
+    /// prompt is accepted normally.
+    #[tokio::test]
+    async fn after_block_the_next_prompt_is_accepted() {
+        let _guard = TEST_GUARD.lock().await;
+        let flag = std::env::temp_dir().join(format!(
+            "followup-hook-flag-{}-{}.txt",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&flag);
+        // First run blocks (and leaves the flag); later runs allow.
+        let command = format!(
+            "if [ ! -f '{flag}' ]; then touch '{flag}'; printf '%s' '{{\"decision\":\"block\",\"reason\":\"first blocked\"}}'; else printf '%s' '{{\"additionalContext\":\"second ok\"}}'; fi",
+            flag = flag.display()
+        );
+        let _root = install_user_prompt_plugin(&command);
+
+        let sid = format!("followup-hook-recover-{}", uuid::Uuid::new_v4());
+        let harness = Harness::new(&sid, SessionStatus::Idle).await;
+
+        let err = inject_messages_with_dispatcher(
+            &harness.session_repo,
+            &harness.active_sessions,
+            &harness.proxy_manager,
+            &NoopDispatcher,
+            sid.clone(),
+            vec![user_message(&sid, "first follow-up")],
+        )
+        .await
+        .expect_err("first injection is blocked");
+        assert_eq!(err, "first blocked");
+        assert_eq!(
+            harness.in_memory_status().await,
+            SessionStatus::Idle,
+            "blocked injection must leave the session Idle"
+        );
+
+        // The claim was cleared: the next prompt starts.
+        let outcome = inject_messages_with_dispatcher(
+            &harness.session_repo,
+            &harness.active_sessions,
+            &harness.proxy_manager,
+            &NoopDispatcher,
+            sid.clone(),
+            vec![user_message(&sid, "second follow-up")],
+        )
+        .await
+        .expect("second injection returns an outcome");
+        assert!(
+            outcome.workflow_started,
+            "after a block the session must accept the next prompt"
+        );
+        assert_eq!(take_turn_hook_context(&sid).as_deref(), Some("second ok"));
+
+        clear_hook_context(&sid);
+        let _ = std::fs::remove_file(&flag);
     }
 }

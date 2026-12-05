@@ -148,14 +148,48 @@ pub async fn inject_messages_with_dispatcher(
         }
     };
 
+    // #3276 G1.1: claim the start before the UserPromptSubmit hook runs. The
+    // hook is an external plugin process and can take seconds; without the
+    // claim a second injection in that window still sees `Idle` and would
+    // start a second workflow. Marking the session as transitioning to
+    // `Queued` (the state `injection_start_decision` already reads) makes any
+    // concurrent injection defer with `StatusTransition`. The claim is
+    // double-checked under the write lock so two injections cannot both claim.
+    let mut should_start_workflow = should_trigger_workflow;
+    let mut deferred_reason = deferred;
+    let mut transition_claimed = false;
+    if should_start_workflow {
+        let mut sessions = active_sessions.write().await;
+        if let Some(session) = sessions.get_mut(&session_id) {
+            let claimed_by_other = matches!(
+                session.status_transition.read().await.as_ref(),
+                Some(crate::agent::state::SessionStatusTransition::ToStatus(
+                    SessionStatus::Busy | SessionStatus::Queued
+                ))
+            );
+            if claimed_by_other {
+                should_start_workflow = false;
+                deferred_reason = Some(MessageInjectionDeferral::StatusTransition);
+            } else {
+                *session.status_transition.write().await = Some(
+                    crate::agent::state::SessionStatusTransition::ToStatus(SessionStatus::Queued),
+                );
+                transition_claimed = true;
+            }
+        }
+    }
+
     // UserPromptSubmit hook (#3268): a follow-up prompt that starts a workflow
     // runs the same hook as `start_workflow`. The dispatch happens before the
     // messages are persisted so a `block` decision stops the follow-up prompt
     // exactly like the first prompt: nothing is queued and the reason is
     // returned. Injections that do not start a workflow do not fire the hook.
-    if should_trigger_workflow {
+    if should_start_workflow {
+        // Only user messages contribute the prompt text, matching
+        // `start_workflow`, which dispatches for one user message (#3276 S1.1).
         let prompt_text = messages
             .iter()
+            .filter(|m| m.role == "user")
             .find_map(|m| {
                 m.content.iter().find_map(|c| match c {
                     crate::mcp::types::MCPContent::Text { text } => Some(text.clone()),
@@ -163,21 +197,36 @@ pub async fn inject_messages_with_dispatcher(
                 })
             })
             .unwrap_or_default();
-        crate::agent::workflow::start::dispatch_user_prompt_submit_hook(&session_id, &prompt_text)
-            .await?;
+        if let Err(e) = crate::agent::workflow::start::dispatch_user_prompt_submit_hook(
+            &session_id,
+            &prompt_text,
+        )
+        .await
+        {
+            if transition_claimed {
+                clear_injection_transition_marker(active_sessions, &session_id).await;
+            }
+            return Err(e);
+        }
     }
 
     // Delegate message persistence, caching, and event emission to MessageService
-    crate::services::MessageService::inject_messages_to_session_with_dispatcher(
+    if let Err(e) = crate::services::MessageService::inject_messages_to_session_with_dispatcher(
         active_sessions,
         dispatcher,
         &session_id,
         messages,
-        should_trigger_workflow,
+        should_start_workflow,
     )
-    .await?;
+    .await
+    {
+        if transition_claimed {
+            clear_injection_transition_marker(active_sessions, &session_id).await;
+        }
+        return Err(e);
+    }
 
-    if should_trigger_workflow {
+    if should_start_workflow {
         log::info!(
             "Triggering workflow after message injection for session: {}",
             session_id
@@ -200,15 +249,24 @@ pub async fn inject_messages_with_dispatcher(
         )
         .await;
 
-        // Update status to Queued immediately
-        crate::agent::lifecycle::update_session_status_with_dispatcher(
+        // Update status to Queued immediately. `apply_session_status`
+        // overwrites and then clears the transition claim from #3276 G1.1;
+        // if it fails before that, drop the claim so the session does not
+        // stay stuck as "transitioning".
+        if let Err(e) = crate::agent::lifecycle::update_session_status_with_dispatcher(
             session_repo,
             active_sessions,
             dispatcher,
             &session_id,
             crate::repositories::SessionStatus::Queued,
         )
-        .await?;
+        .await
+        {
+            if transition_claimed {
+                clear_injection_transition_marker(active_sessions, &session_id).await;
+            }
+            return Err(e);
+        }
 
         // Emit workflow started event
         let event = crate::agent::events::AgentEvent::WorkflowStarted {
@@ -224,8 +282,23 @@ pub async fn inject_messages_with_dispatcher(
         Ok(MessageInjectionOutcome::started())
     } else {
         Ok(MessageInjectionOutcome::deferred(
-            deferred.expect("deferral reason set when not triggering"),
+            deferred_reason.expect("deferral reason set when not triggering"),
         ))
+    }
+}
+
+/// #3276 G1.1: drop the "transitioning to Queued" claim set before the
+/// UserPromptSubmit hook, so a hook `block` (or any failure before the real
+/// status update) leaves the session able to accept the next prompt.
+async fn clear_injection_transition_marker(
+    active_sessions: &Arc<
+        tokio::sync::RwLock<std::collections::HashMap<String, crate::agent::state::AgentSession>>,
+    >,
+    session_id: &str,
+) {
+    let mut sessions = active_sessions.write().await;
+    if let Some(session) = sessions.get_mut(session_id) {
+        *session.status_transition.write().await = None;
     }
 }
 
