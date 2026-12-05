@@ -24,8 +24,8 @@ official limits) are inherited from that skill; read its `SKILL.md` and
 `package.json` (e.g. `layman` → `pnpm bench:layman`, `diverse` → `pnpm bench:diverse`). If a name has
 no script, stop and ask; never invent a dataset id.
 
-Recurring mode: with an interval, this loop must run again at that interval through the harness,
-with the same `/harness-eval-loop <interval> <dataset>` prompt. Before arming, check state (below)
+Recurring mode: with an interval, this loop must run again at that interval, with the same
+`/harness-eval-loop <interval> <dataset>` prompt. Before arming, check state (below)
 for an existing loop and do not arm a second one. Pick `interval` no shorter than one full bench
 run; a tick that finds the previous run still going records "run in progress" and does nothing else.
 

@@ -20,7 +20,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 
 ## Tick
 
-1. Before you work, look up the schedule that runs this loop again in the harness scheduler. If it is not there, create it.
+1. Before you work, check that this loop is scheduled to run again. If not, schedule it.
 2. `python3 $S/tick_gate.py --lock`. It syncs the base, then prints `WORKER NAME` and `TOKEN TOKEN`. Pass both to every later command.
    Exit 5 (`BASE SYNC STOPPED`): the base cannot fast-forward. Report the line to the owner and stop; do not merge, rebase, or reset the base.
    `BUSY`, `NOOP`, or another exit code: report the line and stop.
@@ -62,4 +62,4 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 
 E2E: follow the `libr-e2e-verify` skill and its [nested dev instance](../libr-e2e-verify/references/nested-dev-instance.md) reference.
 
-Commands: `/worker-loop` runs one tick now. `/worker-loop 10m` keeps a recurring tick at that interval (default `10m`) through the harness, then runs one tick now. `/worker-loop status` prints `worker_state.py status`, `gh issue list --label needs-owner`, and `gh pr list --label needs-owner`, and does no work. `/worker-loop stop` stops the recurring tick; running ticks finish.
+Commands: `/worker-loop` runs one tick now. `/worker-loop 10m` runs this loop again every 10m (default `10m`), then runs one tick now. `/worker-loop status` prints `worker_state.py status`, `gh issue list --label needs-owner`, and `gh pr list --label needs-owner`, and does no work. `/worker-loop stop` stops the recurring tick; running ticks finish.
