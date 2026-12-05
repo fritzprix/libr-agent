@@ -4,11 +4,19 @@ import type { Spotlight } from '../types';
 import { HubHintCard } from '../components/HubHintCard';
 import { ReleaseSpotlightCard } from '../components/ReleaseSpotlightCard';
 
+const LONG_BODY =
+  'This tip has a much longer body than a short one, long enough that a text ' +
+  'block without flex-1 could steal the width the action buttons need and ' +
+  'force them to wrap onto a second line.';
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, options?: { defaultValue?: string; version?: string }) => {
       if (key === 'spotlight.releaseTitle' && options?.version) {
         return `What's new in v${options.version}`;
+      }
+      if (key.endsWith('.body')) {
+        return LONG_BODY;
       }
       return options?.defaultValue || key;
     },
@@ -93,5 +101,34 @@ describe('HubHintCard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
     expect(onHide).toHaveBeenCalled();
+  });
+
+  it('keeps the action buttons on one row for a long tip body', () => {
+    render(
+      <HubHintCard
+        tip={tip}
+        onCta={vi.fn()}
+        onNext={vi.fn()}
+        onHide={vi.fn()}
+      />,
+    );
+
+    // The mocked translator renders a long body for any *.body key.
+    const bodyParagraph = screen.getByText(LONG_BODY);
+    expect(bodyParagraph).toBeInTheDocument();
+
+    // Text block must be able to grow and shrink (flex-1 + min-w-0) so the
+    // long body wraps instead of squeezing the buttons.
+    const textBlock = bodyParagraph.parentElement?.parentElement;
+    expect(textBlock?.className).toContain('flex-1');
+    expect(textBlock?.className).toContain('min-w-0');
+
+    // Button row must never shrink and must never wrap: one row at any
+    // body length.
+    const buttonRow = screen
+      .getByRole('button', { name: 'Next tip' })
+      .parentElement as HTMLElement;
+    expect(buttonRow.className).toContain('shrink-0');
+    expect(buttonRow.className).not.toContain('flex-wrap');
   });
 });

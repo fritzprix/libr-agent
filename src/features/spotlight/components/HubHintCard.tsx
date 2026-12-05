@@ -29,7 +29,7 @@ export function HubHintCard({ tip, onCta, onNext, onHide }: HubHintCardProps) {
         <X className="h-4 w-4" />
       </Button>
 
-      <div className="flex min-w-0 items-start gap-3 pr-8">
+      <div className="flex min-w-0 flex-1 items-start gap-3 pr-8">
         <Lightbulb className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
         <div className="min-w-0 space-y-1">
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -42,7 +42,7 @@ export function HubHintCard({ tip, onCta, onNext, onHide }: HubHintCardProps) {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+      <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
         <Button type="button" size="sm" onClick={() => onCta(tip)}>
           {t(tip.ctaLabelKey)}
         </Button>
