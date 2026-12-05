@@ -2,6 +2,7 @@ use super::super::contracts::{
     HookPreviewEntry, HookPreviewExecutionStatus, McpServerPreviewEntry, PreparedSkillImport,
     SKILL_FILE_NAME,
 };
+use super::super::plugin_agents::discover_agent_files;
 use super::super::plugin_manifest::{self, PluginManifest};
 use super::super::plugin_mcp::collect_plugin_mcp_servers;
 use super::super::scanning::copy_dir_recursive;
@@ -378,6 +379,29 @@ fn plugin_metadata_from_manifest(manifest: Option<&PluginManifest>) -> Option<Pl
         license: manifest.license.clone(),
         keywords: manifest.keywords.clone().unwrap_or_default(),
     })
+}
+
+/// #3269: skills, agents, and hooks are separate plugin parts, so a plugin
+/// without a SKILL.md is a valid plugin as long as it carries agents or
+/// hooks. A staged source with none of the three has nothing to install and
+/// is refused here, once, for every plugin install path (global and session,
+/// preview and install) — plain skill imports never reach this check and
+/// keep their own "No skills (SKILL.md) found" error.
+pub(super) fn ensure_plugin_has_parts(prepared: &PreparedSkillImport) -> Result<(), String> {
+    if !prepared.discovered_skills.is_empty() {
+        return Ok(());
+    }
+    let manifest = plugin_manifest::load_plugin_manifest(&prepared.scan_root)?;
+    if !collect_plugin_hook_files(&prepared.scan_root, manifest.as_ref())?.is_empty() {
+        return Ok(());
+    }
+    if !discover_agent_files(&prepared.scan_root, manifest.as_ref()).is_empty() {
+        return Ok(());
+    }
+    Err(
+        "Plugin contains no skills (SKILL.md), agents, or hooks; there is nothing to install"
+            .to_string(),
+    )
 }
 
 pub(super) fn install_plugin_source(

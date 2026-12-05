@@ -35,6 +35,7 @@ mod sync;
 #[cfg(test)]
 mod tests;
 
+pub use discovery::discover_agent_files;
 pub use ids::{
     is_plugin_agent_id, parse_plugin_agent_id, plugin_agent_id, plugin_source_of_config,
     reject_plugin_agent_mutation,

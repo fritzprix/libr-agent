@@ -246,6 +246,21 @@ pub(super) fn remove_skill_name_from_directory(
 }
 
 pub(super) fn discover_skill_roots(root_path: &Path) -> Result<Vec<DiscoveredSkillRoot>, String> {
+    let discovered = discover_skill_roots_allow_empty(root_path)?;
+    if discovered.is_empty() {
+        return Err("No skills (SKILL.md) found in the imported files".to_string());
+    }
+    Ok(discovered)
+}
+
+/// Like [`discover_skill_roots`], but a source with no SKILL.md at all is
+/// returned as an empty list instead of an error. The plugin install path
+/// uses this (#3269): a plugin carrying agents or hooks is valid without
+/// skills, and an empty plugin is refused there with a plugin-aware message.
+/// Plain skill imports keep [`discover_skill_roots`], so they still error.
+pub(super) fn discover_skill_roots_allow_empty(
+    root_path: &Path,
+) -> Result<Vec<DiscoveredSkillRoot>, String> {
     let mut discovered = Vec::new();
     let mut seen_names = HashSet::new();
 
@@ -276,10 +291,6 @@ pub(super) fn discover_skill_roots(root_path: &Path) -> Result<Vec<DiscoveredSki
         })?;
 
         discovered.push(DiscoveredSkillRoot { metadata, root_dir });
-    }
-
-    if discovered.is_empty() {
-        return Err("No skills (SKILL.md) found in the imported files".to_string());
     }
 
     discovered.sort_by_cached_key(|skill| skill.metadata.name.to_lowercase());
