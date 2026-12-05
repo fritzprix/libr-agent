@@ -157,7 +157,14 @@ pub async fn inject_messages_with_dispatcher(
     // double-checked under the write lock so two injections cannot both claim.
     let mut should_start_workflow = should_trigger_workflow;
     let mut deferred_reason = deferred;
-    let mut transition_claimed = false;
+    // #3276 G2.1: the guard owns the claim from the moment it is set until
+    // the controlled success path disarms it, so every other way out — error
+    // returns and a dropped caller future — releases it too.
+    let mut claim_guard = InjectionClaimGuard {
+        active_sessions: Arc::clone(active_sessions),
+        session_id: session_id.clone(),
+        armed: false,
+    };
     if should_start_workflow {
         let mut sessions = active_sessions.write().await;
         if let Some(session) = sessions.get_mut(&session_id) {
@@ -174,7 +181,7 @@ pub async fn inject_messages_with_dispatcher(
                 *session.status_transition.write().await = Some(
                     crate::agent::state::SessionStatusTransition::ToStatus(SessionStatus::Queued),
                 );
-                transition_claimed = true;
+                claim_guard.armed = true;
             }
         }
     }
@@ -197,34 +204,24 @@ pub async fn inject_messages_with_dispatcher(
                 })
             })
             .unwrap_or_default();
-        if let Err(e) = crate::agent::workflow::start::dispatch_user_prompt_submit_hook(
+        // On error the guard releases the claim on the way out (#3276 G2.1).
+        crate::agent::workflow::start::dispatch_user_prompt_submit_hook(
             &session_id,
             &prompt_text,
         )
-        .await
-        {
-            if transition_claimed {
-                clear_injection_transition_marker(active_sessions, &session_id).await;
-            }
-            return Err(e);
-        }
+        .await?;
     }
 
     // Delegate message persistence, caching, and event emission to MessageService
-    if let Err(e) = crate::services::MessageService::inject_messages_to_session_with_dispatcher(
+    // On error the guard releases the claim on the way out (#3276 G2.1).
+    crate::services::MessageService::inject_messages_to_session_with_dispatcher(
         active_sessions,
         dispatcher,
         &session_id,
         messages,
         should_start_workflow,
     )
-    .await
-    {
-        if transition_claimed {
-            clear_injection_transition_marker(active_sessions, &session_id).await;
-        }
-        return Err(e);
-    }
+    .await?;
 
     if should_start_workflow {
         log::info!(
@@ -250,23 +247,19 @@ pub async fn inject_messages_with_dispatcher(
         .await;
 
         // Update status to Queued immediately. `apply_session_status`
-        // overwrites and then clears the transition claim from #3276 G1.1;
-        // if it fails before that, drop the claim so the session does not
-        // stay stuck as "transitioning".
-        if let Err(e) = crate::agent::lifecycle::update_session_status_with_dispatcher(
+        // overwrites and then clears the transition claim from #3276 G1.1,
+        // so the guard disarms once this succeeds; if it fails before that,
+        // the guard's drop releases the claim so the session does not stay
+        // stuck as "transitioning" (#3276 G2.1).
+        crate::agent::lifecycle::update_session_status_with_dispatcher(
             session_repo,
             active_sessions,
             dispatcher,
             &session_id,
             crate::repositories::SessionStatus::Queued,
         )
-        .await
-        {
-            if transition_claimed {
-                clear_injection_transition_marker(active_sessions, &session_id).await;
-            }
-            return Err(e);
-        }
+        .await?;
+        claim_guard.disarm();
 
         // Emit workflow started event
         let event = crate::agent::events::AgentEvent::WorkflowStarted {
@@ -287,18 +280,65 @@ pub async fn inject_messages_with_dispatcher(
     }
 }
 
-/// #3276 G1.1: drop the "transitioning to Queued" claim set before the
-/// UserPromptSubmit hook, so a hook `block` (or any failure before the real
-/// status update) leaves the session able to accept the next prompt.
-async fn clear_injection_transition_marker(
-    active_sessions: &Arc<
+/// #3276 G1.1/G2.1: releases the "transitioning to Queued" claim set before
+/// the UserPromptSubmit hook. The claim must clear on **every** way out — a
+/// hook `block`, a persistence or status failure, and a dropped caller
+/// future (a Session API request is dropped on client disconnect while the
+/// hook runs, which can take seconds). The explicit success path clears the
+/// claim through `apply_session_status`; the guard covers the rest: when it
+/// drops while still armed it schedules the clear on a spawned task, so a
+/// cancelled injection can never leave the session stuck as "transitioning"
+/// and defer every later injection until restart.
+///
+/// The scheduled clear cannot erase a newer claim: while the guard is armed
+/// no other injection can claim the session (they defer on the claim), so
+/// the clear always runs before any new claim can be set.
+struct InjectionClaimGuard {
+    active_sessions: Arc<
         tokio::sync::RwLock<std::collections::HashMap<String, crate::agent::state::AgentSession>>,
     >,
-    session_id: &str,
-) {
-    let mut sessions = active_sessions.write().await;
-    if let Some(session) = sessions.get_mut(session_id) {
-        *session.status_transition.write().await = None;
+    session_id: String,
+    armed: bool,
+}
+
+impl InjectionClaimGuard {
+    /// Stop the guard once the claim has cleared on a controlled path, so a
+    /// later drop does not clear a claim a newer injection may have set.
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for InjectionClaimGuard {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        // Fast path: clear synchronously while the locks are free, so an
+        // error return leaves no window in which the next injection still
+        // sees the stale claim.
+        if let Ok(mut sessions) = self.active_sessions.try_write() {
+            if let Some(session) = sessions.get_mut(&self.session_id) {
+                if let Ok(mut transition) = session.status_transition.try_write() {
+                    *transition = None;
+                    return;
+                }
+            }
+        }
+        // Slow path: a lock is contended. Drop is synchronous, so the clear
+        // runs on a spawned task. While this guard is armed no other
+        // injection can claim the session (they defer on the claim), so the
+        // scheduled clear cannot erase a newer claim. If the runtime is
+        // already shutting down the spawn fails and the claim dies with the
+        // process anyway.
+        let active_sessions = Arc::clone(&self.active_sessions);
+        let session_id = self.session_id.clone();
+        drop(tokio::spawn(async move {
+            let mut sessions = active_sessions.write().await;
+            if let Some(session) = sessions.get_mut(&session_id) {
+                *session.status_transition.write().await = None;
+            }
+        }));
     }
 }
 

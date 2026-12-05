@@ -549,6 +549,100 @@ mod unix_tests {
         let _ = std::fs::remove_file(&started);
     }
 
+    /// #3276 G2.1: dropping the caller's future while the hook runs (a
+    /// Session API request is dropped on client disconnect) must still
+    /// release the transition claim: the claim guard schedules the clear,
+    /// and the **next** injection starts a workflow instead of deferring
+    /// on the stale claim until restart.
+    #[tokio::test]
+    async fn dropped_injection_releases_the_transition_claim() {
+        let _guard = TEST_GUARD.lock().await;
+        let started = std::env::temp_dir().join(format!(
+            "followup-hook-drop-started-{}-{}.txt",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        ));
+        let _ = std::fs::remove_file(&started);
+        // The hook marks that it started, then runs ~2 s — long enough to
+        // drop the caller while the hook is in flight.
+        let command = format!("touch '{}'; sleep 2", started.display());
+        let _root = install_user_prompt_plugin(&command);
+
+        let sid = format!("followup-hook-drop-{}", uuid::Uuid::new_v4());
+        let harness = Harness::new(&sid, SessionStatus::Idle).await;
+
+        let repo = Arc::clone(&harness.session_repo);
+        let sessions = Arc::clone(&harness.active_sessions);
+        let proxy = Arc::clone(&harness.proxy_manager);
+        let sid_for_task = sid.clone();
+        let first = tokio::spawn(async move {
+            let message = user_message(&sid_for_task, "dropped follow-up");
+            inject_messages_with_dispatcher(
+                &repo,
+                &sessions,
+                &proxy,
+                &NoopDispatcher,
+                sid_for_task,
+                vec![message],
+            )
+            .await
+        });
+
+        // Wait until the hook process is actually running (the claim is set
+        // before the dispatch, so by then the session is claimed).
+        for _ in 0..100 {
+            if started.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(started.exists(), "hook never started");
+
+        // Drop the caller mid-hook, the way a client disconnect does.
+        first.abort();
+        let _ = first.await;
+
+        // The guard must release the claim even though no caller is left.
+        let mut released = false;
+        for _ in 0..100 {
+            let transition = harness
+                .active_sessions
+                .read()
+                .await
+                .get(&sid)
+                .map(|session| Arc::clone(&session.status_transition));
+            if let Some(transition) = transition {
+                if transition.read().await.is_none() {
+                    released = true;
+                    break;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        assert!(
+            released,
+            "the transition claim must be released after the caller is dropped"
+        );
+
+        // The next injection is accepted and starts the workflow.
+        let outcome = inject_messages_with_dispatcher(
+            &harness.session_repo,
+            &harness.active_sessions,
+            &harness.proxy_manager,
+            &NoopDispatcher,
+            sid.clone(),
+            vec![user_message(&sid, "next follow-up")],
+        )
+        .await
+        .expect("the next injection must not fail");
+        assert!(
+            outcome.workflow_started,
+            "the next injection starts a workflow instead of deferring on a stale claim"
+        );
+
+        let _ = std::fs::remove_file(&started);
+    }
+
     /// #3276 G1.1: after a `block` decision the claim is cleared, so the next
     /// prompt is accepted normally.
     #[tokio::test]
