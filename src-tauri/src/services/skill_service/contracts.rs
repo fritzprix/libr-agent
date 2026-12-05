@@ -80,6 +80,16 @@ pub struct PluginSourceOverview {
     /// Source commit recorded at install (#2927), when GitHub exposed one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed_commit: Option<String>,
+    /// How many `agents/*.md` definitions the plugin ships (#3279), so the
+    /// list can show what a plugin contains without expanding it.
+    pub agent_count: usize,
+    /// How many MCP servers the plugin declares (#3279).
+    pub mcp_server_count: usize,
+    /// How many `commands/*.md` the plugin ships (#3279).
+    pub command_count: usize,
+    /// How many hook events the plugin declared (#3279); the same list the
+    /// expanded row shows.
+    pub hook_count: usize,
 }
 
 /// Whether a global plugin has a newer source on GitHub (#2927 D6). Only

@@ -55,6 +55,14 @@ export interface PluginSourceOverview {
   enabled: boolean;
   /** Source commit recorded at install, when GitHub exposed one (#2927). */
   installedCommit?: string;
+  /** How many `agents/*.md` definitions the plugin ships (#3279). */
+  agentCount: number;
+  /** How many MCP servers the plugin declares (#3279). */
+  mcpServerCount: number;
+  /** How many `commands/*.md` the plugin ships (#3279). */
+  commandCount: number;
+  /** How many hook events the plugin declared (#3279). */
+  hookCount: number;
 }
 
 export interface ManagedSkillsOverview {

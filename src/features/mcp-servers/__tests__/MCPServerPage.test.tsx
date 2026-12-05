@@ -36,7 +36,7 @@ describe('MCPServerPage', () => {
     );
 
     expect(screen.getByRole('tab', { name: 'Tools' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Skills' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Plugins' })).toBeInTheDocument();
     expect(screen.getByText('tools-panel')).toBeInTheDocument();
     expect(screen.queryByText('skills-panel')).not.toBeInTheDocument();
   });

@@ -114,7 +114,7 @@ describe('SkillsConflictDialog footer layout (#2896)', () => {
       screen.getByRole('button', { name: 'Install without approval' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Install and approve hooks' }),
+      screen.getByRole('button', { name: 'Install and approve' }),
     ).toBeInTheDocument();
   });
 
@@ -335,7 +335,7 @@ describe('SkillsConflictDialog MCP server approval (#2924)', () => {
       screen.getByRole('button', { name: 'Install without approval' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Install and approve servers' }),
+      screen.getByRole('button', { name: 'Install and approve' }),
     ).toBeInTheDocument();
   });
 
@@ -352,9 +352,9 @@ describe('SkillsConflictDialog MCP server approval (#2924)', () => {
     expect(
       screen.getByText('Allow hooks to run and MCP servers to start'),
     ).toBeInTheDocument();
-    // The hooks footer label wins when hooks exist.
+    // One generic label covers hooks and servers alike (#3279).
     expect(
-      screen.getByRole('button', { name: 'Install and approve hooks' }),
+      screen.getByRole('button', { name: 'Install and approve' }),
     ).toBeInTheDocument();
   });
 

@@ -363,3 +363,41 @@ async fn local_directory_source_previews_and_installs() {
     assert!(record.manifest.hooks_approved);
     assert_eq!(record.manifest.skill_names, ["dir-skill".to_string()]);
 }
+
+// #3279: a source with a `.claude-plugin/plugin.json` manifest classifies as
+// a Plugin even with no hooks and no MCP servers, so the install dialog runs
+// and its commands are shown before install.
+#[tokio::test]
+async fn manifest_source_previews_as_plugin_without_hooks_or_servers() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("quiet-plugin");
+    write_manifest(&dir, r#"{ "name": "quiet-plugin", "version": "1.0.0" }"#);
+    write_valid_skill(&dir.join("skills").join("quiet-skill"), "quiet-skill");
+    fs::create_dir_all(dir.join("commands")).unwrap();
+    fs::write(
+        dir.join("commands").join("hello.md"),
+        "---\ndescription: hi\n---\n",
+    )
+    .unwrap();
+
+    let mut prepared =
+        super::archive::prepare_local_skill_import_blocking(temp.path(), &dir.to_string_lossy())
+            .unwrap();
+    let target = tempfile::tempdir().unwrap();
+    let system = tempfile::tempdir().unwrap();
+    let preview = build_import_preview(
+        &mut prepared,
+        target.path(),
+        "global",
+        "user",
+        system.path(),
+        &[],
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        preview.kind,
+        crate::services::skill_service::contracts::SkillImportKind::Plugin
+    );
+}

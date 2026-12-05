@@ -137,7 +137,13 @@ pub(in crate::services::skill_service) async fn build_import_preview(
     // manifest and its agents would never sync to the assistant store.
     let plugin_agents =
         super::super::plugin_agents::plugin_agent_previews(&prepared.scan_root, manifest.as_ref());
-    let kind = if hooks.is_empty() && mcp_servers.is_empty() && plugin_agents.is_empty() {
+    // #3279: a source with a `.claude-plugin/plugin.json` manifest is a
+    // plugin, even when it ships no hooks, servers, or agents — its commands
+    // (or a future part) must not install without the install dialog. Only
+    // a manifest-less bundle of plain skills stays a SkillBundle.
+    let kind = if manifest.is_some() {
+        SkillImportKind::Plugin
+    } else if hooks.is_empty() && mcp_servers.is_empty() && plugin_agents.is_empty() {
         SkillImportKind::SkillBundle
     } else {
         SkillImportKind::Plugin
