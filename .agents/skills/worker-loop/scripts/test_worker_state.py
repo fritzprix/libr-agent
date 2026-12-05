@@ -419,8 +419,7 @@ class StateRootTest(unittest.TestCase):
 
 class MigrationSafetyTest(unittest.TestCase):
     """#3135 G1.4: migration reads and validates every legacy file first,
-    writes `shared.json` under its own mutex only after that, and keeps a
-    corrupt file instead of deleting it."""
+    writes only after that, and keeps a corrupt file instead of deleting it."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -433,7 +432,7 @@ class MigrationSafetyTest(unittest.TestCase):
     def seed_legacy(self):
         (self.root / "worker").mkdir()
         (self.root / "worker" / "state.json").write_text(
-            json.dumps({"scheduler": {"kind": "cron", "id": "s1"}, "current": {"ref": "issue:1"}})
+            json.dumps({"current": {"ref": "issue:1"}})
         )
         (self.root / "worker" / "tick.lock").write_text(json.dumps({"token": "t"}))
         (self.root / "claims.json").write_text(json.dumps({"issue:1": {"worker": "worker", "at": 0}}))
@@ -457,22 +456,6 @@ class MigrationSafetyTest(unittest.TestCase):
         self.assertFalse((self.root / "shared.json").exists(),
                          "no shared.json write before every legacy file validated")
         self.assertFalse((self.root / "slots.json").exists())
-
-    def test_scheduler_merge_happens_under_shared_json_mutex(self):
-        self.seed_legacy()
-        seen_locks = []
-        real_exclusive = worker_slots.exclusive
-
-        def spy_exclusive(lock_path, *args, **kwargs):
-            seen_locks.append(Path(lock_path).name)
-            return real_exclusive(lock_path, *args, **kwargs)
-
-        with patch.object(worker_slots, "exclusive", spy_exclusive):
-            worker_slots.load_records()
-        self.assertIn("shared.json.lock", seen_locks,
-                      "shared.json must be merged under its own mutex, not the slots mutex")
-        shared = json.loads((self.root / "shared.json").read_text())
-        self.assertIn({"kind": "cron", "id": "s1"}, shared["schedulers"])
 
 
 if __name__ == "__main__":

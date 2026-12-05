@@ -29,9 +29,7 @@ CLI:
   worker_state.py set-current --worker W --ref issue:N [--branch B] [--token T]   set the record's `current`
   worker_state.py clear-current --worker W [--token T]           clear `current` (the claim is released separately)
   worker_state.py list                                           print every live claim, by ref
-  worker_state.py status                                         every slot, claim, scheduler, and orphaned slot
-  worker_state.py scheduler add --kind K --id I                  record an armed schedule
-  worker_state.py scheduler list | clear                         list; clear prints what the caller must stop
+  worker_state.py status                                         every slot, claim, and orphaned slot
 
 Owner questions and CI attempt counts live on GitHub (the `needs-owner` label and
 worker-loop comment markers), not here.
@@ -561,8 +559,7 @@ def exclusive(lock_path: Path, timeout: float = 10.0):
 
 
 # --- Repo-wide operating state ------------------------------------------------
-# Schedulers describe the repo, not a slot: `status` and `stop` must find them
-# whichever slot armed them. Owner questions and CI attempts live on GitHub.
+# Owner questions and CI attempts live on GitHub.
 
 # Questions recorded by older versions; `status` lists them until they are moved
 # to GitHub, and nothing writes new ones.
@@ -570,18 +567,12 @@ _LEGACY_QUESTIONS = "needsUser"
 
 
 def _load_shared(path: Path) -> dict:
-    """Read shared.json; on first use, adopt schedulers older versions kept per slot."""
+    """Read shared.json: only legacy owner questions remain in it."""
+    shared: dict = {}
     if path.is_file():
         data = read_json(path)
-        shared: dict = {"schedulers": data.get("schedulers") or []}
         if data.get(_LEGACY_QUESTIONS):
             shared[_LEGACY_QUESTIONS] = data[_LEGACY_QUESTIONS]
-        return shared
-    shared = {"schedulers": []}
-    for slot_state in sorted(path.parent.glob("*/state.json")):
-        state = read_json(slot_state)
-        if state.get("scheduler"):
-            shared["schedulers"].append(state["scheduler"])
     return shared
 
 
@@ -602,24 +593,6 @@ def clear_legacy_question(ref: str) -> None:
             shared[_LEGACY_QUESTIONS] = remaining
         else:
             shared.pop(_LEGACY_QUESTIONS, None)
-
-
-def add_scheduler(kind: str, scheduler_id: str) -> None:
-    with _shared_update() as shared:
-        entry = {"kind": kind, "id": scheduler_id}
-        if entry not in shared["schedulers"]:
-            shared["schedulers"].append(entry)
-
-
-def list_schedulers() -> list[dict]:
-    return _load_shared(shared_path())["schedulers"]
-
-
-def clear_schedulers() -> list[dict]:
-    """Forget all schedules and return them: the caller must stop each one."""
-    with _shared_update() as shared:
-        cleared, shared["schedulers"] = shared["schedulers"], []
-    return cleared
 
 
 def status() -> dict:
@@ -656,10 +629,9 @@ def main() -> None:
         "command",
         choices=[
             "claim", "release", "set-current", "clear-current", "list", "status",
-            "needs-user", "ci-attempt", "scheduler",
+            "needs-user", "ci-attempt",
         ],
     )
-    parser.add_argument("action", nargs="?", choices=["add", "list", "clear"], help="With scheduler")
     parser.add_argument("--worker", default=None, help="Worker name (default: $WORKER_ID)")
     parser.add_argument("--token", default=None, help="Tick token from `tick_gate.py --lock`")
     parser.add_argument("--ref", default=None, help="issue:N or pr:N")
@@ -667,8 +639,6 @@ def main() -> None:
     parser.add_argument("--question", default=None)
     parser.add_argument("--pr", type=int, default=None)
     parser.add_argument("--clear", action="store_true")
-    parser.add_argument("--kind", default=None)
-    parser.add_argument("--id", default=None)
     args = parser.parse_args()
 
     # Exit 1 means only "another worker holds it"; every failure here is 2, so
@@ -687,13 +657,6 @@ def main() -> None:
                 "label (see SKILL.md). CI failures have no attempt limit.\n"
             )
             sys.exit(2)
-        elif args.command == "scheduler":
-            if args.action == "add":
-                add_scheduler(args.kind, args.id)
-                print("ADDED")
-            else:
-                entries = clear_schedulers() if args.action == "clear" else list_schedulers()
-                print(json.dumps(entries, ensure_ascii=False, indent=2))
         elif args.command in ("set-current", "clear-current"):
             worker = worker_name(args.worker)
             # #3031: a call without a token cannot prove it is this tick, so it

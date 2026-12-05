@@ -20,16 +20,17 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 
 ## Tick
 
-1. `python3 $S/tick_gate.py --lock`. It syncs the base, then prints `WORKER NAME` and `TOKEN TOKEN`. Pass both to every later command.
+1. Before you work, look up the schedule that runs this loop again in the harness scheduler. If it is not there, create it.
+2. `python3 $S/tick_gate.py --lock`. It syncs the base, then prints `WORKER NAME` and `TOKEN TOKEN`. Pass both to every later command.
    Exit 5 (`BASE SYNC STOPPED`): the base cannot fast-forward. Report the line to the owner and stop; do not merge, rebase, or reset the base.
    `BUSY`, `NOOP`, or another exit code: report the line and stop.
-2. `python3 $S/worker_worktree.py ensure --worker NAME --token TOKEN` prints `WT <path>`. Do all edits, tests, and commits in `$WT`.
+3. `python3 $S/worker_worktree.py ensure --worker NAME --token TOKEN` prints `WT <path>`. Do all edits, tests, and commits in `$WT`.
    If the output has `ORPHANED <slot>`, run `worker_worktree.py takeover --worker NAME --token TOKEN --wt $WT --from <slot>` and continue that work.
    If `current` is set (`worker_state.py status`), continue it. Else `worker_worktree.py reset --worker NAME --token TOKEN --wt $WT`.
-3. `python3 $S/next_item.py --worker NAME` prints the next item.
+4. `python3 $S/next_item.py --worker NAME` prints the next item.
    Claim it: `worker_state.py claim --worker NAME --token TOKEN --ref pr:N` (or `issue:N`). Exit 1: run `next_item.py` again.
-4. Do the item (see below). Then go back to step 3.
-5. When `next_item.py` prints `{"kind": "none"}`: run `$B sync` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
+5. Do the item (see below). Then go back to step 4.
+6. When `next_item.py` prints `{"kind": "none"}`: run `$B sync` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
    Exit 4 or `LEASE LOST` from any command: stop at once. Do not push, comment, or unlock.
 
 ## Items
@@ -45,7 +46,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
   - Implement the whole issue in one PR. Change only the files it needs. Run the checks in [references/verification.md](references/verification.md).
   - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan), and add `worker:done`. Then `worker_state.py clear-current --worker NAME --token TOKEN` and `worker_state.py release --worker NAME --token TOKEN --ref issue:N`.
 - **Base**: before you work on a branch in a tick, and after each commit, bring the branch up to date with its base (the PR's `baseRefName`, or `$BASE` for an issue): `LR git fetch origin`, `LR git rebase origin/<base>`, fix any conflict, then push with `LR git push --force-with-lease`. The PR must not conflict with or be behind its base. Never merge the base into the branch.
-- **Escalate**: post `<!-- worker-loop: needs-owner -->` with the question and options (a)/(b) and your pick. Add the `needs-owner` label. Release the claim (`worker_state.py release --worker NAME --token TOKEN --ref <ref>`), clear `current` (`worker_state.py clear-current --worker NAME --token TOKEN`) if it was this item, and go to step 3.
+- **Escalate**: post `<!-- worker-loop: needs-owner -->` with the question and options (a)/(b) and your pick. Add the `needs-owner` label. Release the claim (`worker_state.py release --worker NAME --token TOKEN --ref <ref>`), clear `current` (`worker_state.py clear-current --worker NAME --token TOKEN`) if it was this item, and go to step 4.
 
 ## Hard rules
 
@@ -61,4 +62,4 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 
 E2E: follow the `libr-e2e-verify` skill and its [nested dev instance](../libr-e2e-verify/references/nested-dev-instance.md) reference.
 
-Scheduling: [references/scheduling.md](references/scheduling.md).
+Commands: `/worker-loop` runs one tick now. `/worker-loop 10m` keeps a recurring tick at that interval (default `10m`) through the harness, then runs one tick now. `/worker-loop status` prints `worker_state.py status`, `gh issue list --label needs-owner`, and `gh pr list --label needs-owner`, and does no work. `/worker-loop stop` stops the recurring tick; running ticks finish.

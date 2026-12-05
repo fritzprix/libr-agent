@@ -169,46 +169,28 @@ class StatusTest(StateDirCase):
         self.assertFalse(status["workers"]["worker-9"]["slotLive"])
         self.assertEqual(status["workers"]["worker-9"]["current"], {"ref": "issue:2"})
 
-    def test_shared_state_keeps_only_schedulers(self):
+    def test_shared_state_keeps_only_open_questions(self):
         shared = worker_state.shared_path()
         shared.parent.mkdir(parents=True, exist_ok=True)
         shared.write_text(json.dumps({
             "schedulers": [{"kind": "process", "id": "1"}],
             "ciAttempts": {"7": 2},
-            "needsUser": [],
+            "needsUser": [{"ref": "issue:1", "question": "q", "since": "s"}],
         }))
-        worker_state.add_scheduler("process", "2")
-        self.assertEqual(set(json.loads(shared.read_text())), {"schedulers"})
-        self.assertNotIn("needsUser", worker_state.status())
+        worker_state.clear_legacy_question("issue:2")
+        self.assertEqual(set(json.loads(shared.read_text())), {"needsUser"})
+        self.assertNotIn("schedulers", worker_state.status())
 
     def test_legacy_questions_are_listed_until_cleared(self):
         shared = worker_state.shared_path()
         shared.parent.mkdir(parents=True, exist_ok=True)
         shared.write_text(json.dumps({
-            "schedulers": [],
             "needsUser": [{"ref": "issue:1", "question": "q", "since": "s"}],
         }))
         self.assertEqual(len(worker_state.status()["needsUser"]), 1)
         worker_state.clear_legacy_question("issue:1")
         self.assertNotIn("needsUser", worker_state.status())
-        self.assertEqual(set(json.loads(shared.read_text())), {"schedulers"})
-
-    def test_stop_finds_every_schedule(self):
-        worker_state.add_scheduler("process", "1")
-        worker_state.add_scheduler("scheduled_task", "b")
-        self.assertEqual(len(worker_state.clear_schedulers()), 2)
-        self.assertEqual(worker_state.list_schedulers(), [])
-
-    def test_existing_per_slot_schedulers_are_adopted_once(self):
-        # Pre-#3135 layout: a scheduler lived in the slot's own state.json.
-        slot_state = self.root / "worker" / "state.json"
-        slot_state.parent.mkdir(parents=True)
-        slot_state.write_text(json.dumps({"scheduler": {"kind": "scheduled_task", "id": "x"}}))
-        worker_state.add_scheduler("process", "1")
-        self.assertEqual(
-            worker_state.list_schedulers(),
-            [{"kind": "scheduled_task", "id": "x"}, {"kind": "process", "id": "1"}],
-        )
+        self.assertEqual(json.loads(shared.read_text()), {})
 
 
 def _git(cwd, *args):

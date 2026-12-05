@@ -138,9 +138,8 @@ def _migrate_legacy(path: Path) -> None:
     legacy file is read and validated first: a corrupt one raises
     StateFileCorrupt before any write, so nothing is written and every legacy
     file — including the corrupt one — survives for the operator (#3135 G1.4,
-    #2612). `shared.json` is merged under its own mutex, not the slots mutex,
-    so a concurrent `scheduler add` cannot be lost. Once `slots.json` exists
-    migration is done for good, and the absorbed legacy files are removed.
+    #2612). Once `slots.json` exists migration is done for good, and the
+    absorbed legacy files are removed.
     """
     if path.is_file():
         return
@@ -181,29 +180,13 @@ def _migrate_legacy(path: Path) -> None:
         held = records.setdefault(worker, {"claims": {}, "current": None})
         _merge_claim(held, ref, entry)
 
-    schedulers = []
     for slot_state in state_files:
         name = slot_state.parent.name
         state = read_json(slot_state)  # corrupt here raises: nothing is written
         if state.get("current") is not None:
             records.setdefault(name, {"claims": {}, "current": None})["current"] = state["current"]
-        if state.get("scheduler"):
-            # Schedulers describe the repo, not a slot: they belong in shared.json.
-            schedulers.append(state["scheduler"])
 
-    # Everything read and validated: now the writes. shared.json gets its own
-    # mutex so a concurrent `scheduler add`/`clear` is serialized against this
-    # merge, not lost under the slots mutex (G1.4).
-    if schedulers:
-        shared = root / "shared.json"
-        with exclusive(_lock_path(shared)):
-            data = read_json(shared)
-            entries = data.setdefault("schedulers", data.get("schedulers") or [])
-            for scheduler in schedulers:
-                if scheduler not in entries:
-                    entries.append(scheduler)
-            worker_state.atomic_write_json(shared, data)
-
+    # Everything read and validated: now the writes.
     for name, record in list(records.items()):
         if not lease_is_live(record) and not record.get("claims") and not record.get("current"):
             del records[name]  # a dead lease nobody needs again
