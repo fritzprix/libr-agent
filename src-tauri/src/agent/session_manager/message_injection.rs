@@ -205,11 +205,8 @@ pub async fn inject_messages_with_dispatcher(
             })
             .unwrap_or_default();
         // On error the guard releases the claim on the way out (#3276 G2.1).
-        crate::agent::workflow::start::dispatch_user_prompt_submit_hook(
-            &session_id,
-            &prompt_text,
-        )
-        .await?;
+        crate::agent::workflow::start::dispatch_user_prompt_submit_hook(&session_id, &prompt_text)
+            .await?;
     }
 
     // Delegate message persistence, caching, and event emission to MessageService
@@ -328,12 +325,15 @@ impl Drop for InjectionClaimGuard {
         // Slow path: a lock is contended. Drop is synchronous, so the clear
         // runs on a spawned task. While this guard is armed no other
         // injection can claim the session (they defer on the claim), so the
-        // scheduled clear cannot erase a newer claim. If the runtime is
-        // already shutting down the spawn fails and the claim dies with the
-        // process anyway.
+        // scheduled clear cannot erase a newer claim. Without a runtime
+        // context (`Handle::try_current` fails, e.g. at shutdown) there is
+        // nothing to spawn on; the in-memory claim dies with the process.
+        let Some(handle) = tokio::runtime::Handle::try_current().ok() else {
+            return;
+        };
         let active_sessions = Arc::clone(&self.active_sessions);
         let session_id = self.session_id.clone();
-        drop(tokio::spawn(async move {
+        drop(handle.spawn(async move {
             let mut sessions = active_sessions.write().await;
             if let Some(session) = sessions.get_mut(&session_id) {
                 *session.status_transition.write().await = None;
