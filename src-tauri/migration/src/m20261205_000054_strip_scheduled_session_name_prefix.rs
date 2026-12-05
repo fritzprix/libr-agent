@@ -7,8 +7,9 @@ use sea_orm_migration::sea_orm::{ConnectionTrait, Statement};
 /// the plain task name (see `scheduled/runner/global_exec.rs`); this migration
 /// removes the one-time prefix from existing task-owned sessions.
 ///
-/// Only sessions referenced by `scheduled_tasks.session_id` are touched, so a
-/// human session that happens to be named "⏰ something" keeps its name.
+/// Only sessions referenced by a `GLOBAL` task's `session_id` are touched: a
+/// `SESSION` callback stores the calling (human) session there, and a human
+/// session that happens to be named "⏰ something" keeps its name.
 #[derive(DeriveMigrationName)]
 pub struct Migration;
 
@@ -19,7 +20,8 @@ UPDATE sessions
 SET name = SUBSTR(name, 3)
 WHERE name LIKE '⏰ %'
   AND id IN (
-    SELECT session_id FROM scheduled_tasks WHERE session_id IS NOT NULL
+    SELECT session_id FROM scheduled_tasks
+    WHERE session_id IS NOT NULL AND task_category = 'GLOBAL'
   );
 "#;
 
@@ -51,7 +53,7 @@ mod tests {
         let db = Database::connect("sqlite::memory:").await.expect("connect");
         for sql in [
             "CREATE TABLE sessions (id TEXT PRIMARY KEY, name TEXT)",
-            "CREATE TABLE scheduled_tasks (id TEXT PRIMARY KEY, session_id TEXT)",
+            "CREATE TABLE scheduled_tasks (id TEXT PRIMARY KEY, session_id TEXT, task_category TEXT NOT NULL DEFAULT 'GLOBAL')",
         ] {
             db.execute(Statement::from_string(DbBackend::Sqlite, sql.to_string()))
                 .await
@@ -112,14 +114,32 @@ mod tests {
         .await;
         insert(
             &db,
+            "INSERT INTO sessions (id, name) VALUES ($1, $2)",
+            vec!["callback-host".into(), Some("⏰ Plan").into()],
+        )
+        .await;
+        insert(
+            &db,
             "INSERT INTO sessions (id, name) VALUES ($1, NULL)",
             vec!["null-name".into()],
         )
         .await;
         insert(
             &db,
-            "INSERT INTO scheduled_tasks (id, session_id) VALUES ($1, $2)",
-            vec!["task-1".into(), Some("owned").into()],
+            "INSERT INTO scheduled_tasks (id, session_id, task_category) VALUES ($1, $2, $3)",
+            vec!["task-1".into(), Some("owned").into(), "GLOBAL".into()],
+        )
+        .await;
+        // A SESSION callback stores the calling (human) session there; the
+        // human session keeps its name (gatekeeper G1.1 on #3271).
+        insert(
+            &db,
+            "INSERT INTO scheduled_tasks (id, session_id, task_category) VALUES ($1, $2, $3)",
+            vec![
+                "callback-1".into(),
+                Some("callback-host").into(),
+                "SESSION".into(),
+            ],
         )
         .await;
 
@@ -135,6 +155,11 @@ mod tests {
             name_of(&db, "human").await.as_deref(),
             Some("⏰ My own note"),
             "a human session must keep its name"
+        );
+        assert_eq!(
+            name_of(&db, "callback-host").await.as_deref(),
+            Some("⏰ Plan"),
+            "a SESSION callback host is a human session and must keep its name"
         );
         assert_eq!(name_of(&db, "null-name").await, None);
     }
