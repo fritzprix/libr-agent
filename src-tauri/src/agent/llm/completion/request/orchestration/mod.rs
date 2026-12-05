@@ -63,7 +63,7 @@ pub async fn request_llm_completion(
     let snapshot = snapshot_session(active_sessions, &session_id).await?;
 
     // 4. Build system prompt
-    let (system_prompt, session_context) =
+    let (system_prompt, session_context, has_turn_hook_context) =
         build_system_prompt(active_sessions, proxy_manager, &session_id).await?;
 
     // 5. Collect tools
@@ -156,6 +156,7 @@ pub async fn request_llm_completion(
             current: session_context,
             previous,
             turns_since_force_fresh,
+            has_turn_hook_context,
         }
     };
 
@@ -392,10 +393,14 @@ async fn build_system_prompt(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
     session_id: &str,
-) -> Result<(Option<String>, Option<String>), AgentRuntimeError> {
-    let (stable_prompt, session_context) =
+) -> Result<(Option<String>, Option<String>, bool), AgentRuntimeError> {
+    let split =
         build_session_system_prompt_split(active_sessions, proxy_manager, session_id).await?;
-    Ok((Some(stable_prompt), session_context))
+    Ok((
+        Some(split.stable_prompt),
+        split.session_context,
+        split.has_turn_hook_context,
+    ))
 }
 
 fn normalize_messages(messages: Vec<Message>, session_id: &str) -> Vec<Message> {
