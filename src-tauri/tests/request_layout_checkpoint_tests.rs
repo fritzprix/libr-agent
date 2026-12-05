@@ -268,6 +268,7 @@ fn lagged_snapshot_is_used_when_previous_assistant_exists() {
         current: Some("current-sc".to_string()),
         previous: Some("previous-sc".to_string()),
         turns_since_force_fresh: 1,
+        has_turn_hook_context: false,
     };
     let outcome = resolve_session_context_inject(&messages, &state);
     assert!(!outcome.force_fresh);
@@ -294,12 +295,20 @@ fn force_fresh_on_compaction_overlay_and_heartbeat() {
     assert!(!should_force_fresh_session_context(
         &with_assistant,
         Some("prev"),
-        1
+        1,
+        false
     ));
     assert!(should_force_fresh_session_context(
         &with_assistant,
         Some("prev"),
-        SESSION_CONTEXT_HEARTBEAT_TURNS
+        SESSION_CONTEXT_HEARTBEAT_TURNS,
+        false
+    ));
+    assert!(should_force_fresh_session_context(
+        &with_assistant,
+        Some("prev"),
+        1,
+        true
     ));
 
     let with_overlay = vec![
@@ -313,8 +322,44 @@ fn force_fresh_on_compaction_overlay_and_heartbeat() {
     assert!(should_force_fresh_session_context(
         &with_overlay,
         Some("prev"),
-        1
+        1,
+        false
     ));
+}
+
+#[test]
+fn turn_hook_context_forces_fresh_session_context_with_previous_snapshot_and_assistant() {
+    let messages = vec![
+        make_user_message("user-1", Some(MessageSource::Ui)),
+        make_assistant_message("assistant-1"),
+        make_user_message("user-2", Some(MessageSource::Ui)),
+    ];
+    let state = SessionContextInjectState {
+        current: Some("current-sc-with-hook-context".to_string()),
+        previous: Some("previous-sc".to_string()),
+        turns_since_force_fresh: 1,
+        has_turn_hook_context: true,
+    };
+    let outcome = resolve_session_context_inject(&messages, &state);
+    assert!(outcome.force_fresh);
+    assert_eq!(
+        outcome.inject_text.as_deref(),
+        Some("current-sc-with-hook-context")
+    );
+    assert_eq!(
+        outcome.next_previous.as_deref(),
+        Some("current-sc-with-hook-context")
+    );
+
+    let (layout, _) = build_request_layout_with_inject_state(
+        "openai",
+        "session-1",
+        Some("system".to_string()),
+        state,
+        messages,
+    );
+    assert!(text_at(&layout.messages[1], 0).contains("current-sc-with-hook-context"));
+    assert!(!text_at(&layout.messages[1], 0).contains("previous-sc"));
 }
 
 #[test]
