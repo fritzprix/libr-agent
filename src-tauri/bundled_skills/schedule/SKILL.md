@@ -57,8 +57,9 @@ Recurring vs one-shot is **not** the primary split for time-based work. Global t
 
 **Single global task (default path):**
 
-- Use `scheduled_task__createScheduledTask(name, cronExpression, assistantId, message)`.
-- Optional: `scheduleTimezone`, `executionMode`, `workspaceOverride`.
+- Use `scheduled_task__createScheduledTask(name, cronExpression, assistantId, message, workspaceOverride)`.
+- `workspaceOverride` is required — pick one: an absolute path (the task runs in that folder), `current` (the calling session's workspace), or `default` (the session's default workspace).
+- Optional: `scheduleTimezone`, `executionMode`.
 - The tool returns a task ID. Keep it for follow-up calls.
 
 ### 3. Operate tasks deliberately

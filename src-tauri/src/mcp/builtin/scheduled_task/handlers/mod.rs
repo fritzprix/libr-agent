@@ -4,6 +4,8 @@ mod args;
 mod callback;
 mod crud;
 mod validate;
+#[cfg(test)]
+mod workspace_choice_tests;
 
 pub use args::{
     CreateScheduledTaskArgs, ListScheduledTasksArgs, ScheduleCallbackArgs, ScheduledTaskIdArgs,
