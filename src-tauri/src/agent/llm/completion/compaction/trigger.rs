@@ -256,12 +256,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
     // Dispatch PreCompact once per compaction attempt (before the split-backoff
     // and overflow-recovery ladder) with the actual trigger ("auto" vs "manual", #2925).
     let compact_trigger = pre_compact_trigger_label(resume_completion_after_compact);
-    let mut pre_compact_params = crate::services::hooks::HookEnvelopeParams::new(
-        session_id,
-        std::path::PathBuf::from("."),
-        crate::services::hooks::HookEvent::PreCompact,
-    );
-    pre_compact_params.compact_source = Some(compact_trigger.to_string());
+    let pre_compact_params = build_pre_compact_params(session_id, compact_trigger);
     // The result is applied, not discarded (#3004): a `PreCompact` hook's
     // `additionalContext` reaches the resume request that follows this compaction,
     // and a `continue: false` records its `stopReason` for the same request.
@@ -605,6 +600,23 @@ pub(crate) fn pre_compact_trigger_label(resume_completion_after_compact: bool) -
     }
 }
 
+/// Builds the `PreCompact` hook envelope params at the emission site (#3277).
+/// `source` and `trigger` are both set, matching `PostCompact`, so plugins
+/// reading `.trigger` from the `PreCompact` input get "auto" or "manual".
+pub(crate) fn build_pre_compact_params(
+    session_id: &str,
+    compact_trigger: &str,
+) -> crate::services::hooks::HookEnvelopeParams {
+    let mut params = crate::services::hooks::HookEnvelopeParams::new(
+        session_id,
+        std::path::PathBuf::from("."),
+        crate::services::hooks::HookEvent::PreCompact,
+    );
+    params.compact_source = Some(compact_trigger.to_string());
+    params.compact_trigger = Some(compact_trigger.to_string());
+    params
+}
+
 pub async fn trigger_manual_compaction_for_session(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     app_handle: &AppHandle,
@@ -660,7 +672,9 @@ pub(crate) fn apply_pre_compact_hook_outcome(
 
 #[cfg(test)]
 mod tests {
-    use super::{apply_pre_compact_hook_outcome, pre_compact_trigger_label};
+    use super::{
+        apply_pre_compact_hook_outcome, build_pre_compact_params, pre_compact_trigger_label,
+    };
     use crate::services::hooks::{
         clear_hook_context, take_turn_hook_context, HookDecision, HookDispatchResult,
     };
@@ -669,6 +683,18 @@ mod tests {
     fn pre_compact_trigger_distinguishes_auto_and_manual() {
         assert_eq!(pre_compact_trigger_label(true), "auto");
         assert_eq!(pre_compact_trigger_label(false), "manual");
+    }
+
+    // #3277: the PreCompact emission site must set `trigger` alongside `source`
+    // so the dispatched input matches PostCompact.
+    #[test]
+    fn pre_compact_input_has_source_and_trigger() {
+        for trigger in ["auto", "manual"] {
+            let params = build_pre_compact_params("pre-compact-input-test", trigger);
+            let value = crate::services::hooks::build_envelope_value(&params);
+            assert_eq!(value["source"], trigger, "source for trigger={trigger}");
+            assert_eq!(value["trigger"], trigger, "trigger for trigger={trigger}");
+        }
     }
 
     #[test]
