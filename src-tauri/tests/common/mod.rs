@@ -43,8 +43,30 @@ pub fn outside_os_temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
+/// Point `LIBRAGENT_DATA_DIR` at an isolated per-process directory before any
+/// test can initialize the global session manager (#3268). Without this, hook
+/// dispatch (and anything else resolving the plugins directory through
+/// `get_user_plugins_directory`) reads the developer's real data dir, and an
+/// integration test could execute the user's installed hook plugins. Returns
+/// the isolated directory so hook-plugin fixtures can install into it.
+pub fn isolate_data_dir() -> PathBuf {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir =
+            std::env::temp_dir().join(format!("libragent-integration-data-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create isolated data dir");
+        // Integration test binaries own their process environment (edition
+        // 2021: `set_var` is safe), and this runs before the first
+        // `setup_test_db` initializes anything that reads the data dir.
+        std::env::set_var("LIBRAGENT_DATA_DIR", &dir);
+        dir
+    })
+    .clone()
+}
+
 /// Setup an isolated shared-memory SQLite database for testing.
 pub async fn setup_test_db() -> DatabaseConnection {
+    isolate_data_dir();
     tauri_mcp_agent_lib::reset_state();
     register_sqlite_vec();
     let db_id = TEST_DB_COUNTER.fetch_add(1, Ordering::Relaxed);

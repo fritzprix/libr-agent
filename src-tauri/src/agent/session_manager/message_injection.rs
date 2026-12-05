@@ -148,6 +148,25 @@ pub async fn inject_messages_with_dispatcher(
         }
     };
 
+    // UserPromptSubmit hook (#3268): a follow-up prompt that starts a workflow
+    // runs the same hook as `start_workflow`. The dispatch happens before the
+    // messages are persisted so a `block` decision stops the follow-up prompt
+    // exactly like the first prompt: nothing is queued and the reason is
+    // returned. Injections that do not start a workflow do not fire the hook.
+    if should_trigger_workflow {
+        let prompt_text = messages
+            .iter()
+            .find_map(|m| {
+                m.content.iter().find_map(|c| match c {
+                    crate::mcp::types::MCPContent::Text { text } => Some(text.clone()),
+                    _ => None,
+                })
+            })
+            .unwrap_or_default();
+        crate::agent::workflow::start::dispatch_user_prompt_submit_hook(&session_id, &prompt_text)
+            .await?;
+    }
+
     // Delegate message persistence, caching, and event emission to MessageService
     crate::services::MessageService::inject_messages_to_session_with_dispatcher(
         active_sessions,
