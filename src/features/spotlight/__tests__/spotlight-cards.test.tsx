@@ -4,10 +4,15 @@ import type { Spotlight } from '../types';
 import { HubHintCard } from '../components/HubHintCard';
 import { ReleaseSpotlightCard } from '../components/ReleaseSpotlightCard';
 
-const LONG_BODY =
-  'This tip has a much longer body than a short one, long enough that a text ' +
-  'block without flex-1 could steal the width the action buttons need and ' +
-  'force them to wrap onto a second line.';
+// #3272 S1.1: the long body is opt-in per test so the other cards keep
+// seeing their normal (key-echoing) translator input.
+const { tState, LONG_BODY } = vi.hoisted(() => ({
+  tState: { longBody: false },
+  LONG_BODY:
+    'This tip has a much longer body than a short one, long enough that a text ' +
+    'block without flex-1 could steal the width the action buttons need and ' +
+    'force them to wrap onto a second line.',
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -15,7 +20,7 @@ vi.mock('react-i18next', () => ({
       if (key === 'spotlight.releaseTitle' && options?.version) {
         return `What's new in v${options.version}`;
       }
-      if (key.endsWith('.body')) {
+      if (tState.longBody && key.endsWith('.body')) {
         return LONG_BODY;
       }
       return options?.defaultValue || key;
@@ -104,16 +109,21 @@ describe('HubHintCard', () => {
   });
 
   it('keeps the action buttons on one row for a long tip body', () => {
-    render(
-      <HubHintCard
-        tip={tip}
-        onCta={vi.fn()}
-        onNext={vi.fn()}
-        onHide={vi.fn()}
-      />,
-    );
+    tState.longBody = true;
+    try {
+      render(
+        <HubHintCard
+          tip={tip}
+          onCta={vi.fn()}
+          onNext={vi.fn()}
+          onHide={vi.fn()}
+        />,
+      );
+    } finally {
+      tState.longBody = false;
+    }
 
-    // The mocked translator renders a long body for any *.body key.
+    // With the opt-in long body, the mocked translator renders it for *.body.
     const bodyParagraph = screen.getByText(LONG_BODY);
     expect(bodyParagraph).toBeInTheDocument();
 
