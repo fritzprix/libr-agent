@@ -91,6 +91,14 @@ fn text_reply(text: &str) -> Vec<Value> {
     ]
 }
 
+/// `text_reply` with `prompt_tokens_details.cached_tokens` set (#3298).
+fn text_reply_with_cache(text: &str, cached_tokens: u64) -> Vec<Value> {
+    vec![
+        json!({"choices":[{"delta":{"content":text},"finish_reason":"stop"}]}),
+        json!({"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16,"prompt_tokens_details":{"cached_tokens":cached_tokens}}}),
+    ]
+}
+
 fn empty_reply() -> Vec<Value> {
     vec![
         json!({"choices":[{"delta":{},"finish_reason":"stop"}]}),
@@ -516,17 +524,30 @@ fn compact_request(session_id: &str) -> CompactRequest {
     }
 }
 
+/// A compaction parent request that declares one tool (#3298).
+fn compact_request_with_tools(session_id: &str) -> CompactRequest {
+    let mut request = compact_request(session_id);
+    request
+        .parent_request
+        .as_mut()
+        .expect("the helper builds a parent request")
+        .available_tools = Some(vec![one_tool()]);
+    request
+}
+
 /// A compaction round trip delivers the summary with its usage, and the
-/// request the provider sees carries no tools (the summary must be plain text).
+/// request the provider sees keeps the parent's tool declarations with
+/// calling disabled (`tool_choice: "none"`), so the prompt-cache prefix
+/// still matches the parent turn (#3298).
 #[tokio::test]
 async fn a_compaction_round_trip_delivers_the_summary_and_its_usage() {
     let _guard = TEST_GUARD.lock().await;
     let session_id = "rust-executor-compaction";
-    let provider = mock_provider(vec![text_reply("A tidy summary.")]).await;
+    let provider = mock_provider(vec![text_reply_with_cache("A tidy summary.", 8)]).await;
     let sink = Arc::new(RecordingSink::default());
     let _config = configure(config(provider.endpoint.clone()));
 
-    dispatch_compaction(&compact_request(session_id), deliver_to(&sink))
+    dispatch_compaction(&compact_request_with_tools(session_id), deliver_to(&sink))
         .await
         .unwrap();
     wait_for("the compaction summary", || {
@@ -540,10 +561,14 @@ async fn a_compaction_round_trip_delivers_the_summary_and_its_usage() {
     assert_eq!(meta.prompt_tokens, Some(12));
     assert_eq!(meta.completion_tokens, Some(4));
     assert_eq!(meta.total_tokens, Some(16));
+    // The provider's cached-token count rides through to the meta (#3298).
+    assert_eq!(meta.cached_prompt_tokens, Some(8));
 
     let requests = provider.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert!(requests[0].get("tools").is_none());
+    // The declarations stay in the request, with calling disabled.
+    assert_eq!(requests[0]["tools"].as_array().map(Vec::len), Some(1));
+    assert_eq!(requests[0]["tool_choice"], json!("none"));
     // The parent request's system prompt is carried over as one system
     // message ahead of the two messages being compacted.
     let messages = requests[0]["messages"].as_array().unwrap();
@@ -552,6 +577,51 @@ async fn a_compaction_round_trip_delivers_the_summary_and_its_usage() {
     assert_eq!(messages[0]["content"].as_str(), Some("rust executor test"));
     assert_eq!(messages[1]["role"].as_str(), Some("user"));
     assert_eq!(messages[2]["role"].as_str(), Some("assistant"));
+}
+
+/// #3298: Ollama has no reliable `tool_choice: none`; a compaction request
+/// for Ollama omits the tool list entirely instead.
+#[tokio::test]
+async fn a_compaction_for_ollama_omits_the_tool_list() {
+    let _guard = TEST_GUARD.lock().await;
+    let session_id = "rust-executor-compaction-ollama";
+    let provider = mock_provider(vec![text_reply("A tidy summary.")]).await;
+    // Ollama talks to the server root and appends `/v1/chat/completions`
+    // itself, so the endpoint override drops the mock's `/v1` suffix.
+    let server_root = Endpoint {
+        base_url: provider
+            .endpoint
+            .base_url
+            .trim_end_matches("/v1")
+            .to_string(),
+        api_key: None,
+    };
+    let sink = Arc::new(RecordingSink::default());
+    let _config = configure(config(server_root));
+    let mut request = compact_request_with_tools(session_id);
+    request
+        .parent_request
+        .as_mut()
+        .expect("the helper builds a parent request")
+        .provider = "ollama".to_string();
+
+    dispatch_compaction(&request, deliver_to(&sink))
+        .await
+        .unwrap();
+    wait_for("the compaction summary", || {
+        !sink.compactions.lock().unwrap().is_empty()
+    })
+    .await;
+
+    assert_eq!(sink.compactions.lock().unwrap()[0].0, "A tidy summary.");
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        requests[0].get("tools").is_none(),
+        "ollama must not receive tools: {:#}",
+        requests[0]
+    );
+    assert!(requests[0].get("tool_choice").is_none());
 }
 
 /// An HTTP failure from the provider reaches `compact_error`, not a summary.

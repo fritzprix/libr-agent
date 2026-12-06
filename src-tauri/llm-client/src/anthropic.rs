@@ -323,6 +323,11 @@ pub(crate) fn request_body(model: &str, request: &ChatRequest) -> Value {
     }
     if !request.tools.is_empty() {
         body["tools"] = Value::Array(tools(&request.tools));
+        // The cached declaration prefix stays; calling is forbidden (#3298,
+        // spec §5.6).
+        if request.disable_tool_use {
+            body["tool_choice"] = json!({ "type": "none" });
+        }
     }
     body
 }
@@ -708,6 +713,35 @@ mod tests {
         // Anthropic's temperature range is 0 to 1.
         assert_eq!(body["temperature"], 1.0);
         assert!(body.get("thinking").is_none());
+    }
+
+    #[test]
+    fn tool_use_disabled_keeps_the_cached_tool_list_and_forbids_calling() {
+        // #3298: the compaction request keeps the declaration prefix (with
+        // its cache breakpoint) but must not let the model call anything.
+        let body = request_body(
+            "claude-sonnet-4-5",
+            &ChatRequest {
+                tools: vec![ToolSpec {
+                    name: "a".to_string(),
+                    description: "first".to_string(),
+                    parameters: json!({ "properties": {} }),
+                }],
+                disable_tool_use: true,
+                ..ChatRequest::default()
+            },
+        );
+        assert_eq!(body["tool_choice"], json!({ "type": "none" }));
+        assert_eq!(body["tools"][0]["cache_control"]["type"], "ephemeral");
+        // Without declarations there is nothing to disable.
+        let bare = request_body(
+            "claude-sonnet-4-5",
+            &ChatRequest {
+                disable_tool_use: true,
+                ..ChatRequest::default()
+            },
+        );
+        assert!(bare.get("tool_choice").is_none());
     }
 
     #[test]
