@@ -260,7 +260,9 @@ projected_resume ≈
 4. Accept the **deepest** candidate whose `projected_resume < effective_input_budget`.
 5. Only then build the compaction LLM payload for that chosen boundary (`to_id`).
 6. If the compaction **input** itself overflows, fit/trim that payload via the
-   recovery ladder **without changing** the chosen resume `to_id` / `split_idx`.
+   recovery ladder **without changing** the chosen resume `to_id` / `split_idx`
+   (two-pass candidate ordering: §5.5 step 3 — the `CacheAligned` pass sweeps
+   every resume-fit candidate before any candidate escalates to the full ladder).
 
 #### Forbidden regressions
 
@@ -346,9 +348,21 @@ Therefore compaction must:
 
 1. iterate resume-fit candidates **deep → shallow** (larger `split_idx` first)
 2. skip any candidate whose projected post-compact resume still exceeds budget
-3. if prepare fails for a candidate (compaction-input overflow / no-op), try the
+3. prepare candidates in **two passes** (#3299): pass 1 attempts every
+   resume-fit candidate deep → shallow using only the cache-aligned ladder
+   (`CacheAligned`); pass 2 runs only if pass 1 produced no prepared attempt and
+   re-runs the same candidate sequence with the full recovery ladder
+   (`CacheAligned -> OverflowRecovery -> DegradedTools`). Rationale:
+   `CacheAligned` preserves the provider prompt/KV cache prefix; exhausting the
+   full ladder on one deep candidate before trying shallower ones forfeits that
+   preservation for every later candidate. If any candidate can be prepared
+   under `CacheAligned`, the full ladder must never run. If the session's
+   recovery phase already escalated past `CacheAligned` (provider-side
+   retries), skip pass 1 and run a single full-ladder pass from the persisted
+   phase so the escalation is not reset
+4. if prepare fails for a candidate (compaction-input overflow / no-op), try the
    next shallower ownership-safe resume-fit candidate instead of aborting
-4. if payload fitting leaves `compacted_delta_count == 0` (only prior summary /
+5. if payload fitting leaves `compacted_delta_count == 0` (only prior summary /
    instruction remain): while the soft-retry ladder still has room, treat this as
    a recoverable prepare failure so later phases (especially `DegradedTools`) can
    free budget and keep real deltas; only after the ladder is exhausted treat
@@ -356,11 +370,11 @@ Therefore compaction must:
    handoff). Response handling must also abort empty-delta replies without
    persist (`Failed` telemetry with `empty_delta_noop`, not `Succeeded`; UI must
    not surface that code as a user-facing error toast)
-5. treat an empty compaction response as a recoverable compaction failure while the
+6. treat an empty compaction response as a recoverable compaction failure while the
    recovery ladder still has room
-6. stop after the bounded soft-retry ladder is exhausted:
+7. stop after the bounded soft-retry ladder is exhausted:
    `CacheAligned -> OverflowRecovery -> DegradedTools`
-7. if the ladder is exhausted but a compaction boundary did exist, persist a
+8. if the ladder is exhausted but a compaction boundary did exist, persist a
    deterministic hard fallback summary with fixed handoff sections instead of
    deadlocking the workflow. Hard fallback must emit Target Deliverable +
    Completion Criteria (grounded placeholders from Active Request seeds) plus
