@@ -20,6 +20,7 @@ use crate::agent::llm::prompt::build_session_system_prompt_split;
 use crate::agent::llm::types::{
     AgentRuntimeError, AgentRuntimeErrorType, CompactionParentRequest, CompletionRequest,
 };
+use crate::agent::llm::SessionContextInjectOutcome;
 
 use super::compact::build_compact_summary_message_for_messages;
 use super::context_selection::{
@@ -169,22 +170,6 @@ pub async fn request_llm_completion(
             final_messages,
         );
 
-    {
-        let active = active_sessions.read().await;
-        if let Some(session) = active.get(&session_id) {
-            *session.last_session_context_snapshot.write().await = inject_outcome.next_previous;
-            let mut turns = session
-                .session_context_turns_since_force_fresh
-                .write()
-                .await;
-            *turns = if inject_outcome.force_fresh {
-                0
-            } else {
-                turns.saturating_add(1)
-            };
-        }
-    }
-
     let token_counts = compute_prompt_tokens(&request_layout.system_prompt, &tools_json);
     let system_prompt_tokens = token_counts.system_prompt_tokens;
     let tools_tokens = token_counts.tools_tokens;
@@ -197,7 +182,7 @@ pub async fn request_llm_completion(
     );
 
     // 11. Check token limit and trigger preflight compaction or fail explicitly
-    let final_messages = match check_token_limit(
+    let gate_result = check_token_limit(
         request_layout.messages,
         active_sessions,
         app_handle,
@@ -212,20 +197,23 @@ pub async fn request_llm_completion(
         compaction_parent_request,
         measured_output_tokens_reserve,
     )
-    .await
-    {
-        Ok(msgs) => msgs,
-        Err(e) => {
-            if e.details.as_ref().and_then(|d| d.error_code.as_deref())
-                == Some("COMPACTION_TRIGGERED_OK")
-            {
-                return Ok(());
-            }
-            return Err(e);
-        }
+    .await;
+
+    // 12. Persist this turn's session state only when the gate committed the
+    // request for dispatch: a preflight-blocked turn returns here without
+    // touching `last_session_context_snapshot` (#3300 AC1).
+    let Some(final_messages) = commit_turn_state_after_dispatch_gate(
+        active_sessions,
+        &session_id,
+        &inject_outcome,
+        gate_result,
+    )
+    .await?
+    else {
+        return Ok(());
     };
 
-    // 12. Generate ID & Emit Request
+    // 13. Generate ID & Emit Request
     let response_message_id = generate_response_message_id(active_sessions, &session_id).await;
 
     let request = CompletionRequest {
@@ -239,14 +227,6 @@ pub async fn request_llm_completion(
         available_tools,
     };
 
-    {
-        let active = active_sessions.read().await;
-        if let Some(session) = active.get(&session_id) {
-            *session.last_submitted_input_message_id.write().await =
-                crate::agent::llm::select_last_submitted_input_message_id(&request.messages);
-        }
-    }
-
     // Every LLM request is answered by the in-process Rust executor (#3094,
     // #2788): a provider the executor does not support fails with a clear
     // error here.
@@ -259,6 +239,52 @@ pub async fn request_llm_completion(
 // ============================================================================
 // Section: Orchestration Helpers
 // ============================================================================
+
+/// Persists a turn's session state after the dispatch gate passed (#3300 AC1).
+///
+/// `gate_result` is the preflight token-limit outcome. A turn blocked by
+/// preflight compaction (`COMPACTION_TRIGGERED_OK`) or any other gate error
+/// never reaches the commit: the provider never cached that turn's context,
+/// so `last_session_context_snapshot` must keep pointing at the last request
+/// actually sent. On `Ok`, the committed messages are returned for dispatch
+/// and the session-context snapshot plus the heartbeat counter advance to
+/// this turn's layout outcome.
+async fn commit_turn_state_after_dispatch_gate(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    session_id: &str,
+    inject_outcome: &SessionContextInjectOutcome,
+    gate_result: Result<Vec<Message>, AgentRuntimeError>,
+) -> Result<Option<Vec<Message>>, AgentRuntimeError> {
+    let committed_messages = match gate_result {
+        Ok(msgs) => msgs,
+        Err(e) => {
+            if e.details.as_ref().and_then(|d| d.error_code.as_deref())
+                == Some("COMPACTION_TRIGGERED_OK")
+            {
+                return Ok(None);
+            }
+            return Err(e);
+        }
+    };
+
+    // One lock acquisition for both adjacent session-state updates.
+    let active = active_sessions.read().await;
+    if let Some(session) = active.get(session_id) {
+        *session.last_submitted_input_message_id.write().await =
+            crate::agent::llm::select_last_submitted_input_message_id(&committed_messages);
+        *session.last_session_context_snapshot.write().await = inject_outcome.next_previous.clone();
+        let mut turns = session
+            .session_context_turns_since_force_fresh
+            .write()
+            .await;
+        *turns = if inject_outcome.force_fresh {
+            0
+        } else {
+            turns.saturating_add(1)
+        };
+    }
+    Ok(Some(committed_messages))
+}
 
 async fn process_pending_messages(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -612,4 +638,151 @@ async fn generate_response_message_id(
         *expected_id = Some(response_message_id.clone());
     }
     response_message_id
+}
+
+// ============================================================================
+// Section: Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::commit_turn_state_after_dispatch_gate;
+    use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
+    use crate::agent::state::{build_test_session, AgentSession};
+    use crate::models::chat::Message;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+
+    fn active_with(session: AgentSession) -> Arc<RwLock<HashMap<String, AgentSession>>> {
+        let mut map = HashMap::new();
+        map.insert(session.metadata.id.clone(), session);
+        Arc::new(RwLock::new(map))
+    }
+
+    /// A session whose stored snapshot is the context the provider cached on
+    /// turn N-1, with a non-zero heartbeat counter so "unchanged" is a real
+    /// assertion on the blocked path.
+    async fn stored_session() -> Arc<RwLock<HashMap<String, AgentSession>>> {
+        let session = build_test_session("ac1-session");
+        *session.last_session_context_snapshot.write().await = Some("CACHED-TURN-N-1".to_string());
+        *session
+            .session_context_turns_since_force_fresh
+            .write()
+            .await = 2;
+        active_with(session)
+    }
+
+    fn turn_n_messages() -> Vec<Message> {
+        vec![Message::new_user_message(
+            "ac1-session".to_string(),
+            "turn N question".to_string(),
+            None,
+            None,
+        )]
+    }
+
+    /// The real layout pass for turn N: `next_previous` is the snapshot value
+    /// a committed turn would persist over the cached turn N-1 context.
+    fn turn_n_inject_outcome() -> crate::agent::llm::SessionContextInjectOutcome {
+        let inject_state = crate::agent::llm::SessionContextInjectState {
+            current: Some("TURN-N-SESSION-CONTEXT".to_string()),
+            previous: Some("CACHED-TURN-N-1".to_string()),
+            turns_since_force_fresh: 2,
+            has_turn_hook_context: false,
+        };
+        let (_layout, outcome) = crate::agent::llm::build_request_layout_with_inject_state(
+            "openai",
+            "ac1-session",
+            Some("stable system prompt".to_string()),
+            inject_state,
+            turn_n_messages(),
+        );
+        outcome
+    }
+
+    /// #3300 AC1: a turn blocked by the preflight token gate (compaction
+    /// triggered) must not mutate the stored `last_session_context_snapshot`
+    /// or the heartbeat counter — the provider never cached that turn's
+    /// context. Runs the real commit-after-gate production function with the
+    /// real turn-N layout outcome and the real gate error shape
+    /// (`token_limit.rs` returns `COMPACTION_TRIGGERED_OK` when preflight
+    /// compaction was queued).
+    #[tokio::test]
+    async fn preflight_blocked_turn_does_not_mutate_the_stored_snapshot() {
+        let active = stored_session().await;
+        let outcome = turn_n_inject_outcome();
+        assert_ne!(
+            outcome.next_previous.as_deref(),
+            Some("CACHED-TURN-N-1"),
+            "the turn-N layout must propose a snapshot different from the stored one"
+        );
+
+        let blocked = AgentRuntimeError::new(
+            AgentRuntimeErrorType::AiServiceError,
+            "Compaction triggered",
+        )
+        .with_code("COMPACTION_TRIGGERED_OK");
+
+        let committed =
+            commit_turn_state_after_dispatch_gate(&active, "ac1-session", &outcome, Err(blocked))
+                .await
+                .expect("a blocked turn is an expected early return, not an error");
+        assert!(
+            committed.is_none(),
+            "a blocked turn commits nothing for dispatch"
+        );
+
+        let active = active.read().await;
+        let session = active.get("ac1-session").expect("session");
+        assert_eq!(
+            session
+                .last_session_context_snapshot
+                .read()
+                .await
+                .as_deref(),
+            Some("CACHED-TURN-N-1"),
+            "preflight-blocked turn must not mutate the stored snapshot"
+        );
+        assert_eq!(
+            *session.session_context_turns_since_force_fresh.read().await,
+            2,
+            "preflight-blocked turn must not advance the heartbeat counter"
+        );
+    }
+
+    /// Control: the same stored state through a passing gate commits the turn
+    /// and advances the snapshot to the layout outcome — the commit function
+    /// is not a no-op.
+    #[tokio::test]
+    async fn committed_turn_persists_the_layout_snapshot() {
+        let active = stored_session().await;
+        let outcome = turn_n_inject_outcome();
+        let messages = turn_n_messages();
+        let expected_id = messages[0].id.clone();
+
+        let committed =
+            commit_turn_state_after_dispatch_gate(&active, "ac1-session", &outcome, Ok(messages))
+                .await
+                .expect("gate Ok")
+                .expect("gate Ok commits the messages for dispatch");
+        assert_eq!(committed.len(), 1);
+        assert_eq!(committed[0].id, expected_id);
+
+        let active = active.read().await;
+        let session = active.get("ac1-session").expect("session");
+        assert_eq!(
+            session
+                .last_session_context_snapshot
+                .read()
+                .await
+                .as_deref(),
+            outcome.next_previous.as_deref(),
+            "the committed turn persists the layout's snapshot"
+        );
+        assert_eq!(
+            *session.session_context_turns_since_force_fresh.read().await,
+            if outcome.force_fresh { 0 } else { 3 }
+        );
+    }
 }
