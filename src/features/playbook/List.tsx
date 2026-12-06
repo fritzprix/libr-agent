@@ -6,6 +6,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -64,9 +65,10 @@ export default function PlaybookList() {
   const [playbookToDelete, setPlaybookToDelete] =
     useState<PlaybookWithMeta | null>(null);
 
-  const handleDeleteClick = (id: string) => {
-    // We could find the playbook from original list or processed list.
-    const playbook = processedPlaybooks.find((p) => p.id === id);
+  const handleDeleteClick = (id: string, agentId: string) => {
+    const playbook = processedPlaybooks.find(
+      (p) => p.id === id && p.agentId === agentId,
+    );
     if (playbook) {
       setPlaybookToDelete(playbook);
     }
@@ -113,9 +115,22 @@ export default function PlaybookList() {
               <PlaybookIcon size={28} />
             </div>
             <div>
-              <h1 className="text-2xl text-foreground font-semibold tracking-tight">
-                {t('playbook.title')}
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl text-foreground font-semibold tracking-tight">
+                  {t('playbook.title')}
+                </h1>
+                {originalPlaybooksLength > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="font-mono text-xs"
+                    data-testid="playbook-total-count"
+                  >
+                    {deferredSearchQuery.trim()
+                      ? `${processedPlaybooks.length} / ${originalPlaybooksLength}`
+                      : originalPlaybooksLength}
+                  </Badge>
+                )}
+              </div>
               <p className="text-sm text-muted-foreground mt-0.5">
                 {t('playbook.description')}
               </p>
@@ -211,7 +226,7 @@ export default function PlaybookList() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                   {processedPlaybooks.map((playbook) => (
                     <PlaybookCard
-                      key={playbook.id}
+                      key={`${playbook.agentId}:${playbook.id}`}
                       playbook={playbook}
                       assistantName={
                         assistants[playbook.agentId]?.name ||
@@ -239,13 +254,7 @@ export default function PlaybookList() {
                         }
                         playbooks={groups[key]}
                         assistantMap={assistants}
-                        onBookmarkToggle={(id, val) =>
-                          onBookmarkToggleWrapper(
-                            id,
-                            val,
-                            groups[key].find((p) => p.id === id)?.agentId || '',
-                          )
-                        }
+                        onBookmarkToggle={onBookmarkToggleWrapper}
                         onDelete={handleDeleteClick}
                       />
                     ),

@@ -32,6 +32,15 @@ pub trait PlaybookRepository: Send + Sync {
         assistant_id: &str,
     ) -> Result<Option<playbook::Model>, DbError>;
 
+    /// Find an existing playbook with the exact same assistant, goal, workflow, and target session.
+    async fn find_duplicate_playbook(
+        &self,
+        assistant_id: &str,
+        goal: &str,
+        workflow: &str,
+        default_target_session: Option<&str>,
+    ) -> Result<Option<playbook::Model>, DbError>;
+
     /// List all playbooks (optionally filtered by assistant) with pagination
     async fn list_playbooks(
         &self,
@@ -128,6 +137,32 @@ impl PlaybookRepository for SqlitePlaybookRepository {
         PlaybookEntity::find()
             .filter(playbook::Column::Id.eq(id))
             .filter(playbook::Column::AssistantId.eq(assistant_id))
+            .one(&self.db)
+            .await
+            .map_err(DbError::SeaOrmQueryFailed)
+    }
+
+    async fn find_duplicate_playbook(
+        &self,
+        assistant_id: &str,
+        goal: &str,
+        workflow: &str,
+        default_target_session: Option<&str>,
+    ) -> Result<Option<playbook::Model>, DbError> {
+        let mut query = PlaybookEntity::find()
+            .filter(playbook::Column::AssistantId.eq(assistant_id))
+            .filter(playbook::Column::Goal.eq(goal))
+            .filter(playbook::Column::Workflow.eq(workflow));
+
+        query = match default_target_session {
+            Some(pin) => query.filter(playbook::Column::DefaultTargetSession.eq(pin)),
+            None => query.filter(playbook::Column::DefaultTargetSession.is_null()),
+        };
+
+        query
+            .order_by_desc(playbook::Column::IsBookmarked)
+            .order_by_desc(playbook::Column::UpdatedAt)
+            .order_by_desc(playbook::Column::Id)
             .one(&self.db)
             .await
             .map_err(DbError::SeaOrmQueryFailed)
@@ -365,5 +400,49 @@ mod tests {
             .expect("Failed to list page 2");
 
         assert_eq!(page2.items.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn test_find_duplicate_playbook_matches_exact_fields() {
+        let repo = setup_test_db().await;
+
+        let created = repo
+            .create_playbook(
+                "pb-1".to_string(),
+                "asst-1".to_string(),
+                "Deploy app".to_string(),
+                r#"[{"stepId":"s1"}]"#.to_string(),
+                Some(r#"{"mode":"pin","sessionId":"sess-1"}"#.to_string()),
+            )
+            .await
+            .expect("create playbook");
+
+        let exact = repo
+            .find_duplicate_playbook(
+                "asst-1",
+                "Deploy app",
+                r#"[{"stepId":"s1"}]"#,
+                Some(r#"{"mode":"pin","sessionId":"sess-1"}"#),
+            )
+            .await
+            .expect("query duplicate");
+        assert_eq!(exact.map(|m| m.id), Some(created.id));
+
+        let diff_pin = repo
+            .find_duplicate_playbook("asst-1", "Deploy app", r#"[{"stepId":"s1"}]"#, None)
+            .await
+            .expect("query different pin");
+        assert!(diff_pin.is_none());
+
+        let diff_assistant = repo
+            .find_duplicate_playbook(
+                "asst-2",
+                "Deploy app",
+                r#"[{"stepId":"s1"}]"#,
+                Some(r#"{"mode":"pin","sessionId":"sess-1"}"#),
+            )
+            .await
+            .expect("query different assistant");
+        assert!(diff_assistant.is_none());
     }
 }

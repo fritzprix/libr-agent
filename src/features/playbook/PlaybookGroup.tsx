@@ -10,8 +10,8 @@ interface PlaybookGroupProps {
   title: string;
   playbooks: PlaybookWithMeta[];
   assistantMap: Record<string, { name: string }>;
-  onBookmarkToggle: (id: string, isBookmarked: boolean) => void;
-  onDelete: (id: string) => void;
+  onBookmarkToggle: (id: string, isBookmarked: boolean, agentId: string) => void;
+  onDelete: (id: string, agentId: string) => void;
   defaultCollapsed?: boolean;
 }
 
@@ -67,13 +67,15 @@ export function PlaybookGroup({
       >
         {playbooks.map((playbook) => (
           <PlaybookCard
-            key={playbook.id}
+            key={`${playbook.agentId}:${playbook.id}`}
             playbook={playbook}
             assistantName={
               assistantMap[playbook.agentId]?.name ||
               t('playbook.card.unknownAssistant')
             }
-            onBookmarkToggle={onBookmarkToggle}
+            onBookmarkToggle={(id, val) =>
+              onBookmarkToggle(id, val, playbook.agentId)
+            }
             onDelete={onDelete}
           />
         ))}

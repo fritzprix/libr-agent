@@ -65,7 +65,6 @@ pub async fn create_playbook(
     };
 
     let repo = crate::get_playbook_repository();
-    let id = uuid::Uuid::new_v4().to_string();
 
     let steps: Vec<PlaybookStep> = match serde_json::from_value(workflow.clone()) {
         Ok(steps) => steps,
@@ -95,6 +94,32 @@ pub async fn create_playbook(
             ))
         }
     };
+
+    if let Ok(Some(existing)) = repo
+        .find_duplicate_playbook(assistant_id, goal, &workflow_json, pin_json.as_deref())
+        .await
+    {
+        let playbook = Playbook::from_model(&existing);
+        let formatted = format_playbook_summary(&playbook);
+        let text_response = format!(
+            "An identical playbook already exists; returning the existing playbook instead of creating a duplicate.\nID: {}\nGoal: {}\nSteps: {}\n\n{}\n\nUse 'playbook__selectPlaybook' with ID {} to execute it, or 'playbook__updatePlaybook' to modify it.",
+            playbook.id, playbook.goal, playbook.workflow.len(), formatted, playbook.id
+        );
+
+        return Ok(MCPResult {
+            content: Some(vec![MCPContent::Text {
+                text: text_response,
+            }]),
+            structured_content: Some(json!({
+                "success": true,
+                "deduplicated": true,
+                "playbook": playbook
+            })),
+            is_error: Some(false),
+        });
+    }
+
+    let id = uuid::Uuid::new_v4().to_string();
 
     let inserted = match repo
         .create_playbook(
