@@ -89,7 +89,16 @@ fn build_hook_shell_command(plugin_root: &Path, handler: &HookHandler) -> Result
         }
         let script = expand_plugin_root_placeholders(&handler.command, plugin_root);
         let mut cmd = Command::new("cmd.exe");
-        cmd.args(["/C", &script]);
+        // #3288: `cmd.exe /C` re-parses the script with cmd's own quote rules.
+        // `Command::args` escapes `"` as `\"`, which cmd does not treat as a
+        // close-quote, so a hook command with a quoted path
+        // (`"${CLAUDE_PLUGIN_ROOT}/run.cmd"`) arrived broken and the hook was
+        // skipped. `raw_arg` appends the script verbatim inside one extra
+        // quote layer: cmd strips the layer unless the script is a single
+        // quoted executable path (then the layer must stay, so CreateProcess
+        // still sees the quotes around a spaced path). The hook author's
+        // quotes reach cmd as written either way.
+        cmd.arg("/C").raw_arg(format!("\"{script}\""));
         cmd.current_dir(plugin_root);
         Ok(cmd)
     }
