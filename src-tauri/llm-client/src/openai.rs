@@ -233,7 +233,13 @@ pub(crate) fn request_body(model: &str, request: &ChatRequest) -> Value {
     }
     if !request.tools.is_empty() {
         body["tools"] = Value::Array(chat_tools(&request.tools));
-        body["tool_choice"] = json!("auto");
+        // The declarations stay so the prompt-cache prefix matches the parent
+        // turn; `none` only forbids calling them (#3298, spec §5.6).
+        body["tool_choice"] = json!(if request.disable_tool_use {
+            "none"
+        } else {
+            "auto"
+        });
     }
     body
 }
@@ -471,6 +477,34 @@ mod tests {
         assert_eq!(full["tools"][0]["function"]["name"], "workspace__readFile");
         // A schema without a type gets one.
         assert_eq!(full["tools"][0]["function"]["parameters"]["type"], "object");
+    }
+
+    #[test]
+    fn tool_use_disabled_keeps_the_declarations_and_forbids_calling() {
+        // #3298: the compaction request keeps the tool prefix for the
+        // prompt cache but must not let the model call anything.
+        let request = ChatRequest {
+            tools: vec![ToolSpec {
+                name: "workspace__readFile".to_string(),
+                description: "Read a file".to_string(),
+                parameters: json!({ "properties": {} }),
+            }],
+            disable_tool_use: true,
+            ..ChatRequest::default()
+        };
+        let body = request_body("m", &request);
+        assert_eq!(body["tools"].as_array().map(Vec::len), Some(1));
+        assert_eq!(body["tool_choice"], "none");
+        // Without declarations there is no choice to make.
+        let bare = request_body(
+            "m",
+            &ChatRequest {
+                disable_tool_use: true,
+                ..ChatRequest::default()
+            },
+        );
+        assert!(bare.get("tools").is_none());
+        assert!(bare.get("tool_choice").is_none());
     }
 
     #[test]

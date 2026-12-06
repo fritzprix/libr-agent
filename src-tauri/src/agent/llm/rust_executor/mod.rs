@@ -136,6 +136,9 @@ pub async fn dispatch_compaction(
     let model = parent.model.clone();
     let provider = parent.provider.clone();
     let system_prompt = parent.system_prompt.clone();
+    // The parent tool list rides along so the compaction call reuses the
+    // provider's prompt-cache prefix (#3298); calling stays disabled.
+    let available_tools = parent.available_tools.clone();
     let session_id = request.session_id.clone();
     spawn_tracked(&session_id, async move {
         let session_id = request.session_id.clone();
@@ -144,6 +147,7 @@ pub async fn dispatch_compaction(
             &model,
             &provider,
             system_prompt.as_deref(),
+            available_tools.as_deref(),
             &config,
         )
         .await;

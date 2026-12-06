@@ -336,6 +336,7 @@ pub(super) async fn run_compaction(
     model: &str,
     provider_id: &str,
     system_prompt: Option<&str>,
+    available_tools: Option<&[MCPTool]>,
     config: &ExecutorConfig,
 ) -> Result<(String, CompactStreamMeta), Box<AgentRuntimeError>> {
     let (mut options, retry, default_max_tokens) = generation_settings().await;
@@ -354,16 +355,22 @@ pub(super) async fn run_compaction(
     .await;
 
     let provider = provider_for(provider_id, config).await?;
-    // No tools: the summary must be plain text.
+    // The parent tool declarations ride along so the provider's prompt-cache
+    // prefix (tools, system, history) still matches the parent turn (#1797,
+    // #3298); calling is disabled so the summary stays plain text. Ollama has
+    // no reliable disable mode and omits the tools in its own `build_body`.
+    let tools: &[MCPTool] = available_tools.unwrap_or_default();
     let build_chat_request = |messages: &[Message]| {
-        convert::chat_request(
+        let mut chat_request = convert::chat_request(
             model,
             system_prompt,
             messages,
-            &[],
+            tools,
             default_max_tokens,
             options,
-        )
+        );
+        chat_request.disable_tool_use = true;
+        chat_request
     };
     let chat_request = build_chat_request(&active_messages);
     let chat = match llm_client::complete(provider.as_ref(), &chat_request, retry).await {
@@ -393,6 +400,7 @@ pub(super) async fn run_compaction(
         prompt_tokens: usage.map(|usage| usage.prompt_tokens),
         completion_tokens: usage.map(|usage| usage.completion_tokens),
         total_tokens: usage.map(|usage| usage.total_tokens),
+        cached_prompt_tokens: usage.and_then(|usage| usage.cached_prompt_tokens),
     };
     Ok((chat.content, meta))
 }

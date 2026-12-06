@@ -112,6 +112,12 @@ pub struct ChatRequest {
     /// Sent only when set; otherwise the provider's default applies.
     pub temperature: Option<f64>,
     pub thinking_effort: ThinkingEffort,
+    /// Keep the tool declarations in the request, so the provider's
+    /// prompt-cache prefix still matches the parent turn, but forbid calling
+    /// them (`tool_choice: none` / function-calling `NONE`): the compaction
+    /// summary must be plain text (spec §5.6, #3298). A provider without a
+    /// reliable disable mode omits the tools itself.
+    pub disable_tool_use: bool,
 }
 
 /// Token counts, in the shape the frontend stores.

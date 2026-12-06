@@ -56,6 +56,9 @@ pub struct CompactStreamMeta {
     pub prompt_tokens: Option<u64>,
     pub completion_tokens: Option<u64>,
     pub total_tokens: Option<u64>,
+    /// Prompt tokens the provider served from its prompt cache (#3298), so
+    /// compaction cache hits are observable in the completion log.
+    pub cached_prompt_tokens: Option<u64>,
 }
 
 impl CompactStreamMeta {
@@ -69,6 +72,7 @@ impl CompactStreamMeta {
             part("prompt", self.prompt_tokens),
             part("completion", self.completion_tokens),
             part("total", self.total_tokens),
+            part("cached", self.cached_prompt_tokens),
         ]
         .into_iter()
         .flatten()
@@ -480,12 +484,15 @@ pub async fn handle_compact_response(
     }
 
     log::info!(
-        "✅ Compact response stored for session {}: to_id={}, compacted_delta_count={}, summary_chars={}, summary_est_tokens={}, elapsed_ms={}",
+        "✅ Compact response stored for session {}: to_id={}, compacted_delta_count={}, summary_chars={}, summary_est_tokens={}, stream_usage={}, elapsed_ms={}",
         session_id,
         to_id,
         compacted_delta_count,
         clamped_summary.summary.len(),
         clamped_summary.estimated_tokens,
+        stream_meta
+            .as_ref()
+            .map_or_else(|| "unknown".to_string(), CompactStreamMeta::describe_usage),
         started_at_ms
             .map(|value| (chrono::Utc::now().timestamp_millis() - value).to_string())
             .unwrap_or_else(|| "unknown".to_string())

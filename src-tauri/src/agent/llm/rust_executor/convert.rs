@@ -200,6 +200,8 @@ pub(super) fn chat_request(
         max_tokens,
         temperature: options.temperature,
         thinking_effort: options.thinking_effort,
+        // The compaction executor flips this after building its request.
+        disable_tool_use: false,
     }
 }
 
