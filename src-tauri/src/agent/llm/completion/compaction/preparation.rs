@@ -478,8 +478,9 @@ pub(super) async fn prepare_compaction_request_with_recovery_ladder(
 mod tests {
     use super::{
         prepare_compaction_request, prepare_compaction_request_with_recovery_ladder,
-        resolve_parent_request, should_abort_empty_delta_as_noop, should_noop_empty_compaction_delta,
-        PrepareCompactionRequestInput, RecoveryLadderScope, MAX_COMPACTION_BUDGET_RETRY_ATTEMPTS,
+        resolve_parent_request, should_abort_empty_delta_as_noop,
+        should_noop_empty_compaction_delta, PrepareCompactionRequestInput, RecoveryLadderScope,
+        MAX_COMPACTION_BUDGET_RETRY_ATTEMPTS,
     };
     use crate::agent::llm::types::CompactionParentRequest;
     use crate::agent::state::{build_test_session, AgentSession, CompactionRecoveryPhase};
@@ -758,6 +759,8 @@ mod tests {
     // system prompt must stay untouched.
     #[tokio::test]
     async fn compaction_prepare_never_injects_fresh_session_context() {
+        let _guard = crate::state::lock_test_global_state().await;
+        init_settings_repository_for_test().await;
         for provider in ["openai", "groq"] {
             let session = build_test_session("cache-aligned-session");
             let active = active_with(session);
