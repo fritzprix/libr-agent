@@ -138,6 +138,18 @@ pub(super) fn matches_target(record: &PluginSourceRecord, target: &str) -> bool 
     {
         return true;
     }
+    // The plugin.json display name (#3289), e.g. `Superpowers` for a source
+    // installed from https://github.com/acme/superpowers-repo. Matched
+    // directly rather than through `plugin_namespace`: a `/plugin` target is
+    // not a command namespace, so a name unsafe as a namespace still has to
+    // identify the plugin. Case-insensitive like the repository name.
+    if manifest
+        .plugin
+        .as_ref()
+        .is_some_and(|plugin| plugin.name.eq_ignore_ascii_case(target))
+    {
+        return true;
+    }
     // Repository name, e.g. `superpowers` for https://github.com/obra/superpowers.
     parse_github_repo_url(&manifest.source_url)
         .map(|spec| spec.repo.eq_ignore_ascii_case(target))

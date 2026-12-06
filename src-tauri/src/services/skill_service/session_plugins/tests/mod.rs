@@ -10,7 +10,7 @@ use crate::services::hooks::execute::run_session_start_with_sources;
 use crate::services::hooks::registry::{
     compute_handler_approval_hashes, get_source_in, list_session_store_sources, list_sources_in,
     read_session_plugin_trust, read_store_manifest, remove_session_store_entry, save_source_in,
-    PluginSourceManifest, SESSION_STORE_MANIFEST_FILE,
+    PluginMetadata, PluginSourceManifest, SESSION_STORE_MANIFEST_FILE,
 };
 use crate::services::hooks::schema::load_hooks_from_root;
 use crate::services::hooks::SessionStartSource;
@@ -149,6 +149,18 @@ fn write_global_source(global: &Path, source_id: &str, url: &str, echo: &str) {
 /// One installed source manifest in `base`, for target-resolution tests
 /// that only need names and ids on disk.
 fn write_source_manifest(base: &Path, source_id: &str, url: &str, enabled: bool) {
+    write_source_manifest_with_plugin_name(base, source_id, url, enabled, None);
+}
+
+/// Like `write_source_manifest`, but records a `.claude-plugin/plugin.json`
+/// display name (#3289).
+fn write_source_manifest_with_plugin_name(
+    base: &Path,
+    source_id: &str,
+    url: &str,
+    enabled: bool,
+    plugin_name: Option<&str>,
+) {
     fs::create_dir_all(base).unwrap();
     save_source_in(
         base,
@@ -162,7 +174,16 @@ fn write_source_manifest(base: &Path, source_id: &str, url: &str, enabled: bool)
             created_at: 0,
             hook_files: vec![],
             inline_hooks: vec![],
-            plugin: None,
+            plugin: plugin_name.map(|name| PluginMetadata {
+                name: name.to_string(),
+                version: None,
+                description: None,
+                author: None,
+                homepage: None,
+                repository: None,
+                license: None,
+                keywords: vec![],
+            }),
             mcp_servers: vec![],
             mcp_approved: false,
             enabled,
