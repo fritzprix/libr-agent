@@ -9,15 +9,20 @@
 //!    checkpoint-seeded split merely because the compaction LLM input fitted.
 //! 4. Log `checkpoint_seed_split_idx` separately from `preferred_split_idx` /
 //!    `chosen_split_idx` so regressions are visible in production logs.
+//! 5. Prepare candidates in two passes (#3299): first every candidate under the
+//!    `CacheAligned` ladder only, then — only if nothing prepared — the full
+//!    ladder. Any `CacheAligned` fit means the full ladder never runs.
 
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::completion::request::normalize_request_messages;
 use crate::agent::state::{
-    AgentSession, CompactionBeginOutcome, CompactionKind, CompactionReuseOutcome,
+    AgentSession, CompactionBeginOutcome, CompactionKind, CompactionRecoveryPhase,
+    CompactionReuseOutcome,
 };
 use crate::agent::tauri_events::{emit_compact_request, TauriEventDispatcher};
 use crate::models::chat::Message;
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 use tauri::AppHandle;
 use tokio::sync::RwLock;
@@ -25,7 +30,7 @@ use tokio::sync::RwLock;
 use super::diagnostics::log_preflight_split_boundary;
 use super::preparation::{
     prepare_compaction_request_with_recovery_ladder, PrepareCompactionRequestInput,
-    PreparedCompactionAttempt, MAX_COMPACTION_SPLIT_BACKOFF_ATTEMPTS,
+    PreparedCompactionAttempt, RecoveryLadderScope, MAX_COMPACTION_SPLIT_BACKOFF_ATTEMPTS,
 };
 use super::selection::{
     build_resume_fit_split_candidates, derive_tail_recompaction_recovery_plan,
@@ -97,6 +102,86 @@ async fn load_merged_compaction_messages(
         session_name,
         normalize_request_messages(filter_compaction_history_messages(&messages)),
     ))
+}
+
+/// Search resume-fit split candidates with the two-pass recovery ordering
+/// (#3299):
+///
+/// 1. Pass 1 tries every candidate deep → shallow with only the
+///    `CacheAligned` ladder, preserving the provider prompt/KV cache prefix.
+/// 2. Pass 2 runs only if pass 1 produced no prepared attempt, re-running the
+///    same candidate sequence with the full recovery ladder.
+///
+/// If any candidate can be prepared under `CacheAligned`, the full ladder
+/// never runs. Candidates whose projected post-compact resume still exceeds
+/// `effective_input_budget` are skipped in both passes.
+pub(super) async fn search_split_candidates<F, Fut>(
+    session_id: &str,
+    candidates: &[usize],
+    effective_input_budget: usize,
+    projected_resume_tokens: impl Fn(usize) -> usize,
+    mut prepare: F,
+) -> Option<(usize, PreparedCompactionAttempt)>
+where
+    F: FnMut(usize, RecoveryLadderScope) -> Fut,
+    Fut: Future<Output = Result<Option<PreparedCompactionAttempt>, String>>,
+{
+    let candidates: Vec<usize> = candidates
+        .iter()
+        .copied()
+        .take(MAX_COMPACTION_SPLIT_BACKOFF_ATTEMPTS)
+        .collect();
+
+    for (pass, scope) in [
+        (1, RecoveryLadderScope::CacheAlignedOnly),
+        (2, RecoveryLadderScope::Full),
+    ] {
+        if pass == 2 {
+            log::warn!(
+                "🪜 Full recovery ladder pass started (#3299): session={} — no resume-fit candidate could be prepared under CacheAligned alone",
+                session_id
+            );
+        }
+        for &split_idx in &candidates {
+            let projected_resume = projected_resume_tokens(split_idx);
+            if projected_resume >= effective_input_budget {
+                log::info!(
+                    "⏭️ Skipping split that cannot fit post-compact resume: session={}, split_idx={}, projected_resume_tokens={}, effective_input_budget={}",
+                    session_id,
+                    split_idx,
+                    projected_resume,
+                    effective_input_budget
+                );
+                continue;
+            }
+
+            match prepare(split_idx, scope).await {
+                Ok(Some(attempt)) => return Some((split_idx, attempt)),
+                Ok(None) => {
+                    log::info!(
+                        "⏭️ Preflight compaction prepare returned no-op for split: session={}, split_idx={}, scope={:?}",
+                        session_id,
+                        split_idx,
+                        scope
+                    );
+                }
+                Err(error) => {
+                    // Compaction-input fitting failed for this resume-fit split;
+                    // try the next shallower ownership-safe candidate instead of
+                    // aborting preflight.
+                    log::warn!(
+                        "⚠️ Preflight compaction prepare failed for split, trying next candidate: session={}, split_idx={}, scope={:?}, error={}",
+                        session_id,
+                        split_idx,
+                        scope,
+                        error
+                    );
+                }
+            }
+        }
+    }
+
+    None
 }
 
 /// Attempt preflight compaction using resume-fit split selection.
@@ -278,72 +363,61 @@ pub(crate) async fn try_trigger_preflight_compaction(
 
     let mut prepared_attempt = None;
     let mut chosen_split_idx = preferred_split_idx;
-    for split_idx in split_candidates
-        .iter()
-        .copied()
-        .take(MAX_COMPACTION_SPLIT_BACKOFF_ATTEMPTS)
-    {
-        let projected_resume = estimate_post_compact_resume_tokens(
-            messages,
-            split_idx,
-            system_prompt_tokens,
-            tools_tokens,
-            COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
-        );
-        if projected_resume >= effective_input_budget {
-            log::info!(
-                "⏭️ Skipping split that cannot fit post-compact resume: session={}, split_idx={}, projected_resume_tokens={}, effective_input_budget={}",
-                session_id,
-                split_idx,
-                projected_resume,
-                effective_input_budget
-            );
-            continue;
-        }
-
-        match prepare_compaction_request_with_recovery_ladder(
-            active_sessions,
-            PrepareCompactionRequestInput {
-                session_id,
-                session_name,
+    if let Some((split_idx, attempt)) = search_split_candidates(
+        session_id,
+        &split_candidates,
+        effective_input_budget,
+        |split_idx| {
+            estimate_post_compact_resume_tokens(
                 messages,
                 split_idx,
-                measured_output_tokens_reserve,
-                parent_request: parent_request.clone(),
-                compact_context_record: compact_context_record.clone(),
-                started_at_ms,
-                resume_completion_after_compact,
-                recovery_phase: initial_recovery_phase,
-                retry_attempt: initial_retry_attempt,
-            },
-            initial_recovery_phase,
-            initial_retry_attempt,
-        )
-        .await
-        {
-            Ok(Some(attempt)) => {
-                prepared_attempt = Some(attempt);
-                chosen_split_idx = split_idx;
-                break;
+                system_prompt_tokens,
+                tools_tokens,
+                COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
+            )
+        },
+        |split_idx, scope| {
+            // Clone before the `async move` block: the future must own these
+            // so the closure stays `FnMut` across candidates (#3299).
+            let parent_request = parent_request.clone();
+            let compact_context_record = compact_context_record.clone();
+            async move {
+                // Pass 1 starts the ladder at `CacheAligned` so the provider's
+                // cached prefix survives (#3299); pass 2 resumes from the
+                // session's persisted recovery state with the full ladder.
+                let recovery_phase = match scope {
+                    RecoveryLadderScope::CacheAlignedOnly => {
+                        CompactionRecoveryPhase::CacheAligned
+                    }
+                    RecoveryLadderScope::Full => initial_recovery_phase,
+                };
+                prepare_compaction_request_with_recovery_ladder(
+                    active_sessions,
+                    PrepareCompactionRequestInput {
+                        session_id,
+                        session_name,
+                        messages,
+                        split_idx,
+                        measured_output_tokens_reserve,
+                        parent_request,
+                        compact_context_record,
+                        started_at_ms,
+                        resume_completion_after_compact,
+                        recovery_phase,
+                        retry_attempt: initial_retry_attempt,
+                    },
+                    recovery_phase,
+                    initial_retry_attempt,
+                    scope,
+                )
+                .await
             }
-            Ok(None) => {
-                log::info!(
-                    "⏭️ Preflight compaction prepare returned no-op for split: session={}, split_idx={}",
-                    session_id,
-                    split_idx
-                );
-            }
-            Err(error) => {
-                // Compaction-input fitting failed for this resume-fit split; try the next
-                // shallower ownership-safe candidate instead of aborting preflight.
-                log::warn!(
-                    "⚠️ Preflight compaction prepare failed for split, trying next candidate: session={}, split_idx={}, error={}",
-                    session_id,
-                    split_idx,
-                    error
-                );
-            }
-        }
+        },
+    )
+    .await
+    {
+        prepared_attempt = Some(attempt);
+        chosen_split_idx = split_idx;
     }
 
     if prepared_attempt.is_none() {
@@ -388,6 +462,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
                     },
                     crate::agent::state::CompactionRecoveryPhase::OverflowRecovery,
                     0,
+                    RecoveryLadderScope::Full,
                 )
                 .await?;
                 if prepared_attempt.is_some() {
@@ -672,12 +747,148 @@ pub(crate) fn apply_pre_compact_hook_outcome(
 
 #[cfg(test)]
 mod tests {
+    use super::super::preparation::PreparedCompactionRequest;
     use super::{
         apply_pre_compact_hook_outcome, build_pre_compact_params, pre_compact_trigger_label,
+        search_split_candidates, CompactionRecoveryPhase, PreparedCompactionAttempt,
+        RecoveryLadderScope,
     };
+    use crate::agent::llm::types::CompactRequest;
+    use crate::models::chat::Message;
     use crate::services::hooks::{
         clear_hook_context, take_turn_hook_context, HookDecision, HookDispatchResult,
     };
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn fake_attempt(split_idx: usize) -> PreparedCompactionAttempt {
+        PreparedCompactionAttempt {
+            prepared: PreparedCompactionRequest {
+                compact_event: CompactRequest {
+                    session_id: "s".to_string(),
+                    session_name: "session".to_string(),
+                    messages: vec![Message::new_user_message(
+                        "s".to_string(),
+                        "message".to_string(),
+                        None,
+                        None,
+                    )],
+                    to_id: format!("to-{split_idx}"),
+                    compacted_delta_count: 1,
+                    parent_request: None,
+                    resume_completion_after_compact: true,
+                },
+                started_at_ms: 0,
+                current_tail_id: None,
+                compacted_delta_count: 1,
+                reused_prior_summary: false,
+            },
+            recovery_phase: CompactionRecoveryPhase::CacheAligned,
+            retry_attempt: 0,
+        }
+    }
+
+    // #3299 AC1: a CacheAligned fit on a shallower candidate must suppress the
+    // full ladder for every other candidate — pass 1 sweeps all candidates first.
+    #[tokio::test]
+    async fn cache_aligned_fit_suppresses_full_ladder_for_other_candidates() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let recorded = calls.clone();
+        let result = search_split_candidates(
+            "s",
+            &[10, 8, 6],
+            100,
+            |_| 50,
+            |split_idx, scope| {
+                let recorded = recorded.clone();
+                async move {
+                    recorded.borrow_mut().push((split_idx, scope));
+                    if scope == RecoveryLadderScope::CacheAlignedOnly && split_idx == 6 {
+                        return Ok(Some(fake_attempt(split_idx)));
+                    }
+                    Err("cache-aligned budget exhausted".to_string())
+                }
+            },
+        )
+        .await;
+
+        assert_eq!(result.map(|(split_idx, _)| split_idx), Some(6));
+        assert_eq!(
+            *calls.borrow(),
+            vec![
+                (10, RecoveryLadderScope::CacheAlignedOnly),
+                (8, RecoveryLadderScope::CacheAlignedOnly),
+                (6, RecoveryLadderScope::CacheAlignedOnly),
+            ]
+        );
+    }
+
+    // #3299 AC2: the full ladder runs only after the CacheAligned pass fails
+    // for every candidate; candidates failing the resume-fit guard stay skipped.
+    #[tokio::test]
+    async fn full_ladder_pass_runs_only_after_cache_aligned_pass_fails() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let recorded = calls.clone();
+        let result = search_split_candidates(
+            "s",
+            &[10, 8],
+            100,
+            |split_idx| if split_idx == 10 { 50 } else { 500 },
+            |split_idx, scope| {
+                let recorded = recorded.clone();
+                async move {
+                    recorded.borrow_mut().push((split_idx, scope));
+                    if scope == RecoveryLadderScope::Full {
+                        return Ok(Some(fake_attempt(split_idx)));
+                    }
+                    Err("cache-aligned budget exhausted".to_string())
+                }
+            },
+        )
+        .await;
+
+        assert_eq!(result.map(|(split_idx, _)| split_idx), Some(10));
+        assert_eq!(
+            *calls.borrow(),
+            vec![
+                (10, RecoveryLadderScope::CacheAlignedOnly),
+                (10, RecoveryLadderScope::Full),
+            ]
+        );
+    }
+
+    // #3299: when every candidate no-ops in both passes, the search returns
+    // None after fully trying the candidate list twice.
+    #[tokio::test]
+    async fn all_noop_candidates_return_none_after_both_passes() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let recorded = calls.clone();
+        let result = search_split_candidates(
+            "s",
+            &[4, 2],
+            100,
+            |_| 10,
+            |split_idx, scope| {
+                let recorded = recorded.clone();
+                async move {
+                    recorded.borrow_mut().push((split_idx, scope));
+                    Ok(None)
+                }
+            },
+        )
+        .await;
+
+        assert!(result.is_none());
+        assert_eq!(
+            *calls.borrow(),
+            vec![
+                (4, RecoveryLadderScope::CacheAlignedOnly),
+                (2, RecoveryLadderScope::CacheAlignedOnly),
+                (4, RecoveryLadderScope::Full),
+                (2, RecoveryLadderScope::Full),
+            ]
+        );
+    }
 
     #[test]
     fn pre_compact_trigger_distinguishes_auto_and_manual() {

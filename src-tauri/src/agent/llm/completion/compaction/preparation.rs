@@ -414,11 +414,23 @@ async fn prepare_compaction_request(
     }))
 }
 
+/// How far the recovery ladder may escalate past `CacheAligned` (#3299).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RecoveryLadderScope {
+    /// Retry the `CacheAligned` budget only; exhausting it is a failure for
+    /// this split, never an escalation into overflow recovery. The caller
+    /// decides between a shallower split and the full-ladder pass.
+    CacheAlignedOnly,
+    /// The full ladder: `CacheAligned` -> `OverflowRecovery` -> `DegradedTools`.
+    Full,
+}
+
 pub(super) async fn prepare_compaction_request_with_recovery_ladder(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     input: PrepareCompactionRequestInput<'_>,
     initial_recovery_phase: CompactionRecoveryPhase,
     initial_retry_attempt: u32,
+    scope: RecoveryLadderScope,
 ) -> Result<Option<PreparedCompactionAttempt>, String> {
     let mut recovery_phase = initial_recovery_phase;
     let mut retry_attempt = initial_retry_attempt;
@@ -448,6 +460,15 @@ pub(super) async fn prepare_compaction_request_with_recovery_ladder(
                 else {
                     return Err(error);
                 };
+                if scope == RecoveryLadderScope::CacheAlignedOnly
+                    && next_recovery_phase != recovery_phase
+                {
+                    // The CacheAligned budget is spent for this split:
+                    // overflowing here would drop the cached prefix. Escalation
+                    // belongs to a shallower split or the full-ladder pass
+                    // (#3299).
+                    return Err(error);
+                }
                 log::warn!(
                     "🪜 Advancing local compaction overflow recovery before emit: session={}, from_phase={:?}, from_retry_attempt={}, to_phase={:?}, to_retry_attempt={}",
                     input.session_id,
