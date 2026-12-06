@@ -223,23 +223,18 @@ pub async fn request_llm_completion(
         available_tools,
     };
 
-    {
-        let active = active_sessions.read().await;
-        if let Some(session) = active.get(&session_id) {
-            *session.last_submitted_input_message_id.write().await =
-                crate::agent::llm::select_last_submitted_input_message_id(&request.messages);
-        }
-    }
-
-    // Persist the session-context snapshot only once the request has passed
-    // every gate and is committed for dispatch (#3300). A turn blocked by
-    // preflight compaction must not advance `last_session_context_snapshot`:
+    // One lock acquisition for both adjacent session-state updates. The
+    // session-context snapshot persists only once the request has passed
+    // every gate and is committed for dispatch (#3300): a turn blocked by
+    // preflight compaction must not advance `last_session_context_snapshot` —
     // the provider never cached that turn's context, so the next turn's
     // lagged-snapshot logic has to keep pointing at the last actually sent
     // request.
     {
         let active = active_sessions.read().await;
         if let Some(session) = active.get(&session_id) {
+            *session.last_submitted_input_message_id.write().await =
+                crate::agent::llm::select_last_submitted_input_message_id(&request.messages);
             *session.last_session_context_snapshot.write().await = inject_outcome.next_previous;
             let mut turns = session
                 .session_context_turns_since_force_fresh

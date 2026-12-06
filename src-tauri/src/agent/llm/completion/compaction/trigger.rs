@@ -85,7 +85,12 @@ async fn load_merged_compaction_messages(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
 ) -> Result<(String, Vec<Message>), String> {
-    let (session_name, messages) = {
+    // Snapshot under the global session-map guard, then drop the guard before
+    // any async DB/filesystem I/O: holding `active_sessions` across
+    // `resolve_agent_config` / `resolve_message_references` would block
+    // concurrent writers (session creation, status updates, termination)
+    // behind this read.
+    let (session_name, metadata, history) = {
         let active = active_sessions.read().await;
         let session = active
             .get(session_id)
@@ -96,21 +101,21 @@ async fn load_merged_compaction_messages(
             .name
             .clone()
             .unwrap_or_else(|| session_id.chars().take(8).collect::<String>());
-
-        // Same normalization as the normal completion path (#3300):
-        // `@file`/`@skill` references resolve against the same assistant
-        // scope, so the compaction payload carries the same message bodies
-        // the previous completion turn sent.
-        let assistant_id = crate::agent::resolve_agent_config(&session.metadata)
-            .await
-            .ok()
-            .and_then(|config| config.id);
+        let metadata = session.metadata.clone();
         let history = filter_compaction_history_messages(&session.messages.read().await);
-        let messages =
-            resolve_message_references(history, session_id, assistant_id.as_deref()).await;
 
-        (session_name, messages)
+        (session_name, metadata, history)
     };
+
+    // Same normalization as the normal completion path (#3300):
+    // `@file`/`@skill` references resolve against the same assistant
+    // scope, so the compaction payload carries the same message bodies
+    // the previous completion turn sent.
+    let assistant_id = crate::agent::resolve_agent_config(&metadata)
+        .await
+        .ok()
+        .and_then(|config| config.id);
+    let messages = resolve_message_references(history, session_id, assistant_id.as_deref()).await;
 
     Ok((session_name, normalize_request_messages(messages)))
 }
