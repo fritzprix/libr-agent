@@ -1800,7 +1800,15 @@
       "startingSession": "Sitzung wird gestartet...",
       "featuredRecipeTitle": "Erstellen Sie Ihren Morgen-Briefing-Assistenten in 5 Minuten",
       "featuredRecipeDesc": "Kombinieren Sie Hacker News-Technologietrends mit Echtzeit-Indikatoren von Yahoo Finance für ein tägliches Morgen-Briefing.",
-      "startWalkthrough": "Geführten Rundgang starten"
+      "startWalkthrough": "Geführten Rundgang starten",
+      "dismissRuntime": "Runtime-Hinweis schließen",
+      "runtimeBannerTitle": "Runtime-Umgebung einrichten (Node.js / npx)",
+      "runtimeBannerDesc": "Für erweiterte MCP-Server (npx) ist Node.js erforderlich. Installieren Sie es über den App Wizard und starten Sie die App neu, damit die PATH-Änderung wirksam wird.",
+      "openAppWizard": "App Wizard öffnen",
+      "recheckRuntime": "Erneut prüfen",
+      "restartApp": "App neu starten",
+      "restartFailed": "Neustart der App fehlgeschlagen: {{message}}",
+      "dismissRecipe": "Empfohlenes Rezept schließen"
     },
     "chat": {
       "loadingSession": "Sitzung wird geladen...",

@@ -1800,7 +1800,15 @@
       "startingSession": "正在启动会话...",
       "featuredRecipeTitle": "5 分钟打造专属早间简报助手",
       "featuredRecipeDesc": "结合 Hacker News 科技趋势与 Yahoo Finance 实时指标，每天早晨为您播报简报。",
-      "startWalkthrough": "开始引导教程"
+      "startWalkthrough": "开始引导教程",
+      "dismissRuntime": "关闭运行时提示",
+      "runtimeBannerTitle": "运行时环境准备 (Node.js / npx)",
+      "runtimeBannerDesc": "使用扩展 MCP 服务器 (npx) 需要 Node.js。请通过 App Wizard 安装，然后重启应用以使 PATH 更改生效。",
+      "openAppWizard": "打开 App Wizard",
+      "recheckRuntime": "重新检查",
+      "restartApp": "重启应用",
+      "restartFailed": "重启应用失败：{{message}}",
+      "dismissRecipe": "关闭推荐食谱"
     },
     "chat": {
       "loadingSession": "正在加载会话...",

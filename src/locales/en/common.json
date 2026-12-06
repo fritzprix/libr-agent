@@ -1800,7 +1800,15 @@
       "startingSession": "Starting session...",
       "featuredRecipeTitle": "Create Your Morning Briefing Assistant in 5 Minutes",
       "featuredRecipeDesc": "Combine Hacker News tech trends with real-time Yahoo Finance indicators for a daily morning briefing.",
-      "startWalkthrough": "Start Guided Walkthrough"
+      "startWalkthrough": "Start Guided Walkthrough",
+      "dismissRuntime": "Dismiss runtime notice",
+      "runtimeBannerTitle": "Runtime environment setup (Node.js / npx)",
+      "runtimeBannerDesc": "Node.js is required to use extended MCP servers (npx). Install it with App Wizard, then restart the app so the PATH change takes effect.",
+      "openAppWizard": "Open App Wizard",
+      "recheckRuntime": "Recheck",
+      "restartApp": "Restart app",
+      "restartFailed": "Failed to restart the app: {{message}}",
+      "dismissRecipe": "Dismiss featured recipe"
     },
     "chat": {
       "loadingSession": "Loading session...",
