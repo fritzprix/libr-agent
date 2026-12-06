@@ -91,7 +91,13 @@ pub fn resolve_context_management_settings(
 }
 
 pub(crate) async fn load_context_management_settings() -> ContextManagementSettings {
-    let settings_repo = crate::state::get_settings_repository();
+    // The running app always initializes the global settings repository at
+    // startup. Fall back to the defaults when it is not initialized yet
+    // (unit tests exercising request paths without DB wiring), mirroring
+    // `load_compaction_planning_seeds` (#3300).
+    let Some(settings_repo) = crate::state::try_get_settings_repository() else {
+        return default_context_management_settings();
+    };
     let legacy_settings_blob = settings_repo
         .get("settings")
         .await

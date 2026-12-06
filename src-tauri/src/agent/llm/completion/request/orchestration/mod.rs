@@ -169,22 +169,6 @@ pub async fn request_llm_completion(
             final_messages,
         );
 
-    {
-        let active = active_sessions.read().await;
-        if let Some(session) = active.get(&session_id) {
-            *session.last_session_context_snapshot.write().await = inject_outcome.next_previous;
-            let mut turns = session
-                .session_context_turns_since_force_fresh
-                .write()
-                .await;
-            *turns = if inject_outcome.force_fresh {
-                0
-            } else {
-                turns.saturating_add(1)
-            };
-        }
-    }
-
     let token_counts = compute_prompt_tokens(&request_layout.system_prompt, &tools_json);
     let system_prompt_tokens = token_counts.system_prompt_tokens;
     let tools_tokens = token_counts.tools_tokens;
@@ -244,6 +228,28 @@ pub async fn request_llm_completion(
         if let Some(session) = active.get(&session_id) {
             *session.last_submitted_input_message_id.write().await =
                 crate::agent::llm::select_last_submitted_input_message_id(&request.messages);
+        }
+    }
+
+    // Persist the session-context snapshot only once the request has passed
+    // every gate and is committed for dispatch (#3300). A turn blocked by
+    // preflight compaction must not advance `last_session_context_snapshot`:
+    // the provider never cached that turn's context, so the next turn's
+    // lagged-snapshot logic has to keep pointing at the last actually sent
+    // request.
+    {
+        let active = active_sessions.read().await;
+        if let Some(session) = active.get(&session_id) {
+            *session.last_session_context_snapshot.write().await = inject_outcome.next_previous;
+            let mut turns = session
+                .session_context_turns_since_force_fresh
+                .write()
+                .await;
+            *turns = if inject_outcome.force_fresh {
+                0
+            } else {
+                turns.saturating_add(1)
+            };
         }
     }
 

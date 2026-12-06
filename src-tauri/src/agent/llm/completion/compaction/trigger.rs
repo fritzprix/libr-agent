@@ -16,7 +16,9 @@
 //!    and runs a single full-ladder pass from its persisted phase.
 
 use crate::agent::events::AgentEventDispatcher;
-use crate::agent::llm::completion::request::normalize_request_messages;
+use crate::agent::llm::completion::request::{
+    normalize_request_messages, resolve_message_references,
+};
 use crate::agent::state::{
     AgentSession, CompactionBeginOutcome, CompactionKind, CompactionRecoveryPhase,
     CompactionReuseOutcome,
@@ -62,11 +64,17 @@ pub(crate) struct PreflightCompactionTriggerInput<'a> {
     pub resume_completion_after_compact: bool,
 }
 
+/// Durable history for a compaction request.
+///
+/// Mirrors the normal completion path (#3300): recovery messages are
+/// excluded there at snapshot time, and request-layout scaffolding /
+/// compaction overlay messages never belong to the summarized history.
 fn filter_compaction_history_messages(messages: &[Message]) -> Vec<Message> {
     messages
         .iter()
         .filter(|message| {
-            !message.is_request_layout_scaffolding_message()
+            !message.is_recovery_message()
+                && !message.is_request_layout_scaffolding_message()
                 && !message.is_compaction_overlay_message()
         })
         .cloned()
@@ -89,21 +97,22 @@ async fn load_merged_compaction_messages(
             .clone()
             .unwrap_or_else(|| session_id.chars().take(8).collect::<String>());
 
-        let messages = session
-            .messages
-            .read()
+        // Same normalization as the normal completion path (#3300):
+        // `@file`/`@skill` references resolve against the same assistant
+        // scope, so the compaction payload carries the same message bodies
+        // the previous completion turn sent.
+        let assistant_id = crate::agent::resolve_agent_config(&session.metadata)
             .await
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>();
+            .ok()
+            .and_then(|config| config.id);
+        let history = filter_compaction_history_messages(&session.messages.read().await);
+        let messages =
+            resolve_message_references(history, session_id, assistant_id.as_deref()).await;
 
         (session_name, messages)
     };
 
-    Ok((
-        session_name,
-        normalize_request_messages(filter_compaction_history_messages(&messages)),
-    ))
+    Ok((session_name, normalize_request_messages(messages)))
 }
 
 /// Search resume-fit split candidates with the two-pass recovery ordering
@@ -769,9 +778,9 @@ pub(crate) fn apply_pre_compact_hook_outcome(
 mod tests {
     use super::super::preparation::PreparedCompactionRequest;
     use super::{
-        apply_pre_compact_hook_outcome, build_pre_compact_params, pre_compact_trigger_label,
-        search_split_candidates, CompactionRecoveryPhase, PreparedCompactionAttempt,
-        RecoveryLadderScope,
+        apply_pre_compact_hook_outcome, build_pre_compact_params, load_merged_compaction_messages,
+        pre_compact_trigger_label, search_split_candidates, CompactionRecoveryPhase,
+        PreparedCompactionAttempt, RecoveryLadderScope,
     };
     use crate::agent::llm::types::CompactRequest;
     use crate::models::chat::Message;
@@ -1016,5 +1025,101 @@ mod tests {
         assert_eq!(err, "budget limit reached");
         assert!(take_turn_hook_context(sid).is_none());
         clear_hook_context(sid);
+    }
+
+    // #3300: the compaction history must be normalized exactly like the
+    // normal completion path — recovery messages excluded, `@file`/`@skill`
+    // references resolved — so the compaction payload carries the same
+    // message bodies the previous completion turn sent.
+    #[tokio::test]
+    async fn load_merged_compaction_messages_matches_normal_completion_normalization() {
+        use crate::agent::state::build_test_session;
+        use crate::mcp::types::MCPContent;
+        use crate::models::chat::{Message, MessageSource};
+        use std::collections::HashMap;
+        use std::sync::Arc;
+        use tokio::sync::RwLock;
+
+        fn make_message(id: &str, role: &str, text: &str, source: MessageSource) -> Message {
+            Message {
+                id: id.to_string(),
+                session_id: "norm-session".to_string(),
+                role: role.to_string(),
+                content: vec![MCPContent::Text {
+                    text: text.to_string(),
+                }],
+                tool_calls: None,
+                tool_call_id: None,
+                is_streaming: None,
+                thinking: None,
+                thinking_signature: None,
+                assistant_id: None,
+                attachments: None,
+                tool_use: None,
+                usage: None,
+                prompt_tokens: None,
+                created_at: 1,
+                updated_at: 1,
+                source: Some(source),
+                error: None,
+                metadata: None,
+            }
+        }
+
+        fn merged_text(message: &Message) -> String {
+            message
+                .content
+                .iter()
+                .filter_map(|content| match content {
+                    MCPContent::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+
+        let session = build_test_session("norm-session");
+        *session.messages.write().await = vec![
+            make_message("u1", "user", "plain request", MessageSource::Ui),
+            make_message("a1", "assistant", "plain reply", MessageSource::Assistant),
+            make_message("r1", "user", "transient recovery", MessageSource::Recovery),
+            make_message("sc1", "user", "volatile sc", MessageSource::SessionContext),
+            make_message(
+                "ov1",
+                "user",
+                "stale overlay",
+                MessageSource::CompactionInstruction,
+            ),
+            make_message(
+                "u2",
+                "user",
+                "see @file:missing-ref.md for details",
+                MessageSource::Ui,
+            ),
+        ];
+        let mut map = HashMap::new();
+        map.insert(session.metadata.id.clone(), session);
+        let active = Arc::new(RwLock::new(map));
+
+        let (session_name, merged) = load_merged_compaction_messages(&active, "norm-session")
+            .await
+            .expect("load should succeed");
+
+        assert_eq!(session_name, "norm-ses");
+        let ids: Vec<&str> = merged.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, vec!["u1", "a1", "u2"]);
+        assert!(merged.iter().all(|m| !m.is_recovery_message()));
+        assert!(merged
+            .iter()
+            .all(|m| !m.is_request_layout_scaffolding_message()));
+        assert!(merged.iter().all(|m| !m.is_compaction_overlay_message()));
+        assert_eq!(merged_text(&merged[1]), "plain reply");
+
+        // The `@file` reference went through the same resolver as normal
+        // completions: with no session manager in a unit test the token stays
+        // unresolved and receives the standard not-found notice.
+        let resolved_text = merged_text(&merged[2]);
+        assert!(resolved_text.contains("could not be resolved"));
+        assert!(resolved_text.contains("@file:missing-ref.md"));
     }
 }

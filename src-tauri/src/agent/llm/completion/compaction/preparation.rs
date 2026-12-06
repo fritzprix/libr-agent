@@ -248,27 +248,17 @@ async fn prepare_compaction_request(
         apply_compaction_retry_budget(base_effective_input_budget, retry_attempt);
     let resolved_parent_request =
         resolve_parent_request(active_sessions, session_id, parent_request).await;
-    let request_layout = resolved_parent_request.as_ref().map(|request| {
-        crate::agent::llm::build_request_layout(
-            &request.provider,
-            session_id,
-            request.system_prompt.clone(),
-            request.session_context.clone(),
-            base_compact_messages.clone(),
-        )
-    });
-    let final_compact_messages = request_layout
-        .as_ref()
-        .map(|layout| layout.messages.clone())
-        .unwrap_or_else(|| base_compact_messages.clone());
-    let final_parent_request = match (resolved_parent_request, request_layout.as_ref()) {
-        (Some(mut request), Some(layout)) => {
-            request.system_prompt = layout.system_prompt.clone();
-            Some(request)
-        }
-        (None, Some(_)) => None,
-        (request, None) => request,
-    };
+    // Cache alignment (#3300): the compaction request must reuse the
+    // provider-cached prefix from the previous completion turn byte-for-byte.
+    // Re-running the request layout here would inject a fresh volatile
+    // `<session-context>` into the middle of the compacted prefix (synthetic
+    // SC providers) or prepend it to an earlier real user message in place
+    // (Groq/Cerebras), breaking the cached prefix at that point. The
+    // compaction instruction never references session context, so the
+    // summarizer does not need it: keep the parent's system prompt and the
+    // compacted messages exactly as the payload builder produced them.
+    let final_compact_messages = base_compact_messages.clone();
+    let final_parent_request = resolved_parent_request;
     let final_parent_request = match (recovery_phase, final_parent_request) {
         // Only DegradedTools may strip verbose schemas. CacheAligned /
         // OverflowRecovery keep the full parent tool list so provider prompt
@@ -487,13 +477,14 @@ pub(super) async fn prepare_compaction_request_with_recovery_ladder(
 #[cfg(test)]
 mod tests {
     use super::{
-        prepare_compaction_request_with_recovery_ladder, resolve_parent_request,
-        should_abort_empty_delta_as_noop, should_noop_empty_compaction_delta,
+        prepare_compaction_request, prepare_compaction_request_with_recovery_ladder,
+        resolve_parent_request, should_abort_empty_delta_as_noop, should_noop_empty_compaction_delta,
         PrepareCompactionRequestInput, RecoveryLadderScope, MAX_COMPACTION_BUDGET_RETRY_ATTEMPTS,
     };
     use crate::agent::llm::types::CompactionParentRequest;
     use crate::agent::state::{build_test_session, AgentSession, CompactionRecoveryPhase};
-    use crate::models::chat::Message;
+    use crate::mcp::types::MCPContent;
+    use crate::models::chat::{Message, MessageSource};
     use std::collections::HashMap;
     use std::sync::Arc;
     use tokio::sync::RwLock;
@@ -720,5 +711,119 @@ mod tests {
             prepared_len > 0 && prepared_len < full_payload_len,
             "prepared payload ({prepared_len}) must be trimmed below the full payload ({full_payload_len})"
         );
+    }
+
+    fn prepare_test_message(id: &str, role: &str, text: &str, source: MessageSource) -> Message {
+        Message {
+            id: id.to_string(),
+            session_id: "cache-aligned-session".to_string(),
+            role: role.to_string(),
+            content: vec![MCPContent::Text {
+                text: text.to_string(),
+            }],
+            tool_calls: None,
+            tool_call_id: None,
+            is_streaming: None,
+            thinking: None,
+            thinking_signature: None,
+            assistant_id: None,
+            attachments: None,
+            tool_use: None,
+            usage: None,
+            prompt_tokens: None,
+            created_at: 1,
+            updated_at: 1,
+            source: Some(source),
+            error: None,
+            metadata: None,
+        }
+    }
+
+    fn prepare_test_text(message: &Message) -> String {
+        message
+            .content
+            .iter()
+            .filter_map(|content| match content {
+                MCPContent::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    // #3300: the compaction request must reuse the provider-cached prefix
+    // byte-for-byte. A fresh volatile `<session-context>` may not be spliced
+    // into the compacted prefix (synthetic SC providers) nor prepended to an
+    // earlier real user message in place (Groq/Cerebras), and the parent's
+    // system prompt must stay untouched.
+    #[tokio::test]
+    async fn compaction_prepare_never_injects_fresh_session_context() {
+        for provider in ["openai", "groq"] {
+            let session = build_test_session("cache-aligned-session");
+            let active = active_with(session);
+            let messages = vec![
+                prepare_test_message("u1", "user", "first request", MessageSource::Ui),
+                prepare_test_message("a1", "assistant", "first reply", MessageSource::Assistant),
+                prepare_test_message("u2", "user", "tail question", MessageSource::Ui),
+            ];
+            let parent = CompactionParentRequest {
+                model: "gpt-5.4".to_string(),
+                provider: provider.to_string(),
+                system_prompt: Some("stable system prompt".to_string()),
+                session_context: Some("VOLATILE-SC-MARKER".to_string()),
+                available_tools: None,
+            };
+
+            let prepared = prepare_compaction_request(
+                &active,
+                PrepareCompactionRequestInput {
+                    session_id: "cache-aligned-session",
+                    session_name: "cache aligned",
+                    messages: &messages,
+                    // Residual tail: messages[2..] survives the compaction.
+                    split_idx: 2,
+                    measured_output_tokens_reserve: 0,
+                    parent_request: Some(parent),
+                    compact_context_record: None,
+                    started_at_ms: 1,
+                    resume_completion_after_compact: true,
+                    recovery_phase: CompactionRecoveryPhase::CacheAligned,
+                    retry_attempt: 0,
+                },
+            )
+            .await
+            .expect("prepare should succeed")
+            .expect("payload should produce a prepared request");
+
+            let compact = &prepared.compact_event.messages;
+            assert!(
+                compact
+                    .iter()
+                    .all(|message| !message.is_request_layout_scaffolding_message()),
+                "{provider}: no synthetic session-context message may be spliced in"
+            );
+            assert!(
+                compact
+                    .iter()
+                    .all(|message| !prepare_test_text(message).contains("VOLATILE-SC-MARKER")),
+                "{provider}: no volatile session-context text may enter the payload"
+            );
+            // Earlier messages stay byte-identical to the cached turn N-1 prefix.
+            assert_eq!(compact.first().map(|m| m.id.as_str()), Some("u1"));
+            assert_eq!(prepare_test_text(compact.first().unwrap()), "first request");
+            assert_eq!(compact.get(1).map(|m| m.id.as_str()), Some("a1"));
+            // The compaction overlay stays last and the resume boundary is unchanged.
+            assert!(compact.last().unwrap().is_compaction_overlay_message());
+            assert_eq!(prepared.compact_event.to_id, "a1");
+            let parent_out = prepared
+                .compact_event
+                .parent_request
+                .as_ref()
+                .expect("parent request should be preserved");
+            assert_eq!(
+                parent_out.system_prompt.as_deref(),
+                Some("stable system prompt")
+            );
+        }
     }
 }
