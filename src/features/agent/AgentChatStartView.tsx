@@ -616,7 +616,7 @@ export default function AgentChatStartView() {
               size="sm"
               className="shrink-0 gap-1.5 self-end sm:self-center"
             >
-              {t('agent.start.startWalkthrough', '가이드 워크스루 시작')}
+              {t('agent.start.startWalkthrough', 'Start Guided Walkthrough')}
             </Button>
           </div>
         )}

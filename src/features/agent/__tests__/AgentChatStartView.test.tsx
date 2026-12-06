@@ -507,7 +507,7 @@ describe('AgentChatStartView', () => {
     expect(card).toHaveTextContent('모닝 브리핑');
 
     const startButton = getByRole('button', {
-      name: /가이드 워크스루 시작/i,
+      name: /Start Guided Walkthrough/i,
     });
     expect(startButton).toBeInTheDocument();
 
