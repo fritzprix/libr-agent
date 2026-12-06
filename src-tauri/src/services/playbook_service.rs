@@ -90,6 +90,14 @@ impl PlaybookService {
         let assistant_id = Self::get_assistant_id_from_session(session_repo, session_id).await?;
         let (steps_json, pin_json) = normalize_for_storage(workflow, default_target_session)?;
 
+        if let Some(existing) = repo
+            .find_duplicate_playbook(&assistant_id, &goal, &steps_json, pin_json.as_deref())
+            .await
+            .map_err(|e| format!("Failed to check for duplicate playbook: {}", e))?
+        {
+            return Ok(existing);
+        }
+
         repo.create_playbook(id, assistant_id, goal, steps_json, pin_json)
             .await
             .map_err(|e| format!("Failed to create playbook: {}", e))
