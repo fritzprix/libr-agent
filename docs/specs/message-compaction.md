@@ -356,7 +356,10 @@ Therefore compaction must:
    `CacheAligned` preserves the provider prompt/KV cache prefix; exhausting the
    full ladder on one deep candidate before trying shallower ones forfeits that
    preservation for every later candidate. If any candidate can be prepared
-   under `CacheAligned`, the full ladder must never run
+   under `CacheAligned`, the full ladder must never run. If the session's
+   recovery phase already escalated past `CacheAligned` (provider-side
+   retries), skip pass 1 and run a single full-ladder pass from the persisted
+   phase so the escalation is not reset
 4. if prepare fails for a candidate (compaction-input overflow / no-op), try the
    next shallower ownership-safe resume-fit candidate instead of aborting
 5. if payload fitting leaves `compacted_delta_count == 0` (only prior summary /

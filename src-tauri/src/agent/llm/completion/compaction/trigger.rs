@@ -11,7 +11,9 @@
 //!    `chosen_split_idx` so regressions are visible in production logs.
 //! 5. Prepare candidates in two passes (#3299): first every candidate under the
 //!    `CacheAligned` ladder only, then — only if nothing prepared — the full
-//!    ladder. Any `CacheAligned` fit means the full ladder never runs.
+//!    ladder. Any `CacheAligned` fit means the full ladder never runs. A session
+//!    already escalated past `CacheAligned` (provider-side retries) skips pass 1
+//!    and runs a single full-ladder pass from its persisted phase.
 
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::completion::request::normalize_request_messages;
@@ -115,10 +117,16 @@ async fn load_merged_compaction_messages(
 /// If any candidate can be prepared under `CacheAligned`, the full ladder
 /// never runs. Candidates whose projected post-compact resume still exceeds
 /// `effective_input_budget` are skipped in both passes.
+///
+/// A session whose `initial_recovery_phase` already escalated past
+/// `CacheAligned` (provider-side retries) skips pass 1: resetting it to
+/// `CacheAligned` would discard the escalation, so a single full-ladder pass
+/// runs from the persisted phase instead.
 pub(super) async fn search_split_candidates<F, Fut>(
     session_id: &str,
     candidates: &[usize],
     effective_input_budget: usize,
+    initial_recovery_phase: CompactionRecoveryPhase,
     projected_resume_tokens: impl Fn(usize) -> usize,
     mut prepare: F,
 ) -> Option<(usize, PreparedCompactionAttempt)>
@@ -132,11 +140,24 @@ where
         .take(MAX_COMPACTION_SPLIT_BACKOFF_ATTEMPTS)
         .collect();
 
-    for (pass, scope) in [
-        (1, RecoveryLadderScope::CacheAlignedOnly),
-        (2, RecoveryLadderScope::Full),
-    ] {
-        if pass == 2 {
+    let pass_scopes: Vec<RecoveryLadderScope> = if initial_recovery_phase
+        == CompactionRecoveryPhase::CacheAligned
+    {
+        vec![
+            RecoveryLadderScope::CacheAlignedOnly,
+            RecoveryLadderScope::Full,
+        ]
+    } else {
+        log::warn!(
+                "🪜 Session recovery phase already escalated past CacheAligned; running a single full ladder pass (#3299): session={}, initial_recovery_phase={:?}",
+                session_id,
+                initial_recovery_phase
+            );
+        vec![RecoveryLadderScope::Full]
+    };
+
+    for (pass_number, scope) in pass_scopes.into_iter().enumerate() {
+        if scope == RecoveryLadderScope::Full && pass_number > 0 {
             log::warn!(
                 "🪜 Full recovery ladder pass started (#3299): session={} — no resume-fit candidate could be prepared under CacheAligned alone",
                 session_id
@@ -367,6 +388,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
         session_id,
         &split_candidates,
         effective_input_budget,
+        initial_recovery_phase,
         |split_idx| {
             estimate_post_compact_resume_tokens(
                 messages,
@@ -386,9 +408,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
                 // cached prefix survives (#3299); pass 2 resumes from the
                 // session's persisted recovery state with the full ladder.
                 let recovery_phase = match scope {
-                    RecoveryLadderScope::CacheAlignedOnly => {
-                        CompactionRecoveryPhase::CacheAligned
-                    }
+                    RecoveryLadderScope::CacheAlignedOnly => CompactionRecoveryPhase::CacheAligned,
                     RecoveryLadderScope::Full => initial_recovery_phase,
                 };
                 prepare_compaction_request_with_recovery_ladder(
@@ -798,6 +818,7 @@ mod tests {
             "s",
             &[10, 8, 6],
             100,
+            CompactionRecoveryPhase::CacheAligned,
             |_| 50,
             |split_idx, scope| {
                 let recorded = recorded.clone();
@@ -833,6 +854,7 @@ mod tests {
             "s",
             &[10, 8],
             100,
+            CompactionRecoveryPhase::CacheAligned,
             |split_idx| if split_idx == 10 { 50 } else { 500 },
             |split_idx, scope| {
                 let recorded = recorded.clone();
@@ -867,6 +889,7 @@ mod tests {
             "s",
             &[4, 2],
             100,
+            CompactionRecoveryPhase::CacheAligned,
             |_| 10,
             |split_idx, scope| {
                 let recorded = recorded.clone();
@@ -888,6 +911,34 @@ mod tests {
                 (2, RecoveryLadderScope::Full),
             ]
         );
+    }
+
+    // Gatekeeper round 1 (G1.1): a session whose recovery phase already
+    // escalated past `CacheAligned` (provider-side retries) must not be reset
+    // back to `CacheAligned` — the cache-aligned pass is skipped entirely and
+    // a single full-ladder pass runs from the persisted phase.
+    #[tokio::test]
+    async fn escalated_recovery_phase_skips_the_cache_aligned_pass() {
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let recorded = calls.clone();
+        let result = search_split_candidates(
+            "s",
+            &[10, 8],
+            100,
+            CompactionRecoveryPhase::OverflowRecovery,
+            |_| 50,
+            |split_idx, scope| {
+                let recorded = recorded.clone();
+                async move {
+                    recorded.borrow_mut().push((split_idx, scope));
+                    Ok(Some(fake_attempt(split_idx)))
+                }
+            },
+        )
+        .await;
+
+        assert_eq!(result.map(|(split_idx, _)| split_idx), Some(10));
+        assert_eq!(*calls.borrow(), vec![(10, RecoveryLadderScope::Full)]);
     }
 
     #[test]

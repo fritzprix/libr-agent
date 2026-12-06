@@ -487,11 +487,13 @@ pub(super) async fn prepare_compaction_request_with_recovery_ladder(
 #[cfg(test)]
 mod tests {
     use super::{
-        resolve_parent_request, should_abort_empty_delta_as_noop,
-        should_noop_empty_compaction_delta, MAX_COMPACTION_BUDGET_RETRY_ATTEMPTS,
+        prepare_compaction_request_with_recovery_ladder, resolve_parent_request,
+        should_abort_empty_delta_as_noop, should_noop_empty_compaction_delta,
+        PrepareCompactionRequestInput, RecoveryLadderScope, MAX_COMPACTION_BUDGET_RETRY_ATTEMPTS,
     };
     use crate::agent::llm::types::CompactionParentRequest;
     use crate::agent::state::{build_test_session, AgentSession, CompactionRecoveryPhase};
+    use crate::models::chat::Message;
     use std::collections::HashMap;
     use std::sync::Arc;
     use tokio::sync::RwLock;
@@ -577,5 +579,146 @@ mod tests {
             CompactionRecoveryPhase::DegradedTools,
             0
         ));
+    }
+
+    // #3299 gatekeeper round 1 (G1.2): production-path coverage for the
+    // `RecoveryLadderScope` guard through the real `preparation.rs` +
+    // `payload.rs` budget fitting. The session budget (8192) is far below the
+    // ~15k-token payload below, so every `CacheAligned` attempt fails and only
+    // a lossy FIFO trim (`OverflowRecovery`) can fit: `CacheAlignedOnly` must
+    // surface that failure instead of escalating, while `Full` must escalate
+    // and fit.
+
+    fn ladder_scope_test_session() -> AgentSession {
+        let mut session = build_test_session("ladder-scope-session");
+        session.max_input_context_override = Some(8192);
+        session
+    }
+
+    fn ladder_scope_test_messages() -> Vec<Message> {
+        let filler = "the quick brown fox jumps over the lazy dog while compaction fits payloads ";
+        (0..20)
+            .flat_map(|index| {
+                let mut answer = Message::new_user_message(
+                    "ladder-scope-session".to_string(),
+                    format!("answer {index}: {}", filler.repeat(38)),
+                    None,
+                    None,
+                );
+                answer.role = "assistant".to_string();
+                [
+                    Message::new_user_message(
+                        "ladder-scope-session".to_string(),
+                        format!("request {index}"),
+                        None,
+                        None,
+                    ),
+                    answer,
+                ]
+            })
+            .collect()
+    }
+
+    /// `get_settings_repository()` panics when unset; settings reads degrade to
+    /// defaults when the settings table is absent, so an empty temp-file DB is
+    /// enough. Serialized with the other global-state tests via the shared
+    /// mutex.
+    async fn init_settings_repository_for_test() {
+        static DB_DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        let dir = DB_DIR.get_or_init(|| {
+            tempfile::Builder::new()
+                .prefix("libragent_ladder_scope_test")
+                .tempdir()
+                .expect("failed to create test database directory")
+        });
+        let db_path = dir.path().join("settings.db");
+        let mut options = sea_orm::ConnectOptions::new(format!(
+            "sqlite://{}?mode=rwc",
+            db_path.to_string_lossy().replace('\\', "/")
+        ));
+        options.max_connections(1);
+        let db = sea_orm::Database::connect(options)
+            .await
+            .expect("failed to connect to test database");
+        crate::state::set_settings_repository(crate::repositories::SqliteSettingsRepository::new(
+            db,
+        ));
+    }
+
+    fn ladder_scope_input<'a>(messages: &'a [Message]) -> PrepareCompactionRequestInput<'a> {
+        PrepareCompactionRequestInput {
+            session_id: "ladder-scope-session",
+            session_name: "ladder scope",
+            messages,
+            split_idx: messages.len(),
+            measured_output_tokens_reserve: 0,
+            parent_request: None,
+            compact_context_record: None,
+            started_at_ms: 0,
+            resume_completion_after_compact: true,
+            recovery_phase: CompactionRecoveryPhase::CacheAligned,
+            retry_attempt: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn cache_aligned_only_scope_fails_instead_of_escalating() {
+        let _guard = crate::state::lock_test_global_state().await;
+        init_settings_repository_for_test().await;
+        let active = active_with(ladder_scope_test_session());
+        let messages = ladder_scope_test_messages();
+
+        let result = prepare_compaction_request_with_recovery_ladder(
+            &active,
+            ladder_scope_input(&messages),
+            CompactionRecoveryPhase::CacheAligned,
+            0,
+            RecoveryLadderScope::CacheAlignedOnly,
+        )
+        .await;
+
+        match result {
+            Ok(_) => panic!("CacheAlignedOnly must not produce a prepared attempt"),
+            Err(error) => assert!(
+                error.contains("advance to overflow recovery"),
+                "unexpected prepare error: {error}"
+            ),
+        }
+    }
+
+    #[tokio::test]
+    async fn full_scope_escalates_to_overflow_recovery_and_fits() {
+        let _guard = crate::state::lock_test_global_state().await;
+        init_settings_repository_for_test().await;
+        let active = active_with(ladder_scope_test_session());
+        let messages = ladder_scope_test_messages();
+        // Full payload = every message + the compaction instruction overlay.
+        let full_payload_len = messages.len() + 1;
+
+        let result = prepare_compaction_request_with_recovery_ladder(
+            &active,
+            ladder_scope_input(&messages),
+            CompactionRecoveryPhase::CacheAligned,
+            0,
+            RecoveryLadderScope::Full,
+        )
+        .await;
+
+        let attempt = match result {
+            Ok(Some(attempt)) => attempt,
+            Ok(None) => panic!("prepare must not be a no-op for this payload"),
+            Err(error) => {
+                panic!("OverflowRecovery must fit the FIFO-trimmed payload: {error}")
+            }
+        };
+        assert_eq!(
+            attempt.recovery_phase,
+            CompactionRecoveryPhase::OverflowRecovery
+        );
+        let prepared_len = attempt.prepared.compact_event.messages.len();
+        assert!(
+            prepared_len > 0 && prepared_len < full_payload_len,
+            "prepared payload ({prepared_len}) must be trimmed below the full payload ({full_payload_len})"
+        );
     }
 }
