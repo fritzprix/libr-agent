@@ -162,6 +162,7 @@ impl PlaybookRepository for SqlitePlaybookRepository {
         query
             .order_by_desc(playbook::Column::IsBookmarked)
             .order_by_desc(playbook::Column::UpdatedAt)
+            .order_by_desc(playbook::Column::CreatedAt)
             .order_by_desc(playbook::Column::Id)
             .one(&self.db)
             .await
