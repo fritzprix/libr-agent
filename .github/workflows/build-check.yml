@@ -44,7 +44,10 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
-          save-if: ${{ runner.os != 'Windows' }}
+          # Shared key + push-branch-only saves, aligned with ci.yml and
+          # ui-snapshot.yml (#3296).
+          shared-key: libragent-rust
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/dev/') }}
 
       - name: Install Tauri dependencies (Ubuntu)
         if: runner.os == 'Linux'

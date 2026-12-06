@@ -70,7 +70,12 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
-          save-if: ${{ runner.os != 'Windows' }}
+          # Shared key across ci / build-check / ui-snapshot so the Test,
+          # Check, and Snapshot jobs do not save separate keys for one
+          # lockfile. Saved only from push branches (main/master/dev/*);
+          # PR runs restore only (#3296).
+          shared-key: libragent-rust
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/dev/') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v5
@@ -159,14 +164,14 @@ jobs:
         run: |
           cd src-tauri
           status=0
-          cargo check 2>&1 | tee "$RUNNER_TEMP/cargo-check.log" || status=$?
+          cargo check --profile ci-test 2>&1 | tee "$RUNNER_TEMP/cargo-check.log" || status=$?
           if [ "$status" -eq 0 ]; then
             exit 0
           fi
           if grep -qiE 'ort-sys.*(download|extract|prebuilt)' "$RUNNER_TEMP/cargo-check.log"; then
             echo "::warning::ort-sys prebuilt ONNX Runtime download failed; retrying cargo check once"
             sleep 15
-            cargo check
+            cargo check --profile ci-test
           else
             exit "$status"
           fi
@@ -176,9 +181,15 @@ jobs:
         run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> $GITHUB_ENV
 
       - name: Run Rust integration tests
+        env:
+          # Honored by scripts/run-rust-tests-sequential.cjs (local default
+          # stays 1); watch the first Windows run for LNK1102/OOM (#3296).
+          CARGO_BUILD_JOBS: '2'
         run: pnpm rust:test
 
       - name: Run Rust integration tests (edit-file build)
+        env:
+          CARGO_BUILD_JOBS: '2'
         run: pnpm rust:test:edit-file
 
       # Code Quality Checks (PR only)
@@ -186,7 +197,7 @@ jobs:
         run: rustup component add clippy
       - name: Rust Clippy (PR)
         if: github.event_name == 'pull_request'
-        run: cd src-tauri && cargo clippy -- -D warnings
+        run: cd src-tauri && cargo clippy --profile ci-test -- -D warnings
 
       - name: Install rustfmt
         run: rustup component add rustfmt
@@ -200,11 +211,18 @@ jobs:
         run: pnpm audit --audit-level high
         continue-on-error: true
 
+      # Prebuilt cargo-audit from rustsec/rustsec GitHub Releases, checksum-
+      # verified by the action; `cargo install` compiled it from source on
+      # every PR (~4 min 16 s on Windows, #3296). Stays on every Test OS.
+      - name: Install cargo-audit (prebuilt)
+        if: github.event_name == 'pull_request'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
       - name: Cargo audit (PR)
         if: github.event_name == 'pull_request'
-        run: |
-          cargo install cargo-audit
-          cd src-tauri && cargo audit
+        run: cd src-tauri && cargo audit
         continue-on-error: true
 
   build:
