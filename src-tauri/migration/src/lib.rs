@@ -57,6 +57,7 @@ mod m20261117_000051_add_run_claim_to_scheduled_tasks;
 mod m20261117_000052_add_forked_from_to_sessions;
 mod m20261117_000053_add_version_to_sessions;
 mod m20261205_000054_strip_scheduled_session_name_prefix;
+mod m20261206_000055_deduplicate_playbooks;
 
 pub struct Migrator;
 
@@ -118,6 +119,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261117_000052_add_forked_from_to_sessions::Migration),
             Box::new(m20261117_000053_add_version_to_sessions::Migration),
             Box::new(m20261205_000054_strip_scheduled_session_name_prefix::Migration),
+            Box::new(m20261206_000055_deduplicate_playbooks::Migration),
         ]
     }
 }

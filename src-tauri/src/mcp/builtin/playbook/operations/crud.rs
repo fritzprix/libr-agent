@@ -65,7 +65,6 @@ pub async fn create_playbook(
     };
 
     let repo = crate::get_playbook_repository();
-    let id = uuid::Uuid::new_v4().to_string();
 
     let steps: Vec<PlaybookStep> = match serde_json::from_value(workflow.clone()) {
         Ok(steps) => steps,
@@ -95,6 +94,43 @@ pub async fn create_playbook(
             ))
         }
     };
+
+    match repo
+        .find_duplicate_playbook(assistant_id, goal, &workflow_json, pin_json.as_deref())
+        .await
+    {
+        Ok(Some(existing)) => {
+            let playbook = Playbook::from_model(&existing);
+            let formatted = format_playbook_summary(&playbook);
+            let text_response = format!(
+                "An identical playbook already exists; returning the existing playbook instead of creating a duplicate.\nID: {}\nGoal: {}\nSteps: {}\n\n{}\n\nUse 'playbook__selectPlaybook' with ID {} to execute it, or 'playbook__updatePlaybook' to modify it.",
+                playbook.id, playbook.goal, playbook.workflow.len(), formatted, playbook.id
+            );
+
+            return Ok(MCPResult {
+                content: Some(vec![MCPContent::Text {
+                    text: text_response,
+                }]),
+                structured_content: Some(json!({
+                    "success": true,
+                    "deduplicated": true,
+                    "playbook": playbook
+                })),
+                is_error: Some(false),
+            });
+        }
+        Ok(None) => {}
+        Err(e) => {
+            return Ok(operation_failed_error(
+                "createPlaybook",
+                &format!("Failed to check for duplicate playbook: {}", e),
+                vec!["Verify database is accessible".to_string()],
+                ToolGroup::Playbook,
+            ));
+        }
+    }
+
+    let id = uuid::Uuid::new_v4().to_string();
 
     let inserted = match repo
         .create_playbook(
@@ -428,4 +464,120 @@ pub async fn update_playbook(
         })),
         is_error: Some(false),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entity::playbook::Entity as PlaybookEntity;
+    use crate::mcp::builtin::utils::result_text;
+    use crate::repositories::SqlitePlaybookRepository;
+    use sea_orm::ConnectionTrait;
+
+    fn sample_args(goal: &str) -> Value {
+        json!({
+            "goal": goal,
+            "workflow": [{
+                "stepId": "s1",
+                "description": "Deploy",
+                "action": { "toolName": "shell__exec", "purpose": "run deploy" },
+                "outputVariable": "deployResult"
+            }]
+        })
+    }
+
+    async fn with_playbook_repo<F, Fut>(f: F)
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = ()>,
+    {
+        let _guard = crate::state::lock_test_global_state().await;
+        crate::state::reset_state();
+
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("connect in-memory db");
+        let schema = sea_orm::Schema::new(db.get_database_backend());
+        let stmt = schema.create_table_from_entity(PlaybookEntity);
+        db.execute(db.get_database_backend().build(&stmt))
+            .await
+            .expect("create playbooks table");
+        crate::state::set_playbook_repository(SqlitePlaybookRepository::new(db));
+
+        f().await;
+        crate::state::reset_state();
+    }
+
+    #[tokio::test]
+    async fn create_playbook_returns_deduplicated_existing_id() {
+        with_playbook_repo(|| async {
+            let args = sample_args("Deploy app");
+            let first = create_playbook("asst-1", args.clone(), None)
+                .await
+                .expect("first create");
+            assert_eq!(first.is_error, Some(false));
+            let first_id = first
+                .structured_content
+                .as_ref()
+                .and_then(|v| v.get("playbook"))
+                .and_then(|p| p.get("id"))
+                .and_then(|id| id.as_str())
+                .expect("first playbook id")
+                .to_string();
+
+            let second = create_playbook("asst-1", args, None)
+                .await
+                .expect("duplicate create");
+            assert_eq!(second.is_error, Some(false));
+            assert!(result_text(&second).contains("already exists"));
+            let structured = second
+                .structured_content
+                .as_ref()
+                .expect("structured content");
+            assert_eq!(structured.get("deduplicated"), Some(&json!(true)));
+            assert_eq!(
+                structured
+                    .get("playbook")
+                    .and_then(|p| p.get("id"))
+                    .and_then(|id| id.as_str()),
+                Some(first_id.as_str())
+            );
+
+            let count = crate::get_playbook_repository()
+                .count_playbooks("asst-1")
+                .await
+                .expect("count");
+            assert_eq!(count, 1);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn create_playbook_inserts_when_goal_differs() {
+        with_playbook_repo(|| async {
+            let first = create_playbook("asst-1", sample_args("Deploy app"), None)
+                .await
+                .expect("first create");
+            assert_eq!(first.is_error, Some(false));
+
+            let second = create_playbook("asst-1", sample_args("Rollback app"), None)
+                .await
+                .expect("distinct create");
+            assert_eq!(second.is_error, Some(false));
+            assert_ne!(
+                second
+                    .structured_content
+                    .as_ref()
+                    .and_then(|v| v.get("deduplicated")),
+                Some(&json!(true))
+            );
+
+            let count = crate::get_playbook_repository()
+                .count_playbooks("asst-1")
+                .await
+                .expect("count");
+            assert_eq!(count, 2);
+        })
+        .await;
+    }
 }

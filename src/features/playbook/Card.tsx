@@ -27,7 +27,7 @@ interface PlaybookCardProps {
   playbook: Playbook & { id: string; createdAt: Date };
   assistantName: string;
   onBookmarkToggle: (id: string, isBookmarked: boolean) => void;
-  onDelete: (id: string) => void;
+  onDelete: (id: string, agentId: string) => void;
   className?: string;
 }
 
@@ -232,7 +232,7 @@ export function PlaybookCard({
               variant="ghost"
               size="icon"
               className="text-muted-foreground hover:text-destructive h-8 w-8"
-              onClick={() => onDelete(playbook.id)}
+              onClick={() => onDelete(playbook.id, playbook.agentId)}
               aria-label={t('playbook.card.deleteTooltip')}
             >
               <Trash2 className="h-4 w-4" />

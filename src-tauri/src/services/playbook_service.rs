@@ -90,6 +90,14 @@ impl PlaybookService {
         let assistant_id = Self::get_assistant_id_from_session(session_repo, session_id).await?;
         let (steps_json, pin_json) = normalize_for_storage(workflow, default_target_session)?;
 
+        if let Some(existing) = repo
+            .find_duplicate_playbook(&assistant_id, &goal, &steps_json, pin_json.as_deref())
+            .await
+            .map_err(|e| format!("Failed to check for duplicate playbook: {}", e))?
+        {
+            return Ok(existing);
+        }
+
         repo.create_playbook(id, assistant_id, goal, steps_json, pin_json)
             .await
             .map_err(|e| format!("Failed to create playbook: {}", e))
@@ -225,5 +233,124 @@ impl PlaybookService {
         };
 
         Ok(playbooks)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entity::playbook::Entity as PlaybookEntity;
+    use crate::repositories::session_repository::SessionMetadata;
+    use crate::repositories::{InMemorySessionRepository, SqlitePlaybookRepository};
+    use sea_orm::ConnectionTrait;
+    use serde_json::json;
+
+    async fn setup_playbook_repo() -> SqlitePlaybookRepository {
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("connect in-memory db");
+        let schema = sea_orm::Schema::new(db.get_database_backend());
+        let stmt = schema.create_table_from_entity(PlaybookEntity);
+        db.execute(db.get_database_backend().build(&stmt))
+            .await
+            .expect("create playbooks table");
+        SqlitePlaybookRepository::new(db)
+    }
+
+    async fn setup_session_repo(assistant_id: &str) -> InMemorySessionRepository {
+        let repo = InMemorySessionRepository::new();
+        let mut session = SessionMetadata::test_fixture("sess-1");
+        session.assistant_id = Some(assistant_id.to_string());
+        repo.upsert_session(&session).await.expect("upsert session");
+        repo
+    }
+
+    fn sample_workflow() -> Value {
+        json!([{
+            "stepId": "s1",
+            "description": "Deploy",
+            "action": { "toolName": "shell__exec", "purpose": "run deploy" },
+            "outputVariable": "deployResult"
+        }])
+    }
+
+    #[tokio::test]
+    async fn create_playbook_returns_existing_duplicate_without_inserting() {
+        let playbook_repo = setup_playbook_repo().await;
+        let session_repo = setup_session_repo("asst-1").await;
+        let workflow = sample_workflow();
+
+        let first = PlaybookService::create_playbook(
+            &playbook_repo,
+            &session_repo,
+            "pb-1".to_string(),
+            "sess-1",
+            "Deploy app".to_string(),
+            workflow.clone(),
+            None,
+        )
+        .await
+        .expect("first create");
+
+        let second = PlaybookService::create_playbook(
+            &playbook_repo,
+            &session_repo,
+            "pb-2".to_string(),
+            "sess-1",
+            "Deploy app".to_string(),
+            workflow,
+            None,
+        )
+        .await
+        .expect("duplicate create");
+
+        assert_eq!(second.id, first.id);
+        assert_eq!(
+            playbook_repo
+                .count_playbooks("asst-1")
+                .await
+                .expect("count"),
+            1
+        );
+    }
+
+    #[tokio::test]
+    async fn create_playbook_inserts_when_goal_differs() {
+        let playbook_repo = setup_playbook_repo().await;
+        let session_repo = setup_session_repo("asst-1").await;
+        let workflow = sample_workflow();
+
+        let first = PlaybookService::create_playbook(
+            &playbook_repo,
+            &session_repo,
+            "pb-1".to_string(),
+            "sess-1",
+            "Deploy app".to_string(),
+            workflow.clone(),
+            None,
+        )
+        .await
+        .expect("first create");
+
+        let second = PlaybookService::create_playbook(
+            &playbook_repo,
+            &session_repo,
+            "pb-2".to_string(),
+            "sess-1",
+            "Rollback app".to_string(),
+            workflow,
+            None,
+        )
+        .await
+        .expect("distinct create");
+
+        assert_ne!(second.id, first.id);
+        assert_eq!(
+            playbook_repo
+                .count_playbooks("asst-1")
+                .await
+                .expect("count"),
+            2
+        );
     }
 }
