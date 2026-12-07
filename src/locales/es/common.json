@@ -2155,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "Ajusta el esfuerzo de pensamiento",
-        "body": "En Ajustes → AI & Models, regula Thinking Effort para respuestas más rápidas o más profundas.",
+        "body": "En Ajustes → AI & Models, regula Thinking Effort para respuestas más rápidas o más profundas; ahora con los niveles XHigh y Max.",
         "cta": "Abrir AI & Models"
       },
       "regenerateLastTurn": {
@@ -2199,9 +2199,9 @@
         "cta": "Probar en el chat"
       },
       "plugins": {
-        "title": "Instala plugins con /plugin install",
-        "body": "Añade plugins de Claude Code en el chat o desde Skills para desbloquear nuevos comandos slash, subagentes, hooks y herramientas MCP.",
-        "cta": "Probar en el chat"
+        "title": "Gestiona los complementos desde Plugins",
+        "body": "El panel de Extensiones ahora es plugin-first: cada fila cuenta skills, subagentes, servidores y hooks, y al eliminar se lista exactamente qué se borrará.",
+        "cta": "Abrir Extensiones"
       }
     }
   }

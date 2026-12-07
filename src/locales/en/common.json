@@ -2155,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "Tune thinking effort",
-        "body": "Adjust Thinking Effort under Settings → AI & Models when you need faster answers or deeper analysis.",
+        "body": "Adjust Thinking Effort under Settings → AI & Models — now with XHigh and Max levels for the deepest reasoning on hard problems.",
         "cta": "Open AI & Models settings"
       },
       "regenerateLastTurn": {
@@ -2199,9 +2199,9 @@
         "cta": "Try it in chat"
       },
       "plugins": {
-        "title": "Install plugins with /plugin install",
-        "body": "Add Claude Code plugins in chat or from Skills to unlock new slash commands, subagents, hooks, and MCP tools.",
-        "cta": "Try it in chat"
+        "title": "Manage add-ons from Plugins",
+        "body": "The Extensions panel is now plugin-first: every plugin row counts the skills, agents, servers, and hooks it brings, and removing one shows exactly what will be deleted.",
+        "cta": "Open Extensions"
       }
     }
   }

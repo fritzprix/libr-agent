@@ -2151,7 +2151,7 @@
       },
       "thinkingEffort": {
         "title": "사고 깊이를 조절할 수 있어요",
-        "body": "설정 → AI & Models에서 Thinking Effort로 응답 깊이와 속도를 조절할 수 있어요.",
+        "body": "설정 → AI & Models에서 Thinking Effort를 조절할 수 있어요. 이제 XHigh·Max 단계로 어려운 문제도 더 깊게 추론해요.",
         "cta": "AI & Models 설정 열기"
       },
       "regenerateLastTurn": {
@@ -2195,9 +2195,9 @@
         "cta": "채팅에서 해보기"
       },
       "plugins": {
-        "title": "/plugin install로 플러그인을 설치해 보세요",
-        "body": "채팅이나 Skills에서 Claude Code 플러그인을 설치해 새 슬래시 명령어, 서브 에이전트, 훅, MCP 도구를 바로 쓸 수 있어요.",
-        "cta": "채팅에서 해보기"
+        "title": "플러그인으로 부가 기능을 한 번에 관리해요",
+        "body": "확장 기능 화면이 플러그인 중심으로 바뀌었어요. 플러그인마다 담긴 스킬·에이전트·서버·훅 개수를 확인하고, 지우면 사라질 항목을 미리 볼 수 있어요.",
+        "cta": "확장 기능 열기"
       }
     }
   }

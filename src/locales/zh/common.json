@@ -2155,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "可调节思考深度",
-        "body": "在 设置 → AI & Models 中调整 Thinking Effort，在速度与深度之间取舍。",
+        "body": "在 设置 → AI & Models 中调整 Thinking Effort，在速度与深度之间取舍；新增 XHigh、Max 级别，可对难题做更深的推理。",
         "cta": "打开 AI & Models 设置"
       },
       "regenerateLastTurn": {
@@ -2199,9 +2199,9 @@
         "cta": "在聊天中试试"
       },
       "plugins": {
-        "title": "使用 /plugin install 安装插件",
-        "body": "在聊天或 Skills 中安装 Claude Code 插件，即可解锁新的斜杠命令、子智能体、钩子和 MCP 工具。",
-        "cta": "在聊天中试试"
+        "title": "在插件中统一管理扩展功能",
+        "body": "扩展页面现以插件为核心：每个插件行会显示所含技能、子智能体、服务器和钩子的数量，删除前会列出将被移除的全部内容。",
+        "cta": "打开扩展"
       }
     }
   }

@@ -73,7 +73,7 @@ description: 'Settings의 AI & Models에서 Provider API 키와 기본 모델을
 | ------------------- | --------------------------------------------------------------- |
 | **Default LLM**     | 새 세션에 쓰일 기본 Provider/모델 (공급자별 그룹화된 피커 제공) |
 | **Fallback LLM**    | 기본 모델이 실패할 때 쓰는 대체 Provider/모델                   |
-| **Thinking Effort** | 모델 추론/사고 강도 조절 (`None`, `Low`, `Medium`, `High`)      |
+| **Thinking Effort** | 모델 추론/사고 강도 조절 (`None`, `Low`, `Medium`, `High`, `XHigh`, `Max`) |
 | **Temperature**     | AI 답변의 창의성/정확성 수치 조절 (0.0 ~ 2.0 슬라이더)          |
 
 세션 중에도 Chat 화면 하단의 **Model** 피커에서 공급자별로 묶인 모델 목록과 **Thinking Effort** 인라인 설정을 변경할 수 있습니다. 그 변경은 **현재 세션**에만 적용됩니다.

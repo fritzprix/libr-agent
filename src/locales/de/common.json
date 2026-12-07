@@ -2155,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "Denkaufwand einstellen",
-        "body": "Unter Einstellungen → AI & Models steuern Sie Thinking Effort für schnellere oder tiefere Antworten.",
+        "body": "Unter Einstellungen → AI & Models steuern Sie Thinking Effort für schnellere oder tiefere Antworten — neu: XHigh und Max für die tiefste Argumentation.",
         "cta": "AI & Models öffnen"
       },
       "regenerateLastTurn": {
@@ -2199,9 +2199,9 @@
         "cta": "Im Chat ausprobieren"
       },
       "plugins": {
-        "title": "Plugins mit /plugin install installieren",
-        "body": "Fügen Sie Claude-Code-Plugins im Chat oder unter Skills hinzu, um neue Slash-Befehle, Subagenten, Hooks und MCP-Tools freizuschalten.",
-        "cta": "Im Chat ausprobieren"
+        "title": "Add-ons zentral über Plugins verwalten",
+        "body": "Der Erweiterungsbereich ist jetzt plugin-first: Jede Plugin-Zeile zählt Skills, Subagenten, Server und Hooks, und vor dem Entfernen wird genau aufgelistet, was gelöscht wird.",
+        "cta": "Erweiterungen öffnen"
       }
     }
   }

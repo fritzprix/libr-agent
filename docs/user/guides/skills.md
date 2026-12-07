@@ -156,10 +156,11 @@ https://github.com/owner/repo/tree/main/skills/my-skill 스킬을 내 계정 전
 
 ## 플러그인 (Claude Code 호환)
 
-LibrAgent는 **Skills** 화면에서 전역으로, 또는 채팅에서 현재 세션 전용으로 Claude Code 플러그인을 설치할 수 있습니다:
+플러그인은 LibrAgent의 기본 설치 단위입니다. **Extensions** 화면(Plugins 탭)에서 전역으로, 또는 채팅에서 현재 세션 전용으로 Claude Code 플러그인을 설치할 수 있습니다:
 
 - **채팅에서 설치**: `/plugin install <소스>`를 입력해 현재 세션에 플러그인을 추가합니다. 소스에는 GitHub URL, 다른 git URL(예: 회사 GitLab), 로컬 폴더 경로 모두 사용할 수 있습니다.
-- **플러그인 업데이트**: `/plugin update`를 입력하거나 **Skills** 화면의 업데이트 알림을 사용합니다.
+- **플러그인 업데이트**: `/plugin update`를 입력하거나 **Extensions** 화면의 업데이트 알림을 사용합니다.
+- **Extensions에서 관리**: 각 플러그인 행에 스킬·에이전트·MCP 서버·명령어·훅 개수가 표시되고, 개별 사용자 스킬은 자체 그룹으로 나뉩니다.
 - **플러그인이 제공하는 기능**:
   - **스킬** (이름 충돌 시 자동 네임스페이스 적용)
   - **슬래시 명령어** (`commands/`)
@@ -189,7 +190,7 @@ LibrAgent는 아래 이벤트를 실행하지 않습니다. 이를 선언한 플
 | `Elicitation`, `ElicitationResult` | MCP 클라이언트가 elicitation을 지원하지 않음             |
 | `TaskCreated`, `TaskCompleted`     | planning todo와 연결할지 제품 판단이 필요함              |
 
-**Skills** 화면이나 세션 도구 모달에서 언제든 플러그인을 켜고 끄거나 제거할 수 있습니다.
+**Extensions** 화면이나 세션 도구 모달에서 언제든 플러그인을 켜고 끄거나 제거할 수 있습니다. 제거할 때는 확인 창에 지워질 스킬·에이전트·MCP 서버·저장된 값이 모두 나열됩니다.
 
 ---
 

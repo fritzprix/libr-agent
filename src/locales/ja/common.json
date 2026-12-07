@@ -2155,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "思考の深さを調整できます",
-        "body": "設定 → AI & Models の Thinking Effort で、速さと思考の深さを切り替えられます。",
+        "body": "設定 → AI & Models の Thinking Effort で、速さと思考の深さを切り替えられます。新しい XHigh・Max でより深い推論も可能です。",
         "cta": "AI & Models 設定を開く"
       },
       "regenerateLastTurn": {
@@ -2199,9 +2199,9 @@
         "cta": "チャットで試す"
       },
       "plugins": {
-        "title": "/plugin install でプラグインを追加できます",
-        "body": "チャットや Skills から Claude Code プラグインをインストールして、スラッシュコマンド・サブエージェント・フック・MCP ツールを拡張できます。",
-        "cta": "チャットで試す"
+        "title": "プラグインを一元管理できます",
+        "body": "拡張機能画面がプラグイン中心になりました。各プラグイン行にスキル・エージェント・サーバー・フックの数が表示され、削除する内容は確認画面に一覧表示されます。",
+        "cta": "拡張機能を開く"
       }
     }
   }

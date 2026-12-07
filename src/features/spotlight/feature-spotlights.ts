@@ -7,11 +7,11 @@ import type { Spotlight } from './types';
 export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
   {
     id: 'plugins',
-    sinceVersion: '0.9.32',
+    sinceVersion: '0.9.34',
     titleKey: 'spotlight.items.plugins.title',
     bodyKey: 'spotlight.items.plugins.body',
     ctaLabelKey: 'spotlight.items.plugins.cta',
-    href: { type: 'route', path: '/agent' },
+    href: { type: 'route', path: '/mcp-servers' },
     surfaces: ['release', 'hub'],
     priority: 1,
   },
@@ -100,7 +100,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
   },
   {
     id: 'thinking-effort',
-    sinceVersion: '0.9.6',
+    sinceVersion: '0.9.34',
     titleKey: 'spotlight.items.thinkingEffort.title',
     bodyKey: 'spotlight.items.thinkingEffort.body',
     ctaLabelKey: 'spotlight.items.thinkingEffort.cta',

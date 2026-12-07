@@ -156,10 +156,11 @@ How to split work across child sessions: [Sub-agents & orchestration](sub-agents
 
 ## Plugins (Claude Code compatible)
 
-LibrAgent supports installing Claude Code plugins globally from **Skills** or for a single session directly in chat:
+Plugins are LibrAgent's main install unit. Install Claude Code plugins globally from the **Extensions** page (Plugins tab) or for a single session directly in chat:
 
 - **Install in chat**: Type `/plugin install <source>` to add a plugin to the current session. The source can be a GitHub URL, any other git URL (for example a company GitLab), or a local folder path.
-- **Update plugins**: Type `/plugin update` or use the update indicator in **Skills**.
+- **Update plugins**: Type `/plugin update` or use the update indicator in **Extensions**.
+- **Manage in Extensions**: Each plugin row counts the skills, agents, MCP servers, commands, and hooks it brings, and standalone user skills get their own group.
 - **What plugins can provide**:
   - **Skills** (automatically namespaced if a skill name collides)
   - **Slash commands** (`commands/`)
@@ -189,7 +190,7 @@ LibrAgent does not run these events. A plugin that declares one still installs, 
 | `Elicitation`, `ElicitationResult` | The MCP client does not support elicitation             |
 | `TaskCreated`, `TaskCompleted`     | Mapping them to planning todos needs product judgment   |
 
-You can enable, disable, or uninstall plugins at any time from **Skills** or the session tools modal.
+You can enable, disable, or uninstall plugins at any time from **Extensions** or the session tools modal. Uninstalling always asks for confirmation and lists every skill, agent, MCP server, and stored value it deletes.
 
 ---
 

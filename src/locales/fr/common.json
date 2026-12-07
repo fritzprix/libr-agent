@@ -2155,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "Régler la profondeur de réflexion",
-        "body": "Dans Paramètres → AI & Models, ajustez Thinking Effort pour des réponses plus rapides ou plus approfondies.",
+        "body": "Dans Paramètres → AI & Models, ajustez Thinking Effort pour des réponses plus rapides ou plus approfondies — désormais avec les niveaux XHigh et Max.",
         "cta": "Ouvrir AI & Models"
       },
       "regenerateLastTurn": {
@@ -2199,9 +2199,9 @@
         "cta": "Essayer dans le chat"
       },
       "plugins": {
-        "title": "Installez des plugins avec /plugin install",
-        "body": "Ajoutez des plugins Claude Code dans le chat ou depuis Skills pour activer de nouvelles commandes slash, des sous-agents, des hooks et des outils MCP.",
-        "cta": "Essayer dans le chat"
+        "title": "Gérez vos extensions depuis Plugins",
+        "body": "Le panneau Extensions est désormais axé sur les plugins : chaque ligne indique les skills, sous-agents, serveurs et hooks inclus, et la suppression affiche exactement ce qui sera retiré.",
+        "cta": "Ouvrir Extensions"
       }
     }
   }

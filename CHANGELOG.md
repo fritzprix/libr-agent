@@ -1,3 +1,28 @@
+## [0.9.34] - 2026-12-07
+
+### 🚀 Features & Capabilities
+
+- **Thinking Effort gains XHigh and Max** (#3275). When a provider rejects the requested effort, the ladder steps down (xhigh/max → high → no parameter), each step is sent at most once, and the client remembers the level that worked per (server, model, configured effort) and notices the user once. Anthropic budgets: 32768 (XHigh) and 65536 (Max), still capped below max_tokens; Gemini reuses the High budget. A rejected reasoning effort is omitted and the request is retried once.
+- **Plugins become the main install unit** (#3279). The Extensions tab is plugin-first: the install dialog always runs for plugins (a `plugin.json` manifest classifies the source even without hooks or servers), the removal dialog lists every skill, agent, MCP server, and stored value the removal deletes, the plugin list shows per-row counts of skills, agents, MCP servers, commands, and hooks, standalone user skills get their own group, and the enable toggle states that it applies from the next session. `/plugin` targets resolve by `plugin.json` name, plugins with agents or hooks are accepted without a `SKILL.md` (#3269), plugin loading and errors show in the tools modal, and hook event counts are pluralized (#3282).
+- **Scheduled group in the sidebar**: sessions created by scheduled tasks are grouped under their own Scheduled section, and creating a scheduled task now requires an explicit workspace choice.
+- **Playbook dedup and delete UX** (#3305): creating a playbook that duplicates an existing one is deduplicated, duplicate-lookup errors are surfaced, and the playbook list delete flow is improved.
+
+### 🐛 Fixes & Hardening
+
+- **Compaction reliability**: Rust compaction requests preserve tool declarations, the CacheAligned residual-tail split is preferred before overflow trim, the escalated recovery phase is honored in the two-pass candidate search, and the compaction session-context layout is aligned.
+- **Session recovery & liveness**: the scheduler starts after recovery and repairs stale Busy sessions (gated on the no-other-live-backend rule), backend descriptor liveness and the sweep scanner are unified (#3274), records whose live pid is not the writing process are swept, pre-marker records are swept with macOS start markers probed, and injection-transition claims are released when the caller future is dropped.
+- **Hooks**: Windows command hooks with quoted paths run through cmd.exe, UserPromptSubmit runs for follow-up prompts that start a workflow (claimed before the hook runs), queued turn-hook contexts force a fresh session context, and PreCompact input carries the trigger.
+- **Security & privacy**: workspace file reads are bounded and media downloads are streamed (#3184), ZIP decompression caps are enforced with sanitized Unix mode bits (#3182), oversized archives are rejected on migration import, shell policy checks protected paths in `flag=value` tokens, `storeAs` rejects behavior-changing env names, and raw tool arguments are no longer logged on parse failure.
+- **UI**: hover layout loops stop on the pending queue and selects, spotlight hub hint cards lay out by card width with action buttons on one row, extension bridge polling no longer flickers or spams error toasts (#3187) and Refresh re-enables after a superseded poll, and accessible names are added across skills, plugin, and settings controls (#3188, #3189).
+- **i18n**: missing `agent.start` locale keys are added with an English inline fallback for `startWalkthrough`, and 28 missing keys are filled in zh, ja, de, es, fr, and pt.
+- **worker-loop**: issue events are paginated when checking reopened, merged-PR coverage is bounded unless the PR was reopened after merge, issues whose linked PR is merged are skipped, gh is resolved at call time, and the agent session process is detected on Windows.
+
+### 🔧 Performance & Internal
+
+- **Modular splits**: oversized modules were split into focused submodules across media assist, chat scroll, terminal manager, browser interaction, server pairing, e2e control, shell policy, playbook operations, file writes, session commands, scheduled tasks, session repository, persistent shell, str_replace, session ownership, desktop handlers, utils/process, tool execution, MCP OAuth, and MCP UI.
+- **CI**: the Windows Test job is faster, superseded branch-push runs are cancelled, and release notes heredoc indentation is fixed.
+- **Loop skills**: scheduling is left to the harness and agent in the worker, gatekeeper, producer, and harness-eval loops, with a gatekeeper code-quality rubric and requirements-table evidence.
+
 ## [0.9.33] - 2026-12-02
 
 ### 🚀 Features & Capabilities
