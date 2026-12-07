@@ -1,10 +1,9 @@
 use crate::agent::events::AgentEventDispatcher;
-use crate::agent::state::{enforce_cached_message_limit, AgentSession};
+use crate::agent::state::AgentSession;
 use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::agent::types::ToolCall;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
-use crate::repositories::message_repository::MessageRepository as MessageRepositoryTrait;
 use crate::repositories::{SessionRepository, SessionStatus};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -13,6 +12,14 @@ use tokio::sync::RwLock;
 
 use super::response_admission;
 use super::response_circuit_breaker;
+use super::response_display;
+use super::response_persist::{
+    assistant_message_has_only_ui_tool_calls, cache_assistant_message, extract_prompt_tokens,
+    persist_assistant_message_to_db, persist_prompt_token_checkpoint,
+};
+use super::response_recovery::{
+    recover_malformed_tool_markup, reset_streaming_recovery_retry_counts,
+};
 use super::tool_execution;
 use crate::agent::llm::assistant_message_shape::inspect_assistant_message_shape;
 use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
@@ -30,180 +37,6 @@ pub fn completion_result_from_error_handling_outcome(
     match outcome {
         LlmErrorHandlingOutcome::RecoveredByCompaction => Ok(()),
         LlmErrorHandlingOutcome::FinalizedWorkflowError => Err(error.into()),
-    }
-}
-
-fn assistant_message_has_only_ui_tool_calls(message: &Message) -> bool {
-    message
-        .tool_calls
-        .as_ref()
-        .map(|tool_calls| {
-            !tool_calls.is_empty()
-                && tool_calls
-                    .iter()
-                    .all(|tool_call| tool_call.function.name.starts_with("ui__"))
-        })
-        .unwrap_or(false)
-}
-
-async fn persist_assistant_message_to_db(message: &Message) -> Result<(), String> {
-    let repo = crate::state::get_message_repository();
-    repo.insert(message).await.map_err(|error| {
-        log::error!(
-            "Failed to save assistant message to DB: msg_id={}, error={}",
-            message.id,
-            error
-        );
-        format!("Failed to save assistant message to DB: {}", error)
-    })
-}
-
-async fn cache_assistant_message(
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    session_id: &str,
-    assistant_message: &Message,
-) {
-    let sessions = active_sessions.read().await;
-    if let Some(session) = sessions.get(session_id) {
-        let mut messages = session.messages.write().await;
-        messages.push(assistant_message.clone());
-        enforce_cached_message_limit(&mut messages);
-
-        log::info!(
-            "🤖 Message stack after assistant message: session={}, count={}, latest_message={}",
-            session_id,
-            messages.len(),
-            assistant_message.id
-        );
-    }
-}
-
-fn extract_prompt_tokens(message: &Message) -> Option<i64> {
-    message
-        .usage
-        .as_ref()
-        .and_then(|usage| usage.get("promptTokens"))
-        .and_then(|value| {
-            value
-                .as_i64()
-                .or_else(|| value.as_u64().and_then(|v| i64::try_from(v).ok()))
-        })
-}
-
-async fn persist_prompt_token_checkpoint(
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    session_id: &str,
-    prompt_tokens: i64,
-) {
-    let (checkpoint_handle, message_handle) = {
-        let sessions = active_sessions.read().await;
-        let Some(session) = sessions.get(session_id) else {
-            return;
-        };
-        (
-            session.last_submitted_input_message_id.clone(),
-            session.messages.clone(),
-        )
-    };
-
-    let checkpoint_id = checkpoint_handle.read().await.clone();
-    let Some(checkpoint_id) = checkpoint_id else {
-        return;
-    };
-
-    let checkpoint_message = {
-        let mut messages = message_handle.write().await;
-        let Some(message) = messages
-            .iter_mut()
-            .find(|message| message.id == checkpoint_id)
-        else {
-            log::warn!(
-                "Failed to stamp prompt-token checkpoint: session={}, checkpoint_id={} missing from cache",
-                session_id,
-                checkpoint_id
-            );
-            return;
-        };
-
-        message.prompt_tokens = Some(prompt_tokens);
-        message.clone()
-    };
-
-    let repo = crate::state::get_message_repository();
-    if let Err(error) = repo.insert(&checkpoint_message).await {
-        log::error!(
-            "Failed to persist prompt-token checkpoint: session={}, checkpoint_id={}, error={}",
-            session_id,
-            checkpoint_message.id,
-            error
-        );
-    }
-}
-
-/// A final turn that is only text-formatted tool-call markup for a registered
-/// tool, with nothing else queued: the message is discarded (it was not cached
-/// or persisted yet) and a corrective retry is started. Returns `true` when a
-/// retry was started; `false` leaves the turn to end as it does today.
-async fn recover_malformed_tool_markup(
-    session_repo: &Arc<dyn SessionRepository>,
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    session_id: &str,
-    assistant_message: &Message,
-) -> Result<bool, String> {
-    let text = assistant_message
-        .content
-        .iter()
-        .filter_map(|content| match content {
-            crate::mcp::types::MCPContent::Text { text, .. } => Some(text.as_str()),
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let Some(tool_name) =
-        crate::agent::llm::malformed_tool_markup::malformed_tool_markup_name(&text)
-    else {
-        return Ok(false);
-    };
-    if crate::agent::workflow::session_has_pending_events(active_sessions, session_id).await {
-        return Ok(false);
-    }
-    let registered = crate::agent::tools::collect_available_tools(session_id, proxy_manager)
-        .await
-        .map(|tools| tools.iter().any(|tool| tool.name == tool_name))
-        .unwrap_or(false);
-    if !registered {
-        return Ok(false);
-    }
-
-    let outcome = crate::agent::llm::stream_recovery::handle_malformed_tool_markup_completion(
-        session_repo,
-        active_sessions,
-        proxy_manager,
-        app_handle,
-        session_id.to_string(),
-        assistant_message.id.clone(),
-        tool_name,
-    )
-    .await?;
-    Ok(matches!(
-        outcome,
-        crate::agent::llm::stream_recovery::StreamingIssueOutcome::Retried { .. }
-    ))
-}
-
-async fn reset_streaming_recovery_retry_counts(
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    session_id: &str,
-) {
-    let active = active_sessions.read().await;
-    if let Some(session) = active.get(session_id) {
-        *session.repeated_thinking_retry_count.write().await = 0;
-        *session.repeated_text_loop_retry_count.write().await = 0;
-        *session.reasoning_budget_retry_count.write().await = 0;
-        *session.malformed_tool_markup_retry_count.write().await = 0;
-        *session.invalid_tool_args_retry_count.write().await = 0;
     }
 }
 
@@ -312,12 +145,52 @@ async fn busy_session_awaits_reply(
     })
 }
 
-/// Handle an LLM response from the frontend
-pub async fn handle_llm_response(
+/// Transition an Idle/Paused session into Busy for a frontend-initiated tool
+/// entry (e.g. `handleUserToolCall`, `resumeCircuitBreak`): clears any stale
+/// cancel-pending flag, begins a fresh workflow execution id so tool batches
+/// do not carry a pre-terminate id (#3131 G2.1), sets status to `Busy`, and
+/// emits `WorkflowStarted`.
+pub async fn enter_idle_tool_execution_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
+    session_id: &str,
+) -> Result<u64, String> {
+    response_admission::clear_cancel_pending_flag(active_sessions, session_id).await;
+
+    let execution = crate::agent::workflow::start::begin_workflow_execution(
+        active_sessions,
+        proxy_manager,
+        session_id,
+    )
+    .await;
+
+    crate::agent::lifecycle::update_session_status_with_dispatcher(
+        session_repo,
+        active_sessions,
+        dispatcher,
+        session_id,
+        SessionStatus::Busy,
+    )
+    .await?;
+
+    let event = crate::agent::events::AgentEvent::WorkflowStarted {
+        session_id: session_id.to_string(),
+    };
+    dispatcher
+        .emit_agent_event(event)
+        .map_err(|e| format!("Failed to emit WorkflowStarted event: {}", e))?;
+
+    Ok(execution)
+}
+
+/// Handle an LLM response from the frontend
+pub async fn handle_llm_response<R: tauri::Runtime>(
+    session_repo: &Arc<dyn SessionRepository>,
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    proxy_manager: &Arc<MCPServiceProxyManager>,
+    app_handle: &AppHandle<R>,
     session_id: String,
     mut assistant_message: Message,
 ) -> Result<(), String> {
@@ -383,23 +256,15 @@ pub async fn handle_llm_response(
     .await?;
 
     if admission.should_mark_busy {
-        response_admission::clear_cancel_pending_flag(active_sessions, &session_id).await;
-
-        crate::agent::lifecycle::update_session_status(
+        let dispatcher = TauriEventDispatcher::from_handle(app_handle);
+        enter_idle_tool_execution_with_dispatcher(
             session_repo,
             active_sessions,
-            app_handle,
+            proxy_manager,
+            &dispatcher,
             &session_id,
-            SessionStatus::Busy,
         )
         .await?;
-
-        let event = crate::agent::events::AgentEvent::WorkflowStarted {
-            session_id: session_id.clone(),
-        };
-        TauriEventDispatcher::from_handle(app_handle)
-            .emit_agent_event(event)
-            .map_err(|e| format!("Failed to emit WorkflowStarted event: {}", e))?;
     }
 
     // [Message ID Matching] Use pre-generated ID if available
@@ -428,11 +293,15 @@ pub async fn handle_llm_response(
     )
     .await
     {
+        let wry_handle =
+            crate::agent::tauri_events::downcast_wry_handle(app_handle).ok_or_else(|| {
+                "resample_after_invalid_tool_args requires the Wry runtime".to_string()
+            })?;
         return resample_after_invalid_tool_args(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            wry_handle,
             &session_id,
             &tool_name,
             attempt,
@@ -470,10 +339,14 @@ pub async fn handle_llm_response(
                 "The AI model returned an empty response with no content, tool calls, or thinking. This may indicate a model inference issue, context overflow, or generation failure. Please try again.",
             )
             .with_code("EMPTY_LLM_RESPONSE");
+            let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+                .ok_or_else(|| {
+                    "settle_session_and_finalize_error requires the Wry runtime".to_string()
+                })?;
             crate::agent::workflow::settle_session_and_finalize_error(
                 session_repo,
                 active_sessions,
-                app_handle,
+                wry_handle,
                 &session_id,
                 None,
                 runtime_error,
@@ -483,11 +356,15 @@ pub async fn handle_llm_response(
         }
 
         if assistant_shape.is_thinking_only_completion() {
+            let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+                .ok_or_else(|| {
+                    "handle_thinking_only_completion requires the Wry runtime".to_string()
+                })?;
             return crate::agent::llm::stream_recovery::handle_thinking_only_completion(
                 session_repo,
                 active_sessions,
                 proxy_manager,
-                app_handle,
+                wry_handle,
                 session_id.clone(),
                 assistant_message.id.clone(),
             )
@@ -509,18 +386,44 @@ pub async fn handle_llm_response(
         }
     }
 
-    // [Race Mitigation] Verify session has not been reset/cancelled during async yields
+    // The `MessageDisplay` hook can take up to its handler timeout, so the turn
+    // is captured before it runs: a terminate, or a Stop followed by a new
+    // message, cancels *and replaces* the session's token while the hook runs,
+    // and only this snapshot can prove the admitted turn was dropped.
+    let Some(admitted_cancellation) =
+        response_display::admitted_turn_token(active_sessions, &session_id).await
+    else {
+        return Err(format!("Session not found: {}", session_id));
+    };
+
+    let display_text = match tool_loop_resample {
+        Some(_) => None,
+        None => {
+            response_display::display_override(active_sessions, &session_id, &assistant_message)
+                .await
+        }
+    };
+
+    // [Race Mitigation] The admitted turn must still be the live one after the
+    // display hook: a response whose turn was terminated, or stopped and
+    // restarted, while the hook ran is discarded even though the session now
+    // holds a fresh, uncancelled token.
+    match response_display::check_admitted_turn(
+        active_sessions,
+        &session_id,
+        &admitted_cancellation,
+    )
+    .await
     {
-        let active = active_sessions.read().await;
-        if let Some(session) = active.get(&session_id) {
-            if session.cancellation_token.is_cancelled() {
-                log::info!(
-                    "Workflow was cancelled or reset for session {} after admission. Discarding LLM response.",
-                    session_id
-                );
-                return Ok(());
-            }
-        } else {
+        response_display::TurnGate::Continue => {}
+        response_display::TurnGate::Discard => {
+            log::info!(
+                "Workflow was cancelled or reset for session {} after admission. Discarding LLM response.",
+                session_id
+            );
+            return Ok(());
+        }
+        response_display::TurnGate::SessionGone => {
             return Err(format!("Session not found: {}", session_id));
         }
     }
@@ -546,11 +449,15 @@ pub async fn handle_llm_response(
 
         // Queued user messages are promoted inside request_llm_completion
         // (process_pending_messages → claim_all_pending_messages).
+        let wry_handle =
+            crate::agent::tauri_events::downcast_wry_handle(app_handle).ok_or_else(|| {
+                "request_llm_completion_with_recovery requires the Wry runtime".to_string()
+            })?;
         if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            wry_handle,
             session_id.clone(),
         )
         .await
@@ -587,7 +494,10 @@ pub async fn handle_llm_response(
     // 2. Emit MessageAdded event
     let message_added_event = crate::agent::events::AgentEvent::MessageAdded {
         session_id: session_id.clone(),
-        message: Box::new(assistant_message.clone()),
+        message: Box::new(match display_text {
+            Some(text) => response_display::with_display_text(&assistant_message, text),
+            None => assistant_message.clone(),
+        }),
     };
     TauriEventDispatcher::from_handle(app_handle)
         .emit_agent_event(message_added_event)
@@ -609,6 +519,7 @@ pub async fn handle_llm_response(
                 active_sessions,
                 proxy_manager,
                 app_handle,
+                &crate::agent::workflow::LlmCompletionRestart,
                 &session_id,
             )
             .await?;
@@ -620,6 +531,7 @@ pub async fn handle_llm_response(
             active_sessions,
             proxy_manager,
             app_handle,
+            &crate::agent::workflow::LlmCompletionRestart,
             &session_id,
             Some(&msg_for_db),
             crate::agent::events::WorkflowCompletionReason::Natural,
@@ -665,7 +577,11 @@ pub async fn handle_llm_response(
         // (e.g., writeFile followed by editFile on the same file)
         let session_repo_clone = session_repo.clone();
         let active_sessions_clone = active_sessions.clone();
-        let app_handle_clone = app_handle.clone();
+        let app_handle_clone = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+            .ok_or_else(|| {
+                "handle_llm_response tool execution requires the Wry runtime".to_string()
+            })?
+            .clone();
         let proxy_manager_clone = proxy_manager.clone();
         let session_id_clone = session_id.clone();
 

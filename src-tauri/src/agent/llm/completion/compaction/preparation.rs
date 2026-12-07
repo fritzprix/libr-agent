@@ -144,15 +144,38 @@ async fn resolve_parent_request(
         return explicit_parent_request;
     }
 
-    let request_handle = {
+    let (request_handle, runtime_config) = {
         let active = active_sessions.read().await;
-        active
-            .get(session_id)
-            .map(|session| session.last_completion_request.clone())
-    }?;
+        let session = active.get(session_id)?;
+        (
+            session.last_completion_request.clone(),
+            (
+                session.metadata.provider.clone(),
+                session.metadata.model.clone(),
+            ),
+        )
+    };
 
     let request = request_handle.read().await.clone();
-    request
+    if request.is_some() {
+        return request;
+    }
+
+    // Manual and preflight compaction pass no explicit parent, and a session
+    // loaded without a completion since startup has no `last_completion_request`
+    // either. The frontend used to fall back to its preferred model here; the
+    // backend answers with the session's current provider and model instead.
+    let (provider, model) = runtime_config;
+    if provider.trim().is_empty() || model.trim().is_empty() {
+        return None;
+    }
+    Some(CompactionParentRequest {
+        model,
+        provider,
+        system_prompt: None,
+        session_context: None,
+        available_tools: None,
+    })
 }
 
 async fn prepare_compaction_request(
@@ -225,27 +248,17 @@ async fn prepare_compaction_request(
         apply_compaction_retry_budget(base_effective_input_budget, retry_attempt);
     let resolved_parent_request =
         resolve_parent_request(active_sessions, session_id, parent_request).await;
-    let request_layout = resolved_parent_request.as_ref().map(|request| {
-        crate::agent::llm::build_request_layout(
-            &request.provider,
-            session_id,
-            request.system_prompt.clone(),
-            request.session_context.clone(),
-            base_compact_messages.clone(),
-        )
-    });
-    let final_compact_messages = request_layout
-        .as_ref()
-        .map(|layout| layout.messages.clone())
-        .unwrap_or_else(|| base_compact_messages.clone());
-    let final_parent_request = match (resolved_parent_request, request_layout.as_ref()) {
-        (Some(mut request), Some(layout)) => {
-            request.system_prompt = layout.system_prompt.clone();
-            Some(request)
-        }
-        (None, Some(_)) => None,
-        (request, None) => request,
-    };
+    // Cache alignment (#3300): the compaction request must reuse the
+    // provider-cached prefix from the previous completion turn byte-for-byte.
+    // Re-running the request layout here would inject a fresh volatile
+    // `<session-context>` into the middle of the compacted prefix (synthetic
+    // SC providers) or prepend it to an earlier real user message in place
+    // (Groq/Cerebras), breaking the cached prefix at that point. The
+    // compaction instruction never references session context, so the
+    // summarizer does not need it: keep the parent's system prompt and the
+    // compacted messages exactly as the payload builder produced them.
+    let final_compact_messages = base_compact_messages.clone();
+    let final_parent_request = resolved_parent_request;
     let final_parent_request = match (recovery_phase, final_parent_request) {
         // Only DegradedTools may strip verbose schemas. CacheAligned /
         // OverflowRecovery keep the full parent tool list so provider prompt
@@ -391,11 +404,23 @@ async fn prepare_compaction_request(
     }))
 }
 
+/// How far the recovery ladder may escalate past `CacheAligned` (#3299).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RecoveryLadderScope {
+    /// Retry the `CacheAligned` budget only; exhausting it is a failure for
+    /// this split, never an escalation into overflow recovery. The caller
+    /// decides between a shallower split and the full-ladder pass.
+    CacheAlignedOnly,
+    /// The full ladder: `CacheAligned` -> `OverflowRecovery` -> `DegradedTools`.
+    Full,
+}
+
 pub(super) async fn prepare_compaction_request_with_recovery_ladder(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     input: PrepareCompactionRequestInput<'_>,
     initial_recovery_phase: CompactionRecoveryPhase,
     initial_retry_attempt: u32,
+    scope: RecoveryLadderScope,
 ) -> Result<Option<PreparedCompactionAttempt>, String> {
     let mut recovery_phase = initial_recovery_phase;
     let mut retry_attempt = initial_retry_attempt;
@@ -425,6 +450,15 @@ pub(super) async fn prepare_compaction_request_with_recovery_ladder(
                 else {
                     return Err(error);
                 };
+                if scope == RecoveryLadderScope::CacheAlignedOnly
+                    && next_recovery_phase != recovery_phase
+                {
+                    // The CacheAligned budget is spent for this split:
+                    // overflowing here would drop the cached prefix. Escalation
+                    // belongs to a shallower split or the full-ladder pass
+                    // (#3299).
+                    return Err(error);
+                }
                 log::warn!(
                     "🪜 Advancing local compaction overflow recovery before emit: session={}, from_phase={:?}, from_retry_attempt={}, to_phase={:?}, to_retry_attempt={}",
                     input.session_id,
@@ -443,10 +477,74 @@ pub(super) async fn prepare_compaction_request_with_recovery_ladder(
 #[cfg(test)]
 mod tests {
     use super::{
-        should_abort_empty_delta_as_noop, should_noop_empty_compaction_delta,
+        prepare_compaction_request, prepare_compaction_request_with_recovery_ladder,
+        resolve_parent_request, should_abort_empty_delta_as_noop,
+        should_noop_empty_compaction_delta, PrepareCompactionRequestInput, RecoveryLadderScope,
         MAX_COMPACTION_BUDGET_RETRY_ATTEMPTS,
     };
-    use crate::agent::state::CompactionRecoveryPhase;
+    use crate::agent::llm::types::CompactionParentRequest;
+    use crate::agent::state::{build_test_session, AgentSession, CompactionRecoveryPhase};
+    use crate::mcp::types::MCPContent;
+    use crate::models::chat::{Message, MessageSource};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+
+    fn active_with(session: AgentSession) -> Arc<RwLock<HashMap<String, AgentSession>>> {
+        let mut map = HashMap::new();
+        map.insert(session.metadata.id.clone(), session);
+        Arc::new(RwLock::new(map))
+    }
+
+    #[tokio::test]
+    async fn manual_compaction_resolves_a_parent_in_a_freshly_loaded_session() {
+        // Manual compaction passes no explicit parent, and a session loaded
+        // without a completion since startup has no `last_completion_request`
+        // yet; the session's provider and model must fill the parent instead
+        // of failing with RUST_EXECUTOR_NO_COMPACTION_PARENT.
+        let active = active_with(build_test_session("fresh-session"));
+
+        let parent = resolve_parent_request(&active, "fresh-session", None).await;
+
+        let parent =
+            parent.expect("the session's provider and model should fill the parent request");
+        assert_eq!(parent.provider, "openai");
+        assert_eq!(parent.model, "gpt-5.4");
+    }
+
+    #[tokio::test]
+    async fn a_last_completion_request_still_wins_over_the_session_model() {
+        let session = build_test_session("used-session");
+        *session.last_completion_request.write().await = Some(CompactionParentRequest {
+            model: "claude-sonnet-4-5".to_string(),
+            provider: "anthropic".to_string(),
+            system_prompt: None,
+            session_context: None,
+            available_tools: None,
+        });
+        let active = active_with(session);
+
+        let parent = resolve_parent_request(&active, "used-session", None)
+            .await
+            .unwrap();
+
+        assert_eq!(parent.provider, "anthropic");
+        assert_eq!(parent.model, "claude-sonnet-4-5");
+    }
+
+    #[tokio::test]
+    async fn a_session_without_provider_or_model_keeps_the_no_parent_error() {
+        let mut session = build_test_session("unconfigured-session");
+        session.metadata.provider = String::new();
+        session.metadata.model = String::new();
+        let active = active_with(session);
+
+        assert!(
+            resolve_parent_request(&active, "unconfigured-session", None)
+                .await
+                .is_none()
+        );
+    }
 
     #[test]
     fn empty_delta_count_is_noop() {
@@ -473,5 +571,262 @@ mod tests {
             CompactionRecoveryPhase::DegradedTools,
             0
         ));
+    }
+
+    // #3299 gatekeeper round 1 (G1.2): production-path coverage for the
+    // `RecoveryLadderScope` guard through the real `preparation.rs` +
+    // `payload.rs` budget fitting. The session budget (8192) is far below the
+    // ~15k-token payload below, so every `CacheAligned` attempt fails and only
+    // a lossy FIFO trim (`OverflowRecovery`) can fit: `CacheAlignedOnly` must
+    // surface that failure instead of escalating, while `Full` must escalate
+    // and fit.
+
+    fn ladder_scope_test_session() -> AgentSession {
+        let mut session = build_test_session("ladder-scope-session");
+        session.max_input_context_override = Some(8192);
+        session
+    }
+
+    fn ladder_scope_test_messages() -> Vec<Message> {
+        let filler = "the quick brown fox jumps over the lazy dog while compaction fits payloads ";
+        (0..20)
+            .flat_map(|index| {
+                let mut answer = Message::new_user_message(
+                    "ladder-scope-session".to_string(),
+                    format!("answer {index}: {}", filler.repeat(38)),
+                    None,
+                    None,
+                );
+                answer.role = "assistant".to_string();
+                [
+                    Message::new_user_message(
+                        "ladder-scope-session".to_string(),
+                        format!("request {index}"),
+                        None,
+                        None,
+                    ),
+                    answer,
+                ]
+            })
+            .collect()
+    }
+
+    /// `get_settings_repository()` panics when unset; settings reads degrade to
+    /// defaults when the settings table is absent, so an empty temp-file DB is
+    /// enough. Serialized with the other global-state tests via the shared
+    /// mutex.
+    async fn init_settings_repository_for_test() {
+        static DB_DIR: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        let dir = DB_DIR.get_or_init(|| {
+            tempfile::Builder::new()
+                .prefix("libragent_ladder_scope_test")
+                .tempdir()
+                .expect("failed to create test database directory")
+        });
+        let db_path = dir.path().join("settings.db");
+        let mut options = sea_orm::ConnectOptions::new(format!(
+            "sqlite://{}?mode=rwc",
+            db_path.to_string_lossy().replace('\\', "/")
+        ));
+        options.max_connections(1);
+        let db = sea_orm::Database::connect(options)
+            .await
+            .expect("failed to connect to test database");
+        crate::state::set_settings_repository(crate::repositories::SqliteSettingsRepository::new(
+            db,
+        ));
+    }
+
+    fn ladder_scope_input<'a>(messages: &'a [Message]) -> PrepareCompactionRequestInput<'a> {
+        PrepareCompactionRequestInput {
+            session_id: "ladder-scope-session",
+            session_name: "ladder scope",
+            messages,
+            split_idx: messages.len(),
+            measured_output_tokens_reserve: 0,
+            parent_request: None,
+            compact_context_record: None,
+            started_at_ms: 0,
+            resume_completion_after_compact: true,
+            recovery_phase: CompactionRecoveryPhase::CacheAligned,
+            retry_attempt: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn cache_aligned_only_scope_fails_instead_of_escalating() {
+        let _guard = crate::state::lock_test_global_state().await;
+        init_settings_repository_for_test().await;
+        let active = active_with(ladder_scope_test_session());
+        let messages = ladder_scope_test_messages();
+
+        let result = prepare_compaction_request_with_recovery_ladder(
+            &active,
+            ladder_scope_input(&messages),
+            CompactionRecoveryPhase::CacheAligned,
+            0,
+            RecoveryLadderScope::CacheAlignedOnly,
+        )
+        .await;
+
+        match result {
+            Ok(_) => panic!("CacheAlignedOnly must not produce a prepared attempt"),
+            Err(error) => assert!(
+                error.contains("advance to overflow recovery"),
+                "unexpected prepare error: {error}"
+            ),
+        }
+    }
+
+    #[tokio::test]
+    async fn full_scope_escalates_to_overflow_recovery_and_fits() {
+        let _guard = crate::state::lock_test_global_state().await;
+        init_settings_repository_for_test().await;
+        let active = active_with(ladder_scope_test_session());
+        let messages = ladder_scope_test_messages();
+        // Full payload = every message + the compaction instruction overlay.
+        let full_payload_len = messages.len() + 1;
+
+        let result = prepare_compaction_request_with_recovery_ladder(
+            &active,
+            ladder_scope_input(&messages),
+            CompactionRecoveryPhase::CacheAligned,
+            0,
+            RecoveryLadderScope::Full,
+        )
+        .await;
+
+        let attempt = match result {
+            Ok(Some(attempt)) => attempt,
+            Ok(None) => panic!("prepare must not be a no-op for this payload"),
+            Err(error) => {
+                panic!("OverflowRecovery must fit the FIFO-trimmed payload: {error}")
+            }
+        };
+        assert_eq!(
+            attempt.recovery_phase,
+            CompactionRecoveryPhase::OverflowRecovery
+        );
+        let prepared_len = attempt.prepared.compact_event.messages.len();
+        assert!(
+            prepared_len > 0 && prepared_len < full_payload_len,
+            "prepared payload ({prepared_len}) must be trimmed below the full payload ({full_payload_len})"
+        );
+    }
+
+    fn prepare_test_message(id: &str, role: &str, text: &str, source: MessageSource) -> Message {
+        Message {
+            id: id.to_string(),
+            session_id: "cache-aligned-session".to_string(),
+            role: role.to_string(),
+            content: vec![MCPContent::Text {
+                text: text.to_string(),
+            }],
+            tool_calls: None,
+            tool_call_id: None,
+            is_streaming: None,
+            thinking: None,
+            thinking_signature: None,
+            assistant_id: None,
+            attachments: None,
+            tool_use: None,
+            usage: None,
+            prompt_tokens: None,
+            created_at: 1,
+            updated_at: 1,
+            source: Some(source),
+            error: None,
+            metadata: None,
+        }
+    }
+
+    fn prepare_test_text(message: &Message) -> String {
+        message
+            .content
+            .iter()
+            .filter_map(|content| match content {
+                MCPContent::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    // #3300: the compaction request must reuse the provider-cached prefix
+    // byte-for-byte. A fresh volatile `<session-context>` may not be spliced
+    // into the compacted prefix (synthetic SC providers) nor prepended to an
+    // earlier real user message in place (Groq/Cerebras), and the parent's
+    // system prompt must stay untouched.
+    #[tokio::test]
+    async fn compaction_prepare_never_injects_fresh_session_context() {
+        let _guard = crate::state::lock_test_global_state().await;
+        init_settings_repository_for_test().await;
+        for provider in ["openai", "groq"] {
+            let session = build_test_session("cache-aligned-session");
+            let active = active_with(session);
+            let messages = vec![
+                prepare_test_message("u1", "user", "first request", MessageSource::Ui),
+                prepare_test_message("a1", "assistant", "first reply", MessageSource::Assistant),
+                prepare_test_message("u2", "user", "tail question", MessageSource::Ui),
+            ];
+            let parent = CompactionParentRequest {
+                model: "gpt-5.4".to_string(),
+                provider: provider.to_string(),
+                system_prompt: Some("stable system prompt".to_string()),
+                session_context: Some("VOLATILE-SC-MARKER".to_string()),
+                available_tools: None,
+            };
+
+            let prepared = prepare_compaction_request(
+                &active,
+                PrepareCompactionRequestInput {
+                    session_id: "cache-aligned-session",
+                    session_name: "cache aligned",
+                    messages: &messages,
+                    // Residual tail: messages[2..] survives the compaction.
+                    split_idx: 2,
+                    measured_output_tokens_reserve: 0,
+                    parent_request: Some(parent),
+                    compact_context_record: None,
+                    started_at_ms: 1,
+                    resume_completion_after_compact: true,
+                    recovery_phase: CompactionRecoveryPhase::CacheAligned,
+                    retry_attempt: 0,
+                },
+            )
+            .await
+            .expect("prepare should succeed")
+            .expect("payload should produce a prepared request");
+
+            let compact = &prepared.compact_event.messages;
+            assert!(
+                compact
+                    .iter()
+                    .all(|message| !message.is_request_layout_scaffolding_message()),
+                "{provider}: no synthetic session-context message may be spliced in"
+            );
+            assert!(
+                compact
+                    .iter()
+                    .all(|message| !prepare_test_text(message).contains("VOLATILE-SC-MARKER")),
+                "{provider}: no volatile session-context text may enter the payload"
+            );
+            // Earlier messages stay byte-identical to the cached turn N-1 prefix.
+            assert_eq!(compact.first().map(|m| m.id.as_str()), Some("u1"));
+            assert_eq!(prepare_test_text(compact.first().unwrap()), "first request");
+            assert_eq!(compact.get(1).map(|m| m.id.as_str()), Some("a1"));
+            // The compaction overlay stays last and the resume boundary is unchanged.
+            assert!(compact.last().unwrap().is_compaction_overlay_message());
+            assert_eq!(prepared.compact_event.to_id, "a1");
+            let parent_out = prepared
+                .compact_event
+                .parent_request
+                .as_ref()
+                .expect("parent request should be preserved");
+            assert_eq!(
+                parent_out.system_prompt.as_deref(),
+                Some("stable system prompt")
+            );
+        }
     }
 }

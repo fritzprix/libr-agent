@@ -1,0 +1,99 @@
+name: UI snapshot
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [dev/0.9.x]
+    paths:
+      - '.github/ui-snapshot.yaml'
+      - '.github/workflows/ui-snapshot.yml'
+      - 'scripts/ci-ui-snapshot.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    name: Snapshot (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Ensure Cargo bin on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          # Shared key + push-branch-only saves, aligned with ci.yml and
+          # build-check.yml (#3296). PR-triggered runs restore only.
+          shared-key: libragent-rust
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/dev/') }}
+          cache-on-failure: true
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Tauri and Xvfb packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            libglib2.0-dev pkg-config libgtk-3-dev libpipewire-0.3-dev \
+            libclang-dev libegl-dev libgbm-dev libxkbcommon-dev \
+            xvfb xauth dbus-x11
+          echo "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Fix macOS SDKROOT for Rust linker
+        if: runner.os == 'macOS'
+        run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+
+      # Debug build: the E2E control plane only exists with debug_assertions.
+      # The CARGO_* vars sit on this step, not job level: rust-cache hashes
+      # non-empty CARGO*-prefixed env vars into its cache key, and job-level
+      # values here would split the shared key from ci.yml/build-check.yml.
+      - name: Build Tauri app (debug, no bundle)
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          start=$(date +%s)
+          pnpm tauri build --debug --no-bundle
+          echo "Build took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
+          df -h .
+
+      - name: Launch in an isolated profile and capture UI
+        timeout-minutes: 10
+        run: node scripts/ci-ui-snapshot.mjs "${{ runner.temp }}/ui-snapshot"
+
+      - name: Upload snapshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: libragent-ui-snapshot-${{ matrix.os }}
+          path: ${{ runner.temp }}/ui-snapshot/
+          if-no-files-found: warn
+          retention-days: 7

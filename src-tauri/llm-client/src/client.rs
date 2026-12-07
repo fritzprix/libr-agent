@@ -3,24 +3,42 @@
 use crate::error::{ErrorKind, LlmError};
 use crate::provider::ChatProvider;
 use crate::stream::LineBuffer;
-use crate::types::{ChatRequest, CompletedChat, StreamDelta, UsageDetails};
+use crate::types::{ChatRequest, CompletedChat, EffortFallback, StreamDelta, UsageDetails};
 use futures::StreamExt;
-use serde_json::Value;
-use std::sync::LazyLock;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::{LazyLock, RwLock};
 use std::time::{Duration, Instant};
 
 /// Long generations are normal; this only bounds a stream that went silent.
 const READ_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// A `reqwest` client builder with the system-proxy configuration applied.
+/// Shared with the model-list client (`crate::models::list_http_client`) so
+/// the two can never differ in how they reach the network.
+pub(crate) fn proxied_client_builder() -> Result<reqwest::ClientBuilder, String> {
+    http_proxy::configure_client_builder(reqwest::Client::builder()).map_err(|e| e.to_string())
+}
+
 /// One client for every call, so connections to a provider are reused.
 static HTTP_CLIENT: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
-    let builder = reqwest::Client::builder()
+    proxied_client_builder()?
         .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(READ_IDLE_TIMEOUT);
-    let builder = http_proxy::configure_client_builder(builder).map_err(|e| e.to_string())?;
-    builder.build().map_err(|e| e.to_string())
+        .read_timeout(READ_IDLE_TIMEOUT)
+        .build()
+        .map_err(|e| e.to_string())
 });
+
+/// `(base URL, model, configured effort)` triples whose server rejected the
+/// configured effort, mapped to the level the retry applied (#3256, #3275):
+/// `Some(level)` means that level is sent from the first attempt, `None`
+/// means the parameter is dropped and the server answers with its model
+/// default. Process memory only: a restart sends the configured effort
+/// again, and changing the effort setting is a different triple.
+type EffortFallbacks = RwLock<HashMap<(String, String, String), Option<String>>>;
+
+static EFFORT_FALLBACKS: LazyLock<EffortFallbacks> = LazyLock::new(|| RwLock::new(HashMap::new()));
 
 /// How often a failed call is tried again before the response starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,20 +210,92 @@ pub async fn complete_with_deltas(
     if let Err(e) = http_proxy::ensure_proxy_resolved(&url).await {
         log::warn!("system proxy pre-resolve failed for LLM URL: {e}");
     }
-    let body = provider.build_body(request);
+    let mut body = provider.build_body(request);
+    // A server that rejected this effort before gets the level its retry
+    // proved to work from the first attempt (#3256, #3275).
+    let configured_level = body
+        .get("reasoning_effort")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let fallback_key = (
+        provider.endpoint().base_url.clone(),
+        request.model.clone(),
+        format!("{:?}", request.thinking_effort),
+    );
+    if configured_level.is_some() {
+        let known = EFFORT_FALLBACKS
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&fallback_key)
+            .cloned();
+        if let Some(applied) = known {
+            match applied {
+                Some(level) => body["reasoning_effort"] = json!(level),
+                None => {
+                    if let Some(object) = body.as_object_mut() {
+                        object.remove("reasoning_effort");
+                    }
+                }
+            }
+        }
+    }
     // Request start is taken before send_with_retries so TTFT includes any retry backoff.
     let mut request_start = Instant::now();
+    let mut effort_notice: Option<EffortFallback> = None;
     let response = match send_with_retries(client, provider, &url, &body, retry).await {
         Ok(response) => response,
-        // A provider may know a change to the body that fixes the error; it is
-        // sent once, whatever `retry` says.
-        Err(error) => match provider.body_after_error(&body, &error) {
-            Some(fixed) => {
+        // A provider may know a change to the body that fixes the error; the
+        // fix is sent once, whatever `retry` says. `xhigh` and `max` first
+        // retry as `high`, and a rejected `high` drops the parameter, so the
+        // ladder walks at most two steps (#3256, #3275).
+        Err(error) => {
+            let mut sent = body;
+            // `latest` drives the ladder; `error` is shown when the ladder is
+            // exhausted, because it explains the first rejection (#3256).
+            let mut latest = error.clone();
+            let mut fixed_response = None;
+            while fixed_response.is_none() {
+                let Some(fixed) = provider.body_after_error(&sent, &latest) else {
+                    break;
+                };
                 request_start = Instant::now();
-                send_with_retries(client, provider, &url, &fixed, retry).await?
+                match send_with_retries(client, provider, &url, &fixed, retry).await {
+                    Ok(response) => {
+                        fixed_response = Some(response);
+                        sent = fixed;
+                    }
+                    // The server rejected the fixed body too. If another fix
+                    // exists, walk the ladder.
+                    Err(rejected) => {
+                        sent = fixed;
+                        latest = rejected;
+                    }
+                }
             }
-            None => return Err(error),
-        },
+            match fixed_response {
+                Some(response) => {
+                    // The ladder changed the effort the first body sent:
+                    // remember the level that worked, and notice it only once.
+                    let applied = sent
+                        .get("reasoning_effort")
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    let newly = EFFORT_FALLBACKS
+                        .write()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .insert(fallback_key, applied.clone())
+                        .is_none();
+                    if let (true, Some(level)) = (newly, configured_level) {
+                        effort_notice = Some(EffortFallback {
+                            sent: level,
+                            applied,
+                        });
+                    }
+                    response
+                }
+                None => return Err(error),
+            }
+        }
     };
 
     let stream_error =
@@ -243,6 +333,7 @@ pub async fn complete_with_deltas(
     let finished_at = Instant::now();
     let mut chat = parser.finish();
     attach_timing(&mut chat, request_start, first_token_at, finished_at);
+    chat.effort_fallback = effort_notice;
     Ok(chat)
 }
 
@@ -623,6 +714,278 @@ mod tests {
             .unwrap_err();
 
         assert!(error.message.contains("HTTP 400"));
+        assert_eq!(seen.calls.load(Ordering::SeqCst), 2);
+    }
+
+    /// OpenAI shape A: `code` `unsupported_value`, `param` `reasoning.effort`.
+    const SHAPE_A: &str = r#"{"error":{"message":"Unsupported value: 'medium' is not supported with the 'o1' model. Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"}}"#;
+    /// llama.cpp shape B: fixed-prefix message, integer `code`, no `param`.
+    const SHAPE_B: &str = r#"{"error":{"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: none, low","type":"invalid_request_error","code":400}}"#;
+
+    fn effort_request(effort: ThinkingEffort) -> ChatRequest {
+        ChatRequest {
+            model: "m".to_string(),
+            thinking_effort: effort,
+            ..ChatRequest::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn an_openai_effort_rejection_retries_once_without_the_parameter() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(400, SHAPE_A),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        let chat = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Medium),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the retry without the effort succeeds");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 2, "one retry only");
+        assert_eq!(bodies[0]["reasoning_effort"], "medium");
+        let mut expected = bodies[0].clone();
+        expected.as_object_mut().unwrap().remove("reasoning_effort");
+        assert_eq!(bodies[1], expected, "the retry changes the effort only");
+        assert_eq!(
+            chat.effort_fallback,
+            Some(EffortFallback {
+                sent: "medium".to_string(),
+                applied: None,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_llama_cpp_effort_rejection_retries_once_without_the_parameter() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(400, SHAPE_B),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        let chat = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Medium),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the retry without the effort succeeds");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 2, "one retry only");
+        assert_eq!(bodies[0]["reasoning_effort"], "medium");
+        assert!(bodies[1].get("reasoning_effort").is_none());
+        assert_eq!(
+            chat.effort_fallback,
+            Some(EffortFallback {
+                sent: "medium".to_string(),
+                applied: None,
+            })
+        );
+    }
+
+    /// #3275: a rejected `xhigh` first retries as `high`, not as no parameter.
+    #[tokio::test]
+    async fn a_rejected_xhigh_retries_once_as_high() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(400, SHAPE_A),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        let chat = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Xhigh),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the retry as high succeeds");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 2, "one retry only");
+        assert_eq!(bodies[0]["reasoning_effort"], "xhigh");
+        assert_eq!(bodies[1]["reasoning_effort"], "high");
+        assert_eq!(
+            chat.effort_fallback,
+            Some(EffortFallback {
+                sent: "xhigh".to_string(),
+                applied: Some("high".to_string()),
+            })
+        );
+    }
+
+    /// #3275: when `max` and the `high` retry are both rejected, the final
+    /// attempt drops the parameter; each step is sent at most once.
+    #[tokio::test]
+    async fn a_rejected_max_walks_the_ladder_to_no_parameter() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 | 1 => status(400, SHAPE_A),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        let chat = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Max),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the final attempt without the parameter succeeds");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 3, "max, high, then no parameter");
+        assert_eq!(bodies[0]["reasoning_effort"], "max");
+        assert_eq!(bodies[1]["reasoning_effort"], "high");
+        assert!(bodies[2].get("reasoning_effort").is_none());
+        assert_eq!(
+            chat.effort_fallback,
+            Some(EffortFallback {
+                sent: "max".to_string(),
+                applied: None,
+            })
+        );
+    }
+
+    /// #3275: the level a ladder proved to work is sent from the first
+    /// attempt of later requests; the notice fires only once.
+    #[tokio::test]
+    async fn the_level_a_retry_proved_works_is_used_from_the_first_attempt() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(400, SHAPE_A),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        complete(
+            &provider,
+            &effort_request(ThinkingEffort::Xhigh),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the first call succeeds on the high retry");
+        let repeated = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Xhigh),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the later call succeeds on the first attempt");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 3, "calls: reject, high retry, remembered");
+        assert_eq!(
+            bodies[2]["reasoning_effort"], "high",
+            "the later request starts at the level that worked"
+        );
+        assert_eq!(repeated.effort_fallback, None, "the notice fires only once");
+    }
+
+    #[tokio::test]
+    async fn other_400_shapes_never_trigger_the_effort_retry() {
+        for body in [
+            // Mentions the parameter but matches neither shape.
+            r#"{"error":{"message":"reasoning_effort is not supported","type":"invalid_request_error","code":400}}"#,
+            // Contains the llama.cpp phrase but not the fixed prefix.
+            r#"{"error":{"message":"levels: reasoning_effort \"medium\" is not supported by the chat template","type":"invalid_request_error","code":400}}"#,
+            // Shape A code with an unrelated param.
+            r#"{"error":{"message":"bad temperature","type":"invalid_request_error","param":"temperature","code":"unsupported_value"}}"#,
+        ] {
+            let (endpoint, seen) = serve(move |_| status(400, body)).await;
+            let provider = CustomOpenAi { endpoint };
+
+            let error = complete(
+                &provider,
+                &effort_request(ThinkingEffort::Medium),
+                RetryPolicy::NONE,
+            )
+            .await
+            .expect_err("the 400 passes through");
+
+            assert!(error.message.contains("HTTP 400"));
+            assert_eq!(seen.calls.load(Ordering::SeqCst), 1, "no retry for {body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rejected_effort_is_omitted_from_later_requests_of_the_same_effort() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(400, SHAPE_A),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        complete(
+            &provider,
+            &effort_request(ThinkingEffort::Medium),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the first call succeeds on retry");
+        let repeated = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Medium),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("the later call succeeds on the first attempt");
+        let changed = complete(
+            &provider,
+            &effort_request(ThinkingEffort::High),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect("a changed effort setting is sent again");
+
+        let bodies = seen.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 4, "calls: reject, retry, suppressed, changed");
+        assert!(
+            bodies[2].get("reasoning_effort").is_none(),
+            "the later request starts without the effort"
+        );
+        assert_eq!(bodies[2]["model"], "m");
+        assert_eq!(
+            bodies[3]["reasoning_effort"], "high",
+            "a changed setting is sent"
+        );
+        assert_eq!(repeated.effort_fallback, None, "the notice fires only once");
+        assert_eq!(changed.effort_fallback, None);
+    }
+
+    #[tokio::test]
+    async fn a_failing_effort_retry_shows_the_original_error() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(400, SHAPE_A),
+            _ => status(400, "second failure marker"),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+
+        let error = complete(
+            &provider,
+            &effort_request(ThinkingEffort::Medium),
+            RetryPolicy::NONE,
+        )
+        .await
+        .expect_err("both attempts fail");
+
+        assert!(
+            error.message.contains("Unsupported value"),
+            "the original rejection is shown: {}",
+            error.message
+        );
+        assert!(!error.message.contains("second failure marker"));
         assert_eq!(seen.calls.load(Ordering::SeqCst), 2);
     }
 

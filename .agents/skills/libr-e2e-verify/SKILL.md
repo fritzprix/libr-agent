@@ -29,7 +29,7 @@ this skill is the knowledge and the pass/fail discipline:
 
 ## Preconditions
 
-Follow [references/e2e-build-precondition.md](references/e2e-build-precondition.md) before any HTTP checks. The operator or external harness owns building and starting the app; this skill never builds or starts LibrAgent. If the running build is missing a required commit, report the verdict (`NOOP` / `blocked: not in build`) and stop.
+Follow [references/e2e-build-precondition.md](references/e2e-build-precondition.md) before any HTTP checks. To start your own isolated instance, follow [references/nested-dev-instance.md](references/nested-dev-instance.md). The operator or external harness owns building and starting the app; this skill never builds or starts LibrAgent. If the running build is missing a required commit, report the verdict (`NOOP` / `blocked: not in build`) and stop.
 
 | Check            | How                                                                                                                                                      | Meaning                                                                                                                                                                                                                                                                                  |
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -75,7 +75,7 @@ All `/api/e2e-control/ui/*` routes require a debug build, `LIBRAGENT_E2E_CONTROL
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Capture the isolated instance window only | `GET /api/e2e-control/ui/screenshot` (`?includeBase64=true` optional) → `{path, width, height, bytes, base64?}` written under `<LIBRAGENT_DATA_DIR>/e2e_captures/` (PID-scoped; never captures the full monitor or by title)                                                                                              |
 | Navigate to a route, session, or panel    | `POST /api/e2e-control/ui/navigate` with `{"path": "/settings"}`, `{"sessionId": "<id>", "panel": "planning"}`, or `{"panel": "processes"\|"planning"\|"workspace"\|"close"}` → `{ok, path, panel}`                                                                                                                       |
-| Inspect interactable elements             | `POST /api/e2e-control/ui/elements` with `{"selector"?: "...", "timeoutMs"?: 5000}` → `{elements: [{role, tag, label, id?, testId?, inputType?, disabled, bounds: {x, y, width, height}, visible}], count}`                                                                                                               |
+| Inspect interactable elements             | `POST /api/e2e-control/ui/elements` with `{"selector"?: "...", "timeoutMs"?: 5000}` → `{elements: [{role, tag, label, id?, testId?, inputType?, disabled, bounds: {x, y, width, height}, visible}], count, scaleFactor}`. Bounds are CSS pixels; multiply by `scaleFactor` to get the logical window pixels `ui/input` `x`/`y` expect (#2972) |
 | Click, type, key, scroll, or hover        | `POST /api/e2e-control/ui/input` with `{"action": "click"\|"double_click"\|"right_click"\|"middle_click"\|"type"\|"key"\|"scroll"\|"hover", "selector"?: "...", "testId"?: "...", "x"?: 0, "y"?: 0, "text"?: "dummy-token-abcd", "key"?: "Enter", "modifiers"?: ["Ctrl"], "scrollAmount"?: 5, "axis"?: "vertical"}` → `{ok, delivery, ...}`. Element targets (`selector`/`testId`) are dispatched as DOM events inside the isolated instance's webview (`delivery: "dom"`) — no OS-level input is used. Raw `x`/`y` coordinates fall back to OS input (`delivery: "os"`) only when the instance window is focused and topmost at that point; otherwise `409`. Pointer actions and `scroll` require a target (`selector`/`testId` or `x`/`y`) — only `type`/`key` may aim at the cursor. There is no `drag` action |
 | Wait for a session or dialog state        | `POST /api/e2e-control/ui/wait` with `{"condition": "session-idle"\|"prompt-pending"\|"approval-pending"\|"circuit-break-pending"\|"dialog-open", "sessionId"?: "<id>", "timeoutMs"?: 15000, "pollMs"?: 250}` → `{condition, satisfied, timedOut, waitedMs, state}`                                                       |
 | Restart the isolated instance in place    | `POST /api/e2e-control/ui/restart` (no body) → `{ok, restarting, note}` (deletes `e2e_control.cap` before re-exec; re-read `<LIBRAGENT_DATA_DIR>/e2e_control.cap` once the restarted instance is healthy)                                                                                                                 |
@@ -136,15 +136,13 @@ when every step passes; a release build passes the control-plane step as
 `absent (yolo/unsafe fallback)`, not as a failure.
 
 `--data-dir` is required and must be an isolated profile, not the user's
-prod, dev, or demo data directory. For the smoke matrix, record that
-instance's bound port in `<data-dir>/http_port` (one backend per isolated
-dir). On a normal profile without `LIBRAGENT_DATA_DIR`, each process instead
-publishes `~/.libragent/http_port.<pid>` and
-`<db>.backend.<pid>.json` — the matrix does not scan those. `--base-url` is
-optional. When set, it must be a loopback URL (`127.0.0.1`, `localhost`, or
-`::1`) on the same port as `<data-dir>/http_port`. The matrix does not
-default to port 3030 or probe other hosts. The script never starts or stops
-LibrAgent.
+prod, dev, or demo data directory. The matrix reads the port from the live
+backend descriptor `<data-dir>/<db>.backend.<pid>.json` that the running
+instance publishes (one live record per isolated dir; a stale record from a
+dead pid is ignored). `--base-url` is optional. When set, it must be a
+loopback URL (`127.0.0.1`, `localhost`, or `::1`) on that same port. The
+matrix does not default to port 3030 or probe other hosts. The script never
+starts or stops LibrAgent.
 
 ## Tests
 

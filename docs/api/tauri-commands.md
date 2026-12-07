@@ -184,7 +184,6 @@ Controls the headless or interactive WebKit/Chromium browser and the Chrome Web 
 - `navigate_forward`: Simulates history forward navigation.
 - `clear_agent_browser_data`: Clears browsing caches, cookies, and local storage.
 - `get_extension_bridge_status`: Checks if the LibrAgent Chrome extension is connected and healthy.
-- `get_extension_unpacked_path`: Returns the local filesystem path to the unpacked browser bridge extension.
 
 ---
 

@@ -251,7 +251,7 @@ export function useSkillsManagementPanel() {
 
     setIsInstallingGithub(true);
     const toastId = toast.loading(
-      t('settings.skills.githubInspecting', 'Inspecting GitHub repository...'),
+      t('settings.skills.githubInspecting', 'Inspecting plugin source...'),
     );
 
     try {
@@ -462,7 +462,8 @@ export function useSkillsManagementPanel() {
           }
         }
         setUpdatesAvailable((current) => {
-          const next = JSON.stringify(current) === JSON.stringify(map) ? current : map;
+          const next =
+            JSON.stringify(current) === JSON.stringify(map) ? current : map;
           return next;
         });
       })

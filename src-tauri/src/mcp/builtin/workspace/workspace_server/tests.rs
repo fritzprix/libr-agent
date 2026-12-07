@@ -163,6 +163,57 @@ async fn force_kills_persistent_shell_without_leaving_manager_entry() {
     assert_eq!(manager.shell_count().await, 0);
 }
 
+// #3113: force-killing a persistent shell must take its whole process tree
+// with it — background jobs and Start-Process children included.
+#[cfg(unix)]
+#[tokio::test]
+async fn force_kills_persistent_shell_children_too() {
+    let _guard = crate::state::lock_test_global_state().await;
+    crate::state::reset_state();
+
+    let temp_dir = tempfile::tempdir().expect("temp dir");
+    let workspace_path = temp_dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace_path).expect("workspace directory");
+    let manager = persistent_shell::PersistentShellManager::new();
+
+    let (stdout, _stderr, _code, _cwd) = manager
+        .execute(
+            "tree-kill".to_string(),
+            workspace_path,
+            "sleep 120 & echo child_pid=$!",
+        )
+        .await
+        .expect("start background child");
+    let child_pid: u32 = stdout
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("child_pid="))
+        .filter_map(|value| value.trim().parse::<u32>().ok())
+        .last()
+        .expect("echoed child pid");
+    assert!(
+        crate::utils::process::process_is_alive(child_pid).unwrap_or(false),
+        "background child {child_pid} should be alive before the kill"
+    );
+
+    assert!(manager
+        .force_kill_shell("tree-kill")
+        .await
+        .expect("force kill shell"));
+
+    // Signals are delivered synchronously but reaping is not; poll briefly.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if !crate::utils::process::process_is_alive(child_pid).unwrap_or(false) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "background child {child_pid} survived force_kill_shell"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 #[test]
 fn test_extract_teamwork_alias_relative_path() {
     assert_eq!(

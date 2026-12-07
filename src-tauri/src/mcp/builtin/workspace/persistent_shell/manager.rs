@@ -157,6 +157,18 @@ impl PersistentShellManager {
         secrets
     }
 
+    /// The session's shell, if one has been created.
+    pub(super) async fn running_shell(
+        &self,
+        session_id: &str,
+    ) -> Option<Arc<Mutex<PersistentShell>>> {
+        self.shells
+            .lock()
+            .await
+            .get(session_id)
+            .map(|managed| managed.shell.clone())
+    }
+
     /// Replaces each stored value of the session in `text` with `***`.
     pub async fn mask_for_session(&self, session_id: &str, text: &str) -> String {
         let secrets = self.session_secrets(session_id).await;
@@ -385,8 +397,16 @@ impl PersistentShellManager {
         self.shells.lock().await.remove(session_id)
     }
 
+    /// Kills the shell **and its whole process tree** (#3113).
+    ///
+    /// The Unix shell is started with `setsid`, so it is its own process-group
+    /// leader and `force_kill_process_tree` can signal the group safely; it
+    /// also walks PPID descendants for children that left the group. On
+    /// Windows it runs `taskkill /T /F` over the tree. Killing only the shell
+    /// PID used to leave `Start-Process` children and background jobs running
+    /// after session terminate.
     async fn force_kill_pid(pid: u32) -> Result<(), String> {
-        tokio::task::spawn_blocking(move || crate::utils::process::force_kill_process(pid))
+        tokio::task::spawn_blocking(move || crate::utils::process::force_kill_process_tree(pid))
             .await
             .map_err(crate::utils::process::describe_join_error)?
             .map_err(|error| error.to_string())

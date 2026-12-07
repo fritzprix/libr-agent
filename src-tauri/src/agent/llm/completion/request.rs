@@ -10,4 +10,7 @@ pub use compact::{
 };
 pub use context_selection::resolve_preserved_calibration_ratio;
 pub use formatting::{merge_consecutive_user_messages, normalize_request_messages};
+// Crate-internal: manual/preflight compaction loads share this normalization
+// with the live completion path (#3300).
+pub(crate) use formatting::resolve_message_references;
 pub use orchestration::request_llm_completion;

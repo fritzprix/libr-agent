@@ -193,4 +193,4 @@ App
 
 - [개발자 시작 가이드](./getting-started-dev.md)
 - [문제 해결 (개발자용)](./troubleshooting-dev.md)
-- [프로젝트 가이드 (agents.md)](../../agents.md)
+- [프로젝트 가이드 (AGENTS.md)](../../AGENTS.md)

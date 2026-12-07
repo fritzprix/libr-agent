@@ -130,24 +130,81 @@ pub fn open_in_file_manager<P: AsRef<Path>>(path: P) -> Result<(), String> {
     Ok(())
 }
 
-/// Securely extracts a ZIP archive to a target directory, protecting against Zip Slip.
+/// Default maximum number of entries allowed in a single extracted ZIP archive (#3182).
+pub const DEFAULT_ZIP_MAX_ENTRIES: usize = 4_096;
+
+/// Default maximum decompressed bytes allowed for a single ZIP entry (50 MiB, #3182).
+pub const DEFAULT_ZIP_MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+
+/// Default maximum total decompressed bytes allowed across all ZIP entries (200 MiB, #3182).
+pub const DEFAULT_ZIP_MAX_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
+
+/// Decompression bounds enforced by [`extract_zip_secure_with_limits`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ZipExtractLimits {
+    pub max_entries: usize,
+    pub max_file_bytes: u64,
+    pub max_total_bytes: u64,
+}
+
+impl Default for ZipExtractLimits {
+    fn default() -> Self {
+        Self {
+            max_entries: DEFAULT_ZIP_MAX_ENTRIES,
+            max_file_bytes: DEFAULT_ZIP_MAX_FILE_BYTES,
+            max_total_bytes: DEFAULT_ZIP_MAX_TOTAL_BYTES,
+        }
+    }
+}
+
+/// Sanitize a Unix permission mode from an untrusted ZIP archive (#3182).
+///
+/// Strips file-type bits, special permission bits (SUID `0o4000`, SGID `0o2000`,
+/// sticky `0o1000`), and group/world write bits (`0o022`), while ensuring the
+/// extracting user retains read/write access (and execute/traverse for directories).
+#[cfg(unix)]
+fn sanitize_unix_mode(raw_mode: u32, is_dir: bool) -> u32 {
+    let base = raw_mode & 0o755;
+    if is_dir {
+        base | 0o700
+    } else {
+        base | 0o600
+    }
+}
+
+/// Securely extracts a ZIP archive to a target directory, protecting against Zip Slip,
+/// decompression bombs, and unsafe Unix mode bits (#3182).
 ///
 /// This function iterates through the archive and uses `enclosed_name()` to ensure
 /// that file paths are safe and do not escape the target directory.
-///
-/// # Arguments
-/// * `archive` - The source ZIP archive.
-/// * `target_dir` - The destination directory.
-///
-/// # Returns
-/// * `Result<(), String>` - Ok if extraction succeeds, Err if any error occurs.
 pub fn extract_zip_secure<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     target_dir: &Path,
 ) -> Result<(), String> {
+    extract_zip_secure_with_limits(archive, target_dir, ZipExtractLimits::default())
+}
+
+/// Securely extracts a ZIP archive to `target_dir` enforcing explicit entry-count,
+/// per-file, and total decompressed byte caps while streaming each entry (#3182).
+pub fn extract_zip_secure_with_limits<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    target_dir: &Path,
+    limits: ZipExtractLimits,
+) -> Result<(), String> {
+    use std::io::Read;
+
+    if archive.len() > limits.max_entries {
+        return Err(format!(
+            "ZIP archive exceeds maximum entry count ({} > {})",
+            archive.len(),
+            limits.max_entries
+        ));
+    }
+
     // Canonicalize target_dir so that starts_with checks are robust against
     // symlinks present in the target directory path itself
     let canonical_target_dir = target_dir.canonicalize().map_err(|e| e.to_string())?;
+    let mut total_written: u64 = 0;
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
@@ -181,7 +238,8 @@ pub fn extract_zip_secure<R: std::io::Read + std::io::Seek>(
             ));
         }
 
-        if file.name().ends_with('/') {
+        let is_dir = file.name().ends_with('/');
+        if is_dir {
             std::fs::create_dir_all(&full_path).map_err(|e| e.to_string())?;
         } else {
             if let Some(p) = full_path.parent() {
@@ -189,16 +247,39 @@ pub fn extract_zip_secure<R: std::io::Read + std::io::Seek>(
                     std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
                 }
             }
-            let mut outfile = std::fs::File::create(&full_path).map_err(|e| e.to_string())?;
-            std::io::copy(&mut file, &mut outfile).map_err(|e| e.to_string())?;
+            let remaining_total = limits.max_total_bytes.saturating_sub(total_written);
+            let entry_cap = limits.max_file_bytes.min(remaining_total);
+
+            let copied = {
+                let mut outfile = std::fs::File::create(&full_path).map_err(|e| e.to_string())?;
+                let mut limited = (&mut file).take(entry_cap.saturating_add(1));
+                std::io::copy(&mut limited, &mut outfile).map_err(|e| e.to_string())?
+            };
+
+            if copied > entry_cap {
+                let _ = std::fs::remove_file(&full_path);
+                if copied > limits.max_file_bytes {
+                    return Err(format!(
+                        "ZIP entry '{}' exceeds maximum decompressed file size ({} bytes)",
+                        outpath.display(),
+                        limits.max_file_bytes
+                    ));
+                }
+                return Err(format!(
+                    "ZIP archive exceeds maximum total decompressed size ({} bytes)",
+                    limits.max_total_bytes
+                ));
+            }
+            total_written = total_written.saturating_add(copied);
         }
 
-        // Restore permissions on Unix
+        // Restore sanitized permissions on Unix (strip SUID/SGID/sticky and group/world write)
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             if let Some(mode) = file.unix_mode() {
-                std::fs::set_permissions(&full_path, std::fs::Permissions::from_mode(mode))
+                let safe_mode = sanitize_unix_mode(mode, is_dir);
+                std::fs::set_permissions(&full_path, std::fs::Permissions::from_mode(safe_mode))
                     .map_err(|e| e.to_string())?;
             }
         }
@@ -209,8 +290,137 @@ pub fn extract_zip_secure<R: std::io::Read + std::io::Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-    use tempfile::NamedTempFile;
+    use std::io::{Cursor, Write};
+    use tempfile::{tempdir, NamedTempFile};
+
+    fn build_zip(entries: &[(&str, &[u8], Option<u32>)]) -> Cursor<Vec<u8>> {
+        let mut buf = Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut buf);
+            for (name, data, mode) in entries {
+                let mut opts = zip::write::FileOptions::default();
+                if let Some(m) = mode {
+                    opts = opts.unix_permissions(*m);
+                }
+                writer.start_file(*name, opts).expect("start_file");
+                writer.write_all(data).expect("write_all");
+            }
+            writer.finish().expect("finish zip");
+        }
+        buf.set_position(0);
+        buf
+    }
+
+    #[test]
+    fn extract_zip_rejects_archives_exceeding_entry_cap() {
+        let cursor = build_zip(&[
+            ("a.txt", b"a", None),
+            ("b.txt", b"b", None),
+            ("c.txt", b"c", None),
+        ]);
+        let mut archive = zip::ZipArchive::new(cursor).expect("open zip");
+        let dir = tempdir().expect("tempdir");
+
+        let err = extract_zip_secure_with_limits(
+            &mut archive,
+            dir.path(),
+            ZipExtractLimits {
+                max_entries: 2,
+                max_file_bytes: 1024,
+                max_total_bytes: 4096,
+            },
+        )
+        .expect_err("entry cap must fail");
+        assert!(err.contains("maximum entry count"), "{err}");
+    }
+
+    #[test]
+    fn extract_zip_rejects_entry_exceeding_per_file_cap_and_cleans_up() {
+        let cursor = build_zip(&[("big.txt", b"0123456789", None)]);
+        let mut archive = zip::ZipArchive::new(cursor).expect("open zip");
+        let dir = tempdir().expect("tempdir");
+
+        let err = extract_zip_secure_with_limits(
+            &mut archive,
+            dir.path(),
+            ZipExtractLimits {
+                max_entries: 10,
+                max_file_bytes: 5,
+                max_total_bytes: 100,
+            },
+        )
+        .expect_err("per-file cap must fail");
+        assert!(err.contains("maximum decompressed file size"), "{err}");
+        assert!(
+            !dir.path().join("big.txt").exists(),
+            "oversized partial file must be removed"
+        );
+    }
+
+    #[test]
+    fn extract_zip_rejects_archive_exceeding_total_decompressed_cap() {
+        let cursor = build_zip(&[("a.txt", b"12345", None), ("b.txt", b"67890", None)]);
+        let mut archive = zip::ZipArchive::new(cursor).expect("open zip");
+        let dir = tempdir().expect("tempdir");
+
+        let err = extract_zip_secure_with_limits(
+            &mut archive,
+            dir.path(),
+            ZipExtractLimits {
+                max_entries: 10,
+                max_file_bytes: 8,
+                max_total_bytes: 8,
+            },
+        )
+        .expect_err("total decompressed cap must fail");
+        assert!(err.contains("maximum total decompressed size"), "{err}");
+        assert!(
+            !dir.path().join("b.txt").exists(),
+            "file exceeding total cap must be removed"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn extract_zip_strips_special_unix_mode_bits_and_keeps_safe_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        assert_eq!(sanitize_unix_mode(0o6777, false), 0o755);
+        assert_eq!(sanitize_unix_mode(0o4755, false), 0o755);
+        assert_eq!(sanitize_unix_mode(0o2644, false), 0o644);
+        assert_eq!(sanitize_unix_mode(0o0000, false), 0o600);
+        assert_eq!(sanitize_unix_mode(0o6777, true), 0o755);
+        assert_eq!(sanitize_unix_mode(0o0000, true), 0o700);
+
+        let cursor = build_zip(&[
+            ("suid.sh", b"#!/bin/sh\n", Some(0o6777)),
+            ("locked.txt", b"hi", Some(0o0000)),
+        ]);
+        let mut archive = zip::ZipArchive::new(cursor).expect("open zip");
+        let dir = tempdir().expect("tempdir");
+
+        extract_zip_secure(&mut archive, dir.path()).expect("extract should succeed");
+
+        let suid_mode = std::fs::metadata(dir.path().join("suid.sh"))
+            .expect("suid metadata")
+            .permissions()
+            .mode()
+            & 0o7777;
+        assert_eq!(
+            suid_mode, 0o755,
+            "SUID/SGID/sticky and group/world write bits must be stripped"
+        );
+
+        let locked_mode = std::fs::metadata(dir.path().join("locked.txt"))
+            .expect("locked metadata")
+            .permissions()
+            .mode()
+            & 0o7777;
+        assert_eq!(
+            locked_mode, 0o600,
+            "extracted files must remain user-accessible"
+        );
+    }
 
     #[tokio::test]
     async fn test_read_file_with_limit_success() {

@@ -1,4 +1,3 @@
-use crate::agent::concurrency::ActiveAgentPermit;
 use crate::agent::context::registry::ContextRegistry;
 use crate::agent::context::time_location::TimeLocationContextProvider;
 use crate::agent::state::AgentSession;
@@ -23,6 +22,9 @@ pub mod user_prompt;
 mod workflow;
 
 pub use approvals::PendingApprovalSummary;
+pub use message_injection::{
+    inject_messages_with_dispatcher, MessageInjectionDeferral, MessageInjectionOutcome,
+};
 pub use user_prompt::pending_user_prompt_in;
 
 pub use channel::format_channel_payload_for_test;
@@ -159,24 +161,15 @@ impl AgentSessionManager {
         self.active_sessions.clone()
     }
 
-    pub async fn take_active_session_permit(&self, session_id: &str) -> Option<ActiveAgentPermit> {
-        let mut active = self.active_sessions.write().await;
-        active
-            .get_mut(session_id)
-            .and_then(|session| session.active_permit.take())
+    /// Return an owned clone of the `Arc` wrapping the session repository.
+    /// Lets the delegated-wait path run against the plain repository (see
+    /// `DelegatedWaitDeps`) instead of the full manager (#3086 G2.2).
+    pub fn session_repo_arc(&self) -> Arc<dyn SessionRepository> {
+        self.session_repo.clone()
     }
 
-    pub async fn restore_active_session_permit(
-        &self,
-        session_id: &str,
-        permit: ActiveAgentPermit,
-    ) -> Result<(), String> {
-        let mut active = self.active_sessions.write().await;
-        let session = active
-            .get_mut(session_id)
-            .ok_or_else(|| format!("Session not found: {}", session_id))?;
-        session.active_permit = Some(permit);
-        Ok(())
+    pub fn proxy_manager_arc(&self) -> Arc<MCPServiceProxyManager> {
+        self.proxy_manager.clone()
     }
 
     /// Clone self for use in async tasks

@@ -1,0 +1,87 @@
+name: Build check
+
+# On-demand Rust compile check for one OS. Workers run it when a change has
+# code for an OS they cannot compile locally (cfg(windows), cfg(target_os),
+# platform-only dependencies). No tests, no bundles, no artifacts.
+# It is not the main CI workflow, so the loop scripts do not count it as CI.
+# GitHub dispatches a workflow only after it is on the default branch or has
+# run once. The push trigger runs it (on ubuntu-latest) when this file changes
+# on dev/*, so it can be dispatched before it reaches main.
+on:
+  push:
+    branches: ['dev/*']
+    paths: ['.github/workflows/build-check.yml']
+  workflow_dispatch:
+    inputs:
+      os:
+        description: Runner to compile on
+        required: true
+        type: choice
+        options: [ubuntu-latest, windows-latest, macos-15]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.os || 'ubuntu-latest' }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check (${{ inputs.os || 'ubuntu-latest' }})
+    runs-on: ${{ inputs.os || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Ensure Cargo bin on PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          # Shared key + push-branch-only saves, aligned with ci.yml and
+          # ui-snapshot.yml (#3296).
+          shared-key: libragent-rust
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/dev/') }}
+
+      - name: Install Tauri dependencies (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libglib2.0-dev \
+            pkg-config \
+            libgtk-3-dev \
+            libpipewire-0.3-dev \
+            libclang-dev \
+            libegl-dev \
+            libgbm-dev \
+            libxkbcommon-dev
+          echo "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Check Rust (all targets)
+        # Retry once on the ort-sys prebuilt download flake, as ci.yml does (#2803).
+        shell: bash
+        run: |
+          cd src-tauri
+          status=0
+          cargo check --all-targets 2>&1 | tee "$RUNNER_TEMP/cargo-check.log" || status=$?
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          if grep -qiE 'ort-sys.*(download|extract|prebuilt)' "$RUNNER_TEMP/cargo-check.log"; then
+            echo "::warning::ort-sys download failed; retrying cargo check once"
+            sleep 15
+            cargo check --all-targets
+          else
+            exit "$status"
+          fi

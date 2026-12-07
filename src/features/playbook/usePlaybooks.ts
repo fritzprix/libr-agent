@@ -85,7 +85,9 @@ export function usePlaybooks(
           return {
             ...prevData,
             playbooks: prevData.playbooks.map((p) =>
-              p.id === id ? { ...p, isBookmarked } : p,
+              p.id === id && p.agentId === agentId
+                ? { ...p, isBookmarked }
+                : p,
             ),
           };
         },
@@ -113,7 +115,11 @@ export function usePlaybooks(
           return {
             ...prevData,
             playbooks: prevData.playbooks.filter(
-              (p) => p.id !== playbookToDelete.id,
+              (p) =>
+                !(
+                  p.id === playbookToDelete.id &&
+                  p.agentId === playbookToDelete.agentId
+                ),
             ),
           };
         },

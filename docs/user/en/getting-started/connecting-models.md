@@ -72,7 +72,7 @@ Same **AI & Models** tab:
 | ------------------- | ---------------------------------------------------------------------- |
 | **Default LLM**     | Default provider/model for new sessions (with grouped provider picker) |
 | **Fallback LLM**    | Used when the default fails                                            |
-| **Thinking Effort** | Model reasoning effort (`None`, `Low`, `Medium`, `High`)               |
+| **Thinking Effort** | Model reasoning effort (`None`, `Low`, `Medium`, `High`, `XHigh`, `Max`) |
 | **Temperature**     | How creative vs precise replies feel (slider, typically 0.0–2.0)       |
 
 You can also change the **Model** and inline **Thinking Effort** in the Chat input bar for the **current session only**.

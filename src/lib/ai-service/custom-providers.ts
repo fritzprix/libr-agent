@@ -12,7 +12,7 @@ import { llmConfigManager } from '@/lib/llm-config-manager';
 export const CUSTOM_PROVIDER_PREFIX = 'custom:';
 
 export interface ResolvedProviderRuntimeConfig {
-  /** Value passed to AIServiceFactory (builtin enum or OpenAI for custom). */
+  /** Builtin enum (or OpenAI) used when routing custom OpenAI-compatible ids. */
   factoryProvider: AIServiceProvider;
   /** Session / settings provider id (builtin or `custom:<id>`). */
   providerId: string;
@@ -23,7 +23,7 @@ export interface ResolvedProviderRuntimeConfig {
   customModelId?: string;
   /** Manual model IDs for custom providers when /v1/models is unavailable. */
   manualModels?: string[];
-  /** Config object suitable for AIServiceFactory.getService. */
+  /** Constructor-time options for the provider (timeouts, base URL, etc.). */
   serviceConfig: AIServiceConfig;
 }
 

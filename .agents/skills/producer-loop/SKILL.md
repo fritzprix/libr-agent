@@ -11,7 +11,9 @@ Pipeline: `producer-loop` files an issue (`auto:producer`) -> `gatekeeper-loop` 
 
 ## Commands
 
-Same grammar as `worker-loop`. Arming and disarming use the adapters in [../worker-loop/references/scheduling.md](../worker-loop/references/scheduling.md); use the prompt shown below instead of `/worker-loop`, and record the scheduler under `scheduler` in this loop's `state.json`.
+Same grammar as `worker-loop`. With an interval, this loop must run again at that interval, with the prompt shown below.
+
+The base is the current branch of the main checkout (`python3 .agents/skills/loop-shared/scripts/loop_base.py show`), read again on each tick.
 
 | Command | Behavior |
 | --- | --- |
@@ -30,7 +32,6 @@ Tasks: `security`, `e2e`, `uiux`, `regression`, `usage-logs`, `doc-drift`, `clea
 
 ```json
 {
-  "scheduler": { "kind": "scheduled_task", "id": "task-123" },
   "lastRun": { "security": 1761900000 },
   "periods": { "e2e": 43200, "e2e-plan": 43200 },
   "maxNewIssues": { "security": 5 },
@@ -47,7 +48,7 @@ Tasks: `security`, `e2e`, `uiux`, `regression`, `usage-logs`, `doc-drift`, `clea
 
 ## Tick procedure
 
-1. Gate and lock: `python3 .agents/skills/producer-loop/scripts/producer_gate.py --lock` (or `--task <task> --lock`). When `.agents/skills` differs from `origin/<dev base>`, the gate fast-forwards the checkout if it is on the dev base, clean, and fast-forwardable. Exit 5 means it could not (dirty, other branch, or diverged); stop and report the printed cause.
+1. Gate and lock: `python3 .agents/skills/producer-loop/scripts/producer_gate.py --lock` (or `--task <task> --lock`). The gate fetches the base and fast-forwards the main checkout. Exit 5 means it cannot fast-forward; stop and report the printed cause. Exit 3 (for example a detached main checkout): stop and report.
    - `BUSY`: another tick runs. Stop. Do not unlock; the lock is not yours.
    - `NOOP`: print `NOOP` and stop.
    - `RUN <task>`: continue. The lock has the same TTL (30 min) and PID rules as `tick_gate.py`.

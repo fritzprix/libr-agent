@@ -11,7 +11,101 @@ on:
         default: ''
 
 jobs:
+  create-release:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.create.outputs.release_id }}
+      tag: ${{ steps.create.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Create or reuse the draft release
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${TAG#refs/tags/}"
+          VERSION_NUM="${TAG#v}"
+
+          # Extract ONLY this version section from CHANGELOG.md (strict mode)
+          CHANGELOG_CONTENT=$(awk -v ver="$VERSION_NUM" '
+            BEGIN { in_section=0 }
+            $0 ~ "^## \\[" ver "\\]" { in_section=1; next }
+            in_section && $0 ~ "^## \\[" { exit }
+            in_section { print }
+          ' CHANGELOG.md)
+
+          if ! printf '%s\n' "$CHANGELOG_CONTENT" | grep -q '[^[:space:]]'; then
+            echo "❌ Missing changelog section for [$VERSION_NUM] in CHANGELOG.md"
+            echo "Please add a section like: ## [$VERSION_NUM] - YYYY-MM-DD"
+            exit 1
+          fi
+
+          echo "✅ Extracted changelog for [$VERSION_NUM]"
+
+          NOTES_FILE="$(mktemp)"
+          {
+            printf '%s\n' "$CHANGELOG_CONTENT"
+            cat <<'EOF'
+
+          ## 📦 Installation
+
+          ### Windows
+          Download and run `LibrAgent_x64_en-US.msi`
+
+          ### macOS
+          Download `LibrAgent_x64.dmg` (or silicon version if available), open it and drag the app to your Applications folder.
+          If you use the `.app.tar.gz`, extract it first.
+
+          ### Linux (Debian/Ubuntu)
+          After downloading the `.deb` package:
+          ```bash
+          sudo apt install -f
+          ```
+          Or install dependencies manually:
+          ```bash
+          sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-gtk3 gstreamer1.0-pulseaudio
+          sudo dpkg -i LibrAgent_*_amd64.deb
+          ```
+
+          ### Linux (AppImage)
+          Download `.AppImage`, make executable and run:
+          ```bash
+          chmod +x LibrAgent_*.AppImage
+          ./LibrAgent_*.AppImage
+          ```
+
+          ## 🔧 Requirements
+          - Windows 10+ / macOS 10.15+ / Linux (modern distribution)
+          - 4GB RAM minimum, 8GB recommended
+
+          See the assets below to download for your platform.
+          EOF
+          } > "$NOTES_FILE"
+
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --paginate --jq ".[] | select(.tag_name==\"${TAG}\") | .id")
+          id=$(printf '%s\n' "$id" | awk 'NF { print; exit }')
+
+          if [ -z "$id" ]; then
+            id=$(jq -n --arg tag "$TAG" --arg name "LibrAgent $TAG" --rawfile body "$NOTES_FILE" \
+              '{tag_name:$tag, name:$name, body:$body, draft:true, prerelease:false}' \
+              | gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" --input - --jq .id)
+            echo "Created draft release $id for $TAG"
+          else
+            echo "Reusing existing release $id for $TAG"
+          fi
+
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
   release:
+    needs: create-release
     permissions:
       contents: write
     environment: copilot
@@ -56,34 +150,6 @@ jobs:
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Extract changelog for release notes
-        id: changelog
-        shell: bash
-        run: |
-          VERSION="${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref_name }}"
-          VERSION_NUM="${VERSION#v}"
-
-          # Extract ONLY this version section from CHANGELOG.md (strict mode)
-          CHANGELOG_CONTENT=$(awk -v ver="$VERSION_NUM" '
-            BEGIN { in_section=0 }
-            $0 ~ "^## \\[" ver "\\]" { in_section=1; next }
-            in_section && $0 ~ "^## \\[" { exit }
-            in_section { print }
-          ' CHANGELOG.md)
-
-          if ! printf '%s\n' "$CHANGELOG_CONTENT" | grep -q '[^[:space:]]'; then
-            echo "❌ Missing changelog section for [$VERSION_NUM] in CHANGELOG.md"
-            echo "Please add a section like: ## [$VERSION_NUM] - YYYY-MM-DD"
-            exit 1
-          fi
-
-          echo "✅ Extracted changelog for [$VERSION_NUM]"
-
-          # Escape content for GitHub Actions output
-          echo "content<<EOF" >> $GITHUB_OUTPUT
-          echo "$CHANGELOG_CONTENT" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
 
       - name: Validate signing key
         shell: bash
@@ -145,42 +211,18 @@ jobs:
         with:
           # Ubuntu 22.04: shared ORT + bundle libonnxruntime for AppImageHub (glibc 2.35).
           args: ${{ matrix.platform == 'ubuntu-22.04' && '--config src-tauri/tauri.appimage-ort.conf.json' || '' }}
-          tagName: ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref_name }}
-          releaseName: LibrAgent ${{ github.event.inputs.tag != '' && github.event.inputs.tag || github.ref_name }}
-          releaseBody: |
-            ${{ steps.changelog.outputs.content }}
-
-            ## 📦 Installation
-
-            ### Windows
-            Download and run `LibrAgent_x64_en-US.msi`
-
-            ### macOS
-            Download `LibrAgent_x64.dmg` (or silicon version if available), open it and drag the app to your Applications folder.
-            If you use the `.app.tar.gz`, extract it first.
-
-            ### Linux (Debian/Ubuntu)
-            After downloading the `.deb` package:
-            ```bash
-            sudo apt install -f
-            ```
-            Or install dependencies manually:
-            ```bash
-            sudo apt install gstreamer1.0-plugins-bad gstreamer1.0-gtk3 gstreamer1.0-pulseaudio
-            sudo dpkg -i LibrAgent_*_amd64.deb
-            ```
-
-            ### Linux (AppImage)
-            Download `.AppImage`, make executable and run:
-            ```bash
-            chmod +x LibrAgent_*.AppImage
-            ./LibrAgent_*.AppImage
-            ```
-
-            ## 🔧 Requirements
-            - Windows 10+ / macOS 10.15+ / Linux (modern distribution)
-            - 4GB RAM minimum, 8GB recommended
-
-            See the assets below to download for your platform.
-          releaseDraft: false
+          tagName: ${{ needs.create-release.outputs.tag }}
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          releaseDraft: true
           prerelease: false
+
+  publish:
+    needs: [create-release, release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "${{ needs.create-release.outputs.tag }}" --repo "${{ github.repository }}" --draft=false

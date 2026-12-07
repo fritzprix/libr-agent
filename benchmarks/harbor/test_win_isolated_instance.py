@@ -81,18 +81,52 @@ def test_default_source_db_uses_appdata_on_windows(
     assert db == tmp_path / "Roaming" / "com.fritzprix.libragent" / "libragent_v2.db"
 
 
-def test_instance_env_redirects_windows_profile_dirs(tmp_path: Path, win: object) -> None:
+def test_instance_env_redirects_windows_userprofile_home(
+    tmp_path: Path, win: object
+) -> None:
+    """#3114 amended: USERPROFILE/HOME redirect into the run dir with AppData folders."""
     layout = _layout(tmp_path)
     layout.run_dir.mkdir(parents=True)
-    env = instance_env(layout, base={})
-    assert env["APPDATA"] == str(layout.xdg_data.resolve())
-    assert env["LOCALAPPDATA"] == str((layout.run_dir / "local-appdata").resolve())
-    assert env["USERPROFILE"] == str(layout.home_dir.resolve())
-    assert env["HOME"] == str(layout.home_dir.resolve())
+    base = {
+        "USERPROFILE": r"C:\Users\tester",
+        "HOME": r"C:\Users\tester",
+        "APPDATA": r"C:\Users\tester\AppData\Roaming",
+        "LOCALAPPDATA": r"C:\Users\tester\AppData\Local",
+        "TEMP": r"C:\Users\tester\AppData\Local\Temp",
+    }
+    env = instance_env(layout, base=base)
+    profile = (layout.run_dir / "user-profile").resolve()
+    roaming = profile / "AppData" / "Roaming"
+    local = profile / "AppData" / "Local"
+    assert env["USERPROFILE"] == str(profile)
+    assert env["HOME"] == str(profile)
+    assert env["APPDATA"] == str(roaming)
+    assert env["LOCALAPPDATA"] == str(local)
+    assert roaming.is_dir() and local.is_dir()
+    assert env["DOCKER_CONFIG"] == r"C:\Users\tester\.docker"
     assert env["TEMP"] == str(layout.tmp_dir.resolve())
-    # The app's own isolation vars stay in place too.
+    assert env["TMP"] == str(layout.tmp_dir.resolve())
     assert env["LIBRAGENT_DATA_DIR"] == str(layout.data_dir.resolve())
+    assert env["LIBRAGENT_DB_PATH"] == str(layout.db_path.resolve())
     assert env["LIBRAGENT_PROFILE"] == "prod"
+
+
+def test_instance_env_sandbox_still_redirects_home_on_windows(
+    tmp_path: Path, win: object
+) -> None:
+    """Sandbox flag does not change the Windows USERPROFILE/HOME redirect (#3114)."""
+    layout = _layout(tmp_path)
+    layout.run_dir.mkdir(parents=True)
+    base = {
+        isolated_instance.INSTANCE_SANDBOX_ENV: "1",
+        "USERPROFILE": r"C:\Users\tester",
+        "HOME": r"C:\Users\tester",
+    }
+    env = instance_env(layout, base=base)
+    profile = str((layout.run_dir / "user-profile").resolve())
+    assert env["HOME"] == profile
+    assert env["USERPROFILE"] == profile
+    assert env["DOCKER_CONFIG"] == r"C:\Users\tester\.docker"
 
 
 def test_manifest_roundtrip(tmp_path: Path, win: object) -> None:
@@ -197,6 +231,61 @@ def test_stop_windows_no_instance_is_noop(tmp_path: Path, win: object) -> None:
     _stop_windows(layout, grace_sec=0.0)
     assert win["terminated"] == []  # type: ignore[index]
     assert win["taskkill"] == []  # type: ignore[index]
+
+
+def test_start_reclaims_stale_windows_job(
+    tmp_path: Path, win: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``_start`` must reclaim a leftover job before spawn (#3126 G2.1).
+
+    Calling ``reclaim_windows_instance`` directly would stay green if the
+    production ``_start`` call were removed; this goes through ``_start``.
+    """
+    layout = _layout(tmp_path)
+    layout.root.mkdir(parents=True)
+    layout.run_dir.mkdir(parents=True)
+    layout.data_dir.mkdir(parents=True)
+    layout.seed_db.parent.mkdir(parents=True)
+    layout.seed_meta.write_text(json.dumps({"port": 39999}), encoding="utf-8")
+    layout.seed_db.write_bytes(b"")
+    _write_manifest(layout, pid=42, created=111, job_name="Local\\libragent-bench-stale")
+    win["alive"] = False  # type: ignore[index]  # recorded root already gone
+
+    app_bin = tmp_path / "fake.exe"
+    app_bin.write_bytes(b"MZ")
+
+    spawned: list[object] = []
+
+    class _FakeProc:
+        pid = 777
+
+        def poll(self) -> int | None:
+            return None
+
+    def fake_spawn(lay: object, command: object, env: object) -> _FakeProc:
+        spawned.append((lay, command, env))
+        return _FakeProc()
+
+    monkeypatch.setattr(isolated_instance, "_port_in_use", lambda port: False)
+    monkeypatch.setattr(isolated_instance, "_spawn_app", fake_spawn)
+    monkeypatch.setattr(isolated_instance, "_wait_healthy", lambda *a, **k: True)
+    monkeypatch.setattr(
+        isolated_instance,
+        "apply_prod_llm_settings",
+        lambda _layout: {
+            "source_db": "stub",
+            "models_in_effect": [],
+            "mixed_models": False,
+        },
+    )
+    monkeypatch.setattr(isolated_instance, "issue_api_key", lambda _layout: "k")
+
+    pid = isolated_instance._start(layout, app_bin, timeout_sec=5.0, reset_run=False)
+    assert pid == 777
+    assert win["terminated"] == ["Local\\libragent-bench-stale"]  # type: ignore[index]
+    assert spawned, "_start must still spawn after reclaim"
+    assert not layout.instance_meta.exists()  # reclaim cleared the stale manifest
+    assert layout.pid_file.read_text(encoding="utf-8") == "777"
 
 
 def test_instance_pids_empty_on_windows(tmp_path: Path, win: object) -> None:

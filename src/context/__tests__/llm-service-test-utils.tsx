@@ -1,10 +1,12 @@
-import { vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
 import type { ReactNode } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   LLMServiceProvider,
   useLLMService,
   useStreamingMessages,
 } from '../LLMServiceContext';
+import { __resetLLMListenerStartupLogStateForTests } from '../llm/useLLMListener';
 import { TestSettingsProvider } from '@/test/fixtures/TestSettingsProvider';
 
 const { loggerInfo, loggerDebug, loggerWarn, loggerError } = vi.hoisted(() => ({
@@ -27,17 +29,9 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 // Mock agent commands
 vi.mock('@/lib/backend/agent-commands', () => ({
-  handleLLMError: vi.fn(),
   handleLLMResponse: vi.fn(),
   reportLLMStreamingIssue: vi.fn(),
   getAgentCompactContext: vi.fn(),
-}));
-
-// Mock AIServiceFactory
-vi.mock('@/lib/ai-service/factory', () => ({
-  AIServiceFactory: {
-    getService: vi.fn(),
-  },
 }));
 
 // Mock logger
@@ -80,4 +74,18 @@ export function createDeferred<T>() {
     reject = rej;
   });
   return { promise, resolve, reject };
+}
+
+export function setupLLMCompletionMocks() {
+  const mockUnlisten = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    __resetLLMListenerStartupLogStateForTests();
+    (listen as ReturnType<typeof vi.fn>).mockResolvedValue(mockUnlisten);
+  });
+
+  return {
+    mockUnlisten,
+  };
 }

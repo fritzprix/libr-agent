@@ -1,5 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import type { TFunction } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 
 import type {
   AgentEventPayload,
@@ -8,10 +11,7 @@ import type {
 import { providerSupportsReasoningBudgetCap } from '@/lib/ai-service/openai/reasoning-budget';
 import { getLogger } from '@/lib/logger';
 import type { Settings } from '@/lib/services/settings-service';
-import type {
-  CompletionCancelRequest,
-  MaxOutputTokensSource,
-} from '@/models/agent-ipc';
+import type { MaxOutputTokensSource } from '@/models/agent-ipc';
 import type { Message } from '@/models/chat';
 import { StreamAccumulator } from './execute-completion';
 import { buildStreamingMessage } from './streaming-message-utils';
@@ -32,6 +32,36 @@ interface ActiveTurn {
   stopped: boolean;
 }
 
+function notifyRecoveryCancel(reason: string, t: TFunction): void {
+  switch (reason) {
+    case 'reasoning-budget-exceeded':
+      toast.message(
+        t(
+          'agent.recovery.reasoningBudgetRetry',
+          'Reasoning ran too long. Retrying with a fresh turn…',
+        ),
+      );
+      break;
+    case 'repeated-thinking-loop':
+      toast.message(
+        t(
+          'agent.recovery.thinkingLoopRetry',
+          'Detected a thinking loop. Retrying with a fresh turn…',
+        ),
+      );
+      break;
+    case 'repeated-text-loop':
+      toast.message(
+        t(
+          'agent.recovery.textLoopRetry',
+          'Detected a repeated-text loop. Retrying with a fresh turn…',
+        ),
+      );
+      break;
+    default:
+      break;
+  }
+}
 const FALLBACK_MAX_OUTPUT_TOKENS = 8192;
 
 function resolveMaxOutputTokens(
@@ -66,14 +96,12 @@ export function createRustStreamHandler(
       payload.maxTokens,
       settingsRef.current,
     );
-    const startTime = performance.now();
     const turn: ActiveTurn = {
       responseMessageId: payload.responseMessageId,
       accumulator: new StreamAccumulator(
         payload.sessionId,
         payload.responseMessageId,
         settingsRef,
-        startTime,
         providerSupportsReasoningBudgetCap(payload.provider)
           ? {
               reasoningBudgetMaxTokens: maxTokens,
@@ -192,12 +220,25 @@ export function createRustStreamHandler(
         clearStreaming(sessionId, responseMessageId);
       }
     },
+
+    /**
+     * The backend threw away this attempt and will answer again under the
+     * same id (#3089). Forget the turn so a later delta starts a fresh one.
+     */
+    handleReset(sessionId: string, responseMessageId: string) {
+      const turn = turns.get(sessionId);
+      if (turn && turn.responseMessageId === responseMessageId) {
+        turns.delete(sessionId);
+        clearStreaming(sessionId, responseMessageId);
+      }
+    },
   };
 }
 
 /**
- * Mounts the Rust stream handler on the `agent:event` and
- * `llm:completion-cancel` channels.
+ * Mounts the Rust stream handler on the `agent:event` channel (#2788: the
+ * WebView-era `llm:completion-cancel` channel is gone; stream cancellation
+ * arrives as the `llmStreamCancelled` agent event).
  */
 export function useRustStreamListener({
   settingsRef,
@@ -206,6 +247,10 @@ export function useRustStreamListener({
   settingsRef: React.MutableRefObject<Settings>;
   setStreamingMessages: SetStreamingMessages;
 }) {
+  const { t } = useTranslation('common');
+  const tRef = useRef(t);
+  tRef.current = t;
+
   useEffect(() => {
     const handler = createRustStreamHandler(settingsRef, setStreamingMessages);
     let isMounted = true;
@@ -219,6 +264,25 @@ export function useRustStreamListener({
           if (payload.type === 'llmStreamDelta') {
             handler.handleDelta(payload);
           } else if (
+            payload.type === 'llmStreamReset' &&
+            payload.sessionId &&
+            payload.responseMessageId
+          ) {
+            handler.handleReset(payload.sessionId, payload.responseMessageId);
+          } else if (
+            payload.type === 'llmStreamCancelled' &&
+            payload.sessionId &&
+            payload.responseMessageId
+          ) {
+            // The "Retrying…" toast is true only when the backend starts a
+            // new turn. On the final failure the error bubble explains what
+            // happened (#2788: this moved off the banned
+            // `llm:completion-cancel` channel onto `agent:event`).
+            if (payload.willRetry) {
+              notifyRecoveryCancel(payload.reason, tRef.current);
+            }
+            handler.handleCancel(payload.sessionId, payload.responseMessageId);
+          } else if (
             payload.type === 'messageAdded' &&
             payload.message.role === 'assistant'
           ) {
@@ -226,20 +290,10 @@ export function useRustStreamListener({
           }
         },
       );
-      const unlistenCancel = await listen<CompletionCancelRequest>(
-        'llm:completion-cancel',
-        (event) => {
-          handler.handleCancel(
-            event.payload.sessionId,
-            event.payload.responseMessageId,
-          );
-        },
-      );
       if (isMounted) {
-        unlisteners.push(unlistenDelta, unlistenCancel);
+        unlisteners.push(unlistenDelta);
       } else {
         unlistenDelta();
-        unlistenCancel();
       }
     };
 

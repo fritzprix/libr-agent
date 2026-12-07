@@ -22,7 +22,7 @@ Rust `CancelAndRetry`) with a separate **text loop** kind. Keep the same
 overlap-based tail algorithm; tune thresholds and guards for text.
 
 ```
-Frontend (useExecuteCompletion)
+Frontend (stream-accumulator, fed by the Rust stream listener)
   detectRepeatedTextLoop(currentStreamingText)
        ↓
   reportLLMStreamingIssue({ issueKind: REPEATED_TEXT_LOOP })

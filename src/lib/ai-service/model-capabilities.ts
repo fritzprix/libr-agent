@@ -1,35 +1,9 @@
 import { AIServiceProvider } from './types';
 import { getLogger } from '../logger';
-import {
-  supportsReasoningViaOpenRouter,
-  getContextLengthViaOpenRouter,
-} from './openrouter-metadata';
+import { getContextLengthViaOpenRouter } from './openrouter-metadata';
+import { estimateContextWindowForModel } from './model-capability-rules';
 
 const logger = getLogger('ModelCapabilities');
-
-/**
- * Interface matching the static part of AIServiceFactory that we need.
- * This avoids a direct import and thus prevents circular dependencies.
- */
-interface FactoryInterface {
-  getCapabilityDelegate(provider: AIServiceProvider | string): ServiceInterface;
-}
-
-interface ServiceInterface {
-  supportsTools(modelName: string): boolean;
-  estimateContextWindow(modelName: string): number;
-}
-
-let registeredFactory: FactoryInterface | null = null;
-
-/**
- * Registers the AIServiceFactory to be used for late-bound capability delegation.
- * This pattern avoids circular dependencies: Services -> Capabilities -> Factory -> Services.
- * @param factory The AIServiceFactory implementation.
- */
-export function registerAIServiceFactory(factory: FactoryInterface): void {
-  registeredFactory = factory;
-}
 
 /**
  * Cache for model capabilities to avoid repeated API calls.
@@ -54,23 +28,9 @@ function getCacheKey(provider: AIServiceProvider, modelName: string): string {
 }
 
 /**
- * Minimal fallback patterns for known model families that support thinking.
- */
-const FALLBACK_THINKING_PATTERNS: Record<string, string[]> = {
-  [AIServiceProvider.Ollama]: ['qwen', 'deepseek'],
-  [AIServiceProvider.OpenAI]: ['o1', 'o3', 'o4'],
-  [AIServiceProvider.Anthropic]: ['claude-opus-4', 'claude-sonnet-4'],
-  [AIServiceProvider.Gemini]: ['gemini-2.5', 'gemini-2.0'],
-  [AIServiceProvider.Groq]: [],
-  [AIServiceProvider.Cerebras]: [],
-  [AIServiceProvider.Fireworks]: [],
-  [AIServiceProvider.Empty]: [],
-};
-
-/**
  * Fetches thinking capability from Ollama's /api/show endpoint.
  */
-export async function fetchOllamaModelInfo(
+async function fetchOllamaModelInfo(
   modelName: string,
   apiBase: string = 'http://localhost:11434',
 ): Promise<{ thinking: boolean; contextWindow?: number } | null> {
@@ -110,69 +70,6 @@ export async function fetchOllamaModelInfo(
     logger.error(`Error fetching Ollama model info for ${modelName}:`, error);
     return null;
   }
-}
-
-/**
- * Detects if a model supports thinking/reasoning mode.
- */
-export async function supportsThinking(
-  modelName: string,
-  provider: AIServiceProvider,
-  options?: { apiBase?: string; skipCache?: boolean },
-): Promise<boolean> {
-  if (!modelName) return false;
-
-  if (!options?.skipCache) {
-    const cacheKey = getCacheKey(provider, modelName);
-    const cached = capabilityCache.get(cacheKey);
-    if (cached && isCacheValid(cached)) return cached.thinking;
-  }
-
-  let thinking = false;
-
-  if (provider !== AIServiceProvider.Ollama) {
-    try {
-      thinking = await supportsReasoningViaOpenRouter(modelName, provider);
-      if (thinking) {
-        capabilityCache.set(getCacheKey(provider, modelName), {
-          thinking: true,
-          tools: true,
-          contextWindow: 8192,
-          timestamp: Date.now(),
-        });
-        return true;
-      }
-    } catch (error) {
-      logger.warn(`OpenRouter metadata fetch failed for ${modelName}`, error);
-    }
-  }
-
-  if (provider === AIServiceProvider.Ollama) {
-    const modelInfo = await fetchOllamaModelInfo(modelName, options?.apiBase);
-    if (modelInfo !== null) {
-      thinking = modelInfo.thinking;
-      capabilityCache.set(getCacheKey(provider, modelName), {
-        thinking: modelInfo.thinking,
-        tools: true,
-        contextWindow: modelInfo.contextWindow || 4096,
-        timestamp: Date.now(),
-      });
-      return thinking;
-    }
-  }
-
-  const patterns = FALLBACK_THINKING_PATTERNS[provider] || [];
-  const lowerName = modelName.toLowerCase();
-  thinking = patterns.some((pattern) => lowerName.includes(pattern));
-
-  capabilityCache.set(getCacheKey(provider, modelName), {
-    thinking,
-    tools: true,
-    contextWindow: 4096,
-    timestamp: Date.now(),
-  });
-
-  return thinking;
 }
 
 /**
@@ -232,7 +129,7 @@ export async function getContextWindow(
     }
   }
 
-  contextWindow = estimateContextWindow(modelName, provider);
+  contextWindow = estimateContextWindowForModel(provider, modelName);
 
   const cacheKey = getCacheKey(provider, modelName);
   const existing = capabilityCache.get(cacheKey);
@@ -244,109 +141,4 @@ export async function getContextWindow(
   });
 
   return contextWindow;
-}
-
-/**
- * Checks if a model supports tool use based on its name.
- * This is now delegated to the respective service class via late-bound factory access.
- */
-export function supportsTools(
-  modelName: string,
-  provider: AIServiceProvider | string,
-): boolean {
-  try {
-    if (registeredFactory) {
-      const service = registeredFactory.getCapabilityDelegate(provider);
-      return service.supportsTools(modelName);
-    }
-    throw new Error('AIServiceFactory not registered');
-  } catch {
-    // Fallback if factory or service logic fails
-    const lowerName = modelName.toLowerCase();
-    if (typeof provider === 'string' && provider.startsWith('custom:')) {
-      // Custom OpenAI-compatible endpoints: assume tool support unless proven otherwise.
-      return true;
-    }
-    if (provider === AIServiceProvider.OpenAI) {
-      return (
-        lowerName.includes('gpt-4') ||
-        lowerName.includes('gpt-3.5-turbo') ||
-        /^o(?:1|3|4)(?:$|[-.])/.test(lowerName)
-      );
-    }
-    if (provider === AIServiceProvider.Anthropic)
-      return lowerName.includes('claude-3');
-    if (provider === AIServiceProvider.Gemini) return true;
-    return false;
-  }
-}
-
-/**
- * Estimates context window size based on model name.
- * This is now delegated to the respective service class via late-bound factory access.
- */
-export function estimateContextWindow(
-  modelName: string,
-  provider: AIServiceProvider | string,
-): number {
-  try {
-    if (registeredFactory) {
-      const service = registeredFactory.getCapabilityDelegate(provider);
-      return service.estimateContextWindow(modelName);
-    }
-    throw new Error('AIServiceFactory not registered');
-  } catch {
-    // Basic heuristics if delegation fails
-    if (provider === AIServiceProvider.Anthropic) return 200000;
-    if (
-      provider === AIServiceProvider.OpenAI ||
-      (typeof provider === 'string' && provider.startsWith('custom:'))
-    ) {
-      return 128000;
-    }
-    return 4096;
-  }
-}
-
-/**
- * Clear the capability cache.
- */
-export function clearCapabilityCache(
-  provider?: AIServiceProvider,
-  modelName?: string,
-): void {
-  if (provider && modelName) {
-    capabilityCache.delete(getCacheKey(provider, modelName));
-  } else if (provider) {
-    for (const key of capabilityCache.keys()) {
-      if (key.startsWith(`${provider}:`)) {
-        capabilityCache.delete(key);
-      }
-    }
-  } else {
-    capabilityCache.clear();
-  }
-}
-
-/**
- * Get recommended reasoning level based on model capabilities.
- */
-export function getRecommendedReasoningLevel(
-  modelName: string,
-  provider: AIServiceProvider,
-): 'low' | 'medium' | 'high' {
-  const lowerName = modelName.toLowerCase();
-
-  if (provider === AIServiceProvider.OpenAI && lowerName.includes('o3')) {
-    return 'medium';
-  }
-
-  if (
-    provider === AIServiceProvider.Ollama &&
-    lowerName.includes('deepseek-r1')
-  ) {
-    return 'medium';
-  }
-
-  return 'low';
 }

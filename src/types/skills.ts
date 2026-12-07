@@ -55,6 +55,14 @@ export interface PluginSourceOverview {
   enabled: boolean;
   /** Source commit recorded at install, when GitHub exposed one (#2927). */
   installedCommit?: string;
+  /** How many `agents/*.md` definitions the plugin ships (#3279). */
+  agentCount: number;
+  /** How many MCP servers the plugin declares (#3279). */
+  mcpServerCount: number;
+  /** How many `commands/*.md` the plugin ships (#3279). */
+  commandCount: number;
+  /** How many hook events the plugin declared (#3279). */
+  hookCount: number;
 }
 
 export interface ManagedSkillsOverview {
@@ -85,9 +93,16 @@ export interface HookPreviewEntry {
   event: string;
   matcher?: string;
   command: string;
+  /** Exec-form argument vector (#3005): everything that runs must be visible,
+   *  because args can carry -c/-e and arbitrary code. */
+  args?: string[];
   powershell?: string;
   scriptBody?: string;
   executionStatus: HookPreviewExecutionStatus;
+  /** HTTP hook headers as declared (name → raw `$VAR` template) (#3041 G1.1). */
+  httpHeaders?: Record<string, string>;
+  /** Env-var NAMES an HTTP hook may read for header interpolation (#3041 G1.1). */
+  httpAllowedEnvVars?: string[];
 }
 
 /** `.claude-plugin/plugin.json` summary shown in the install preview (#2921). */

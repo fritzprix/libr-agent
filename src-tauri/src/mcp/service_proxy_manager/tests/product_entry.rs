@@ -2,7 +2,7 @@
 //! (`terminate_session_with_dispatcher`, `delete_session_with_dispatcher`,
 //! `delete_session_only_with_dispatcher`) with real OS processes.
 
-use super::termination_fence::{pid_alive, spawn_real_process, wait_for_pid_death};
+use super::session_execution::{pid_alive, spawn_real_process, wait_for_pid_death};
 use super::*;
 use crate::agent::events::{AgentEvent, AgentEventDispatcher, WorkflowCompletionReason};
 use crate::agent::lifecycle::{
@@ -28,6 +28,7 @@ impl RecordingDispatcher {
                 AgentEvent::WorkflowCompleted {
                     session_id: id,
                     reason: WorkflowCompletionReason::Terminated,
+                    stop_reason: None,
                 } if id == session_id
             )
         })
@@ -81,7 +82,7 @@ pub(super) async fn set_parent(manager: &MCPServiceProxyManager, child: &str, pa
 }
 
 #[tokio::test]
-async fn terminate_entry_kills_only_the_target_and_refuses_late_work() {
+async fn terminate_entry_kills_only_the_target_and_keeps_session_usable() {
     let harness = create_test_harness().await;
     let manager = &harness.manager;
     let deps = entry_deps(manager);
@@ -123,11 +124,13 @@ async fn terminate_entry_kills_only_the_target_and_refuses_late_work() {
     assert!(deps.dispatcher.terminated(target));
     assert!(manager.get_proxy(target).await.is_none());
 
-    let error = manager
+    // Issue #3131: terminate invalidates the terminated execution, it does
+    // not fence the session. A call that starts after terminate belongs to a
+    // new execution and must work.
+    manager
         .call_tool(target, "playbook__listPlaybooks", json!({}))
         .await
-        .expect_err("a terminated session must refuse late tool calls");
-    assert!(error.contains("terminated"), "unexpected error: {error}");
+        .expect("a call starting after terminate must succeed (session reusable)");
 
     // A second terminate is safe.
     let _ = within(

@@ -172,8 +172,8 @@ pub struct CompactionParentRequest {
     pub available_tools: Option<Vec<crate::mcp::types::MCPTool>>,
 }
 
-/// Event payload emitted as `llm:compact-request`.
-/// The frontend listener calls the LLM for a summary and returns via `agent_handle_compact_response`.
+/// Compaction request, answered by the Rust LLM executor in this process
+/// (#3094, #2788). There is no WebView route and no `llm:compact-request` event.
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompactRequest {

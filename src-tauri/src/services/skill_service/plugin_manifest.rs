@@ -29,6 +29,58 @@ pub enum ComponentPaths {
     Many(Vec<String>),
 }
 
+/// The manifest `hooks` field (#3005). Claude Code accepts a path, an inline
+/// hooks object, or an array that mixes both:
+/// <https://code.claude.com/docs/en/plugins/manifest-reference>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum HooksDecl {
+    Single(String),
+    List(Vec<HookDeclEntry>),
+    /// One inline hooks object (`{ "PreToolUse": [ ... ] }`).
+    Object(serde_json::Value),
+}
+
+/// One entry of a `hooks` array: a config file path or an inline hooks object.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum HookDeclEntry {
+    Path(String),
+    Inline(serde_json::Value),
+}
+
+impl HooksDecl {
+    /// The config file paths this field declares, in order.
+    pub fn paths(&self) -> Vec<&str> {
+        match self {
+            HooksDecl::Single(path) => vec![path.as_str()],
+            HooksDecl::Object(_) => Vec::new(),
+            HooksDecl::List(entries) => entries
+                .iter()
+                .filter_map(|entry| match entry {
+                    HookDeclEntry::Path(path) => Some(path.as_str()),
+                    HookDeclEntry::Inline(_) => None,
+                })
+                .collect(),
+        }
+    }
+
+    /// The inline hooks objects this field declares, in order.
+    pub fn inline_values(&self) -> Vec<&serde_json::Value> {
+        match self {
+            HooksDecl::Single(_) => Vec::new(),
+            HooksDecl::Object(value) => vec![value],
+            HooksDecl::List(entries) => entries
+                .iter()
+                .filter_map(|entry| match entry {
+                    HookDeclEntry::Inline(value) => Some(value),
+                    HookDeclEntry::Path(_) => None,
+                })
+                .collect(),
+        }
+    }
+}
+
 impl ComponentPaths {
     pub fn to_vec(&self) -> Vec<String> {
         match self {
@@ -172,8 +224,9 @@ pub struct PluginManifest {
     pub commands: Option<ComponentPaths>,
     #[serde(default)]
     pub agents: Option<ComponentPaths>,
+    /// Hook config: file paths, inline hooks objects, or a mix (#3005).
     #[serde(default)]
-    pub hooks: Option<ComponentPaths>,
+    pub hooks: Option<HooksDecl>,
     #[serde(default, rename = "mcpServers")]
     pub mcp_servers: Option<McpServersDecl>,
     /// `userConfig`: values the plugin needs from the user (#2926). Empty
@@ -260,7 +313,6 @@ pub fn validate_manifest_paths(manifest: &PluginManifest) -> Result<(), String> 
         ("skills", &manifest.skills),
         ("commands", &manifest.commands),
         ("agents", &manifest.agents),
-        ("hooks", &manifest.hooks),
     ];
     for (field, paths) in fields {
         if let Some(paths) = paths {
@@ -268,6 +320,12 @@ pub fn validate_manifest_paths(manifest: &PluginManifest) -> Result<(), String> 
                 validate_component_path(&raw)
                     .map_err(|error| format!("plugin manifest {field}: {error}"))?;
             }
+        }
+    }
+    if let Some(hooks) = &manifest.hooks {
+        for raw in hooks.paths() {
+            validate_component_path(raw)
+                .map_err(|error| format!("plugin manifest hooks: {error}"))?;
         }
     }
     if let Some(McpServersDecl::Paths(paths)) = &manifest.mcp_servers {
@@ -285,7 +343,19 @@ pub fn validate_manifest_paths(manifest: &PluginManifest) -> Result<(), String> 
 /// auto-loaded per the spec); a manifest entry that duplicates a default,
 /// or a missing file, is a preview-time error in the caller.
 pub fn hook_config_paths(manifest: Option<&PluginManifest>) -> Option<Vec<String>> {
-    manifest.and_then(|m| m.hooks.as_ref()).map(|p| p.to_vec())
+    manifest
+        .and_then(|m| m.hooks.as_ref())
+        .map(|hooks| hooks.paths().into_iter().map(str::to_string).collect())
+        .filter(|paths: &Vec<String>| !paths.is_empty())
+}
+
+/// Inline hooks objects the manifest declares (#3005). Each value has the same
+/// shape as a hook config file's `"hooks"` member.
+pub fn hook_inline_values(manifest: Option<&PluginManifest>) -> Vec<serde_json::Value> {
+    manifest
+        .and_then(|m| m.hooks.as_ref())
+        .map(|hooks| hooks.inline_values().into_iter().cloned().collect())
+        .unwrap_or_default()
 }
 
 /// Validate the `userConfig` map (#2926): every key must map to a usable
@@ -354,140 +424,4 @@ pub fn resolve_user_config_values(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn write_manifest(root: &Path, json: &str) {
-        let dir = root.join(PLUGIN_MANIFEST_DIR);
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join(PLUGIN_MANIFEST_FILE), json).unwrap();
-    }
-
-    #[test]
-    fn missing_manifest_is_none() {
-        let dir = tempfile::tempdir().unwrap();
-        assert!(load_plugin_manifest(dir.path()).unwrap().is_none());
-    }
-
-    #[test]
-    fn parses_all_documented_fields() {
-        let dir = tempfile::tempdir().unwrap();
-        write_manifest(
-            dir.path(),
-            r#"{
-                "name": "superpowers",
-                "version": "1.2.3",
-                "description": "Skills for agents",
-                "author": { "name": "Jesse Vincent", "email": "jesse@example.com" },
-                "homepage": "https://example.com/home",
-                "repository": "https://github.com/obra/superpowers",
-                "license": "MIT",
-                "keywords": ["skills", "agents"],
-                "skills": "./skills/",
-                "commands": ["./cmds/a.md", "./cmds/b.md"],
-                "agents": "./agents/",
-                "hooks": "./hooks/custom.json",
-                "mcpServers": "./mcp.json"
-            }"#,
-        );
-        let manifest = load_plugin_manifest(dir.path()).unwrap().expect("manifest");
-        assert_eq!(manifest.name, "superpowers");
-        assert_eq!(manifest.version.as_deref(), Some("1.2.3"));
-        assert_eq!(manifest.description.as_deref(), Some("Skills for agents"));
-        assert_eq!(
-            manifest.author.as_ref().unwrap().display_name(),
-            "Jesse Vincent"
-        );
-        assert_eq!(
-            manifest.homepage.as_deref(),
-            Some("https://example.com/home")
-        );
-        assert_eq!(
-            manifest.repository.as_deref(),
-            Some("https://github.com/obra/superpowers")
-        );
-        assert_eq!(manifest.license.as_deref(), Some("MIT"));
-        assert_eq!(
-            manifest.keywords.as_deref().unwrap(),
-            ["skills".to_string(), "agents".to_string()]
-        );
-        assert_eq!(
-            manifest.skills,
-            Some(ComponentPaths::Single("./skills/".into()))
-        );
-        assert_eq!(
-            manifest.commands,
-            Some(ComponentPaths::Many(vec![
-                "./cmds/a.md".into(),
-                "./cmds/b.md".into()
-            ]))
-        );
-        assert_eq!(
-            hook_config_paths(Some(&manifest)),
-            Some(vec!["./hooks/custom.json".to_string()])
-        );
-        validate_manifest_paths(&manifest).unwrap();
-    }
-
-    #[test]
-    fn string_author_and_missing_optional_fields() {
-        let dir = tempfile::tempdir().unwrap();
-        write_manifest(dir.path(), r#"{ "name": "p", "author": "Jane Doe" }"#);
-        let manifest = load_plugin_manifest(dir.path()).unwrap().expect("manifest");
-        assert_eq!(manifest.author.as_ref().unwrap().display_name(), "Jane Doe");
-        assert!(manifest.version.is_none());
-        assert!(hook_config_paths(Some(&manifest)).is_none());
-        validate_manifest_paths(&manifest).unwrap();
-    }
-
-    #[test]
-    fn invalid_json_and_missing_name_are_errors() {
-        let dir = tempfile::tempdir().unwrap();
-        write_manifest(dir.path(), "{ not json");
-        assert!(load_plugin_manifest(dir.path())
-            .unwrap_err()
-            .contains("parse"));
-
-        let dir = tempfile::tempdir().unwrap();
-        write_manifest(dir.path(), r#"{ "version": "1.0" }"#);
-        assert!(load_plugin_manifest(dir.path())
-            .unwrap_err()
-            .contains("name"));
-    }
-
-    #[test]
-    fn unsafe_namespace_names_are_rejected() {
-        for name in ["", "  ", "a:b", "a/b", "a\\b"] {
-            let dir = tempfile::tempdir().unwrap();
-            let manifest = format!("{{ \"name\": {name:?} }}");
-            write_manifest(dir.path(), &manifest);
-            assert!(
-                load_plugin_manifest(dir.path()).is_err(),
-                "name {name:?} should be rejected"
-            );
-        }
-    }
-
-    #[test]
-    fn component_path_rules() {
-        assert!(validate_component_path("./hooks/hooks.json").is_ok());
-        assert!(validate_component_path("./skills").is_ok());
-        assert!(validate_component_path("./a/b/c.json").is_ok());
-        assert!(validate_component_path("hooks/hooks.json").is_err());
-        assert!(validate_component_path("./").is_err());
-        assert!(validate_component_path("./../evil").is_err());
-        assert!(validate_component_path("./a/../../evil").is_err());
-        assert!(validate_component_path("/etc/passwd").is_err());
-        assert!(validate_component_path("").is_err());
-    }
-
-    #[test]
-    fn manifest_path_outside_root_fails_validation() {
-        let dir = tempfile::tempdir().unwrap();
-        write_manifest(dir.path(), r#"{ "name": "p", "hooks": "../outside.json" }"#);
-        let manifest = load_plugin_manifest(dir.path()).unwrap().expect("manifest");
-        let error = validate_manifest_paths(&manifest).unwrap_err();
-        assert!(error.contains("hooks"), "error names the field: {error}");
-        assert!(error.contains("./"), "error explains the rule: {error}");
-    }
-}
+mod tests;

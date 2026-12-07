@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import type { AgentSession } from '@/models/agent';
+import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 import { SidebarSessionEntry } from '../SidebarSessionEntry';
 
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
@@ -38,14 +39,43 @@ function createSession(overrides: Partial<AgentSession> = {}): AgentSession {
   };
 }
 
-function renderEntry(session: AgentSession) {
+function renderEntry(session: AgentSession, scheduledTask?: ScheduledTask) {
   return render(
     <MemoryRouter>
       <SidebarProvider>
-        <SidebarSessionEntry session={session} isActive={false} />
+        <SidebarSessionEntry
+          session={session}
+          isActive={false}
+          scheduledTask={scheduledTask}
+        />
       </SidebarProvider>
     </MemoryRouter>,
   );
+}
+
+function createScheduledTask(
+  overrides: Partial<ScheduledTask> = {},
+): ScheduledTask {
+  return {
+    id: 'task-1',
+    name: 'Quarterly report',
+    cronExpression: '0 9 * * 1',
+    scheduleTimezone: 'local',
+    assistantId: 'assistant-1',
+    message: 'Run',
+    executionMode: 'normal',
+    createdBySessionId: null,
+    sessionId: 'session-1234567890',
+    taskCategory: 'GLOBAL',
+    workspaceOverride: null,
+    resetPlanningState: false,
+    enabled: true,
+    lastRunAt: null,
+    nextRunAt: new Date('2026-12-07T09:00:00Z').getTime(),
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  };
 }
 
 describe('SidebarSessionEntry', () => {
@@ -66,5 +96,39 @@ describe('SidebarSessionEntry', () => {
       name: 'Session Quarterly report is open in another process',
     });
     expect(button).toBeDisabled();
+  });
+
+  it('shows a monochrome calendar icon for a task-owned session', () => {
+    const { container } = renderEntry(
+      createSession(),
+      createScheduledTask(),
+    );
+
+    const icon = container.querySelector('.lucide-calendar-clock');
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveClass('text-muted-foreground');
+    expect(icon).not.toHaveClass('opacity-50');
+    // The status dot is replaced, not shown alongside the icon
+    expect(container.querySelector('.lucide-circle')).not.toBeInTheDocument();
+  });
+
+  it('dims the calendar icon when the task is paused', () => {
+    const { container } = renderEntry(
+      createSession(),
+      createScheduledTask({ enabled: false }),
+    );
+
+    const icon = container.querySelector('.lucide-calendar-clock');
+    expect(icon).toBeInTheDocument();
+    expect(icon).toHaveClass('opacity-50');
+  });
+
+  it('keeps the status dot for sessions without a scheduled task', () => {
+    const { container } = renderEntry(createSession());
+
+    expect(
+      container.querySelector('.lucide-calendar-clock'),
+    ).not.toBeInTheDocument();
+    expect(container.querySelector('.lucide-circle')).toBeInTheDocument();
   });
 });

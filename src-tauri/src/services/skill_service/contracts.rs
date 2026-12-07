@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use tempfile::TempDir;
 
@@ -21,6 +22,13 @@ pub const MANAGED_SYSTEM_SKILLS_MANIFEST_FILE_NAME: &str = ".bundled_manifest.js
 pub(super) const GITHUB_DOWNLOAD_CONNECT_TIMEOUT_SECS: u64 = 10;
 pub(super) const GITHUB_DOWNLOAD_TIMEOUT_SECS: u64 = 30;
 pub(super) const MAX_GITHUB_ARCHIVE_BYTES: u64 = 100 * 1024 * 1024;
+/// Wall-clock limit for one `git clone` of a non-GitHub plugin source (#2928).
+pub(super) const GIT_CLONE_TIMEOUT_SECS: u64 = 120;
+/// The size cap for a `git clone` install source (#2928 gatekeeper G1.4),
+/// checked on the total size of the fetched tree including the repository's
+/// `.git` metadata, so a clone is bounded like the GitHub archive path
+/// (G2.1).
+pub(super) const MAX_CLONE_TREE_BYTES: u64 = 100 * 1024 * 1024;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct SkillMetadata {
@@ -72,6 +80,16 @@ pub struct PluginSourceOverview {
     /// Source commit recorded at install (#2927), when GitHub exposed one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub installed_commit: Option<String>,
+    /// How many `agents/*.md` definitions the plugin ships (#3279), so the
+    /// list can show what a plugin contains without expanding it.
+    pub agent_count: usize,
+    /// How many MCP servers the plugin declares (#3279).
+    pub mcp_server_count: usize,
+    /// How many `commands/*.md` the plugin ships (#3279).
+    pub command_count: usize,
+    /// How many hook events the plugin declared (#3279); the same list the
+    /// expanded row shows.
+    pub hook_count: usize,
 }
 
 /// Whether a global plugin has a newer source on GitHub (#2927 D6). Only
@@ -135,11 +153,25 @@ pub struct HookPreviewEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matcher: Option<String>,
     pub command: String,
+    /// Exec-form argument vector (#3005 gatekeeper G1.2). The approval dialog
+    /// must show everything that runs: `args` can carry `-c`/`-e` and
+    /// arbitrary code even when `command` is just `node` or `bash`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub args: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub powershell: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub script_body: Option<String>,
     pub execution_status: HookPreviewExecutionStatus,
+    /// HTTP hook headers as declared (name → raw `$VAR` template, never a
+    /// resolved secret), so the approval dialog shows what the plugin will
+    /// send (#3041 G1.1).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub http_headers: Option<BTreeMap<String, String>>,
+    /// Environment variable names the plugin allows an HTTP hook to read for
+    /// header interpolation — names only, values are never shown (#3041 G1.1).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub http_allowed_env_vars: Option<Vec<String>>,
 }
 
 /// Manifest fields shown in the install preview (#2921).

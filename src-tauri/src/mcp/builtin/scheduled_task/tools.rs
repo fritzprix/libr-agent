@@ -99,7 +99,7 @@ fn create_scheduled_task_tool() -> MCPTool {
         name: "createScheduledTask".to_string(),
         title: Some("Create Scheduled Task".to_string()),
         description: tool_description(
-            "Create a recurring scheduled task that can wake an assistant later. It runs outside the current session, so it does not inherit this session's workspace; set workspaceOverride when the task must access a specific folder.",
+            "Create a recurring scheduled task that can wake an assistant later. It runs outside the current session, so it does not inherit this session's workspace; workspaceOverride is a required explicit choice: an absolute path runs the task in that folder, `current` (also `.` or `inherit`) runs it in the calling session's workspace, and `default` runs it in the session's default workspace without an override.",
             &["Assistant configuration ID and valid cron expression."],
             &[
                 "Set name, cronExpression, and assistantId.",
@@ -157,9 +157,9 @@ fn create_scheduled_task_tool() -> MCPTool {
                 (
                     "workspaceOverride".to_string(),
                     string_prop(
-                        None,
+                        Some(1),
                         Some(4096),
-                        Some("Optional absolute workspace directory to use when the task runs."),
+                        Some("Required workspace choice for when the task runs: an absolute path (the task runs in that folder), `current` (also `.` or `inherit`, to run in the calling session's workspace), or `default` (to run in the session's default workspace without an override)."),
                     ),
                 ),
                 (
@@ -174,6 +174,7 @@ fn create_scheduled_task_tool() -> MCPTool {
                 "cronExpression".to_string(),
                 "assistantId".to_string(),
                 "message".to_string(),
+                "workspaceOverride".to_string(),
             ],
             None,
         ),
@@ -436,5 +437,34 @@ mod schedule_callback_schema_tests {
             .description
             .contains("does not inherit this session's workspace"));
         assert!(task.description.contains("workspaceOverride"));
+    }
+
+    #[test]
+    fn workspace_override_is_a_required_explicit_choice() {
+        let task = super::create_scheduled_task_tool();
+        assert!(task
+            .description
+            .contains("workspaceOverride is a required explicit choice"));
+
+        let schema = serde_json::to_value(&task.input_schema).unwrap();
+        assert_eq!(
+            schema["required"],
+            serde_json::json!([
+                "name",
+                "cronExpression",
+                "assistantId",
+                "message",
+                "workspaceOverride"
+            ]),
+        );
+        let description = schema["properties"]["workspaceOverride"]["description"]
+            .as_str()
+            .unwrap();
+        for token in ["absolute path", "`current`", "`default`"] {
+            assert!(
+                description.contains(token),
+                "{token} missing: {description}"
+            );
+        }
     }
 }

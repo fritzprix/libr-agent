@@ -25,9 +25,6 @@ Privacy policy: [`PRIVACY.md`](./PRIVACY.md). Store listing kit: [`STORE.md`](./
    the extension card once. Everyday LibrAgent restarts should **not** require
    revisiting this page — the extension reconnects automatically.
 
-You can also copy the absolute path from **Settings → System → Agent browser →
-Chrome extension bridge**.
-
 ## Package for Chrome Web Store
 
 From the repo root:

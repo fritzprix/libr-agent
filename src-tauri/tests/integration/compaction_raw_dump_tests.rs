@@ -261,6 +261,7 @@ async fn provider_output_cap_writes_raw_output_with_stream_meta() {
         prompt_tokens: Some(1200),
         completion_tokens: Some(4096),
         total_tokens: Some(5296),
+        cached_prompt_tokens: None,
     };
 
     dump_raw_compaction_output_if_needed(

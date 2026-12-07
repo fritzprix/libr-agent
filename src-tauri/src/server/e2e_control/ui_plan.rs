@@ -1,18 +1,16 @@
 //! Pure planning, validation, and window-scoping decisions for the debug E2E
 //! UI control plane (#2902).
 //!
-//! Kept free of Tauri/runtime state so every decision — PID selection,
-//! focus + z-order occlusion checks, viewport coordinate mapping, route/panel
-//! validation, input normalization, and wait-condition parsing — is directly
+//! Kept free of Tauri/runtime state so every decision — focus + z-order
+//! occlusion checks, viewport coordinate mapping, route/panel validation,
+//! input normalization, and wait-condition parsing — is directly
 //! unit-testable.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use warp::http::StatusCode;
 
-pub use crate::mcp::builtin::desktop::handlers::{
-    clamp_to_window_bounds as clamp_to_viewport, pick_window_by_pid as pick_own_window,
-};
+pub use crate::mcp::builtin::desktop::handlers::clamp_to_window_bounds as clamp_to_viewport;
 
 /// A rectangle in webview-viewport coordinates (what `getBoundingClientRect`
 /// reports), as answered by the frontend bridge.
@@ -437,21 +435,6 @@ pub fn parse_wait_condition(raw: &str) -> Result<WaitCondition, (StatusCode, Str
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pick_own_window_prefers_visible_and_ignores_other_pids() {
-        let windows = [
-            (10, 999, false),
-            (20, 7, true),
-            (30, 7, false),
-            (40, 7, false),
-        ];
-        assert_eq!(pick_own_window(&windows, 7), Some(30));
-        assert_eq!(pick_own_window(&windows, 999), Some(10));
-        assert_eq!(pick_own_window(&windows, 1), None);
-        let minimized = [(20, 7, true)];
-        assert_eq!(pick_own_window(&minimized, 7), Some(20));
-    }
 
     #[test]
     fn verify_window_input_safety_checks_focus_and_z_order_occlusion() {

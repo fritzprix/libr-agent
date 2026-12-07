@@ -1,7 +1,8 @@
 use serde_json::{json, Value};
 
 use super::super::utils::{
-    build_agent_session_tool_data, fetch_session_messages_for_result, latest_session_output,
+    build_agent_session_tool_data, count_session_turns, extract_session_status,
+    fetch_session_messages_for_result, handle_wait_timeout_result, latest_session_output,
     CHECK_SESSION_RESULT_MESSAGE_LIMIT,
 };
 use super::enrichment::{
@@ -9,6 +10,8 @@ use super::enrichment::{
 };
 use crate::mcp::builtin::error_guidance::SuccessHint;
 use crate::mcp::types::MCPResult;
+use crate::repositories::SessionRepository;
+use std::sync::Arc;
 
 fn default_session_recovery_message(status: &str) -> String {
     match status.to_ascii_lowercase().as_str() {
@@ -211,20 +214,156 @@ pub(super) async fn build_terminal_check_session_result(
     ))
 }
 
-pub(super) async fn build_paused_check_session_result(
-    storage_session_id: &crate::utils::session_id::StorageSessionId,
+pub fn build_cancelled_wait_check_session_result_from_messages(
+    session_id: &str,
     turn_count: usize,
-    enrichment: &CheckSessionEnrichment,
-) -> Result<MCPResult, String> {
-    // Message fetch requires the opaque storage key, never display_session_id().
-    let messages_value =
-        fetch_session_messages_for_result(storage_session_id, CHECK_SESSION_RESULT_MESSAGE_LIMIT)
-            .await?;
+    messages_value: &[Value],
+    enrichment: Option<&CheckSessionEnrichment>,
+) -> MCPResult {
+    // #3086 S1.1: say plainly that the run was cancelled — the paused builder's
+    // "will not make progress" copy and recovery fields would misreport it.
+    let display_id = crate::utils::session_id::display_session_id(session_id);
+    let latest_output = latest_session_output(messages_value);
+    let mut message = format!(
+        "Session {} was cancelled before finishing the delegated task.\n\nLast known output:\n{}\n\nRecovery: the child will not continue on its own. Use agent__messageToSession(...) to send it a fresh instruction.",
+        display_id, latest_output
+    );
+    if let Some(enrichment) = enrichment {
+        message = append_check_session_context_to_message(&message, enrichment);
+    }
+    let next_actions = vec![
+        recovery_action_for_session(
+            session_id,
+            "terminated",
+            "Send the cancelled child a fresh instruction so it can restart the delegated work.",
+        ),
+        json!({
+            "toolName": "agent__checkSession",
+            "reason": "Check again after sending a recovery message.",
+            "args": {
+                "sessionId": display_id,
+                "wait": true
+            }
+        }),
+    ];
+    let hint = SuccessHint::new(message.clone(), vec![]);
+    let mut response_data = build_agent_session_tool_data(
+        "agent__checkSession",
+        session_id,
+        &message,
+        "cancelled",
+        "error",
+        turn_count,
+        next_actions,
+    );
+    response_data.insert("result".to_string(), Value::String(latest_output));
+    response_data.insert("abnormalTermination".to_string(), Value::Bool(true));
+    response_data.insert("recoverable".to_string(), Value::Bool(true));
+    response_data.insert(
+        "recoveryStrategy".to_string(),
+        Value::String("agent__messageToSession".to_string()),
+    );
+    response_data.insert(
+        "recoveryMessage".to_string(),
+        Value::String(default_session_recovery_message("terminated")),
+    );
+    if let Some(enrichment) = enrichment {
+        apply_check_session_enrichment(&mut response_data, enrichment);
+    }
 
-    Ok(build_paused_check_session_result_from_messages(
-        storage_session_id.as_str(),
+    let mut result = hint.to_mcp_result_with_data(Some(Value::Object(response_data)));
+    result.is_error = Some(true);
+    result
+}
+
+/// #3086 G3.2: the handler's whole `wait=true` post-wait conversion, kept
+/// as the production function the handler itself calls:
+///
+/// - wait timed out → the timeout tool result ([`handle_wait_timeout_result`]);
+/// - child ended `paused` (it was cancelled or paused while the parent
+///   waited) → the cancelled failure result — never a success copy;
+/// - anything else → the terminal result.
+///
+/// Needs no `AgentSessionManager` / `AppHandle` (message fetch goes through
+/// the global repositories), so both conversion branches are testable
+/// through this production code path. `session_id` must be the resolved
+/// storage id (as `check_session` passes it).
+pub async fn build_wait_check_session_result(
+    wait_result: Result<(Value, u64), String>,
+    session_repo: &Arc<dyn SessionRepository>,
+    session_id: &str,
+    timeout_seconds: u64,
+    enrichment: Option<&CheckSessionEnrichment>,
+) -> Result<MCPResult, String> {
+    let (session_data, _) = match handle_wait_timeout_result(
+        wait_result,
+        Some(session_repo),
+        session_id,
+        timeout_seconds,
+        "checkSession",
+        false,
+    )
+    .await
+    {
+        Ok(res) => res,
+        Err(mcp_res) => return mcp_res,
+    };
+
+    let status = extract_session_status(&session_data);
+    let turn_count = count_session_turns(session_id).await;
+    let messages_value = fetch_session_messages_for_result(
+        &crate::utils::session_id::StorageSessionId::from_resolved(session_id),
+        CHECK_SESSION_RESULT_MESSAGE_LIMIT,
+    )
+    .await?;
+
+    if status.eq_ignore_ascii_case("paused") {
+        return Ok(build_cancelled_wait_check_session_result_from_messages(
+            session_id,
+            turn_count,
+            &messages_value,
+            enrichment,
+        ));
+    }
+    Ok(build_terminal_check_session_result_from_messages(
+        session_id,
+        &status,
         turn_count,
         &messages_value,
-        Some(enrichment),
+        enrichment,
+    ))
+}
+
+/// #3086 G3.2: the handler's decision for a child that is already `paused`
+/// when the check starts. `wait=true` must report the same cancelled
+/// failure as the post-wait path (a child cancelled between a
+/// `messageToSession` send and the check must not look like success);
+/// `wait=false` keeps the paused-success copy. Also the production function
+/// the handler calls, so both branches are covered without an `AppHandle`.
+pub async fn build_paused_child_check_session_result(
+    wait: bool,
+    session_id: &str,
+    turn_count: usize,
+    enrichment: Option<&CheckSessionEnrichment>,
+) -> Result<MCPResult, String> {
+    let messages_value = fetch_session_messages_for_result(
+        &crate::utils::session_id::StorageSessionId::from_resolved(session_id),
+        CHECK_SESSION_RESULT_MESSAGE_LIMIT,
+    )
+    .await?;
+
+    if wait {
+        return Ok(build_cancelled_wait_check_session_result_from_messages(
+            session_id,
+            turn_count,
+            &messages_value,
+            enrichment,
+        ));
+    }
+    Ok(build_paused_check_session_result_from_messages(
+        session_id,
+        turn_count,
+        &messages_value,
+        enrichment,
     ))
 }

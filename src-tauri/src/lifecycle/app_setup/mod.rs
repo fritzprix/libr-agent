@@ -162,22 +162,27 @@ where
 
 /// One GUI's in-process backend hosting sequence (#2853). Steps are
 /// injected so tests can pin the contract: the HTTP bind runs first;
-/// recovery and the scheduler start only after the bind succeeds (#2823);
-/// the own-record publish wait runs last and its failure fails startup.
+/// recovery runs and finishes only after the bind succeeds (#2823); the
+/// scheduler starts only after recovery has ended (#3210); the own-record
+/// publish wait runs last and its failure fails startup.
 pub(crate) async fn run_gui_host_startup<B, R, S, W>(
     bind: B,
-    start_recovery: R,
+    recovery: R,
     start_scheduler: S,
     publish_wait: W,
 ) -> Result<(), String>
 where
     B: std::future::Future<Output = Result<u16, String>>,
-    R: FnOnce(),
+    R: std::future::Future<Output = ()>,
     S: FnOnce(),
     W: std::future::Future<Output = Result<(), String>>,
 {
     bind.await?;
-    start_recovery();
+    // #3210: the scheduler must not fire before startup recovery has settled
+    // (Ok, Skipped, or Failed). A first scheduler tick that resumes a session
+    // before recovery stores Paused re-reads the stale Busy status and the
+    // injected message then defers forever.
+    recovery.await;
     start_scheduler();
     publish_wait.await
 }
@@ -391,30 +396,30 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         },
-        move || {
+        async move {
             spawn_startup_maintenance_tasks(session_manager, search_minutes);
-            tauri::async_runtime::spawn(async move {
-                use crate::server::readiness::mark_recovery;
+            use crate::server::readiness::mark_recovery;
 
-                let has_other = crate::server::backend_descriptor::profile_has_other_backend();
-                if has_other {
-                    info!(
-                        "Skipping session recovery: another live backend is on this profile (#2855; replaced by #2856)"
-                    );
-                }
-                run_startup_recovery(
-                    has_other,
-                    || async {
-                        recovery_manager.recover_sessions().await.map_err(|e| {
-                            log::error!("❌ Session recovery failed: {}", e);
-                            e.to_string()
-                        })
-                    },
-                    mark_recovery,
-                )
-                .await;
-            });
-            info!("🔄 Session recovery initiated in background");
+            let has_other = crate::server::backend_descriptor::profile_has_other_backend();
+            if has_other {
+                info!(
+                    "Skipping session recovery: another live backend is on this profile (#2855; replaced by #2856)"
+                );
+            }
+            run_startup_recovery(
+                has_other,
+                || async {
+                    recovery_manager.recover_sessions().await.map_err(|e| {
+                        log::error!("❌ Session recovery failed: {}", e);
+                        e.to_string()
+                    })
+                },
+                mark_recovery,
+            )
+            .await;
+            // #3210: this future is awaited before the scheduler starts, so
+            // recovery has settled (Ok, Skipped, or Failed) by here.
+            info!("✅ Session recovery finished before scheduler start");
         },
         move || {
             let scheduler_worker = crate::scheduled::SchedulerWorker::new(

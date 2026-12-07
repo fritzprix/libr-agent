@@ -1,15 +1,14 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
+import { ServerCardVerificationStatus } from './ServerCardVerificationStatus';
+import { useServerCardOAuth } from '../hooks/useServerCardOAuth';
 import {
   Server,
-  CheckCircle2,
-  XCircle,
   Loader2,
   Wrench,
   ShieldCheck,
   ShieldAlert,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate } from 'react-router-dom';
 import { MCPServerEntity } from '@/models/chat';
 import {
   Button,
@@ -22,18 +21,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import { ServerToolsModal } from './ServerToolsModal';
-import { hasOAuthToken, startOAuthFlow, revokeOAuthToken } from '@/lib/backend';
-import { listAssistants } from '@/lib/backend/assistants';
-import { safeInvoke } from '@/lib/backend/core';
-import { toast } from 'sonner';
-import {
-  humanizeVerificationError,
-  pendingVerificationHint,
-} from '../utils/verification-feedback';
 import { getTransportEndpointLabel } from '../utils/transport-display';
-import { getLogger } from '@/lib/logger';
-
-const logger = getLogger('ServerCard');
 
 interface ServerCardProps {
   server: MCPServerEntity;
@@ -54,134 +42,18 @@ export const ServerCard = React.memo(
     onRevalidate,
   }: ServerCardProps) => {
     const { t } = useTranslation('common');
-    const navigate = useNavigate();
     const serverName = server.name || t('mcpServer.unnamed', 'Unnamed Server');
     const [isToolsOpen, setIsToolsOpen] = useState(false);
     const verificationStatus = server.verificationStatus;
-    const humanizedError = humanizeVerificationError(
-      server.lastVerificationError,
-    );
-
-    const [hasToken, setHasToken] = useState<boolean>(false);
-    const [isAuthorizing, setIsAuthorizing] = useState<boolean>(false);
-    const [isRetryingVerify, setIsRetryingVerify] = useState(false);
-    const [pendingElapsedSec, setPendingElapsedSec] = useState(0);
-    const [isOpeningWizard, setIsOpeningWizard] = useState(false);
-
-    useEffect(() => {
-      if (server.authentication?.type === 'oauth2.1') {
-        hasOAuthToken(server.id)
-          .then(setHasToken)
-          .catch(() => setHasToken(false));
-      }
-    }, [server.id, server.authentication]);
-
-    useEffect(() => {
-      if (verificationStatus !== 'pending') {
-        setPendingElapsedSec(0);
-        return;
-      }
-      setPendingElapsedSec(0);
-      const startedAt = Date.now();
-      const timer = window.setInterval(() => {
-        setPendingElapsedSec(Math.floor((Date.now() - startedAt) / 1000));
-      }, 1000);
-      return () => window.clearInterval(timer);
-    }, [verificationStatus, server.id]);
-
-    const handleRetryVerify = useCallback(async () => {
-      setIsRetryingVerify(true);
-      try {
-        await safeInvoke('probe_mcp_server', { serverId: server.id });
-        toast.success(
-          t('mcpServer.toasts.reverifySuccess', 'Connection verified'),
-        );
-        onRevalidate?.();
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        toast.error(
-          t('mcpServer.toasts.reverifyFailed', {
-            error: msg,
-            defaultValue: 'Verification failed: {{error}}',
-          }),
-        );
-        onRevalidate?.();
-      } finally {
-        setIsRetryingVerify(false);
-      }
-    }, [server.id, t, onRevalidate]);
-
-    const handleOpenAppWizard = useCallback(async () => {
-      setIsOpeningWizard(true);
-      try {
-        const assistants = await listAssistants();
-        const wizard = assistants.find(
-          (assistant) => assistant.name === 'App Wizard',
-        );
-        if (wizard) {
-          navigate(`/agent/draft?assistantId=${encodeURIComponent(wizard.id)}`);
-          return;
-        }
-        navigate('/agent');
-        toast.message(
-          t(
-            'mcpServer.toasts.appWizardFallback',
-            'Open App Wizard from Chat and ask it to install Node.js / uv.',
-          ),
-        );
-      } catch (error) {
-        logger.error('Failed to open App Wizard', error);
-        navigate('/agent');
-        toast.error(
-          t(
-            'mcpServer.toasts.appWizardOpenFailed',
-            'Could not open App Wizard. Go to Chat and select App Wizard.',
-          ),
-        );
-      } finally {
-        setIsOpeningWizard(false);
-      }
-    }, [navigate, t]);
-
-    const handleAuthorize = useCallback(async () => {
-      if (!server.authentication) return;
-      setIsAuthorizing(true);
-      try {
-        await startOAuthFlow(server.id, server.authentication);
-        setHasToken(true);
-        toast.success(
-          t('mcpServer.toasts.authSuccess', 'Successfully authenticated!'),
-        );
-        // Probe to trigger re-verification and fetch tools
-        await safeInvoke('probe_mcp_server', { serverId: server.id });
-        if (onRevalidate) onRevalidate();
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        toast.error(
-          t('mcpServer.toasts.authFailed', `Authorization failed: ${msg}`),
-        );
-      } finally {
-        setIsAuthorizing(false);
-      }
-    }, [server.id, server.authentication, t, onRevalidate]);
-
-    const handleDisconnect = useCallback(async () => {
-      try {
-        await revokeOAuthToken(server.id);
-        setHasToken(false);
-        toast.success(
-          t('mcpServer.toasts.disconnectSuccess', 'Successfully disconnected.'),
-        );
-        // Probe to reset status to connection failed/AuthRequired
-        await safeInvoke('probe_mcp_server', { serverId: server.id });
-        if (onRevalidate) onRevalidate();
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        toast.error(
-          t('mcpServer.toasts.disconnectFailed', `Disconnect failed: ${msg}`),
-        );
-      }
-    }, [server.id, t, onRevalidate]);
+    const {
+      hasToken,
+      isAuthorizing,
+      authNotice,
+      authNoticeText,
+      handleAuthorize,
+      handleCancelAuthorize,
+      handleDisconnect,
+    } = useServerCardOAuth(server, onRevalidate);
 
     const transportEndpoint = getTransportEndpointLabel(
       server.transport,
@@ -189,7 +61,7 @@ export const ServerCard = React.memo(
     );
 
     return (
-      <Card className="relative overflow-hidden">
+      <Card className="relative flex h-full flex-col overflow-hidden">
         {/* Verification progress bar - animating shimmer when pending */}
         {verificationStatus === 'pending' && (
           <div className="absolute top-0 left-0 right-0 h-0.5 overflow-hidden">
@@ -202,7 +74,7 @@ export const ServerCard = React.memo(
         {verificationStatus === 'error' && (
           <div className="absolute top-0 left-0 right-0 h-0.5 bg-destructive/70" />
         )}
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0 pb-2">
           <div className="flex min-w-0 flex-1 items-start gap-3">
             {/* Server logo */}
             <div className="w-8 h-8 rounded-md overflow-hidden flex-shrink-0 mt-0.5 border border-border/50">
@@ -256,118 +128,85 @@ export const ServerCard = React.memo(
               {/* Tool count / verification status — mutually exclusive display */}
               <div className="mt-1 flex flex-col gap-1">
                 {server.authentication?.type === 'oauth2.1' && (
-                  <span
-                    className={`inline-flex items-center gap-1 text-xs font-semibold ${hasToken ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600 dark:text-amber-500'}`}
-                  >
-                    {hasToken ? (
-                      <>
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        {t('mcpServer.authorizedStatus', 'Authorized')}
-                      </>
-                    ) : (
-                      <>
-                        <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
-                        {t(
-                          'mcpServer.unauthorizedStatus',
-                          'Authorization Required',
-                        )}
-                      </>
-                    )}
-                  </span>
-                )}
-                {verificationStatus === 'pending' && (
-                  <div className="space-y-1">
-                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                      {t('mcpServer.verifying', 'Verifying...')}
-                      {pendingElapsedSec > 0 ? (
-                        <span className="tabular-nums text-muted-foreground/80">
-                          ({pendingElapsedSec}s)
-                        </span>
-                      ) : null}
-                    </span>
-                    <p className="text-xs text-muted-foreground">
-                      {pendingVerificationHint(pendingElapsedSec)}
-                    </p>
-                  </div>
-                )}
-                {verificationStatus === 'success' && (
-                  <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-medium">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {server.toolCount !== undefined && server.toolCount !== null
-                      ? t('mcpServer.verifiedWithCount', {
-                          count: server.toolCount,
-                          defaultValue: '{{count}} tools verified',
-                        })
-                      : t('mcpServer.verified', 'Verified')}
-                  </span>
-                )}
-                {verificationStatus === 'error' && (
-                  <div className="space-y-1">
-                    <span className="inline-flex items-center gap-1 text-xs text-destructive font-medium">
-                      <XCircle className="w-3.5 h-3.5" />
-                      {t('mcpServer.verificationFailed', 'Connection failed')}
-                    </span>
-                    {humanizedError ? (
-                      <>
-                        <p
-                          className="text-xs text-destructive/90 break-words"
-                          title={humanizedError.raw}
-                        >
-                          {humanizedError.summary}
-                        </p>
-                        {humanizedError.guidance ? (
-                          <p className="text-xs text-muted-foreground break-words">
-                            {humanizedError.guidance}
-                          </p>
-                        ) : null}
-                        {humanizedError.runtime ? (
-                          <Button
-                            type="button"
-                            variant="link"
-                            size="sm"
-                            className="h-auto p-0 text-xs"
-                            disabled={isOpeningWizard}
-                            onClick={() => void handleOpenAppWizard()}
+                  <div className="flex items-center gap-2">
+                    {/* No flex-wrap: the status text truncates so the
+                        Authorize / Disconnect button never wraps or clips
+                        at narrow card widths (#3000 G1.1/G1.2). */}
+                    <span
+                      className={`inline-flex min-w-0 items-center gap-1 text-xs font-semibold ${hasToken ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600 dark:text-amber-500'}`}
+                    >
+                      {hasToken ? (
+                        <>
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span
+                            className="truncate"
+                            title={t(
+                              'mcpServer.authorizedStatus',
+                              'Authorized',
+                            )}
                           >
-                            {isOpeningWizard ? (
-                              <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                            ) : null}
-                            {t('mcpServer.openAppWizard', 'Open App Wizard')}
-                          </Button>
-                        ) : null}
-                      </>
-                    ) : server.lastVerificationError ? (
-                      <p
-                        className="text-xs text-destructive/90 break-words"
-                        title={server.lastVerificationError}
+                            {t('mcpServer.authorizedStatus', 'Authorized')}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+                          <span
+                            className="truncate"
+                            title={t(
+                              'mcpServer.unauthorizedStatus',
+                              'Authorization Required',
+                            )}
+                          >
+                            {t(
+                              'mcpServer.unauthorizedStatus',
+                              'Authorization Required',
+                            )}
+                          </span>
+                        </>
+                      )}
+                    </span>
+                    {hasToken ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleDisconnect}
+                        data-testid="oauth-disconnect"
+                        className="h-6 shrink-0 px-2 text-xs text-amber-600 hover:text-amber-700 border-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/20"
                       >
-                        {server.lastVerificationError}
-                      </p>
-                    ) : null}
+                        {t('mcpServer.disconnect', 'Disconnect')}
+                      </Button>
+                    ) : isAuthorizing ? (
+                      /* The wait is cancellable end-to-end (#3040): the
+                         button flips to Cancel while the flow runs. */
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={handleCancelAuthorize}
+                        data-testid="oauth-cancel"
+                        className="h-6 shrink-0 px-2 text-xs"
+                      >
+                        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                        {t('mcpServer.cancelAuthorize', 'Cancel')}
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="default"
+                        size="sm"
+                        onClick={handleAuthorize}
+                        data-testid="oauth-authorize"
+                        className="h-6 shrink-0 px-2 text-xs bg-blue-600 hover:bg-blue-700 text-white font-semibold"
+                      >
+                        {t('mcpServer.authorize', 'Authorize')}
+                      </Button>
+                    )}
                   </div>
                 )}
-                {/* Only show "not verified" when no active verification and no tool count */}
-                {!verificationStatus &&
-                  server.toolCount !== undefined &&
-                  server.toolCount !== null && (
-                    <p className="text-xs text-muted-foreground">
-                      {t('mcpServer.toolsAvailable', {
-                        count: server.toolCount,
-                        defaultValue: '{{count}} tools',
-                      })}
-                    </p>
-                  )}
-                {!verificationStatus &&
-                  (server.toolCount === undefined ||
-                    server.toolCount === null) && (
-                    <p className="text-xs text-muted-foreground italic">
-                      {t(
-                        'mcpServer.toolCountUnknown',
-                        'Tool count unknown (not yet verified)',
-                      )}
-                    </p>
-                  )}
+                <ServerCardVerificationStatus
+                  server={server}
+                  serverName={serverName}
+                  onRevalidate={onRevalidate}
+                />
               </div>
             </div>
           </div>
@@ -391,25 +230,45 @@ export const ServerCard = React.memo(
             </div>
           </div>
         </CardHeader>
-        <CardContent>
-          <div className="flex justify-between items-center w-full">
-            <div className="flex gap-2">
-              {server.toolCount !== undefined &&
-                server.toolCount !== null &&
-                server.toolCount > 0 && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setIsToolsOpen(true)}
-                    aria-label={t('mcpServer.browseTools', {
-                      name: serverName,
-                      defaultValue: 'Browse tools for {{name}}',
-                    })}
-                  >
-                    <Wrench className="h-3 w-3 mr-1" />
-                    {t('mcpServer.tools', 'Tools')}
-                  </Button>
-                )}
+        <CardContent className="mt-auto">
+          {authNotice && (
+            <div
+              data-testid="oauth-result"
+              role="status"
+              className={
+                authNotice.kind === 'cancelled'
+                  ? 'mb-3 rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 text-xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300'
+                  : 'mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200'
+              }
+            >
+              {authNoticeText(authNotice)}
+            </div>
+          )}
+          <div className="flex w-full items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {/* Every card shows Tools / Edit / Delete in the same slots
+                  (#3000 G3.1); Tools is disabled when there are no tools. */}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!server.toolCount}
+                title={
+                  server.toolCount
+                    ? undefined
+                    : t(
+                        'mcpServer.toolCountUnknown',
+                        'Tool count unknown (not yet verified)',
+                      )
+                }
+                onClick={() => setIsToolsOpen(true)}
+                aria-label={t('mcpServer.browseTools', {
+                  name: serverName,
+                  defaultValue: 'Browse tools for {{name}}',
+                })}
+              >
+                <Wrench className="h-3 w-3 mr-1" />
+                {t('mcpServer.tools', 'Tools')}
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -430,53 +289,11 @@ export const ServerCard = React.memo(
               >
                 {t('mcpServer.edit', 'Edit')}
               </Button>
-
-              {verificationStatus === 'error' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={isRetryingVerify}
-                  onClick={() => void handleRetryVerify()}
-                  aria-label={t('mcpServer.retryVerify', {
-                    name: serverName,
-                    defaultValue: 'Retry verification for {{name}}',
-                  })}
-                >
-                  {isRetryingVerify ? (
-                    <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                  ) : null}
-                  {t('mcpServer.retryVerifyShort', 'Retry')}
-                </Button>
-              )}
-
-              {server.authentication?.type === 'oauth2.1' &&
-                (hasToken ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleDisconnect}
-                    className="text-amber-600 hover:text-amber-700 border-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/20"
-                  >
-                    {t('mcpServer.disconnect', 'Disconnect')}
-                  </Button>
-                ) : (
-                  <Button
-                    variant="default"
-                    size="sm"
-                    disabled={isAuthorizing}
-                    onClick={handleAuthorize}
-                    className="bg-blue-600 hover:bg-blue-700 text-white font-semibold"
-                  >
-                    {isAuthorizing && (
-                      <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-                    )}
-                    {t('mcpServer.authorize', 'Authorize')}
-                  </Button>
-                ))}
             </div>
             <Button
               variant="destructive"
               size="sm"
+              className="shrink-0"
               disabled={Boolean(server.pluginSource)}
               onClick={() => onDelete(server)}
               title={

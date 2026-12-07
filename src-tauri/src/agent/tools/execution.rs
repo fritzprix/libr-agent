@@ -20,9 +20,9 @@ use super::messages::{
 /// `deferred` holds history rows that waited for this tool batch and must be flushed
 /// after the completing tool result is committed (empty unless `all_completed`).
 /// Returns `Ok(None)` if we are still waiting / ignoring stale-duplicate results.
-pub async fn handle_tool_result(
+pub async fn handle_tool_result<R: tauri::Runtime>(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: String,
     tool_call_id: String,
     result: crate::commands::agent_commands::ToolExecutionResult,

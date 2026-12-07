@@ -241,7 +241,8 @@ pub fn create_spawn_process_tool() -> MCPTool {
         description: "Start a command as a non-blocking background process. Returns the background process ID immediately.\n\
                        Optional name is a label only; workspace__waitForProcess, workspace__stopProcess, and workspace__readProcessOutput still require processId.\n\
                        Stateless — starts from workspace root (or optional cwd) each call. No interactive input.\n\
-                       Use workspace__waitForProcess(processId, timeout) to block until the process exits or the timeout elapses (timeout 0 returns the current status without waiting), workspace__readProcessOutput(processId) to get output."
+                       Use workspace__waitForProcess(processId, timeout) to block until the process exits or the timeout elapses (timeout 0 returns the current status without waiting), workspace__readProcessOutput(processId) to get output.\n\
+                       After a reported failure of a mutation (commit, push, PR create, comment), check the output or the remote state before retrying."
             .to_string(),
         input_schema: object_schema(props, vec!["command".to_string()]),
         output_schema: None,
@@ -259,12 +260,22 @@ pub fn create_run_powershell_tool() -> MCPTool {
         string_prop_with_examples(
             Some(1),
             Some(1000),
-            Some("PowerShell command to execute"),
+            Some("Single-line PowerShell command to execute. Provide exactly one of command or script."),
             vec![
                 json!("Get-Location"),
                 json!("python --version"),
                 json!("git status --short"),
             ],
+        ),
+    );
+    props.insert(
+        "script".to_string(),
+        string_prop(
+            Some(1),
+            Some(RUN_SHELL_SCRIPT_MAX_CHARS),
+            Some(
+                "Multi-line PowerShell script run verbatim (no quote escaping needed; newlines separate statements). Use instead of command for jq filters, JSON bodies, inline Python, loops, or nested quotes. Provide exactly one of command or script.",
+            ),
         ),
     );
     props.insert(
@@ -300,6 +311,7 @@ pub fn create_run_powershell_tool() -> MCPTool {
              - Access environment variables using '$env:VARNAME'.\n\
              - Each call starts fresh at the workspace root (or at optional cwd). `cd`/`Set-Location` does NOT persist across tool calls.\n\
              - Prefer cwd='subdir' when the next commands need a different directory, or use workspace__runInPersistentPowerShell for sticky state.\n\
+             - For jq filters, JSON bodies, inline Python, loops, or nested quotes: pass script instead of command (runs verbatim, no escaping).\n\
              - The shell never sends input to a command. For a password or token, set requireUserInput=true with storeAs=NAME: the UI asks once, the value is kept as $env:NAME for this session (later calls see it too), then the command runs.\n\
              - {}\n\
              Two outcomes:\n\
@@ -308,7 +320,7 @@ pub fn create_run_powershell_tool() -> MCPTool {
              - For explicitly non-blocking tasks: spawnProcess.",
             crate::utils::powershell_exit::TOOL_DESCRIPTION_EXIT_RULE
         ),
-        input_schema: object_schema(props, vec!["command".to_string()]),
+        input_schema: object_schema(props, Vec::new()),
         output_schema: None,
         annotations: None,
         libragent_wait: None,
@@ -406,7 +418,9 @@ pub fn create_spawn_process_tool() -> MCPTool {
         description: "Start a command as a non-blocking background process. Returns the background process ID immediately.\n\
                        Optional name is a label only; workspace__waitForProcess, workspace__stopProcess, and workspace__readProcessOutput still require processId.\n\
                        Stateless — starts from workspace root (or optional cwd) each call. No interactive input.\n\
-                       Use workspace__waitForProcess(processId, timeout) to block until the process exits or the timeout elapses (timeout 0 returns the current status without waiting), workspace__readProcessOutput(processId) to get output."
+                       The command already runs in PowerShell: do not wrap it in a nested `powershell -Command` — the nested shell skips the LibrAgent exit rule and can report exit 1 when a native command only wrote stderr.\n\
+                       Use workspace__waitForProcess(processId, timeout) to block until the process exits or the timeout elapses (timeout 0 returns the current status without waiting), workspace__readProcessOutput(processId) to get output.\n\
+                       After a reported failure of a mutation (commit, push, PR create, comment), check the output or the remote state before retrying."
             .to_string(),
         input_schema: object_schema(props, vec!["command".to_string()]),
         output_schema: None,
@@ -512,6 +526,36 @@ mod tests {
             }
             _ => panic!("Expected Object schema type"),
         }
+    }
+
+    /// #3116: `runPowerShell` accepts `script` like `runShell` — the schema
+    /// must expose it, keep `command` optional, and tell the model to use it
+    /// for jq/JSON/nested-quote payloads.
+    #[cfg(windows)]
+    #[test]
+    fn run_powershell_tool_offers_verbatim_script() {
+        let tool = create_run_powershell_tool();
+        let schema = serde_json::to_value(&tool.input_schema).unwrap();
+        let script = schema
+            .pointer("/properties/script")
+            .expect("runPowerShell must expose a script property");
+        assert_eq!(
+            script["maxLength"].as_u64(),
+            Some(u64::from(RUN_SHELL_SCRIPT_MAX_CHARS))
+        );
+        // `object_schema` serializes an empty required list as absent
+        // (same as runShell), so treat absent-or-empty as optional.
+        let required = schema["required"].as_array().cloned().unwrap_or_default();
+        assert!(
+            !required
+                .iter()
+                .any(|value| value.as_str() == Some("command")),
+            "command must be optional so script-only calls validate: {required:?}"
+        );
+        assert!(
+            tool.description.contains("script"),
+            "description must mention script"
+        );
     }
 
     #[test]

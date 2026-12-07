@@ -20,6 +20,8 @@ Triggers: “알아서 돌려”, “매일 정리해”, “자동으로 wiki �
    - `cronExpression` + `scheduleTimezone` as agreed
    - `assistantId`: Wiki Maintainer config id
    - `message`: the wake prompt below (or `@skill:wiki-maintainer` + short policy)
+   - `workspaceOverride` (required): `default`, or the absolute workspace the
+     task needs
 6. Tell the user: task id, next run, and that they can pause under
    **Scheduled Tasks**. Do not ask them to re-type the mine prompt each day.
 

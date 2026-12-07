@@ -6,6 +6,10 @@ use crate::mcp::builtin::workspace::WorkspaceServer;
 use crate::mcp::types::MCPResult;
 use serde_json::Value;
 
+/// Bounded number of recent lines per stream attached to a `waitForProcess`
+/// timeout response (#3118). Matches the `readProcessOutput` default tail.
+const TIMEOUT_TAIL_LINES: usize = 20;
+
 impl WorkspaceServer {
     pub async fn handle_wait_for_process(
         &self,
@@ -174,18 +178,80 @@ impl WorkspaceServer {
 
             // 3. Timeout Check (Blocking Mode only)
             if start_time.elapsed() >= timeout {
+                // Attach a bounded tail of recent output so the model can see
+                // what the process is doing instead of blindly raising the
+                // timeout (#3118). Same per-stream default as readProcessOutput.
+                let (stdout_tail, stderr_tail) = {
+                    let registry = self.process_registry.read().await;
+                    let streaming = registry.streaming_handles.get(process_id).cloned();
+                    let stdout_path = registry
+                        .entries
+                        .get(process_id)
+                        .map(|entry| super::read_output::stream_file_path(entry, "stdout"))
+                        .unwrap_or_default();
+                    let stderr_path = registry
+                        .entries
+                        .get(process_id)
+                        .map(|entry| super::read_output::stream_file_path(entry, "stderr"))
+                        .unwrap_or_default();
+                    let stdout = super::read_output::read_stream_prefer_live(
+                        streaming.as_ref(),
+                        &stdout_path,
+                        "stdout",
+                        "tail",
+                        TIMEOUT_TAIL_LINES,
+                    )
+                    .await;
+                    let stderr = super::read_output::read_stream_prefer_live(
+                        streaming.as_ref(),
+                        &stderr_path,
+                        "stderr",
+                        "tail",
+                        TIMEOUT_TAIL_LINES,
+                    )
+                    .await;
+                    (stdout, stderr)
+                };
+
+                let mut message = format!(
+                    "Timeout waiting for process {} ({}s). The process keeps running in the background; the timeout does not stop it.",
+                    process_id, timeout_secs
+                );
+                // Keep read failures visible: a failed tail must never be
+                // reported as the genuinely-empty "No output captured yet." case.
+                let mut tail_sections: Vec<String> = Vec::new();
+                for (stream_label, tail) in [("stdout", &stdout_tail), ("stderr", &stderr_tail)] {
+                    match tail {
+                        Ok(lines) if !lines.is_empty() => tail_sections.push(format!(
+                            "\n\nRecent {stream_label} (last {} lines):\n{}",
+                            TIMEOUT_TAIL_LINES,
+                            lines.join("\n")
+                        )),
+                        Ok(_) => {}
+                        Err(error) => tail_sections.push(format!(
+                            "\n\nRecent {stream_label} could not be read: {error}"
+                        )),
+                    }
+                }
+                if tail_sections.is_empty() {
+                    message.push_str("\nNo output captured yet.");
+                } else {
+                    for section in tail_sections {
+                        message.push_str(&section);
+                    }
+                }
+
                 return Ok(guided_error(
                     ErrorCategory::Timeout,
-                    format!(
-                        "Timeout waiting for process {} ({}s)",
-                        process_id, timeout_secs
-                    ),
+                    message,
                     ToolGroup::Workspace,
                 )
                 .guidance(vec![
-                    "Process is still running in background".to_string(),
+                    "Read more output with workspace__readProcessOutput (bounded tail or paging with offset)"
+                        .to_string(),
                     crate::mcp::builtin::error_guidance::wait_for_process_hint(Some(process_id)),
-                    "Increase timeout parameter if needed".to_string(),
+                    "Stop the process with workspace__stopProcess if it should not keep running"
+                        .to_string(),
                 ])
                 .to_mcp_result());
             }

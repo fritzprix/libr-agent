@@ -21,15 +21,14 @@ Open a reviewable PR from the current branch and attach the right GitHub issues 
 
 **If the user names a base** (e.g. `dev/0.8.x`, `main`) → use that exactly.
 
-**If the user does not name a base** → use the **latest `dev/<version>`** branch on `origin` (semver; treat `.x` as the highest patch for that minor). Do **not** hardcode a version.
+**If the user does not name a base** → use the current branch of the main checkout. worker-loop uses the same rule.
 
 ```bash
-git fetch origin 'refs/heads/dev/*:refs/remotes/origin/dev/*'
-python .agents/skills/create-pr/scripts/resolve_dev_base.py
+python3 .agents/skills/loop-shared/scripts/loop_base.py show
 # → e.g. dev/0.8.x
 ```
 
-Use the printed name as `<base>` everywhere below (`git log`, `git diff`, `gh pr create --base`).
+Use the printed name as `<base>` everywhere below (`git log`, `git diff`, `gh pr create --base`). Exit 3 means the main checkout is on a detached HEAD: ask for the base.
 
 ## Workflow
 
@@ -116,4 +115,4 @@ Keyword details and multi-issue examples: [references/issue-linking.md](referenc
 - [ ] Diff vs base matches the intended fix only
 - [ ] No secrets / generated noise unless intentional
 - [ ] At least one `Fixes` / `Closes` / `Resolves` line when an issue exists
-- [ ] Base is user-specified **or** latest `dev/<version>` from `resolve_dev_base.py`
+- [ ] Base is user-specified **or** the main checkout branch from `loop_base.py show`

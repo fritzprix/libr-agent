@@ -144,25 +144,21 @@ export function parseToolArguments(
     if (validated.success) {
       return validated.data;
     } else {
-      // If parsed value is not an object (e.g., array, string, number, null)
+      // If parsed value is not an object (e.g., array, string, number, null).
+      // #3290: tool arguments can carry secrets and this logger reaches the
+      // webview app log, so failure lines carry the reason only — never the
+      // argument text, the parsed value, or an error message that can quote
+      // argument fragments (V8 JSON.parse SyntaxErrors do).
       logger.warn(
         'Tool arguments are not an object, wrapping in value property',
-        {
-          argumentsString,
-          parsed,
-          error: validated.error.message,
-        },
       );
       return { value: parsed };
     }
-  } catch (error) {
-    // JSON parsing failed
+  } catch {
+    // JSON parsing failed — often an incomplete chunk while streaming.
+    // #3290: reason only, no argument payload (see the warn path above).
     logger.debug(
       'Failed to parse tool arguments as JSON, wrapping in raw property',
-      {
-        argumentsString,
-        error: error instanceof Error ? error.message : String(error),
-      },
     );
     return { raw: argumentsString };
   }

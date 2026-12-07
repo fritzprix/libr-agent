@@ -162,6 +162,10 @@
     "playbooks": "プレイブック",
     "extensions": "拡張機能",
     "recentSessions": "最近のセッション",
+    "scheduled": "スケジュール",
+    "scheduledPaused": "一時停止中",
+    "expandScheduled": "スケジュールグループを展開",
+    "collapseScheduled": "スケジュールグループを折りたたむ",
     "seeAllSessions": "すべてのセッションを見る →",
     "settings": "設定",
     "history": "履歴",
@@ -353,7 +357,7 @@
     "saved": "設定を保存しました",
     "saving": "保存中...",
     "saveFailed": "設定の保存に失敗しました",
-    "restartRequiredNotice": "保存した設定の一部は、アプリの再起動後に適用されます。",
+    "savedRestartRequired": "設定を保存しました。一部の設定はアプリの再起動後に適用されます。",
     "applyChanges": "変更を適用",
     "language": {
       "label": "言語",
@@ -483,7 +487,8 @@
       "diffContextLinesPlaceholder": "例: 3",
       "diffContextLinesDescription": "ファイル変更前後の比較時に、変更箇所の前後に表示する行数（1〜10）。",
       "decreaseDiffLines": "Diffコンテキスト行数を減らす",
-      "increaseDiffLines": "Diffコンテキスト行数を増やす"
+      "increaseDiffLines": "Diffコンテキスト行数を増やす",
+      "tokenSliderAriaLabel": "{{label}}スライダー"
     },
     "display": {
       "fontFamilyOptions": {
@@ -690,19 +695,13 @@
         "portLabel": "ポート",
         "tokenLabel": "トークン",
         "modeLabel": "接続方式",
-        "pathLabel": "ローカルフォルダ",
         "refresh": "状態を更新",
-        "copyPath": "ローカルフォルダのパスをコピー",
-        "pathCopied": "インストールフォルダのパスをコピーしました",
-        "pathCopyFailed": "パスをコピーできませんでした",
         "showAdvanced": "詳細設定を表示",
         "hideAdvanced": "詳細設定を隠す",
         "advancedNote": "ポートとトークンはサポートやローカル調整用です。多くの場合はストアからのインストールとLibrAgentの起動だけで足ります。",
         "statusErrorTitle": "Chrome接続状態を取得できません",
         "statusError": "Chromeの接続状態を読み取れませんでした。",
-        "pathError": "ローカルのインストールフォルダが見つかりませんでした。",
-        "openStore": "Chrome ウェブストアからインストール",
-        "altInstallNote": "開発者はストアの代わりにローカルフォルダから読み込めます。下のパスをコピーし、Chromeで chrome://extensions を開き、デベロッパーモードをオンにして「パッケージ化されていない拡張機能を読み込む」を選びます。"
+        "openStore": "Chrome ウェブストアからインストール"
       }
     },
     "about": {
@@ -901,6 +900,30 @@
       "importSuccessWithOverwriteAndSkipped_other": "{{count}} 個のスキルをインポートしました ({{overwrittenCount}} 個上書き、{{skippedCount}} 個スキップ)",
       "importSkippedOnly_one": "競合する {{count}} 個のスキルをスキップしました",
       "importSkippedOnly_other": "競合する {{count}} 個のスキルをスキップしました",
+      "installConfirmTitle": "スキルとフックの確認",
+      "installConfirmDescription": "インストールするスキルと、承認済みプラグインフックをセッション中に実行するかどうかを確認してください。",
+      "skillsToInstall": "インストールするスキル",
+      "hooksToInstall": "プラグインフック",
+      "hookStatusExecuted": "実行済み",
+      "hookHttpHeaders": "ヘッダー",
+      "hookHttpEnvVars": "読み取り可能な環境変数",
+      "hookStatusStubbed": "未対応",
+      "approveHooksLabel": "フックの実行を許可",
+      "approveHooksHint": "対応しているフックイベントは承認後、セッション中に自動実行されます。未対応のイベントはスキップされます。",
+      "mcpServersToInstall": "プラグイン MCP サーバー",
+      "approveHooksMcpLabel": "フックの実行と MCP サーバーの起動を許可",
+      "approveMcpLabel": "MCP サーバーの起動を許可",
+      "approveMcpHint": "承認済みの MCP サーバーはセッション開始時に自動起動します。承認済みのフックイベントも自動実行され、未対応のものはスキップされます。",
+      "mcpEnvNames": "env: {{names}}",
+      "mcpHeaderNames": "headers: {{names}}",
+      "approveHooksToolApprovalHint": "このプラグインには、ツール呼び出しを許可、確認要求、またはブロックできる PreToolUse フックが含まれています。",
+      "installWithoutHooks": "フックを承認せずにインストール",
+      "pluginSourcesTitle": "インストール済みプラグイン",
+      "hooksApproved": "フックは承認済みで実行可能です",
+      "hooksNotApproved": "フックはインストール済みですが、実行は承認されていません",
+      "hookEvents": "フックイベント",
+      "pluginSourceUpdated": "プラグインを更新しました。",
+      "pluginSourceRemoved": "プラグインソースを削除しました。",
       "commandsToInstall": "インストールするスラッシュコマンド",
       "agentsToInstall": "インストールされるサブエージェント",
       "agentUnmappedTools": "マッピングのないツールは付与されません（Bash(git:*) などの制限付きエントリーは unmapped とみなされます）: {{tools}}",
@@ -917,6 +940,7 @@
       "pluginOwnedTooltip": "プラグインがインストールしたスキルです。削除するにはプラグインを削除してください。",
       "disablePlugin": "プラグインを無効にする",
       "enablePlugin": "プラグインを有効にする",
+      "removePlugin": "プラグインを削除",
       "pluginDetails": "詳細",
       "pluginSourceEnabled": "プラグインを有効にしました。",
       "pluginSourceDisabled": "プラグインを無効にしました。インストールは残ります。セッションを開き直すか /reload を入力すると反映されます。",
@@ -924,24 +948,40 @@
       "pluginUpdateNoticeBody": "更新はプラグインを再ダウンロードします。プラグインのMCPサーバーとフックが変わる可能性があり、それらはあなたのマシンでコードを実行できます。同意すると、変更されたMCPサーバーとフックを含む更新全体を承認します。",
       "pluginUpdateAgree": "同意して更新",
       "pluginUpdateAvailable": "更新あり",
-      "pluginUpdatedReload": "プラグインを更新しました。セッションを再度開いたときに適用されます。今すぐ適用するには /reload を入力してください。"
+      "pluginUpdatedReload": "プラグインを更新しました。セッションを再度開いたときに適用されます。今すぐ適用するには /reload を入力してください。",
+      "pluginSourcesEmpty": "インストール済みのプラグインはありません。下の Git リポジトリからインストールするか、プラグインフォルダをこのパネルにドラッグしてください。",
+      "standaloneSkillsTitle": "単独スキル",
+      "standaloneSkillsDescription": "プラグインなしで単独インストールされたスキルです。",
+      "partCountSkills": "スキル {{count}} 件",
+      "partCountAgents": "エージェント {{count}} 件",
+      "partCountServers": "MCP サーバー {{count}} 件",
+      "partCountCommands": "コマンド {{count}} 件",
+      "partCountHooks": "フック {{count}} 件",
+      "pluginToggleEnabled": "有効",
+      "pluginToggleDisabled": "無効",
+      "pluginToggleHint": "次のセッションから適用されます",
+      "removePluginDialogTitle": "このプラグインを削除しますか？",
+      "removePluginDialogLead": "削除すると、プラグインがインストールしたすべてが削除されます：",
+      "removePluginRemovesData": "プラグインのデータフォルダ",
+      "removePluginRemovesConfig": "保存済みの設定とセキュリティ値",
+      "installAndApprove": "インストールして承認",
+      "managerTitle": "インストール済みプラグインとスキル",
+      "managerDescription": "プラグイン（または単一のスキルフォルダ）を LibrAgent 管理ストレージにインストールします。システムスキルは読み取り専用のまま、ユーザースキルは安全に追加・交換・リセットできます。",
+      "dropZoneTitle": "プラグインフォルダ、.skill、.zip をドロップしてインストール",
+      "githubInstallDescription": "公開リポジトリをダウンロードし、プラグインと SKILL.md パッケージをスキャンして、管理ユーザーストレージにインストールします。",
+      "partCountSkills_other": "スキル {{count}} 件",
+      "partCountAgents_other": "エージェント {{count}} 件",
+      "partCountServers_other": "MCP サーバー {{count}} 件",
+      "partCountCommands_other": "コマンド {{count}} 件",
+      "partCountHooks_other": "フック {{count}} 件",
+      "partCountSkills_one": "スキル {{count}} 件",
+      "partCountAgents_one": "エージェント {{count}} 件",
+      "partCountServers_one": "MCP サーバー {{count}} 件",
+      "partCountCommands_one": "コマンド {{count}} 件",
+      "partCountHooks_one": "フック {{count}} 件"
     },
     "dev": {
-      "devOnly": "開発専用",
-      "testerTitle": "sampleText / compact テスター",
-      "provider": "プロバイダー",
-      "noKey": " （キーなし）",
-      "promptLabel": "プロンプト（sampleText 用）",
-      "promptPlaceholder": "テスト用プロンプトを入力...",
-      "compactUses": "compact() は {{count}} 件のサンプルメッセージを使用します:",
-      "running": "実行中…",
-      "runSampleText": "sampleText() を実行",
-      "runCompact": "compact() を実行",
-      "error": "エラー",
-      "ok": "OK",
-      "model": "モデル: {{model}}",
-      "tokensInfo": "トークン: プロンプト {{promptTokens}} + 補完 {{completionTokens}} = 合計 {{totalTokens}}",
-      "emptyResponse": "（空の応答）"
+      "devOnly": "開発専用"
     },
     "pendingChanges": "{{count}} セクションが変更されました",
     "discardChanges": "破棄",
@@ -1011,6 +1051,8 @@
     "noServers": "インストールされている拡張機能はありません。新しく追加するか、上記の推奨拡張機能から選択してください。",
     "updating": "更新中...",
     "unnamed": "名前なしサーバー",
+    "pluginOwned": "プラグイン",
+    "pluginOwnedHint": "プラグインがインストールしたサーバーです。編集と削除は無効化されており、プラグインをアンインストールすると削除されます。",
     "noDescription": "説明なし",
     "transport": "トランスポート",
     "toolsAvailable_one": "{{count}} 個のツールが利用可能",
@@ -1103,7 +1145,10 @@
       "toggled": "拡張機能が {{status}} になりました",
       "toggleFailed": "拡張機能の切り替えに失敗しました: {{error}}",
       "activated": "有効",
-      "deactivated": "無効"
+      "deactivated": "無効",
+      "authCancelled": "認証をキャンセルしました。",
+      "authTimedOut": "認証がタイムアウトしました。もう一度認証してください。",
+      "authCancelFailed": "キャンセルできませんでした: {{error}}"
     },
     "toolsModal": {
       "description": "MCPサーバーから返されたツール名と説明です。",
@@ -1114,7 +1159,9 @@
       "inputSchema": "入力スキーマ",
       "toolsCount_one": "({{count}} 個のツール)",
       "toolsCount_other": "({{count}} 個のツール)"
-    }
+    },
+    "cancelAuthorize": "キャンセル",
+    "pluginsView": "プラグイン"
   },
   "playbook": {
     "title": "プレイブック",
@@ -1594,7 +1641,10 @@
         "actionInstall": "インストール",
         "actionUninstall": "アンインストール",
         "disabled": "無効",
-        "version": "バージョン"
+        "version": "バージョン",
+        "loading": "プラグインを読み込んでいます...",
+        "error": "プラグインを読み込めませんでした。",
+        "retry": "再試行"
       }
     },
     "panels": {
@@ -1750,7 +1800,15 @@
       "startingSession": "セッションを開始中...",
       "featuredRecipeTitle": "5分で作る自分だけのモーニングブリーフィングアシスタント",
       "featuredRecipeDesc": "Hacker News のテックトレンドと Yahoo Finance のリアルタイム指標を組み合わせ、毎朝ブリーフィングを行います。",
-      "startWalkthrough": "ガイド付きウォークスルーを開始"
+      "startWalkthrough": "ガイド付きウォークスルーを開始",
+      "dismissRuntime": "ランタイムの案内を閉じる",
+      "runtimeBannerTitle": "ランタイム環境の準備 (Node.js / npx)",
+      "runtimeBannerDesc": "拡張MCPサーバー (npx) を使用するにはNode.jsが必要です。App Wizardからインストールし、PATHの変更を反映するためにアプリを再起動してください。",
+      "openAppWizard": "App Wizardを開く",
+      "recheckRuntime": "再確認",
+      "restartApp": "アプリを再起動",
+      "restartFailed": "アプリの再起動に失敗しました: {{message}}",
+      "dismissRecipe": "おすすめレシピを閉じる"
     },
     "chat": {
       "loadingSession": "セッションを読み込み中...",
@@ -1759,6 +1817,8 @@
       "playbookStartedAutomatically": "プレイブックが自動的に開始されました",
       "failedToStartPlaybookWorkflow": "プレイブックワークフローの開始に失敗しました",
       "sessionContextUnavailable": "セッションコンテキストを利用できません。",
+      "effortFallbackNotice": "このサーバーは {{effort}} をサポートしていません。代わりに {{applied}}が適用されます。",
+      "effortOmittedNotice": "このサーバーは {{effort}} をサポートしていません。デフォルトが適用されます。",
       "sessionNotFoundOrFailed": "セッションが見つからないか、読み込みに失敗しました。",
       "yoloModeActive": "YOLO モードが有効です",
       "fullAutoModeActive": "Full Auto モードが有効です"
@@ -2095,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "思考の深さを調整できます",
-        "body": "設定 → AI & Models の Thinking Effort で、速さと思考の深さを切り替えられます。",
+        "body": "設定 → AI & Models の Thinking Effort で、速さと思考の深さを切り替えられます。新しい XHigh・Max でより深い推論も可能です。",
         "cta": "AI & Models 設定を開く"
       },
       "regenerateLastTurn": {
@@ -2139,9 +2199,9 @@
         "cta": "チャットで試す"
       },
       "plugins": {
-        "title": "/plugin install でプラグインを追加できます",
-        "body": "チャットや Skills から Claude Code プラグインをインストールして、スラッシュコマンド・サブエージェント・フック・MCP ツールを拡張できます。",
-        "cta": "チャットで試す"
+        "title": "プラグインを一元管理できます",
+        "body": "拡張機能画面がプラグイン中心になりました。各プラグイン行にスキル・エージェント・サーバー・フックの数が表示され、削除する内容は確認画面に一覧表示されます。",
+        "cta": "拡張機能を開く"
       }
     }
   }

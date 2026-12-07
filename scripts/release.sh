@@ -12,34 +12,18 @@ if [ -n "$(git status --porcelain)" ]; then
   exit 1
 fi
 
-if [ "$SKIP_PRE_RELEASE_CHECKS" != "1" ]; then
-  echo ">>> Running pre-release checks..."
-  # 1. Frontend Tests
-  echo "Running Frontend Tests..."
-  pnpm test:run
-
-  # 2. Backend Tests
-  echo "Running Backend Tests..."
-  pnpm rust:test
-  pnpm rust:test:edit-file
-
-  # 3. Verify Frontend Build (Type check + Build)
-  echo "Verifying Frontend Build..."
-  pnpm build
-
-  # 4. Verify Backend Compilation
-  echo "Verifying Backend Compilation..."
-  pnpm rust:check
-else
-  echo ">>> Skipping pre-release checks (SKIP_PRE_RELEASE_CHECKS=1)..."
-fi
-
-echo ">>> Final Verification passed."
-echo ">>> Proceeding to bump version to next '$1' and publish..."
-
 echo ">>> Bumping version..."
 NEW_VERSION=$(node scripts/bump-version.cjs "$1" | tail -n 1)
 echo "New Version: $NEW_VERSION"
+
+if ! awk -v ver="$NEW_VERSION" '
+  $0 ~ "^## \\[" ver "\\]" { found=1; exit }
+  END { exit found ? 0 : 1 }
+' CHANGELOG.md; then
+  echo "Error: Missing changelog section for [$NEW_VERSION] in CHANGELOG.md"
+  echo "Please add a section like: ## [$NEW_VERSION] - YYYY-MM-DD"
+  exit 1
+fi
 
 echo ">>> Syncing and verifying Cargo.lock..."
 (cd src-tauri && cargo update -p libragent --offline)
@@ -58,6 +42,7 @@ git push origin "v$NEW_VERSION"
 
 echo ">>> Triggered GitHub Action for Release..."
 echo "The release artifacts (deb, AppImage, etc.) will be built and uploaded by GitHub Actions."
+echo "The GitHub release stays in draft until the release workflow succeeds and publishes it."
 echo "Release notes will be automatically extracted from CHANGELOG.md by GitHub Actions."
 
 echo ">>> Release v$NEW_VERSION completed successfully!"

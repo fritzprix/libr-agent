@@ -1,10 +1,12 @@
 import { useEffect, useRef } from 'react';
+import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { listen } from '@tauri-apps/api/event';
 import { openAgentSession } from '@/lib/backend/agent-commands';
 import { isSessionNotFoundError } from '@/lib/backend/session-errors';
 import { getAssistant } from '@/lib/backend/assistants';
 import { getLogger } from '@/lib/logger';
+import i18n from '@/lib/i18n';
 import { mapSessionMetadataToAgentSession } from '@/lib/session-metadata';
 import {
   rustMessageToMessage,
@@ -24,6 +26,7 @@ import type {
   SessionRuntimeState,
 } from '@/models/agent-ipc';
 import { notifyRuntimeStateErrors } from './notifyRuntimeStateErrors';
+import { hookStoppedTurnNotice } from './workflowStopNotice';
 import {
   getOpenSessionView,
   invalidateOpenSessionView,
@@ -391,6 +394,30 @@ export function useAgentSessionEvents(
                 break;
               }
 
+              case 'llmEffortOmitted': {
+                // The server rejected this effort; the client now remembers
+                // the level the retry applied (#3256, #3275). One toast per
+                // event; the backend fires it only the first time per
+                // server+model+effort.
+                toast.info(
+                  payload.applied
+                    ? i18n.t('agent.chat.effortFallbackNotice', {
+                        effort: payload.effort,
+                        applied: payload.applied,
+                      })
+                    : i18n.t('agent.chat.effortOmittedNotice', {
+                        effort: payload.effort,
+                      }),
+                  { id: `effort-omitted:${sessionId}` },
+                );
+                logger.info('Completion fell back from a rejected reasoning effort', {
+                  sessionId,
+                  effort: payload.effort,
+                  applied: payload.applied,
+                });
+                break;
+              }
+
               case 'toolExecutionApprovalResolved': {
                 liveMutationEpoch += 1;
                 setters.setPendingApprovals((prev) =>
@@ -489,6 +516,17 @@ export function useAgentSessionEvents(
                 break;
               }
 
+              case 'hookStoppedNotice': {
+                const reason = payload.stopReason.trim();
+                if (reason) {
+                  toast(reason);
+                }
+                logger.info('Hook stopped turn while queued prompt continues', {
+                  sessionId,
+                });
+                break;
+              }
+
               case 'workflowCompleted': {
                 // Soft cancel → paused (resume). Terminate / natural stop → idle.
                 const nextStatus =
@@ -500,6 +538,11 @@ export function useAgentSessionEvents(
                 setters.setWorkflowPhase('idle');
                 setters.setPendingUserPrompt(null);
                 clearStreamingOnInactive();
+                // A hook stopped the turn: surface its stopReason (#3004 G3.1).
+                const stopNotice = hookStoppedTurnNotice(payload);
+                if (stopNotice) {
+                  toast(stopNotice);
+                }
                 logger.info('Workflow phase: idle', {
                   sessionId,
                   reason: payload.reason,

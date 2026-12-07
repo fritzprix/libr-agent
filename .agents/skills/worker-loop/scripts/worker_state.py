@@ -1,32 +1,35 @@
 #!/usr/bin/env python3
-"""Shared foundation of worker-loop: paths, JSON files, cross-process mutex,
-session identity, lease liveness, repo-wide operating state, and `status`.
+"""Shared foundation of worker-loop: paths, the one record file, cross-process
+mutex, session identity, lease liveness, timing constants, repo-wide operating
+state, and `status`.
 
-worker-loop keeps three separate concepts, in three modules:
+One slot record, one mutex, one liveness decider (#3135):
 
-  worker_slots.py   who is assigned to a worker slot and its worktree
-  tick_lock.py      whether a tick is executing in that slot
-  worker_claims.py  which issue or PR a worker is working on
+  slots.json  one record per worker slot — who holds its lease, with which
+              token, which claims it took, and which work it resumes (`current`)
+  slots.json.lock  the one mutex around every read-modify-write of that file
+  lease_is_live()  the one function answering "is this lease still entitled?"
 
-lease.py combines the first two for one tick. A BUSY or a claim conflict says
-only what it says: see the `reason` it prints before concluding anything about
-other workers.
+`worker_slots.py` implements the record, `worker_claims.py` the claim view on
+it, and `lease.py` ties one record to one tick. Every change happens inside the
+mutex, and release and renewal require the token, so a run that lost its slot
+cannot disturb the next owner. Only `lease_heartbeat.py` renews a live lease.
 
 State lives in the main checkout at `<repo>/.worker-loop/`, a git-ignored path
 shared by every worktree (override with $LOOP_STATE_DIR). State from the old
-`<repo>/../<repo-name>.worktrees/.worker-loop/` is copied there on first use.
+`<repo>/../<repo-name>.worktrees/.worker-loop/` is copied there on first use,
+and the pre-#3135 files (`checkins.json`, `claims.json`, `<worker>/tick.lock`,
+`<worker>/state.json`) are merged into `slots.json` on first record access.
 Agents inspect or change state only through this CLI, never by reading or
 writing the files.
 
 CLI:
-  worker_state.py claim   --worker W --ref issue:N [--token T]   0 claimed, 1 held by another worker, 2 error, 4 lease lost
-  worker_state.py release --worker W --ref pr:N                  release our own claim
-  worker_state.py set-current --worker W --ref issue:N [--branch B] [--token T]   set state.json `current`
+  worker_state.py claim   --worker W --token T --ref issue:N     0 claimed, 1 held by another worker, 2 error, 4 lease lost
+  worker_state.py release --worker W --token T --ref pr:N        release our own claim; 2 error, 4 lease lost
+  worker_state.py set-current --worker W --ref issue:N [--branch B] [--token T]   set the record's `current`
   worker_state.py clear-current --worker W [--token T]           clear `current` (the claim is released separately)
-  worker_state.py list                                           print claims.json
-  worker_state.py status                                         every slot, tick, claim, scheduler, and orphaned slot
-  worker_state.py scheduler add --kind K --id I                  record an armed schedule
-  worker_state.py scheduler list | clear                         list; clear prints what the caller must stop
+  worker_state.py list                                           print every live claim, by ref
+  worker_state.py status                                         every slot, claim, and orphaned slot
 
 Owner questions and CI attempt counts live on GitHub (the `needs-owner` label and
 worker-loop comment markers), not here.
@@ -51,9 +54,6 @@ from typing import Callable
 
 DEFAULT_WORKER = "worker"
 WORKER_NAME = re.compile(r"^[a-z][a-z0-9-]{0,31}$")
-# A lease nobody renewed for this long is abandoned, unless a live PID proves
-# its session still exists. Long commands renew through lease_run.py.
-LEASE_TTL_SECONDS = 1800
 EXIT_LEASE_LOST = 4
 _HOLDER_ENV = "WORKER_LOOP_HOLDER_PID"
 # Checked in order. Harnesses that expose a stable per-session ID go here.
@@ -65,6 +65,21 @@ _WIN_STILL_ACTIVE = 259  # STILL_ACTIVE is 0x00000103, not 0x100
 # OpenProcess: this code means the PID does not exist. Any other error
 # (including ERROR_ACCESS_DENIED = 5) means the process is alive.
 _WIN_ERROR_INVALID_PARAMETER = 87
+_WIN_TH32CS_SNAPPROCESS = 0x2  # CreateToolhelp32Snapshot: list all processes
+
+# --- Timing constants (#3135): defined once here, imported everywhere. Env overrides stay. ---
+# A lease nobody renewed for this long is abandoned, unless a live PID proves
+# its session still exists. The heartbeat renews it while the tick runs.
+LEASE_TTL_SECONDS = 1800
+# The heartbeat renews every INTERVAL and gives up after MAX_LIFETIME:
+# app-scoped owners have no per-tick process to watch, so the ceiling is what
+# finally stops renewing a crashed app's tick and lets the TTL reclaim the slot.
+HEARTBEAT_INTERVAL_SECONDS = 300.0  # six renewals per TTL
+HEARTBEAT_MAX_LIFETIME_SECONDS = 2 * 3600.0
+# How long a dead slot must stay silent before its work may be taken over.
+ORPHAN_AFTER_SECONDS = 7200
+# Automatic slot names are worker, worker-2, ..., worker-MAX_AUTO_SLOTS.
+MAX_AUTO_SLOTS = 32
 
 
 class StateFileCorrupt(RuntimeError):
@@ -72,6 +87,15 @@ class StateFileCorrupt(RuntimeError):
 
     Callers must stop rather than write: a state file we cannot read is still
     data, and saving over it would wipe it (#2612).
+    """
+
+
+class LeaseLost(RuntimeError):
+    """The slot record no longer belongs to this token.
+
+    Raised from inside the same mutex section as the write it guards, so a
+    takeover between an outside ownership check and the write cannot slip a
+    stale run's change into the new owner's record (#3135 G1.2).
     """
 
 
@@ -123,24 +147,8 @@ def state_root() -> Path:
     return root
 
 
-def worker_dir(worker: str) -> Path:
-    return state_root() / worker
-
-
-def state_path(worker: str) -> Path:
-    return worker_dir(worker) / "state.json"
-
-
 def shared_path() -> Path:
     return state_root() / "shared.json"
-
-
-def set_current(worker: str, current: dict | None) -> None:
-    """Set or clear (None) the work a slot resumes after a crash, keeping the rest of state.json."""
-    path = state_path(worker)
-    state = read_json(path)
-    state["current"] = current
-    atomic_write_json(path, state)
 
 
 def _host() -> str:
@@ -198,7 +206,7 @@ def _process_info(pid: int) -> ProcessInfo | None:
     if _process_info_lookup is not None:
         return _process_info_lookup(pid)
     if sys.platform == "win32":
-        return None
+        return _win_process_info(pid)
     if Path("/proc/self/stat").exists():
         try:
             comm = Path(f"/proc/{pid}/comm").read_text().strip()
@@ -228,7 +236,8 @@ def _pid_start(pid: int) -> str | None:
 
 
 def _comm_base(comm: str) -> str:
-    return comm.rsplit("/", 1)[-1].lower()
+    base = comm.rsplit("/", 1)[-1].lower()
+    return base[: -len(".exe")] if base.endswith(".exe") else base
 
 
 def _is_transient_shell(info: ProcessInfo) -> bool:
@@ -266,9 +275,9 @@ def _is_session_holder(info: ProcessInfo) -> bool:
 def resolve_holder(explicit: int | None = None) -> tuple[int | None, str | None]:
     """(pid, kind) of the process that outlives this tick; kind is 'session' or 'app'.
 
-    Walks parent processes through /proc or `ps`. Windows has neither, so hosts
-    there are anonymous unless they pass --pid or a session ID. Tests inject a
-    lookup and exercise the walk on every platform.
+    Walks parent processes through /proc, `ps`, or the Windows process snapshot
+    (which gives names and parents but no command lines). Tests inject a lookup
+    and exercise the walk on every platform.
     """
     env = os.environ.get(_HOLDER_ENV)
     declared = explicit if explicit is not None else (int(env) if env else None)
@@ -335,6 +344,52 @@ def resolve_owner(explicit_pid: int | None = None, session: str | None = None) -
     if kind == "app":
         return Owner(f"app:{pid}:{start}", "app", pid, start, False)
     return Owner(f"anon:{uuid.uuid4().hex}", "anon")
+
+
+def _win_process_info(pid: int) -> ProcessInfo | None:
+    """Image name and parent PID of `pid` from a toolhelp snapshot; None if it is not running.
+
+    The snapshot has no command line, so `cmdline` is empty.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class ProcessEntry32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", ctypes.c_wchar * 260),
+        ]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = (
+        wintypes.HANDLE,
+        ctypes.POINTER(ProcessEntry32W),
+    )
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(_WIN_TH32CS_SNAPPROCESS, 0)
+    if snapshot in (None, ctypes.c_void_p(-1).value):
+        return None
+    try:
+        entry = ProcessEntry32W()
+        entry.dwSize = ctypes.sizeof(entry)
+        found = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while found:
+            if entry.th32ProcessID == pid:
+                return ProcessInfo(comm=entry.szExeFile, cmdline=[], ppid=entry.th32ParentProcessID)
+            found = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+        return None
+    finally:
+        kernel32.CloseHandle(snapshot)
 
 
 def _win_pid_start(pid: int) -> str | None:
@@ -405,9 +460,23 @@ def _pid_alive(pid: int | None) -> bool:
         return False
 
 
+def pid_alive(pid: int | None) -> bool:
+    """Is this process still running? Public form of the lease liveness check."""
+    return _pid_alive(pid)
+
+
+def pid_start(pid: int | None) -> str | None:
+    """When this process started, or None where it cannot be read.
+
+    The value changes when a PID is reused, so a recorded PID plus its start
+    identifies one process across time.
+    """
+    return _pid_start(int(pid)) if pid else None
+
+
 def lease_renewed_at(record: dict) -> float:
-    """When the run that wrote this slot or lock record last proved it was alive."""
-    return float(record.get("renewedAt") or record.get("startedAt") or record.get("time") or 0)
+    """When the run that wrote this slot record last proved it was alive."""
+    return float(record.get("renewedAt") or record.get("startedAt") or 0)
 
 
 def lease_expired(record: dict) -> bool:
@@ -415,12 +484,14 @@ def lease_expired(record: dict) -> bool:
 
 
 def lease_is_live(record: dict | None) -> bool:
-    """Is the run that wrote this slot or lock record still entitled to it?
+    """The one liveness decider: is the run that wrote this slot record still entitled to it?
 
     A dead PID ends it. A live session-bound PID keeps it however old: a running
-    session's work is never taken by anyone else. Everything else needs renewal.
+    session's work is never taken by anyone else. Everything else needs renewal,
+    which only `lease_heartbeat.py` does. A record without lease fields (a
+    durable record holding only `claims`/`current`) is never live.
     """
-    if not isinstance(record, dict) or not record:
+    if not isinstance(record, dict) or not record or "token" not in record:
         return False
     pid = record.get("pid")
     if pid:
@@ -434,6 +505,26 @@ def lease_is_live(record: dict | None) -> bool:
     return not lease_expired(record)
 
 
+# A reader that has the target open holds the rename back on Windows: `os.replace`
+# raises PermissionError ([WinError 5] access denied, or [WinError 32] sharing
+# violation) until that handle closes. Such a handle is short-lived, so wait for it
+# instead of failing the write. A handle that never closes still raises (#3079).
+REPLACE_RETRY_SECONDS = 0.05
+REPLACE_RETRY_ATTEMPTS = 40
+
+
+def _replace_waiting_for_open_handles(tmp: str, target: Path) -> None:
+    """Rename `tmp` over `target`, retrying briefly while another handle blocks it."""
+    for attempt in range(1, REPLACE_RETRY_ATTEMPTS + 1):
+        try:
+            os.replace(tmp, target)
+            return
+        except PermissionError:
+            if attempt == REPLACE_RETRY_ATTEMPTS:
+                raise
+            time.sleep(REPLACE_RETRY_SECONDS)
+
+
 def atomic_write_json(path: Path, data: dict) -> None:
     """Write JSON through a temp file and rename, so readers never see a partial file."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -441,7 +532,7 @@ def atomic_write_json(path: Path, data: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, path)
+        _replace_waiting_for_open_handles(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -516,8 +607,7 @@ def exclusive(lock_path: Path, timeout: float = 10.0):
 
 
 # --- Repo-wide operating state ------------------------------------------------
-# Schedulers describe the repo, not a slot: `status` and `stop` must find them
-# whichever slot armed them. Owner questions and CI attempts live on GitHub.
+# Owner questions and CI attempts live on GitHub.
 
 # Questions recorded by older versions; `status` lists them until they are moved
 # to GitHub, and nothing writes new ones.
@@ -525,18 +615,12 @@ _LEGACY_QUESTIONS = "needsUser"
 
 
 def _load_shared(path: Path) -> dict:
-    """Read shared.json; on first use, adopt schedulers older versions kept per slot."""
+    """Read shared.json: only legacy owner questions remain in it."""
+    shared: dict = {}
     if path.is_file():
         data = read_json(path)
-        shared: dict = {"schedulers": data.get("schedulers") or []}
         if data.get(_LEGACY_QUESTIONS):
             shared[_LEGACY_QUESTIONS] = data[_LEGACY_QUESTIONS]
-        return shared
-    shared = {"schedulers": []}
-    for slot_state in sorted(path.parent.glob("*/state.json")):
-        state = read_json(slot_state)
-        if state.get("scheduler"):
-            shared["schedulers"].append(state["scheduler"])
     return shared
 
 
@@ -559,45 +643,24 @@ def clear_legacy_question(ref: str) -> None:
             shared.pop(_LEGACY_QUESTIONS, None)
 
 
-def add_scheduler(kind: str, scheduler_id: str) -> None:
-    with _shared_update() as shared:
-        entry = {"kind": kind, "id": scheduler_id}
-        if entry not in shared["schedulers"]:
-            shared["schedulers"].append(entry)
-
-
-def list_schedulers() -> list[dict]:
-    return _load_shared(shared_path())["schedulers"]
-
-
-def clear_schedulers() -> list[dict]:
-    """Forget all schedules and return them: the caller must stop each one."""
-    with _shared_update() as shared:
-        cleared, shared["schedulers"] = shared["schedulers"], []
-    return cleared
-
-
 def status() -> dict:
     """Everything an operator needs, for every worker that left a trace."""
-    import tick_lock
     import worker_claims
     import worker_slots
 
-    root = state_root()
-    slots = worker_slots.load_slots()
-    names = set(slots) | {p.parent.name for p in root.glob("*/state.json")}
+    records = worker_slots.load_records()
     claims = worker_claims.load_claims()
     orphaned = worker_slots.orphaned_slots()
     orphaned_names = {entry["worker"] for entry in orphaned}
     workers = {}
-    for name in sorted(names):
-        state = read_json(root / name / "state.json")
-        lock = tick_lock.read(root / name / "tick.lock")
+    for name in sorted(records):
+        record = records[name]
+        live = lease_is_live(record)
         workers[name] = {
-            "slot": slots.get(name),
-            "slotLive": lease_is_live(slots.get(name)),
-            "tickRunning": lease_is_live(lock),
-            "current": state.get("current"),
+            "slot": worker_slots.lease_fields(record) or None,
+            "slotLive": live,
+            "tickRunning": live,
+            "current": record.get("current"),
             "claims": sorted(r for r, c in claims.items() if c.get("worker") == name),
             "orphaned": name in orphaned_names,
         }
@@ -614,10 +677,9 @@ def main() -> None:
         "command",
         choices=[
             "claim", "release", "set-current", "clear-current", "list", "status",
-            "needs-user", "ci-attempt", "scheduler",
+            "needs-user", "ci-attempt",
         ],
     )
-    parser.add_argument("action", nargs="?", choices=["add", "list", "clear"], help="With scheduler")
     parser.add_argument("--worker", default=None, help="Worker name (default: $WORKER_ID)")
     parser.add_argument("--token", default=None, help="Tick token from `tick_gate.py --lock`")
     parser.add_argument("--ref", default=None, help="issue:N or pr:N")
@@ -625,12 +687,10 @@ def main() -> None:
     parser.add_argument("--question", default=None)
     parser.add_argument("--pr", type=int, default=None)
     parser.add_argument("--clear", action="store_true")
-    parser.add_argument("--kind", default=None)
-    parser.add_argument("--id", default=None)
     args = parser.parse_args()
 
     # Exit 1 means only "another worker holds it"; every failure here is 2, so
-    # an unreadable claims file is never mistaken for a held claim.
+    # an unreadable record file is never mistaken for a held claim.
     try:
         if args.command == "list":
             print(json.dumps(worker_claims.load_claims(), ensure_ascii=False, indent=2))
@@ -641,41 +701,55 @@ def main() -> None:
             print("CLEARED")
         elif args.command in ("needs-user", "ci-attempt"):
             sys.stderr.write(
-                f"worker_state error: `{args.command}` moved to GitHub; use the `needs-owner` label "
-                "or a `<!-- worker-loop: ci-attempt n=K -->` PR comment (see SKILL.md)\n"
+                f"worker_state error: `{args.command}` is removed; ask the owner with the `needs-owner` "
+                "label (see SKILL.md). CI failures have no attempt limit.\n"
             )
             sys.exit(2)
-        elif args.command == "scheduler":
-            if args.action == "add":
-                add_scheduler(args.kind, args.id)
-                print("ADDED")
-            else:
-                entries = clear_schedulers() if args.action == "clear" else list_schedulers()
-                print(json.dumps(entries, ensure_ascii=False, indent=2))
         elif args.command in ("set-current", "clear-current"):
             worker = worker_name(args.worker)
-            if args.token and not worker_slots.holds_slot(worker, args.token):
+            # #3031: a call without a token cannot prove it is this tick, so it
+            # is refused instead of writing another run's `current`.
+            if not args.token:
+                print(
+                    "REFUSED: set-current/clear-current require --token "
+                    "(the one printed by `tick_gate.py --lock`)"
+                )
+                sys.exit(2)
+            # The ownership check runs inside the same mutex section as the
+            # write: a takeover between check and write cannot slip a stale
+            # run's change into the new owner's record (#3135 G1.2).
+            try:
+                if args.command == "clear-current":
+                    worker_slots.set_current(worker, None, token=args.token)
+                    print(f"CLEARED current for {worker}")
+                else:
+                    if not args.ref or not worker_claims.REF_FORMAT.match(args.ref):
+                        raise ValueError("--ref issue:N or pr:N is required")
+                    worker_slots.set_current(
+                        worker, {"ref": args.ref, "branch": args.branch}, token=args.token
+                    )
+                    print(f"SET current for {worker}: {args.ref} on {args.branch or '(no branch)'}")
+            except LeaseLost:
                 print(f"LEASE LOST: {worker} no longer holds this tick; stop working")
                 sys.exit(EXIT_LEASE_LOST)
-            if args.command == "clear-current":
-                set_current(worker, None)
-                print(f"CLEARED current for {worker}")
-            else:
-                if not args.ref or not worker_claims.REF_FORMAT.match(args.ref):
-                    raise ValueError("--ref issue:N or pr:N is required")
-                set_current(worker, {"ref": args.ref, "branch": args.branch})
-                print(f"SET current for {worker}: {args.ref} on {args.branch or '(no branch)'}")
         else:
             if not args.ref:
                 raise ValueError("--ref is required")
             worker = worker_name(args.worker)
-            if args.command == "release":
-                print("RELEASED" if worker_claims.release(worker, args.ref) else "NOT HELD")
-                return
-            if args.token and not worker_slots.holds_slot(worker, args.token):
+            if not args.token:
+                print("REFUSED: claim/release require --token (the one printed by `tick_gate.py --lock`)")
+                sys.exit(2)
+            # The ownership check runs inside the same mutex section as the
+            # claim write (#3135 G1.2).
+            try:
+                if args.command == "release":
+                    released = worker_claims.release(worker, args.ref, token=args.token)
+                    print("RELEASED" if released else "NOT HELD")
+                    return
+                holder = worker_claims.claim(worker, args.ref, token=args.token)
+            except LeaseLost:
                 print(f"LEASE LOST: {worker} no longer holds this tick; stop working")
                 sys.exit(EXIT_LEASE_LOST)
-            holder = worker_claims.claim(worker, args.ref)
             if holder:
                 print(f"HELD by {holder}")
                 sys.exit(1)

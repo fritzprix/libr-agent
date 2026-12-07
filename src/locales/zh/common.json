@@ -162,6 +162,10 @@
     "playbooks": "剧本",
     "extensions": "扩展",
     "recentSessions": "最近会话",
+    "scheduled": "已安排",
+    "scheduledPaused": "已暂停",
+    "expandScheduled": "展开已安排分组",
+    "collapseScheduled": "收起已安排分组",
     "seeAllSessions": "查看全部会话 →",
     "settings": "设置",
     "history": "历史记录",
@@ -353,7 +357,7 @@
     "saved": "设置保存成功",
     "saving": "正在保存...",
     "saveFailed": "保存设置失败",
-    "restartRequiredNotice": "部分已保存的设置需要重启应用后才会生效。",
+    "savedRestartRequired": "设置已保存。部分设置需要重启应用后才会生效。",
     "applyChanges": "应用更改",
     "language": {
       "label": "语言",
@@ -483,7 +487,8 @@
       "diffContextLinesPlaceholder": "例如：3",
       "diffContextLinesDescription": "文件修改对比时，在变更周围显示的未修改代码行数（1-10）。",
       "decreaseDiffLines": "减少 diff 上下文行数",
-      "increaseDiffLines": "增加 diff 上下文行数"
+      "increaseDiffLines": "增加 diff 上下文行数",
+      "tokenSliderAriaLabel": "{{label}}滑块"
     },
     "display": {
       "fontFamilyOptions": {
@@ -690,19 +695,13 @@
         "portLabel": "端口",
         "tokenLabel": "令牌",
         "modeLabel": "连接方式",
-        "pathLabel": "本地文件夹",
         "refresh": "刷新状态",
-        "copyPath": "复制本地文件夹路径",
-        "pathCopied": "已复制安装文件夹路径",
-        "pathCopyFailed": "无法复制路径",
         "showAdvanced": "显示高级选项",
         "hideAdvanced": "隐藏高级选项",
         "advancedNote": "端口和令牌仅供支持或本地覆盖。大多数用户只需从商店安装并运行 LibrAgent。",
         "statusErrorTitle": "无法获取 Chrome 连接状态",
         "statusError": "无法读取 Chrome 连接状态。",
-        "pathError": "找不到本地安装文件夹。",
-        "openStore": "从 Chrome 应用商店安装",
-        "altInstallNote": "开发者也可从本地文件夹加载扩展，而不使用应用商店。复制下方路径，在 Chrome 打开 chrome://extensions，开启开发者模式，然后选择「加载已解压的扩展程序」。"
+        "openStore": "从 Chrome 应用商店安装"
       }
     },
     "about": {
@@ -901,6 +900,30 @@
       "importSuccessWithOverwriteAndSkipped_other": "已导入 {{count}} 个技能（已覆盖 {{overwrittenCount}} 个，已跳过 {{skippedCount}} 个）",
       "importSkippedOnly_one": "已跳过 {{count}} 个冲突技能",
       "importSkippedOnly_other": "已跳过 {{count}} 个冲突技能",
+      "installConfirmTitle": "查看技能和钩子",
+      "installConfirmDescription": "确认要安装的技能，以及已批准的插件钩子是否可在会话期间运行。",
+      "skillsToInstall": "要安装的技能",
+      "hooksToInstall": "插件钩子",
+      "hookStatusExecuted": "已执行",
+      "hookHttpHeaders": "请求头",
+      "hookHttpEnvVars": "可能读取的环境变量",
+      "hookStatusStubbed": "不支持",
+      "approveHooksLabel": "允许运行钩子",
+      "approveHooksHint": "批准后，受支持的钩子事件将在会话期间自动运行。不支持的事件将被跳过。",
+      "mcpServersToInstall": "插件 MCP 服务器",
+      "approveHooksMcpLabel": "允许运行钩子并启动 MCP 服务器",
+      "approveMcpLabel": "允许启动 MCP 服务器",
+      "approveMcpHint": "已批准的 MCP 服务器会在会话打开时自动启动。已批准的钩子事件也会自动运行；不支持的事件将被跳过。",
+      "mcpEnvNames": "env: {{names}}",
+      "mcpHeaderNames": "headers: {{names}}",
+      "approveHooksToolApprovalHint": "此插件包含可以允许、请求确认或阻止工具调用的 PreToolUse 钩子。",
+      "installWithoutHooks": "不批准钩子并安装",
+      "pluginSourcesTitle": "已安装的插件",
+      "hooksApproved": "钩子已批准，可以运行",
+      "hooksNotApproved": "钩子已安装，但未批准运行",
+      "hookEvents": "钩子事件",
+      "pluginSourceUpdated": "插件已更新。",
+      "pluginSourceRemoved": "插件源已移除。",
       "commandsToInstall": "要安装的斜杠命令",
       "agentsToInstall": "要安装的子代理",
       "agentUnmappedTools": "没有映射的工具不会被授予（如 Bash(git:*) 等受限条目视为无映射）：{{tools}}",
@@ -917,6 +940,7 @@
       "pluginOwnedTooltip": "由插件安装。删除该插件才能将其删除。",
       "disablePlugin": "停用插件",
       "enablePlugin": "启用插件",
+      "removePlugin": "删除插件",
       "pluginDetails": "详情",
       "pluginSourceEnabled": "插件已启用。",
       "pluginSourceDisabled": "插件已停用。它仍保持安装；重新打开会话或输入 /reload 后生效。",
@@ -924,24 +948,40 @@
       "pluginUpdateNoticeBody": "更新会重新下载插件。它可能改变插件的 MCP 服务器和钩子，它们可以在你的电脑上运行代码。同意即批准整个更新，包括任何变更的 MCP 服务器和钩子。",
       "pluginUpdateAgree": "同意并更新",
       "pluginUpdateAvailable": "有可用更新",
-      "pluginUpdatedReload": "插件已更新。将在下次打开会话时生效；输入 /reload 立即应用。"
+      "pluginUpdatedReload": "插件已更新。将在下次打开会话时生效；输入 /reload 立即应用。",
+      "pluginSourcesEmpty": "尚未安装插件。从下面的 git 仓库安装一个，或将插件文件夹拖到此面板。",
+      "standaloneSkillsTitle": "独立技能",
+      "standaloneSkillsDescription": "未通过插件单独安装的技能。",
+      "partCountSkills": "{{count}} 个技能",
+      "partCountAgents": "{{count}} 个代理",
+      "partCountServers": "{{count}} 个 MCP 服务器",
+      "partCountCommands": "{{count}} 个命令",
+      "partCountHooks": "{{count}} 个钩子",
+      "pluginToggleEnabled": "已启用",
+      "pluginToggleDisabled": "已停用",
+      "pluginToggleHint": "从下一个会话开始生效",
+      "removePluginDialogTitle": "移除此插件？",
+      "removePluginDialogLead": "移除插件将删除其安装的所有内容：",
+      "removePluginRemovesData": "插件数据文件夹",
+      "removePluginRemovesConfig": "存储的配置和安全值",
+      "installAndApprove": "安装并批准",
+      "managerTitle": "已安装的插件和技能",
+      "managerDescription": "将插件（或单个技能文件夹）安装到 LibrAgent 管理的存储中。系统技能保持只读，用户技能可以安全地添加、替换或重置。",
+      "dropZoneTitle": "拖动插件文件夹、.skill 或 .zip 进行安装",
+      "githubInstallDescription": "公开仓库将被下载，扫描插件和 SKILL.md 包，然后安装到托管用户存储中。",
+      "partCountSkills_other": "{{count}} 个技能",
+      "partCountAgents_other": "{{count}} 个代理",
+      "partCountServers_other": "{{count}} 个 MCP 服务器",
+      "partCountCommands_other": "{{count}} 个命令",
+      "partCountHooks_other": "{{count}} 个钩子",
+      "partCountSkills_one": "{{count}} 个技能",
+      "partCountAgents_one": "{{count}} 个代理",
+      "partCountServers_one": "{{count}} 个 MCP 服务器",
+      "partCountCommands_one": "{{count}} 个命令",
+      "partCountHooks_one": "{{count}} 个钩子"
     },
     "dev": {
-      "devOnly": "仅限开发",
-      "testerTitle": "sampleText / compact 测试器",
-      "provider": "提供商",
-      "noKey": "（无密钥）",
-      "promptLabel": "提示词（用于 sampleText）",
-      "promptPlaceholder": "输入测试提示词...",
-      "compactUses": "compact() 使用 {{count}} 条示例消息：",
-      "running": "运行中…",
-      "runSampleText": "运行 sampleText()",
-      "runCompact": "运行 compact()",
-      "error": "错误",
-      "ok": "正常",
-      "model": "模型：{{model}}",
-      "tokensInfo": "token：{{promptTokens}} 提示 + {{completionTokens}} 补全 = {{totalTokens}} 总计",
-      "emptyResponse": "（空响应）"
+      "devOnly": "仅限开发"
     },
     "pendingChanges": "已更改 {{count}} 个部分",
     "discardChanges": "放弃",
@@ -1011,6 +1051,8 @@
     "noServers": "未安装扩展。添加一个或选择上方推荐的扩展。",
     "updating": "正在更新...",
     "unnamed": "未命名服务器",
+    "pluginOwned": "插件",
+    "pluginOwnedHint": "由插件安装的服务器。编辑和删除已禁用；卸载插件即可将其移除。",
     "noDescription": "无描述",
     "transport": "传输方式",
     "toolsAvailable_one": "{{count}} 个可用工具",
@@ -1103,7 +1145,10 @@
       "toggled": "扩展已{{status}}",
       "toggleFailed": "切换扩展状态失败: {{error}}",
       "activated": "激活",
-      "deactivated": "停用"
+      "deactivated": "停用",
+      "authCancelled": "授权已取消。",
+      "authTimedOut": "授权超时。请重试授权。",
+      "authCancelFailed": "无法取消：{{error}}"
     },
     "toolsModal": {
       "description": "工具名称和说明来自 MCP 服务器返回内容。",
@@ -1114,7 +1159,9 @@
       "inputSchema": "输入模式",
       "toolsCount_one": "（{{count}} 个工具）",
       "toolsCount_other": "（{{count}} 个工具）"
-    }
+    },
+    "cancelAuthorize": "取消",
+    "pluginsView": "插件"
   },
   "playbook": {
     "title": "剧本",
@@ -1594,7 +1641,10 @@
         "actionInstall": "已安装",
         "actionUninstall": "已卸载",
         "disabled": "已停用",
-        "version": "版本"
+        "version": "版本",
+        "loading": "正在加载插件...",
+        "error": "无法加载插件。",
+        "retry": "重试"
       }
     },
     "panels": {
@@ -1750,7 +1800,15 @@
       "startingSession": "正在启动会话...",
       "featuredRecipeTitle": "5 分钟打造专属早间简报助手",
       "featuredRecipeDesc": "结合 Hacker News 科技趋势与 Yahoo Finance 实时指标，每天早晨为您播报简报。",
-      "startWalkthrough": "开始引导教程"
+      "startWalkthrough": "开始引导教程",
+      "dismissRuntime": "关闭运行时提示",
+      "runtimeBannerTitle": "运行时环境准备 (Node.js / npx)",
+      "runtimeBannerDesc": "使用扩展 MCP 服务器 (npx) 需要 Node.js。请通过 App Wizard 安装，然后重启应用以使 PATH 更改生效。",
+      "openAppWizard": "打开 App Wizard",
+      "recheckRuntime": "重新检查",
+      "restartApp": "重启应用",
+      "restartFailed": "重启应用失败：{{message}}",
+      "dismissRecipe": "关闭推荐食谱"
     },
     "chat": {
       "loadingSession": "正在加载会话...",
@@ -1759,6 +1817,8 @@
       "playbookStartedAutomatically": "已自动启动剧本",
       "failedToStartPlaybookWorkflow": "启动剧本工作流失败",
       "sessionContextUnavailable": "会话上下文不可用。",
+      "effortFallbackNotice": "此服务器不支持 {{effort}}。将改为应用 {{applied}}。",
+      "effortOmittedNotice": "此服务器不支持 {{effort}}。将应用默认值。",
       "sessionNotFoundOrFailed": "未找到会话或加载失败。",
       "yoloModeActive": "YOLO 模式已激活",
       "fullAutoModeActive": "Full Auto 已激活"
@@ -2095,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "可调节思考深度",
-        "body": "在 设置 → AI & Models 中调整 Thinking Effort，在速度与深度之间取舍。",
+        "body": "在 设置 → AI & Models 中调整 Thinking Effort，在速度与深度之间取舍；新增 XHigh、Max 级别，可对难题做更深的推理。",
         "cta": "打开 AI & Models 设置"
       },
       "regenerateLastTurn": {
@@ -2139,9 +2199,9 @@
         "cta": "在聊天中试试"
       },
       "plugins": {
-        "title": "使用 /plugin install 安装插件",
-        "body": "在聊天或 Skills 中安装 Claude Code 插件，即可解锁新的斜杠命令、子智能体、钩子和 MCP 工具。",
-        "cta": "在聊天中试试"
+        "title": "在插件中统一管理扩展功能",
+        "body": "扩展页面现以插件为核心：每个插件行会显示所含技能、子智能体、服务器和钩子的数量，删除前会列出将被移除的全部内容。",
+        "cta": "打开扩展"
       }
     }
   }

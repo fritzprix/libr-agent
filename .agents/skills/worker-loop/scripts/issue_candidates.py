@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -28,21 +27,15 @@ if str(_LOOP_SHARED) not in sys.path:
     sys.path.insert(0, str(_LOOP_SHARED))
 
 from comment_markers import NEEDS_OWNER_LABEL, owner_answer  # noqa: E402
-
-EXCLUDED_LABELS = {"wontfix", "duplicate", "invalid", "question", "epic", "auto:e2e"}
-APPROVED_LABEL = "approved"
-CLOSING_PATTERN = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b", re.I)
-# Branch names end with the issue number (`fix/keychain-fallback-stale-2588`).
-BRANCH_REF_PATTERN = re.compile(r"-(\d{3,})\b")
-# `Depends on #1`, `Blocked by #1, #2, and #3`, `depends on #1 / #2`. The list
-# ends at the first item that is not `#N`, so write dependencies as a plain list.
-DEPENDENCY_PATTERN = re.compile(
-    r"\b(?:depends\s+on|blocked\s+by)\s*:?\s*(#\d+(?:\s*(?:,|/|&|and)\s*(?:and\s+)?#\d+)*)", re.I
+from issue_deps import (  # noqa: E402
+    DepsError,
+    closing_refs,
 )
+from issue_deps import open_blockers as gh_open_blockers  # noqa: E402
+from pr_state import GhError  # noqa: E402  (one error class for every loop gh call)
 
-
-class GhError(RuntimeError):
-    """Raised when GitHub CLI execution fails."""
+EXCLUDED_LABELS = {"wontfix", "duplicate", "invalid", "question", "epic", "auto:e2e", "rejected"}
+APPROVED_LABEL = "approved"
 
 
 def _is_not_found(error: GhError) -> bool:
@@ -56,19 +49,8 @@ def gh(*args: str) -> str:
     return result.stdout
 
 
-def closing_refs(pr: dict) -> set[int]:
-    """Issues this PR closes: `Fixes #N` style keywords in title/body, plus the branch number.
-
-    Shared with `tick_gate.py`, which must agree on what counts as an open PR for an issue.
-    """
-    text = f"{pr['title']} {pr.get('body') or ''}"
-    refs = {int(n) for n in CLOSING_PATTERN.findall(text)}
-    refs |= {int(n) for n in BRANCH_REF_PATTERN.findall(pr["headRefName"])}
-    return refs
-
-
 def closing_pr_map(prs: list[dict]) -> dict[int, list[int]]:
-    """Issue number -> open PR numbers that close it."""
+    """Issue number -> numbers of the given PRs that close it."""
     closing: dict[int, list[int]] = {}
     for pr in prs:
         for ref in closing_refs(pr):
@@ -76,14 +58,18 @@ def closing_pr_map(prs: list[dict]) -> dict[int, list[int]]:
     return closing
 
 
-def dependency_refs(body: str | None) -> list[int]:
-    """Issue numbers named after `Depends on` / `Blocked by` in an issue body, in order."""
-    refs: list[int] = []
-    for group in DEPENDENCY_PATTERN.findall(body or ""):
-        for number in re.findall(r"#(\d+)", group):
-            if int(number) not in refs:
-                refs.append(int(number))
-    return refs
+def sub_issues(number: int, run_gh: Callable[..., str] = gh) -> list[int]:
+    """Sub-issue numbers (open or closed) of `number` via the GitHub sub-issues API."""
+    try:
+        out = run_gh(
+            "api", f"repos/{{owner}}/{{repo}}/issues/{number}/sub_issues",
+            "--jq", "[.[].number]",
+        )
+    except GhError as e:
+        if _is_not_found(e):
+            return []
+        raise
+    return [int(n) for n in json.loads(out or "[]")]
 
 
 def exclusion_reason(
@@ -93,8 +79,9 @@ def exclusion_reason(
     me: str,
     closing_pr: dict[int, list[int]],
     claimed_by: str | None = None,
+    run_gh: Callable[..., str] | None = None,
 ) -> str | None:
-    """Why an open issue is not a candidate, from data already listed; None when it may be."""
+    """Why an open issue is not a candidate; None when it may be."""
     if claimed_by:
         return f"claimed by {claimed_by}"
     if APPROVED_LABEL not in labels:
@@ -104,22 +91,12 @@ def exclusion_reason(
     if assignees and me not in assignees:
         return f"assigned to {', '.join(assignees)}"
     if number in closing_pr:
-        return f"closed by open PR #{', #'.join(map(str, closing_pr[number]))}"
+        return f"closed by open or merged PR #{', #'.join(map(str, closing_pr[number]))}"
+    if run_gh is not None:
+        children = sub_issues(number, run_gh)
+        if children:
+            return f"parent issue with sub-issues #{', #'.join(map(str, children))}"
     return None
-
-
-def _open_blocked_by(number: int, run_gh: Callable[..., str]) -> list[int]:
-    """Open issues GitHub records as blocking this one; empty where the API is unavailable (404)."""
-    try:
-        out = run_gh(
-            "api", f"repos/{{owner}}/{{repo}}/issues/{number}/dependencies/blocked_by",
-            "--jq", '[.[] | select(.state == "open") | .number]',
-        )
-    except GhError as e:
-        if _is_not_found(e):
-            return []
-        raise
-    return [int(n) for n in json.loads(out or "[]")]
 
 
 def waiting_reason(
@@ -127,7 +104,7 @@ def waiting_reason(
 ) -> tuple[str | None, dict | None]:
     """(reason, ownerAnswer) for an issue that passed `exclusion_reason`.
 
-    A reason means the issue waits on the owner or on an open dependency.
+    A reason means the issue waits on the owner or on an open blocker.
     `ownerAnswer` is set when a `needs-owner` question has been answered.
     """
     number = issue["number"]
@@ -138,26 +115,117 @@ def waiting_reason(
         if answer is None:
             return f"{NEEDS_OWNER_LABEL}: waiting for the owner's answer", None
 
-    blockers = []
-    for dep in dependency_refs(issue.get("body")):
-        try:
-            state = run_gh("api", f"repos/{{owner}}/{{repo}}/issues/{dep}", "--jq", ".state").strip()
-        except GhError as e:
-            if _is_not_found(e):
-                return f"dependency #{dep} not found", answer
-            raise
-        if state == "open":
-            blockers.append(dep)
-    blockers += [n for n in _open_blocked_by(number, run_gh) if n not in blockers]
+    try:
+        blockers = gh_open_blockers(number, run_gh)
+    except DepsError as e:
+        raise GhError(str(e)) from e
     if blockers:
         return f"blocked by open #{', #'.join(map(str, blockers))}", answer
     return None, answer
 
 
-def list_open_prs() -> list[dict]:
-    return json.loads(
-        gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number,title,body,headRefName")
+def list_closing_prs() -> list[dict]:
+    """Open PRs plus merged PRs (two queries so open PRs keep their own 100-slot limit)."""
+    fields = "number,title,body,headRefName,state,mergedAt"
+    open_prs = json.loads(
+        gh("pr", "list", "--state", "open", "--limit", "100", "--json", fields)
     )
+    merged_prs = json.loads(
+        gh("pr", "list", "--state", "merged", "--limit", "100", "--json", fields)
+    )
+    return list(open_prs) + list(merged_prs)
+
+
+def reopened_event_times(number: int) -> list[str]:
+    """ISO timestamps of `reopened` events on the issue (raises GhError on failure).
+
+    Uses `--paginate` so a reopen on a later page is not missed. The jq filter
+    prints one timestamp per line so multi-page output stays parseable.
+    """
+    out = gh(
+        "api",
+        "--paginate",
+        f"repos/{{owner}}/{{repo}}/issues/{number}/events",
+        "--jq",
+        '.[] | select(.event == "reopened") | .created_at',
+    )
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def covering_prs_for_issues(prs: list[dict], issue_numbers: set[int]) -> dict[int, list[int]]:
+    """Issue number -> PR numbers that currently cover it.
+
+    Open PRs always cover. A merged PR covers each open issue it closes, except when
+    that issue has a `reopened` event after the PR `mergedAt`. Issue events are
+    fetched only for open issues that have at least one merged closing PR.
+    """
+    covering: dict[int, list[int]] = {}
+    merged_for: dict[int, list[tuple[int, str]]] = {}
+    for pr in prs:
+        state = pr.get("state")
+        number = pr["number"]
+        if state == "OPEN":
+            for ref in closing_refs(pr):
+                if ref in issue_numbers:
+                    covering.setdefault(ref, []).append(number)
+            continue
+        if state != "MERGED":
+            continue
+        merged_at = pr.get("mergedAt") or ""
+        for ref in closing_refs(pr):
+            if ref in issue_numbers:
+                merged_for.setdefault(ref, []).append((number, merged_at))
+
+    for issue_num, links in merged_for.items():
+        times = reopened_event_times(issue_num)
+        for pr_number, merged_at in links:
+            if any(t > merged_at for t in times):
+                continue
+            covering.setdefault(issue_num, []).append(pr_number)
+    return covering
+
+
+def list_candidates(worker: str, limit: int = 100) -> tuple[list[dict], list[dict]]:
+    """(candidates, excluded) for open `approved` issues; candidates in pick order."""
+    claims = worker_claims.load_claims()
+    me = gh("api", "user", "--jq", ".login").strip()
+    issues = json.loads(
+        gh("issue", "list", "--state", "open", "--label", APPROVED_LABEL, "--limit", str(limit), "--json",
+           "number,title,body,labels,assignees,url,updatedAt")
+    )
+    closing_pr = covering_prs_for_issues(
+        list_closing_prs(), {issue["number"] for issue in issues}
+    )
+
+    candidates, excluded = [], []
+    for issue in issues:
+        number = issue["number"]
+        labels = {label["name"] for label in issue["labels"]}
+        assignees = [a["login"] for a in issue["assignees"]]
+        reason = exclusion_reason(
+            number, labels, assignees, me, closing_pr,
+            claimed_by=worker_claims.claimed_by_other(claims, f"issue:{number}", worker),
+            run_gh=gh,
+        )
+        answer = None
+        if reason is None:
+            reason, answer = waiting_reason(issue, labels, me, gh)
+        if reason:
+            excluded.append({"number": number, "title": issue.get("title"), "reason": reason})
+            continue
+        candidates.append({
+            "number": number,
+            "title": issue.get("title"),
+            "url": issue.get("url"),
+            "labels": sorted(labels),
+            "assignedToMe": me in assignees,
+            "ownerAnswer": answer,
+            "updatedAt": issue.get("updatedAt"),
+        })
+    # Issues assigned to me first, then oldest (lowest number) first.
+    candidates.sort(key=lambda entry: (not entry["assignedToMe"], entry["number"]))
+    excluded.sort(key=lambda entry: entry["number"])
+    return candidates, excluded
 
 
 def main() -> None:
@@ -165,48 +233,10 @@ def main() -> None:
     parser.add_argument("--limit", type=int, default=100, help="Candidate issues limit (default: 100)")
     parser.add_argument("--worker", default=None, help="Worker name (default: $WORKER_ID or 'worker')")
     args = parser.parse_args()
-
-    worker = worker_state.worker_name(args.worker)
-    claims = worker_claims.load_claims()
     try:
-        me = gh("api", "user", "--jq", ".login").strip()
-        issues = json.loads(
-            gh("issue", "list", "--state", "open", "--limit", str(args.limit), "--json",
-               "number,title,body,labels,assignees,url,updatedAt")
-        )
-        closing_pr = closing_pr_map(list_open_prs())
-
-        candidates, excluded = [], []
-        for issue in issues:
-            number = issue["number"]
-            labels = {label["name"] for label in issue["labels"]}
-            assignees = [a["login"] for a in issue["assignees"]]
-
-            reason = exclusion_reason(
-                number, labels, assignees, me, closing_pr,
-                claimed_by=worker_claims.claimed_by_other(claims, f"issue:{number}", worker),
-            )
-            answer = None
-            if reason is None:
-                reason, answer = waiting_reason(issue, labels, me, gh)
-            if reason:
-                excluded.append({"number": number, "title": issue["title"], "reason": reason})
-                continue
-            candidates.append({
-                "number": number,
-                "title": issue["title"],
-                "url": issue["url"],
-                "labels": sorted(labels),
-                "assignedToMe": me in assignees,
-                "ownerAnswer": answer,
-                "updatedAt": issue["updatedAt"],
-            })
+        candidates, excluded = list_candidates(worker_state.worker_name(args.worker), args.limit)
     except GhError as e:
         sys.exit(str(e))
-
-    # Issues assigned to me first, then oldest (lowest number) first.
-    candidates.sort(key=lambda entry: (not entry["assignedToMe"], entry["number"]))
-    excluded.sort(key=lambda entry: entry["number"])
     print(json.dumps({"candidates": candidates, "excluded": excluded}, ensure_ascii=False, indent=2))
 
 

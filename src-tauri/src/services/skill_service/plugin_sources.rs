@@ -9,7 +9,14 @@ use crate::services::hooks::registry::{
 use std::path::Path;
 
 pub fn list_plugin_source_overviews() -> Result<Vec<PluginSourceOverview>, String> {
-    let records = list_sources()?;
+    let store_dir = crate::services::hooks::registry::get_user_plugins_directory()?;
+    list_plugin_source_overviews_in(&store_dir)
+}
+
+pub(super) fn list_plugin_source_overviews_in(
+    store_dir: &Path,
+) -> Result<Vec<PluginSourceOverview>, String> {
+    let records = list_sources_in(store_dir)?;
     let mut out = records
         .into_iter()
         .map(|record| {
@@ -19,6 +26,22 @@ pub fn list_plugin_source_overviews() -> Result<Vec<PluginSourceOverview>, Strin
                 .as_ref()
                 .map(|_| hook_events_for_record(&record))
                 .unwrap_or_default();
+            // #3279: count the agents and commands the plugin ships so the
+            // Extensions list shows what a plugin contains without expanding
+            // it. The declared paths live in `.claude-plugin/plugin.json`,
+            // which the registry record does not carry, so load it from the
+            // installed root; a missing or broken manifest counts as none.
+            let manifest =
+                super::plugin_manifest::load_plugin_manifest(&record.root_dir).unwrap_or(None);
+            let manifest_ref = manifest.as_ref();
+            let agent_count =
+                super::plugin_agents::discover_agent_files(&record.root_dir, manifest_ref).len();
+            let command_count =
+                super::plugin_commands::plugin_command_names(&record.root_dir, manifest_ref).len();
+            // #3279 S1.1: the row says "N hooks", so count hook events (the
+            // same list the expanded row shows), not config files. Borrow the
+            // length before `hook_events` moves into the overview.
+            let hook_count = hook_events.len();
             PluginSourceOverview {
                 id: record.manifest.source_id.clone(),
                 source_url: record.manifest.source_url.clone(),
@@ -38,6 +61,10 @@ pub fn list_plugin_source_overviews() -> Result<Vec<PluginSourceOverview>, Strin
                     .and_then(|p| p.description.clone()),
                 enabled: record.manifest.enabled,
                 installed_commit: record.manifest.installed_commit.clone(),
+                agent_count,
+                mcp_server_count: record.manifest.mcp_servers.len(),
+                command_count,
+                hook_count,
             }
         })
         .collect::<Vec<_>>();
@@ -317,6 +344,7 @@ mod tests {
                 created_at: 0,
                 plugin: None,
                 hook_files: vec![],
+                inline_hooks: vec![],
                 mcp_servers: vec![],
                 mcp_approved: false,
                 enabled,

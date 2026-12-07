@@ -4,7 +4,133 @@ use std::path::{Path, PathBuf};
 
 use walkdir::WalkDir;
 
+use crate::commands::migration_commands::models::{
+    MAX_SINGLE_FILE_BYTES, MAX_TOTAL_DECOMPRESSED_BYTES,
+};
 use crate::mcp::builtin::utils::SecurityValidator;
+
+/// Enforces per-entry and total decompressed-byte caps while entries are
+/// streamed, so a crafted archive cannot exhaust local disk (#3183).
+#[derive(Clone, Copy)]
+pub(crate) struct DecompressionBudget {
+    per_entry_limit: u64,
+    total_limit: u64,
+    total_read: u64,
+}
+
+impl DecompressionBudget {
+    pub(crate) fn new() -> Self {
+        Self::with_limits(MAX_SINGLE_FILE_BYTES, MAX_TOTAL_DECOMPRESSED_BYTES)
+    }
+
+    pub(crate) fn with_limits(per_entry_limit: u64, total_limit: u64) -> Self {
+        Self {
+            per_entry_limit,
+            total_limit,
+            total_read: 0,
+        }
+    }
+
+    /// Reject an entry whose header already declares a decompressed size
+    /// above the per-entry limit, before any bytes are written.
+    pub(crate) fn check_declared_size(
+        &self,
+        entry_name: &str,
+        declared: u64,
+    ) -> Result<(), String> {
+        if declared > self.per_entry_limit {
+            return Err(format!(
+                "'{entry_name}' declares {} decompressed bytes, above the per-entry limit of {}",
+                declared, self.per_entry_limit
+            ));
+        }
+        Ok(())
+    }
+
+    /// Reject once an externally accumulated decompressed total (e.g. header
+    /// sizes of entries that are only listed, not streamed) passes the cap.
+    pub(crate) fn check_total(&self, entry_name: &str, total: u64) -> Result<(), String> {
+        if total > self.total_limit {
+            return Err(format!(
+                "'{entry_name}' pushed total decompressed bytes ({}) above the limit of {}",
+                total, self.total_limit
+            ));
+        }
+        Ok(())
+    }
+
+    /// Read one entry fully into memory under the budget (JSON sections).
+    pub(crate) fn read_entry_to_string<R: Read>(
+        &mut self,
+        entry_name: &str,
+        entry: &mut R,
+    ) -> Result<String, String> {
+        let bytes = self.read_entry_bytes(entry_name, entry)?;
+        String::from_utf8(bytes).map_err(|e| format!("'{entry_name}' is not valid UTF-8: {e}"))
+    }
+
+    /// Read one entry fully into a byte vector under the budget.
+    pub(crate) fn read_entry_bytes<R: Read>(
+        &mut self,
+        entry_name: &str,
+        entry: &mut R,
+    ) -> Result<Vec<u8>, String> {
+        let mut content = Vec::new();
+        let read = self
+            .read_into(entry_name, entry, &mut content)
+            .map_err(|e| format!("Failed to read '{entry_name}': {e}"))?;
+        self.record(entry_name, read)?;
+        Ok(content)
+    }
+
+    /// Stream one entry into a file under the budget (extracted files).
+    pub(crate) fn copy_entry<R: Read, W: Write>(
+        &mut self,
+        entry_name: &str,
+        entry: &mut R,
+        outfile: &mut W,
+    ) -> Result<(), String> {
+        let read = self
+            .read_into(entry_name, entry, outfile)
+            .map_err(|e| format!("Failed to extract '{entry_name}': {e}"))?;
+        self.record(entry_name, read)
+    }
+
+    fn read_into<R: Read, W: ?Sized + Write>(
+        &self,
+        _entry_name: &str,
+        entry: &mut R,
+        sink: &mut W,
+    ) -> std::io::Result<u64> {
+        let allowance = self.per_entry_limit.saturating_add(1);
+        let mut limited = (&mut *entry).take(allowance);
+        let copied = std::io::copy(&mut limited, sink)?;
+        if copied > self.per_entry_limit {
+            return Err(std::io::Error::other(format!(
+                "decompressed size exceeds the per-entry limit of {}",
+                self.per_entry_limit
+            )));
+        }
+        Ok(copied)
+    }
+
+    fn record(&mut self, entry_name: &str, read: u64) -> Result<(), String> {
+        self.total_read = self.total_read.saturating_add(read);
+        if self.total_read > self.total_limit {
+            return Err(format!(
+                "'{entry_name}' pushed total decompressed bytes ({}) above the limit of {}",
+                self.total_read, self.total_limit
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Default for DecompressionBudget {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 /// Zip every non-symlink entry under `source_dir` into `writer` using
 /// `zip_prefix/<relative-path>` entry names.
@@ -68,12 +194,14 @@ pub(crate) fn zip_directory_under_prefix<W: Write + std::io::Seek>(
 }
 
 /// Extract zip entries whose names start with `zip_prefix/` into `target_dir`,
-/// with ZIP-slip protection scoped to `target_dir`.
+/// with ZIP-slip protection scoped to `target_dir` and decompressed-byte caps
+/// enforced through `budget` (#3183).
 pub(crate) fn extract_zip_prefix(
     archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>,
     zip_prefix: &str,
     target_dir: &Path,
     conflict_strategy: &str,
+    budget: &mut DecompressionBudget,
 ) -> Result<(usize, usize, Vec<String>), String> {
     let mut success = 0usize;
     let mut skipped = 0usize;
@@ -92,6 +220,8 @@ pub(crate) fn extract_zip_prefix(
         if !entry.is_file() {
             continue;
         }
+
+        budget.check_declared_size(&name, entry.size())?;
 
         let cleaned_name = name.strip_prefix(&prefix).unwrap_or(&name);
         let outpath = match security_validator.validate_path_for_write(cleaned_name) {
@@ -113,8 +243,10 @@ pub(crate) fn extract_zip_prefix(
 
         match File::create(&outpath) {
             Ok(mut outfile) => {
-                if let Err(e) = std::io::copy(&mut entry, &mut outfile) {
-                    errors.push(format!("Failed to extract '{}': {}", name, e));
+                if let Err(e) = budget.copy_entry(&name, &mut entry, &mut outfile) {
+                    drop(outfile);
+                    fs::remove_file(&outpath).ok();
+                    return Err(e);
                 } else {
                     success += 1;
                 }
@@ -156,4 +288,135 @@ pub(crate) fn validate_export_output_path(output_path: &str) -> Result<PathBuf, 
     }
 
     Ok(path.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+    use zip::write::FileOptions;
+    use zip::CompressionMethod;
+
+    /// Build a zip with `count` entries, each `entry_bytes` of zeros, plus an
+    /// optional single named entry with the given content.
+    fn make_zip(entries: &[(&str, usize)]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        {
+            let mut writer = zip::ZipWriter::new(Cursor::new(&mut buf));
+            let options = FileOptions::default().compression_method(CompressionMethod::Stored);
+            for (name, len) in entries {
+                writer.start_file(name.to_string(), options).unwrap();
+                std::io::copy(&mut std::io::repeat(0).take(*len as u64), &mut writer).unwrap();
+            }
+            writer.finish().unwrap();
+        }
+        buf
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "libragent-zipfs-{}-{}-{}",
+            tag,
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn budget_rejects_entry_above_per_entry_limit() {
+        let zip_bytes = make_zip(&[("a.txt", 4096)]);
+        let mut archive = zip::ZipArchive::new(Cursor::new(&zip_bytes[..])).unwrap();
+        let mut budget = DecompressionBudget::with_limits(1024, 10_000);
+        let mut entry = archive.by_name("a.txt").unwrap();
+        let err = budget
+            .read_entry_bytes("a.txt", &mut entry)
+            .expect_err("4096 bytes must exceed the 1024 per-entry limit");
+        assert!(err.contains("per-entry limit"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn budget_rejects_total_above_total_limit() {
+        let zip_bytes = make_zip(&[("a.txt", 100), ("b.txt", 100), ("c.txt", 100)]);
+        let mut archive = zip::ZipArchive::new(Cursor::new(&zip_bytes[..])).unwrap();
+        let mut budget = DecompressionBudget::with_limits(1024, 250);
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            let mut entry = archive.by_name(name).unwrap();
+            let result = budget.read_entry_bytes(name, &mut entry);
+            if name == "c.txt" {
+                let err = result.expect_err("300 total bytes must exceed the 250 total limit");
+                assert!(
+                    err.contains("total decompressed bytes"),
+                    "unexpected: {err}"
+                );
+            } else {
+                result.unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn budget_rejects_forged_declared_size() {
+        let budget = DecompressionBudget::with_limits(1024, 10_000);
+        assert!(budget.check_declared_size("a.txt", 1024).is_ok());
+        let err = budget
+            .check_declared_size("a.txt", 1025)
+            .expect_err("declared size above limit must be rejected");
+        assert!(err.contains("per-entry limit"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn file_size_gate_rejects_files_above_total_cap() {
+        use std::io::{Seek, SeekFrom, Write};
+        let dir = temp_dir("size-gate");
+        let big = dir.join("big.bin");
+        let mut f = fs::File::create(&big).unwrap();
+        f.seek(SeekFrom::End(MAX_TOTAL_DECOMPRESSED_BYTES as i64))
+            .unwrap();
+        f.write_all(b"x").unwrap();
+        drop(f);
+
+        let err = super::super::import::check_file_size_bounded(&big.to_string_lossy())
+            .expect_err("a file above the total cap must be rejected from metadata");
+        assert!(err.contains("제한을 초과했습니다"), "unexpected: {err}");
+
+        let small = dir.join("small.bin");
+        fs::write(&small, b"hello").unwrap();
+        super::super::import::check_file_size_bounded(&small.to_string_lossy())
+            .expect("a small file must pass the gate");
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn extract_zip_prefix_enforces_streamed_caps() {
+        let dir = temp_dir("extract");
+        let zip_bytes = make_zip(&[("prefix/a.txt", 4096)]);
+        let mut archive = zip::ZipArchive::new(Cursor::new(&zip_bytes[..])).unwrap();
+
+        // Same archive succeeds with a generous budget…
+        let mut generous = DecompressionBudget::with_limits(8192, 10_000);
+        let (success, _, errors) =
+            extract_zip_prefix(&mut archive, "prefix", &dir, "skip", &mut generous).unwrap();
+        assert_eq!(success, 1);
+        assert!(errors.is_empty());
+
+        // …and is rejected under a per-entry cap, leaving no partial file.
+        let dir2 = dir.join("second");
+        let mut archive = zip::ZipArchive::new(Cursor::new(&zip_bytes[..])).unwrap();
+        let mut tight = DecompressionBudget::with_limits(1024, 10_000);
+        let err = extract_zip_prefix(&mut archive, "prefix", &dir2, "skip", &mut tight)
+            .expect_err("4096-byte entry must exceed the 1024 per-entry cap");
+        assert!(err.contains("per-entry limit"), "unexpected: {err}");
+        assert!(
+            !dir2.join("a.txt").exists(),
+            "partial extraction must be removed on cap failure"
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
 }

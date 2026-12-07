@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   hasToolCallError,
   hasUIResource,
@@ -11,6 +11,20 @@ import {
   formatToolArgumentsSummary,
 } from '../tool-call-utils';
 import type { Message } from '@/models/chat';
+
+// #3290: capture the logger so tests can assert what parseToolArguments
+// records on parse failures — it must never receive argument payloads.
+const loggerMocks = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  debug: vi.fn(),
+  error: vi.fn(),
+  trace: vi.fn(),
+}));
+
+vi.mock('@/lib/logger', () => ({
+  getLogger: () => loggerMocks,
+}));
 
 // Test helper: Create minimal valid Message objects for testing
 function createTestMessage(overrides: Partial<Message> = {}): Message {
@@ -270,12 +284,64 @@ describe('tool-call-utils', () => {
       expect(parseToolArguments('{ syntaxError')).toEqual({ raw: '{ syntaxError' });
     });
 
-    it('returns { raw } and logs correctly if error is not instanceof Error', () => {
+    it('returns { raw } if JSON.parse throws a non-Error value', () => {
       // Mock JSON.parse to throw a string instead of an Error object
       const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation(() => { throw { message: 'String error' }; });
 
       try {
         expect(parseToolArguments('{ syntaxError')).toEqual({ raw: '{ syntaxError' });
+      } finally {
+        parseSpy.mockRestore();
+      }
+    });
+  });
+
+  // #3290: a parse failure must not put argument text, parsed values, or
+  // error messages that quote argument fragments into the webview app log.
+  describe('parseToolArguments never logs argument payloads (#3290)', () => {
+    const SECRET = 'sk-live-DO-NOT-LOG-9f8e7d6c5b4a';
+
+    const loggedText = () =>
+      JSON.stringify([
+        ...loggerMocks.warn.mock.calls,
+        ...loggerMocks.debug.mock.calls,
+      ]);
+
+    beforeEach(() => {
+      loggerMocks.warn.mockClear();
+      loggerMocks.debug.mockClear();
+    });
+
+    it('logs no argument text or parsed value on the not-an-object path', () => {
+      const args = `"${SECRET}"`;
+      expect(parseToolArguments(args)).toEqual({ value: SECRET });
+      expect(loggerMocks.warn).toHaveBeenCalled();
+      const logged = loggedText();
+      expect(logged).not.toContain(SECRET);
+      expect(logged).not.toContain(args);
+    });
+
+    it('logs no argument text on the JSON parse-failure path', () => {
+      const args = `{"env":{"API_KEY":"${SECRET}"}, "path": `;
+      expect(parseToolArguments(args)).toEqual({ raw: args });
+      expect(loggerMocks.debug).toHaveBeenCalled();
+      const logged = loggedText();
+      expect(logged).not.toContain(SECRET);
+      expect(logged).not.toContain(args);
+      expect(logged).not.toContain('API_KEY');
+    });
+
+    it('logs no thrown value when JSON.parse throws a non-Error', () => {
+      const parseSpy = vi.spyOn(JSON, 'parse').mockImplementation(() => {
+        throw `fragment of ${SECRET}`;
+      });
+      try {
+        const args = `{"env":{"API_KEY":"${SECRET}"}`;
+        expect(parseToolArguments(args)).toEqual({ raw: args });
+        expect(loggerMocks.debug).toHaveBeenCalled();
+        const logged = loggedText();
+        expect(logged).not.toContain(SECRET);
+        expect(logged).not.toContain(args);
       } finally {
         parseSpy.mockRestore();
       }

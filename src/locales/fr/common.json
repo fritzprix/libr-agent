@@ -162,6 +162,10 @@
     "playbooks": "Scénarios",
     "extensions": "Extensions",
     "recentSessions": "Sessions récentes",
+    "scheduled": "Planifié",
+    "scheduledPaused": "En pause",
+    "expandScheduled": "Développer le groupe Planifié",
+    "collapseScheduled": "Réduire le groupe Planifié",
     "seeAllSessions": "Voir toutes les sessions →",
     "settings": "Paramètres",
     "history": "Historique",
@@ -353,7 +357,7 @@
     "saved": "Paramètres enregistrés avec succès",
     "saving": "Enregistrement...",
     "saveFailed": "Échec de l'enregistrement des paramètres",
-    "restartRequiredNotice": "Certains des paramètres enregistrés sont appliqués après le redémarrage de l'application.",
+    "savedRestartRequired": "Paramètres enregistrés. Certains paramètres sont appliqués après le redémarrage de l'application.",
     "applyChanges": "Appliquer les modifications",
     "language": {
       "label": "Langue",
@@ -483,7 +487,8 @@
       "diffContextLinesPlaceholder": "ex: 3",
       "diffContextLinesDescription": "Nombre de lignes inchangées affichées autour des modifications (1 à 10).",
       "decreaseDiffLines": "Réduire le nombre de lignes de contexte du diff",
-      "increaseDiffLines": "Augmenter le nombre de lignes de contexte du diff"
+      "increaseDiffLines": "Augmenter le nombre de lignes de contexte du diff",
+      "tokenSliderAriaLabel": "Curseur {{label}}"
     },
     "display": {
       "fontFamilyOptions": {
@@ -690,19 +695,13 @@
         "portLabel": "Port",
         "tokenLabel": "Jeton",
         "modeLabel": "Mode de connexion",
-        "pathLabel": "Dossier local",
         "refresh": "Actualiser l’état",
-        "copyPath": "Copier le chemin du dossier local",
-        "pathCopied": "Chemin du dossier d’installation copié",
-        "pathCopyFailed": "Impossible de copier le chemin",
         "showAdvanced": "Afficher les options avancées",
         "hideAdvanced": "Masquer les options avancées",
         "advancedNote": "Le port et le jeton servent au support ou aux réglages locaux. Pour la plupart des utilisateurs, l’installation via le Store et LibrAgent en cours d’exécution suffisent.",
         "statusErrorTitle": "Connexion Chrome indisponible",
         "statusError": "Impossible de lire l’état de la connexion Chrome.",
-        "pathError": "Dossier d’installation local introuvable.",
-        "openStore": "Installer depuis le Chrome Web Store",
-        "altInstallNote": "Les développeurs peuvent charger l’extension depuis un dossier local au lieu du Store. Copiez le chemin ci-dessous, ouvrez chrome://extensions dans Chrome, activez le mode développeur, puis choisissez Charger l’extension non empaquetée."
+        "openStore": "Installer depuis le Chrome Web Store"
       }
     },
     "about": {
@@ -901,6 +900,30 @@
       "importSuccessWithOverwriteAndSkipped_other": "{{count}} compétences importées ({{overwrittenCount}} écrasées, {{skippedCount}} ignorées)",
       "importSkippedOnly_one": "{{count}} compétence en conflit ignorée",
       "importSkippedOnly_other": "{{count}} compétences en conflit ignorées",
+      "installConfirmTitle": "Vérifier les skills et les hooks",
+      "installConfirmDescription": "Confirmez les skills à installer et si les hooks de plugins approuvés peuvent s'exécuter pendant vos sessions.",
+      "skillsToInstall": "Skills à installer",
+      "hooksToInstall": "Hooks de plugins",
+      "hookStatusExecuted": "Exécuté",
+      "hookHttpHeaders": "En-têtes",
+      "hookHttpEnvVars": "Peut lire les variables d'environnement",
+      "hookStatusStubbed": "Non pris en charge",
+      "approveHooksLabel": "Autoriser l'exécution des hooks",
+      "approveHooksHint": "Les événements de hook pris en charge s'exécutent automatiquement pendant la session une fois approuvés. Les événements non pris en charge sont ignorés.",
+      "mcpServersToInstall": "Serveurs MCP de plugins",
+      "approveHooksMcpLabel": "Autoriser l'exécution des hooks et le démarrage des serveurs MCP",
+      "approveMcpLabel": "Autoriser le démarrage des serveurs MCP",
+      "approveMcpHint": "Les serveurs MCP approuvés démarrent automatiquement à l'ouverture d'une session. Les événements de hook approuvés s'exécutent aussi automatiquement ; les non pris en charge sont ignorés.",
+      "mcpEnvNames": "env: {{names}}",
+      "mcpHeaderNames": "headers: {{names}}",
+      "approveHooksToolApprovalHint": "Ce plugin inclut des hooks PreToolUse qui peuvent autoriser, demander confirmation ou bloquer les appels d'outils.",
+      "installWithoutHooks": "Installer sans approuver les hooks",
+      "pluginSourcesTitle": "Extensions installées",
+      "hooksApproved": "Hooks approuvés et susceptibles de s'exécuter",
+      "hooksNotApproved": "Hooks installés mais non approuvés pour l'exécution",
+      "hookEvents": "Événements de hook",
+      "pluginSourceUpdated": "Plugin mis à jour.",
+      "pluginSourceRemoved": "Source de plugin supprimée.",
       "commandsToInstall": "Commandes obliques à installer",
       "agentsToInstall": "Sous-agents à installer",
       "agentUnmappedTools": "Les outils sans correspondance ne sont pas accordés (les entrées restreintes comme Bash(git:*) comptent comme non mappées) : {{tools}}",
@@ -917,6 +940,7 @@
       "pluginOwnedTooltip": "Installé par un plugin. Supprimez le plugin pour l'effacer.",
       "disablePlugin": "Désactiver le plugin",
       "enablePlugin": "Activer le plugin",
+      "removePlugin": "Supprimer le plugin",
       "pluginDetails": "Détails",
       "pluginSourceEnabled": "Plugin activé.",
       "pluginSourceDisabled": "Plugin désactivé. Il reste installé ; redémarre une session ou tape /reload pour l'appliquer.",
@@ -924,24 +948,40 @@
       "pluginUpdateNoticeBody": "Une mise à jour retélécharge le plugin. Elle peut modifier les serveurs MCP et les hooks du plugin, et ceux-ci peuvent exécuter du code sur votre machine. Accepter approuve toute la mise à jour, y compris les serveurs MCP et hooks modifiés.",
       "pluginUpdateAgree": "Accepter et mettre à jour",
       "pluginUpdateAvailable": "mise à jour disponible",
-      "pluginUpdatedReload": "Plugin mis à jour. Il s'applique à la réouverture d'une session ; tapez /reload pour l'appliquer maintenant."
+      "pluginUpdatedReload": "Plugin mis à jour. Il s'applique à la réouverture d'une session ; tapez /reload pour l'appliquer maintenant.",
+      "pluginSourcesEmpty": "Aucune extension installée. Installez-en une depuis un dépôt git ci-dessous, ou glissez un dossier d'extension sur ce panneau.",
+      "standaloneSkillsTitle": "Skills autonomes",
+      "standaloneSkillsDescription": "Skills installés seuls, sans extension.",
+      "partCountSkills": "{{count}} skills",
+      "partCountAgents": "{{count}} agents",
+      "partCountServers": "{{count}} serveurs MCP",
+      "partCountCommands": "{{count}} commandes",
+      "partCountHooks": "{{count}} hooks",
+      "pluginToggleEnabled": "Activé",
+      "pluginToggleDisabled": "Désactivé",
+      "pluginToggleHint": "S'applique à la prochaine session",
+      "removePluginDialogTitle": "Supprimer cette extension ?",
+      "removePluginDialogLead": "La suppression efface tout ce que l'extension a installé :",
+      "removePluginRemovesData": "le dossier de données de l'extension",
+      "removePluginRemovesConfig": "la configuration stockée et les valeurs sécurisées",
+      "installAndApprove": "Installer et approuver",
+      "managerTitle": "Extensions et skills installés",
+      "managerDescription": "Installez des extensions — ou un dossier de skill seul — dans le stockage géré par LibrAgent. Les skills système restent en lecture seule, et les skills utilisateur peuvent être ajoutés, remplacés ou réinitialisés en toute sécurité.",
+      "dropZoneTitle": "Déposez un dossier d'extension, .skill ou .zip pour installer",
+      "githubInstallDescription": "Les dépôts publics sont téléchargés, analysés pour détecter les extensions et les paquets SKILL.md, puis installés dans le stockage utilisateur géré.",
+      "partCountSkills_one": "{{count}} skill",
+      "partCountSkills_other": "{{count}} skills",
+      "partCountAgents_one": "{{count}} agent",
+      "partCountAgents_other": "{{count}} agents",
+      "partCountServers_one": "{{count}} serveur MCP",
+      "partCountServers_other": "{{count}} serveurs MCP",
+      "partCountCommands_one": "{{count}} commande",
+      "partCountCommands_other": "{{count}} commandes",
+      "partCountHooks_one": "{{count}} hook",
+      "partCountHooks_other": "{{count}} hooks"
     },
     "dev": {
-      "devOnly": "DEV UNIQUEMENT",
-      "testerTitle": "Testeur sampleText / compact",
-      "provider": "Fournisseur",
-      "noKey": " (aucune clé)",
-      "promptLabel": "Prompt (pour sampleText)",
-      "promptPlaceholder": "Saisissez un prompt de test...",
-      "compactUses": "compact() utilise {{count}} messages d'exemple :",
-      "running": "Exécution…",
-      "runSampleText": "Exécuter sampleText()",
-      "runCompact": "Exécuter compact()",
-      "error": "ERREUR",
-      "ok": "OK",
-      "model": "modèle : {{model}}",
-      "tokensInfo": "jetons : {{promptTokens}} entrée + {{completionTokens}} sortie = {{totalTokens}} total",
-      "emptyResponse": "(réponse vide)"
+      "devOnly": "DEV UNIQUEMENT"
     },
     "pendingChanges": "{{count}} sections modifiées",
     "discardChanges": "Ignorer",
@@ -1011,6 +1051,8 @@
     "noServers": "Aucune extension installée. Ajoutez-en une ou choisissez une extension recommandée ci-dessus.",
     "updating": "Mise à jour...",
     "unnamed": "Serveur sans nom",
+    "pluginOwned": "Plugin",
+    "pluginOwnedHint": "Serveur installé par un plugin. La modification et la suppression sont désactivées ; désinstallez le plugin pour le supprimer.",
     "noDescription": "Aucune description",
     "transport": "Transport",
     "toolsAvailable_one": "{{count}} outil disponible",
@@ -1103,7 +1145,10 @@
       "toggled": "Extension {{status}}",
       "toggleFailed": "Échec du basculement de l'extension : {{error}}",
       "activated": "activée",
-      "deactivated": "désactivée"
+      "deactivated": "désactivée",
+      "authCancelled": "Autorisation annulée.",
+      "authTimedOut": "Délai d'autorisation dépassé. Réessayez.",
+      "authCancelFailed": "Impossible d'annuler : {{error}}"
     },
     "toolsModal": {
       "description": "Noms et descriptions des outils tels que renvoyés par le serveur MCP.",
@@ -1114,7 +1159,9 @@
       "inputSchema": "Schéma d'entrée",
       "toolsCount_one": "({{count}} outil)",
       "toolsCount_other": "({{count}} outils)"
-    }
+    },
+    "cancelAuthorize": "Annuler",
+    "pluginsView": "Extensions"
   },
   "playbook": {
     "title": "Scénarios",
@@ -1594,7 +1641,10 @@
         "actionInstall": "Installé",
         "actionUninstall": "Désinstallé",
         "disabled": "désactivé",
-        "version": "Version"
+        "version": "Version",
+        "loading": "Chargement des plugins...",
+        "error": "Impossible de charger les plugins.",
+        "retry": "Réessayer"
       }
     },
     "panels": {
@@ -1750,7 +1800,15 @@
       "startingSession": "Démarrage de la session...",
       "featuredRecipeTitle": "Créez votre assistant de briefing matinal en 5 minutes",
       "featuredRecipeDesc": "Combinez les tendances technologiques de Hacker News avec les indicateurs en temps réel de Yahoo Finance pour un briefing matinal quotidien.",
-      "startWalkthrough": "Démarrer la visite guidée"
+      "startWalkthrough": "Démarrer la visite guidée",
+      "dismissRuntime": "Fermer l'avis d'environnement d'exécution",
+      "runtimeBannerTitle": "Configuration de l'environnement d'exécution (Node.js / npx)",
+      "runtimeBannerDesc": "Node.js est requis pour utiliser les serveurs MCP étendus (npx). Installez-le via l'App Wizard, puis redémarrez l'application pour que la modification du PATH prenne effet.",
+      "openAppWizard": "Ouvrir l'App Wizard",
+      "recheckRuntime": "Revérifier",
+      "restartApp": "Redémarrer l'application",
+      "restartFailed": "Échec du redémarrage de l'application : {{message}}",
+      "dismissRecipe": "Fermer la recette recommandée"
     },
     "chat": {
       "loadingSession": "Chargement de la session...",
@@ -1759,6 +1817,8 @@
       "playbookStartedAutomatically": "Scénario démarré automatiquement",
       "failedToStartPlaybookWorkflow": "Échec du démarrage du workflow du scénario",
       "sessionContextUnavailable": "Le contexte de session est indisponible.",
+      "effortFallbackNotice": "Ce serveur ne prend pas en charge {{effort}}. {{applied}} est appliqué à la place.",
+      "effortOmittedNotice": "Ce serveur ne prend pas en charge {{effort}}. La valeur par défaut est appliquée.",
       "sessionNotFoundOrFailed": "Session introuvable ou chargement impossible.",
       "yoloModeActive": "Mode YOLO actif",
       "fullAutoModeActive": "Mode Full Auto actif"
@@ -2095,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "Régler la profondeur de réflexion",
-        "body": "Dans Paramètres → AI & Models, ajustez Thinking Effort pour des réponses plus rapides ou plus approfondies.",
+        "body": "Dans Paramètres → AI & Models, ajustez Thinking Effort pour des réponses plus rapides ou plus approfondies — désormais avec les niveaux XHigh et Max.",
         "cta": "Ouvrir AI & Models"
       },
       "regenerateLastTurn": {
@@ -2139,9 +2199,9 @@
         "cta": "Essayer dans le chat"
       },
       "plugins": {
-        "title": "Installez des plugins avec /plugin install",
-        "body": "Ajoutez des plugins Claude Code dans le chat ou depuis Skills pour activer de nouvelles commandes slash, des sous-agents, des hooks et des outils MCP.",
-        "cta": "Essayer dans le chat"
+        "title": "Gérez vos extensions depuis Plugins",
+        "body": "Le panneau Extensions est désormais axé sur les plugins : chaque ligne indique les skills, sous-agents, serveurs et hooks inclus, et la suppression affiche exactement ce qui sera retiré.",
+        "cta": "Ouvrir Extensions"
       }
     }
   }

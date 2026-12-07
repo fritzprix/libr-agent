@@ -325,10 +325,8 @@ let host = parsed_url.host_str().unwrap_or("");
 | `org-bundle:progress` | `migration_commands/org_bundle.rs` | `window` | `u32` progress percentage |
 | `agent:event` | `services/` (various) | `app_handle` | `GlobalEventPayload` (resourceUpdated) |
 | `oauth-callback` | `lifecycle/app_setup/mod.rs:352` | `app_handle` | `&str` URL string |
-| `llm:completion-request` | `agent/llm/completion/request/orchestration.rs:246` | `app_handle` | Completion request struct |
 | `llm:compact-state` | `agent/tauri_events.rs:52` | `app_handle` | Compact state event |
-| `llm:compact-request` | `agent/tauri_events.rs:97` | `app_handle` | Compact request event |
-| `llm:completion-cancel` | `agent/tauri_events.rs:106` | `app_handle` | Cancel request event |
+| `agent:event` (`LlmStreamCancelled`) | `agent/tauri_events.rs` (`emit_completion_cancel`) | `emit_to(app)` | Stream-cancel notification (`sessionId`, `responseMessageId`, `reason`, `willRetry`) — the old `llm:completion-cancel` channel was removed (#2788) |
 | `frontend-ready` | `lifecycle/app_setup/mod.rs:358` | `app_handle` | (empty) |
 
 ### 5.2 Frontend Event Subscription Analysis
@@ -351,10 +349,6 @@ const cleanup = await listen<GlobalEventPayload>(
 | `migration:progress` | ❌ None | Migration progress bar never updates — user sees no feedback |
 | `org-bundle:progress` | ❌ None | Same as above for org bundle import/export |
 | `oauth-callback` | ❌ None | OAuth flow completion may not propagate to UI |
-| `llm:completion-request` | ❌ None | Frontend cannot track LLM request lifecycle |
-| `llm:compact-state` | ❌ None | Frontend cannot show compaction progress |
-| `llm:compact-request` | ❌ None | Frontend cannot show compaction in progress |
-| `llm:completion-cancel` | ❌ None | Frontend cannot show cancellation status |
 | `frontend-ready` | ❌ None (backend-only) | Backend logs readiness, but frontend doesn't react |
 
 **Impact**: The migration progress bar is the most visible gap — users trigger a migration export/import and see no progress feedback until completion (or failure). This is a significant UX issue.
@@ -362,7 +356,7 @@ const cleanup = await listen<GlobalEventPayload>(
 **Recommendation**: 
 1. Create a `src/lib/backend/events.ts` module that registers listeners for all backend events.
 2. Wire `migration:progress` to a progress state in the migration UI.
-3. Wire `llm:*` events to the agent workflow UI for real-time status updates.
+3. `llm:compact-state` already has a frontend listener (`useLLMListener.ts`). Stream-cancel notifications now ride `agent:event` as `LlmStreamCancelled` and are handled by `useRustStreamListener.ts`; the dedicated `llm:completion-cancel` channel was removed. The WebView LLM request events (`llm:completion-request`, `llm:compact-request`) are gone: the Rust executor answers every request (#3094, #2788).
 
 ### 5.4 Event Error Handling
 

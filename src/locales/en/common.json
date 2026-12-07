@@ -162,6 +162,10 @@
     "playbooks": "Playbooks",
     "extensions": "Extensions",
     "recentSessions": "Recent Sessions",
+    "scheduled": "Scheduled",
+    "scheduledPaused": "Paused",
+    "expandScheduled": "Expand Scheduled group",
+    "collapseScheduled": "Collapse Scheduled group",
     "seeAllSessions": "See all sessions →",
     "settings": "Settings",
     "history": "History",
@@ -353,7 +357,7 @@
     "saved": "Settings saved successfully",
     "saving": "Saving...",
     "saveFailed": "Failed to save settings",
-    "restartRequiredNotice": "Some of the saved settings are applied after restarting the app.",
+    "savedRestartRequired": "Settings saved. Some settings are applied after restarting the app.",
     "applyChanges": "Apply Changes",
     "language": {
       "label": "Language",
@@ -483,7 +487,8 @@
       "diffContextLinesPlaceholder": "e.g., 3",
       "diffContextLinesDescription": "Number of unchanged lines to show around changes (1-10).",
       "decreaseDiffLines": "Decrease diff context lines",
-      "increaseDiffLines": "Increase diff context lines"
+      "increaseDiffLines": "Increase diff context lines",
+      "tokenSliderAriaLabel": "{{label}} slider"
     },
     "display": {
       "fontFamilyOptions": {
@@ -690,19 +695,13 @@
         "portLabel": "Port",
         "tokenLabel": "Token",
         "modeLabel": "Connection mode",
-        "pathLabel": "Local folder",
         "refresh": "Refresh status",
-        "copyPath": "Copy local folder path",
-        "pathCopied": "Install folder path copied",
-        "pathCopyFailed": "Could not copy the path",
         "showAdvanced": "Show advanced",
         "hideAdvanced": "Hide advanced",
         "advancedNote": "Port and token are for support or local overrides. Most people only need the Store install and a running LibrAgent app.",
         "statusErrorTitle": "Chrome connection unavailable",
         "statusError": "Could not read the Chrome connection status.",
-        "pathError": "Could not find the local install folder.",
-        "openStore": "Install from Chrome Web Store",
-        "altInstallNote": "Developers can load the extension from a local folder instead of the Store. Copy the path below, then in Chrome open chrome://extensions, turn on Developer mode, and choose Load unpacked."
+        "openStore": "Install from Chrome Web Store"
       }
     },
     "about": {
@@ -906,6 +905,8 @@
       "skillsToInstall": "Skills to install",
       "hooksToInstall": "Plugin hooks",
       "hookStatusExecuted": "Executed",
+      "hookHttpHeaders": "Headers",
+      "hookHttpEnvVars": "May read environment variables",
       "hookStatusStubbed": "Not supported",
       "approveHooksLabel": "Allow hooks to run",
       "approveHooksHint": "Supported hook events run automatically during the session once approved. Unsupported events are skipped.",
@@ -915,11 +916,9 @@
       "approveMcpHint": "Approved MCP servers start automatically when a session opens. Approved hook events also run automatically; unsupported ones are skipped.",
       "mcpEnvNames": "env: {{names}}",
       "mcpHeaderNames": "headers: {{names}}",
-      "installWithMcp": "Install and approve servers",
       "approveHooksToolApprovalHint": "This plugin includes PreToolUse hooks that can allow, ask for confirmation on, or block tool calls.",
       "installWithoutHooks": "Install without hook approval",
-      "installWithHooks": "Install and approve hooks",
-      "pluginSourcesTitle": "Installed plugin sources",
+      "pluginSourcesTitle": "Installed plugins",
       "hooksApproved": "Hooks approved and may run",
       "hooksNotApproved": "Hooks installed but not approved to run",
       "hookEvents": "Hook events",
@@ -941,6 +940,7 @@
       "pluginOwnedTooltip": "Installed by a plugin. Remove the plugin to delete it.",
       "disablePlugin": "Disable plugin",
       "enablePlugin": "Enable plugin",
+      "removePlugin": "Remove plugin",
       "pluginDetails": "Details",
       "pluginSourceEnabled": "Plugin enabled.",
       "pluginSourceDisabled": "Plugin disabled. It stays installed; restart a session or type /reload to apply.",
@@ -948,24 +948,40 @@
       "pluginUpdateNoticeBody": "An update re-downloads the plugin. It can change the plugin MCP servers and hooks, and those can run code on your machine. Agreeing approves this whole update, including any changed MCP servers and hooks.",
       "pluginUpdateAgree": "Agree & update",
       "pluginUpdateAvailable": "update available",
-      "pluginUpdatedReload": "Plugin updated. It applies when a session opens again; type /reload to apply it now."
+      "pluginUpdatedReload": "Plugin updated. It applies when a session opens again; type /reload to apply it now.",
+      "pluginSourcesEmpty": "No plugins installed yet. Install one from a git repository below, or drag a plugin folder onto this panel.",
+      "standaloneSkillsTitle": "Standalone skills",
+      "standaloneSkillsDescription": "Skills installed on their own, without a plugin.",
+      "partCountSkills": "{{count}} skills",
+      "partCountAgents": "{{count}} agents",
+      "partCountServers": "{{count}} MCP servers",
+      "partCountCommands": "{{count}} commands",
+      "partCountHooks": "{{count}} hooks",
+      "pluginToggleEnabled": "Enabled",
+      "pluginToggleDisabled": "Disabled",
+      "pluginToggleHint": "Applies from the next session",
+      "removePluginDialogTitle": "Remove this plugin?",
+      "removePluginDialogLead": "Removing a plugin deletes everything it installed:",
+      "removePluginRemovesData": "the plugin data folder",
+      "removePluginRemovesConfig": "the stored config and secure values",
+      "installAndApprove": "Install and approve",
+      "managerTitle": "Installed plugins and skills",
+      "managerDescription": "Install plugins — or a single skill folder on its own — into LibrAgent-managed storage. System skills stay read-only, while user skills can be added, replaced, or reset safely.",
+      "dropZoneTitle": "Drop a plugin folder, .skill, or .zip to install",
+      "githubInstallDescription": "Public repositories are downloaded, scanned for plugins and SKILL.md packages, and then installed into managed user storage.",
+      "partCountSkills_one": "{{count}} skill",
+      "partCountSkills_other": "{{count}} skills",
+      "partCountAgents_one": "{{count}} agent",
+      "partCountAgents_other": "{{count}} agents",
+      "partCountServers_one": "{{count}} MCP server",
+      "partCountServers_other": "{{count}} MCP servers",
+      "partCountCommands_one": "{{count}} command",
+      "partCountCommands_other": "{{count}} commands",
+      "partCountHooks_one": "{{count}} hook",
+      "partCountHooks_other": "{{count}} hooks"
     },
     "dev": {
-      "devOnly": "DEV ONLY",
-      "testerTitle": "sampleText / compact tester",
-      "provider": "Provider",
-      "noKey": " (no key)",
-      "promptLabel": "Prompt (for sampleText)",
-      "promptPlaceholder": "Enter a test prompt...",
-      "compactUses": "compact() uses {{count}} sample messages:",
-      "running": "Running…",
-      "runSampleText": "Run sampleText()",
-      "runCompact": "Run compact()",
-      "error": "ERROR",
-      "ok": "OK",
-      "model": "model: {{model}}",
-      "tokensInfo": "tokens: {{promptTokens}} prompt + {{completionTokens}} completion = {{totalTokens}} total",
-      "emptyResponse": "(empty response)"
+      "devOnly": "DEV ONLY"
     },
     "pendingChanges": "{{count}} sections changed",
     "discardChanges": "Discard",
@@ -1129,7 +1145,10 @@
       "toggled": "Extension {{status}}",
       "toggleFailed": "Failed to toggle extension: {{error}}",
       "activated": "activated",
-      "deactivated": "deactivated"
+      "deactivated": "deactivated",
+      "authCancelled": "Authorization cancelled.",
+      "authTimedOut": "Authorization timed out. Try Authorize again.",
+      "authCancelFailed": "Could not cancel: {{error}}"
     },
     "toolsModal": {
       "description": "Tool names and descriptions as returned by the MCP server.",
@@ -1140,7 +1159,9 @@
       "inputSchema": "Input schema",
       "toolsCount_one": "({{count}} tool)",
       "toolsCount_other": "({{count}} tools)"
-    }
+    },
+    "cancelAuthorize": "Cancel",
+    "pluginsView": "Plugins"
   },
   "playbook": {
     "title": "Playbooks",
@@ -1620,7 +1641,10 @@
         "actionInstall": "Installed",
         "actionUninstall": "Uninstalled",
         "disabled": "disabled",
-        "version": "Version"
+        "version": "Version",
+        "loading": "Loading plugins...",
+        "error": "Could not load plugins.",
+        "retry": "Try again"
       }
     },
     "panels": {
@@ -1776,7 +1800,15 @@
       "startingSession": "Starting session...",
       "featuredRecipeTitle": "Create Your Morning Briefing Assistant in 5 Minutes",
       "featuredRecipeDesc": "Combine Hacker News tech trends with real-time Yahoo Finance indicators for a daily morning briefing.",
-      "startWalkthrough": "Start Guided Walkthrough"
+      "startWalkthrough": "Start Guided Walkthrough",
+      "dismissRuntime": "Dismiss runtime notice",
+      "runtimeBannerTitle": "Runtime environment setup (Node.js / npx)",
+      "runtimeBannerDesc": "Node.js is required to use extended MCP servers (npx). Install it with App Wizard, then restart the app so the PATH change takes effect.",
+      "openAppWizard": "Open App Wizard",
+      "recheckRuntime": "Recheck",
+      "restartApp": "Restart app",
+      "restartFailed": "Failed to restart the app: {{message}}",
+      "dismissRecipe": "Dismiss featured recipe"
     },
     "chat": {
       "loadingSession": "Loading session...",
@@ -1785,6 +1817,8 @@
       "playbookStartedAutomatically": "Playbook started automatically",
       "failedToStartPlaybookWorkflow": "Failed to start playbook workflow",
       "sessionContextUnavailable": "Session context is unavailable.",
+      "effortFallbackNotice": "This server does not support {{effort}}. {{applied}} is applied instead.",
+      "effortOmittedNotice": "This server does not support {{effort}}. The default is applied.",
       "sessionNotFoundOrFailed": "Session not found or failed to load.",
       "yoloModeActive": "YOLO Mode Active",
       "fullAutoModeActive": "Full Auto Active"
@@ -2121,7 +2155,7 @@
       },
       "thinkingEffort": {
         "title": "Tune thinking effort",
-        "body": "Adjust Thinking Effort under Settings → AI & Models when you need faster answers or deeper analysis.",
+        "body": "Adjust Thinking Effort under Settings → AI & Models — now with XHigh and Max levels for the deepest reasoning on hard problems.",
         "cta": "Open AI & Models settings"
       },
       "regenerateLastTurn": {
@@ -2165,9 +2199,9 @@
         "cta": "Try it in chat"
       },
       "plugins": {
-        "title": "Install plugins with /plugin install",
-        "body": "Add Claude Code plugins in chat or from Skills to unlock new slash commands, subagents, hooks, and MCP tools.",
-        "cta": "Try it in chat"
+        "title": "Manage add-ons from Plugins",
+        "body": "The Extensions panel is now plugin-first: every plugin row counts the skills, agents, servers, and hooks it brings, and removing one shows exactly what will be deleted.",
+        "cta": "Open Extensions"
       }
     }
   }

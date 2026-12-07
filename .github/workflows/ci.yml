@@ -4,11 +4,50 @@ on:
   push:
     branches: [main, master, 'dev/*']
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     branches: [main, master, 'dev/*']
+
+# PR CI runs only after the gatekeeper marks the head review-clean, because CI
+# is the bottleneck. On pull_request events, only the labeled event for
+# gatekeeper:review-clean runs jobs. opened, reopened, synchronize, and other
+# labels produce all-skipped runs, which the loop scripts ignore.
+# Pushes to main, master, and dev/* always run on every OS.
+# The build job (Tauri bundles) runs only on push, never on PRs.
+#
+# Concurrency:
+# - push to dev/*: one group per ref with cancel-in-progress, so a later
+#   push cancels a pending or in-progress run for the same branch.
+# - push to main or master: one group per SHA, so a later push never
+#   cancels a pending run.
+# - PR review-clean label or synchronize: one group per PR with
+#   cancel-in-progress. A new push cancels the run for the old head; the next
+#   review-clean label starts a run for the new head.
+# - Other PR events: one group per run, so they never cancel a real run.
+concurrency:
+  group: >-
+    ${{
+      github.event_name == 'push'
+      && (
+        (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha)
+        || format('{0}-{1}', github.workflow, github.ref)
+      )
+      || (
+        (github.event.action == 'synchronize' || github.event.label.name == 'gatekeeper:review-clean')
+        && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number)
+        || format('{0}-pr-{1}-run-{2}', github.workflow, github.event.pull_request.number, github.run_id)
+      )
+    }}
+  # Keep on one line: a multiline `${{ ... }}` scalar breaks YAML parsing.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master') }}
 
 jobs:
   test:
     name: Test
+    # On PRs, run only for the gatekeeper:review-clean labeled event (see above).
+    if: >
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -31,7 +70,12 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
-          save-if: ${{ runner.os != 'Windows' }}
+          # Shared key across ci / build-check / ui-snapshot so the Test,
+          # Check, and Snapshot jobs do not save separate keys for one
+          # lockfile. Saved only from push branches (main/master/dev/*);
+          # PR runs restore only (#3296).
+          shared-key: libragent-rust
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/dev/') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v5
@@ -90,6 +134,19 @@ jobs:
       - name: Run smoke matrix guard tests
         run: node --test .agents/skills/libr-e2e-verify/scripts/smoke_matrix.test.cjs
 
+      - name: Setup Python 3.12 (Windows launcher tests)
+        if: matrix.os == 'windows-latest'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Run Windows isolated-instance launcher tests (#3114)
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          python -m pip install --quiet pytest
+          python -m pytest benchmarks/harbor/test_win_isolated_instance.py benchmarks/harbor/test_win_launcher_smoke.py -q
+
       - name: Check TypeScript
         run: pnpm tsc --noEmit
 
@@ -107,14 +164,14 @@ jobs:
         run: |
           cd src-tauri
           status=0
-          cargo check 2>&1 | tee "$RUNNER_TEMP/cargo-check.log" || status=$?
+          cargo check --profile ci-test 2>&1 | tee "$RUNNER_TEMP/cargo-check.log" || status=$?
           if [ "$status" -eq 0 ]; then
             exit 0
           fi
           if grep -qiE 'ort-sys.*(download|extract|prebuilt)' "$RUNNER_TEMP/cargo-check.log"; then
             echo "::warning::ort-sys prebuilt ONNX Runtime download failed; retrying cargo check once"
             sleep 15
-            cargo check
+            cargo check --profile ci-test
           else
             exit "$status"
           fi
@@ -124,9 +181,15 @@ jobs:
         run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> $GITHUB_ENV
 
       - name: Run Rust integration tests
+        env:
+          # Honored by scripts/run-rust-tests-sequential.cjs (local default
+          # stays 1); watch the first Windows run for LNK1102/OOM (#3296).
+          CARGO_BUILD_JOBS: '2'
         run: pnpm rust:test
 
       - name: Run Rust integration tests (edit-file build)
+        env:
+          CARGO_BUILD_JOBS: '2'
         run: pnpm rust:test:edit-file
 
       # Code Quality Checks (PR only)
@@ -134,7 +197,7 @@ jobs:
         run: rustup component add clippy
       - name: Rust Clippy (PR)
         if: github.event_name == 'pull_request'
-        run: cd src-tauri && cargo clippy -- -D warnings
+        run: cd src-tauri && cargo clippy --profile ci-test -- -D warnings
 
       - name: Install rustfmt
         run: rustup component add rustfmt
@@ -148,16 +211,26 @@ jobs:
         run: pnpm audit --audit-level high
         continue-on-error: true
 
+      # Prebuilt cargo-audit from rustsec/rustsec GitHub Releases, checksum-
+      # verified by the action; `cargo install` compiled it from source on
+      # every PR (~4 min 16 s on Windows, #3296). Stays on every Test OS.
+      - name: Install cargo-audit (prebuilt)
+        if: github.event_name == 'pull_request'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
       - name: Cargo audit (PR)
         if: github.event_name == 'pull_request'
-        run: |
-          cargo install cargo-audit
-          cd src-tauri && cargo audit
+        run: cd src-tauri && cargo audit
         continue-on-error: true
 
   build:
     name: Build
     needs: test
+    # Skip on PRs: CI is the bottleneck, and the test job already compiles and
+    # links on every OS. Pushes to main, master, and dev/* still build bundles.
+    if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -210,6 +283,62 @@ jobs:
       - name: Set PKG_CONFIG_PATH (Ubuntu)
         if: matrix.os == 'ubuntu-latest'
         run: echo "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig" >> $GITHUB_ENV
+
+      # Prefetch WiX for the locked tauri-bundler (2.10.6 uses WixTools314 +
+      # wix3141rtm SHA). Cache hit skips download; miss retries HTTP 5xx (#3070).
+      - name: Resolve WiX tools directory
+        if: matrix.os == 'windows-latest'
+        id: wix-dir
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'tauri\WixTools314'
+          "path=$dir" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Cache WiX tools
+        if: matrix.os == 'windows-latest'
+        id: wix-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.wix-dir.outputs.path }}
+          key: wix3141rtm-WixTools314
+
+      - name: Prefetch WiX tools
+        if: matrix.os == 'windows-latest' && steps.wix-cache.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          WIX_DIR: ${{ steps.wix-dir.outputs.path }}
+          WIX_URL: https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip
+          WIX_SHA256: 6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$WIX_DIR")"
+          zip_path="${RUNNER_TEMP}/wix314-binaries.zip"
+          attempt=1
+          max_attempts=5
+          while true; do
+            echo "WiX download attempt ${attempt}/${max_attempts}"
+            set +e
+            curl -fsSL --connect-timeout 30 --max-time 120 -o "$zip_path" "$WIX_URL"
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
+              break
+            fi
+            if [ "$attempt" -ge "$max_attempts" ]; then
+              echo "::error::WiX download failed after ${max_attempts} attempts (curl exit ${status})"
+              exit 1
+            fi
+            sleep $((attempt * 5))
+            attempt=$((attempt + 1))
+          done
+          actual="$(sha256sum < "$zip_path" | awk '{print $1}')"
+          if [ "$actual" != "$WIX_SHA256" ]; then
+            echo "::error::WiX SHA-256 mismatch: got ${actual}, expected ${WIX_SHA256}"
+            exit 1
+          fi
+          rm -rf "$WIX_DIR"
+          mkdir -p "$WIX_DIR"
+          unzip -q "$zip_path" -d "$WIX_DIR"
 
       - name: Build Tauri app
         # macOS GitHub runners flake in bundle_dmg.sh (hdiutil detach timeout).

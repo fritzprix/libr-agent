@@ -1,0 +1,37 @@
+# Screens that the UI snapshot workflow captures, saved as <name>.png.
+# A change to this file starts the workflow on a pull request.
+# To capture a new screen, add an entry.
+# To capture the existing screens again without a change to this list,
+# run the workflow by hand: gh workflow run ui-snapshot.yml --ref <branch>
+#
+# Every entry starts from the home route. Steps run in order:
+#   goto: <path>         router navigation
+#   waitFor: <selector>  until a matching element has a size
+#   click: <selector>    DOM click
+#   reveal: <selector>   scroll the element into view
+#
+# The extension is never connected on CI, so the install steps list
+# ('... ol') appears once the Agent browser section has loaded its status.
+screens:
+  - name: home
+    steps:
+      - waitFor: '[data-app-scroll-root] button'
+  - name: settings
+    steps:
+      - goto: /settings
+      - waitFor: '[role="tabpanel"][data-state="active"]'
+  - name: settings-agent-browser-advanced-closed
+    steps:
+      - goto: /settings?tab=system
+      - waitFor: '[role="tabpanel"][data-state="active"] ol'
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-controls][aria-expanded]:not([role])[aria-expanded="false"]'
+      - reveal: '[role="tabpanel"][data-state="active"] div.mt-8.border-t button'
+      - waitFor: '[role="tabpanel"][data-state="active"] ol'
+  - name: settings-agent-browser-advanced-open
+    steps:
+      - goto: /settings?tab=system
+      - waitFor: '[role="tabpanel"][data-state="active"] ol'
+      - click: '[role="tabpanel"][data-state="active"] button[aria-controls][aria-expanded]:not([role])'
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-controls][aria-expanded]:not([role])[aria-expanded="true"]'
+      - reveal: '[role="tabpanel"][data-state="active"] div.mt-8.border-t button'
+      - waitFor: '[role="tabpanel"][data-state="active"] ol'

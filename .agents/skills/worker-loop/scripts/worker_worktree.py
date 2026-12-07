@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Worktree operations a tick must not run unguarded.
 
+  worker_worktree.py ensure --worker W --token T
   worker_worktree.py reset  --worker W --token T --wt PATH
   worker_worktree.py switch --worker W --token T --wt PATH --branch B
   worker_worktree.py takeover --worker W --token T --wt PATH --from DEAD [--orphan-after SECONDS]
 
+`ensure` prints `WT <path>`: the slot's worktree `<repo>.worktrees/<worker>`,
+created detached at `origin/<loop base>` (`loop_base.py`) when it does not exist yet.
 A slot's worktree belongs to whoever holds the slot, so each command first renews
 the lease and refuses if it is lost or PATH is not this slot's worktree. `reset`
 saves uncommitted changes in a stash before discarding anything, so changes left
@@ -19,7 +22,7 @@ the branch out here with its local commits, and moves the claim and `current`
 to this slot. If any step fails, the slot is reported as orphaned again.
 
 Prints one result line. Exit codes:
-  0 - done: READY | RESET | RESCUED <stash> | SWITCHED <branch> | DETACHED <branch> | TOOK OVER <ref>
+  0 - done: WT <path> | READY | RESET | RESCUED <stash> | SWITCHED <branch> | DETACHED <branch> | TOOK OVER <ref>
   2 - skip this item: BRANCH BUSY <path> | NOT ORPHANED <slot> | CLAIMED <ref> by <worker>
   3 - error
   4 - LEASE LOST: stop working
@@ -37,6 +40,12 @@ import worker_claims
 import worker_slots
 import worker_state
 
+_LOOP_SHARED = Path(__file__).resolve().parents[2] / "loop-shared" / "scripts"
+if str(_LOOP_SHARED) not in sys.path:
+    sys.path.insert(0, str(_LOOP_SHARED))
+
+import loop_base  # noqa: E402
+
 EXIT_BRANCH_BUSY = 2
 EXIT_ERROR = 3
 EXIT_LEASE_LOST = worker_state.EXIT_LEASE_LOST
@@ -44,6 +53,23 @@ EXIT_LEASE_LOST = worker_state.EXIT_LEASE_LOST
 
 class WorktreeError(RuntimeError):
     pass
+
+
+def default_worktree(worker: str) -> tuple[Path, Path]:
+    """(slot worktree path, main checkout) for the repository of the current directory."""
+    common = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    main = Path(common).parent
+    return main.parent / f"{main.name}.worktrees" / worker, main
+
+
+def ensure(wt: Path, main: Path, base: str) -> str:
+    """Create the slot worktree when it is missing. Never touches an existing one."""
+    if not (wt / ".git").exists():
+        git(main, "worktree", "add", "--detach", str(wt), f"origin/{base}")
+    return f"WT {wt}"
 
 
 def git(wt: Path, *args: str) -> str:
@@ -86,8 +112,7 @@ def rescue_changes(wt: Path, worker: str) -> str | None:
 
 
 def reset(wt: Path, worker: str) -> str:
-    current = worker_state.read_json(worker_state.state_path(worker)).get("current")
-    if current:
+    if worker_slots.get_current(worker):
         return "READY (current work is set: resume it, nothing was reset)"
     stash = rescue_changes(wt, worker)
     git(wt, "reset", "--hard")
@@ -114,7 +139,7 @@ def _occupant_is_replaceable(occupant: Path, sibling_root: Path) -> bool:
         return False
     if slot in worker_slots.live_workers():
         return False
-    return not worker_state.read_json(worker_state.state_path(slot)).get("current")
+    return not worker_slots.get_current(slot)
 
 
 def _save_unpushed_commits(wt: Path, branch: str, remote_ref: str) -> str | None:
@@ -187,7 +212,7 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
     """Resume the `current` work of a slot whose run died without unlocking."""
     if dead == worker or not worker_slots.SLOT_NAME.match(dead):
         return EXIT_ERROR, f"ERROR: {dead!r} is not another worker slot"
-    if worker_state.read_json(worker_state.state_path(worker)).get("current"):
+    if worker_slots.get_current(worker):
         return EXIT_ERROR, f"ERROR: {worker} already has current work; finish it before taking over"
     if _is_dirty(wt):
         return EXIT_ERROR, f"ERROR: {wt} has uncommitted changes; reset it first"
@@ -227,12 +252,19 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
                 git(wt, "switch", branch)
             else:
                 git(wt, "switch", "-c", branch, f"origin/{branch}")
-        holder = worker_claims.transfer(ref, dead, worker)
+        holder = worker_claims.transfer(
+            ref, dead, worker,
+            taker_token=token, handoff_token=fenced["handoffToken"],
+            current={"ref": ref, "branch": branch},
+        )
         if holder:
             return EXIT_BRANCH_BUSY, f"CLAIMED {ref} by {holder} (slot {dead} stays orphaned)"
-        worker_state.set_current(worker, {"ref": ref, "branch": branch})
-        worker_state.set_current(dead, None)
         handed_over = True
+    except worker_state.LeaseLost as e:
+        # G1.2 (round 2): a taker that lost its slot, or whose handoff was
+        # fenced again during the git steps, writes nothing; the finally
+        # below re-reports the slot as orphaned.
+        return EXIT_LEASE_LOST, f"LEASE LOST: {e}; nothing was handed over"
     finally:
         worker_slots.end_handoff(dead, fenced, handed_over)
     renewed = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(orphan["lastRenewedAt"]))
@@ -242,16 +274,18 @@ def takeover(wt: Path, worker: str, token: str, dead: str, threshold: int | None
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["reset", "switch", "takeover"])
+    parser.add_argument("command", choices=["ensure", "reset", "switch", "takeover"])
     parser.add_argument("--worker", required=True)
     parser.add_argument("--token", required=True)
-    parser.add_argument("--wt", type=Path, required=True)
+    parser.add_argument("--wt", type=Path, default=None, help="Slot worktree (ensure computes it)")
     parser.add_argument("--branch", default=None)
     parser.add_argument("--from", dest="dead", default=None, help="takeover: the orphaned slot")
     parser.add_argument("--orphan-after", type=int, default=None,
                         help=f"takeover: seconds of silence (default ${worker_slots.ORPHAN_AFTER_ENV} or "
                              f"{worker_slots.DEFAULT_ORPHAN_AFTER_SECONDS})")
     args = parser.parse_args(argv)
+    if args.command != "ensure" and args.wt is None:
+        parser.error(f"{args.command} requires --wt")
     if args.command == "switch" and not args.branch:
         parser.error("switch requires --branch")
     if args.command == "takeover" and not args.dead:
@@ -260,13 +294,20 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--orphan-after must be positive")
 
     try:
-        wt = args.wt.resolve()
+        main_checkout = None
+        if args.command == "ensure":
+            wt, main_checkout = default_worktree(args.worker)
+        else:
+            wt = args.wt.resolve()
         if wt.name != args.worker:
             print(f"ERROR: {wt} is not the worktree of slot {args.worker}")
             return EXIT_ERROR
         if not lease.renew(args.worker, args.token):
             print(f"LEASE LOST: {args.worker} is not held by this token; nothing changed")
             return EXIT_LEASE_LOST
+        if args.command == "ensure":
+            print(ensure(wt, main_checkout, loop_base.base()[0]))
+            return 0
         if args.command == "reset":
             print(reset(wt, args.worker))
             return 0
@@ -276,7 +317,8 @@ def main(argv: list[str] | None = None) -> int:
             code, line = switch(wt, args.branch)
         print(line)
         return code
-    except (WorktreeError, worker_state.StateFileCorrupt, TimeoutError, OSError, ValueError) as e:
+    except (WorktreeError, loop_base.BaseError, worker_state.StateFileCorrupt, TimeoutError, OSError, ValueError,
+            subprocess.CalledProcessError) as e:
         print(f"ERROR: {e}")
         return EXIT_ERROR
 

@@ -101,6 +101,10 @@ export function SkillsManagementPanelContent({
   onGitHubInstall,
 }: SkillsManagementPanelContentProps) {
   const { t } = useTranslation('common');
+  // #3279: user skills that no plugin owns are listed as their own group.
+  const standaloneSkills = userSkills
+    .filter((skill) => !skill.pluginOwner)
+    .map((skill) => skill.name);
 
   return (
     <div
@@ -117,7 +121,7 @@ export function SkillsManagementPanelContent({
             <p className="text-sm font-medium">
               {t(
                 'settings.skills.dropZoneTitle',
-                'Drop a .skill, .zip, or skill folder to install',
+                'Drop a plugin folder, .skill, or .zip to install',
               )}
             </p>
           </div>
@@ -127,12 +131,15 @@ export function SkillsManagementPanelContent({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h4 className="font-medium text-foreground">
-            {t('settings.skills.managerTitle', 'Managed Skills Library')}
+            {t(
+              'settings.skills.managerTitle',
+              'Installed plugins and skills',
+            )}
           </h4>
           <p className="text-sm text-muted-foreground max-w-2xl">
             {t(
               'settings.skills.managerDescription',
-              'Install skills into LibrAgent-managed storage. System skills stay read-only, while user skills can be added, replaced, or reset safely.',
+              'Install plugins — or a single skill folder on its own — into LibrAgent-managed storage. System skills stay read-only, while user skills can be added, replaced, or reset safely.',
             )}
           </p>
         </div>
@@ -189,6 +196,10 @@ export function SkillsManagementPanelContent({
                     type="button"
                     variant="outline"
                     size="sm"
+                    aria-label={t(
+                      'settings.skills.openSystemDirectory',
+                      'Open system skills directory',
+                    )}
                     disabled={openingDirectory !== null}
                     onClick={() =>
                       void onOpenDirectory(systemDirectory, 'system')
@@ -235,6 +246,10 @@ export function SkillsManagementPanelContent({
                       type="button"
                       variant="outline"
                       size="sm"
+                      aria-label={t(
+                        'settings.skills.openUserDirectory',
+                        'Open user skills directory',
+                      )}
                       disabled={openingDirectory !== null}
                       onClick={() =>
                         void onOpenDirectory(userDirectory, 'user')
@@ -277,6 +292,7 @@ export function SkillsManagementPanelContent({
         isBusy={isInstallingGithub || isInstallingLocal}
         removingId={removingPluginSourceId}
         updatesAvailable={updatesAvailable}
+        standaloneSkills={standaloneSkills}
         onUpdate={onUpdatePluginSource}
         onToggleEnabled={onTogglePluginSourceEnabled}
         onRemove={onRemovePluginSource}
@@ -304,17 +320,21 @@ export function SkillsManagementPanelContent({
             <p className="text-sm font-medium">
               {t(
                 'settings.skills.githubInstallTitle',
-                'Install from GitHub repository',
+                'Install from a git repository',
               )}
             </p>
           </div>
           <div className="flex flex-col gap-2 md:flex-row">
             <Input
+              aria-label={t(
+                'settings.skills.githubInstallTitle',
+                'Install from a git repository',
+              )}
               value={repoUrl}
               onChange={(event) => onRepoUrlChange(event.target.value)}
               placeholder={t(
                 'settings.skills.githubInstallPlaceholder',
-                'https://github.com/owner/repo or tree URL',
+                'GitHub URL, any git URL, or a local folder path',
               )}
             />
             <Button
@@ -335,7 +355,7 @@ export function SkillsManagementPanelContent({
           <p className="text-xs text-muted-foreground">
             {t(
               'settings.skills.githubInstallDescription',
-              'Public GitHub repositories are downloaded, scanned for SKILL.md packages, and then installed into managed user storage.',
+              'Public repositories are downloaded, scanned for plugins and SKILL.md packages, and then installed into managed user storage.',
             )}
           </p>
         </div>

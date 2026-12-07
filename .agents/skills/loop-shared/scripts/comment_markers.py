@@ -9,82 +9,66 @@ START_MARKER = re.compile(
 )
 
 NEEDS_OWNER_LABEL = "needs-owner"
-# Besides `me` (the owner and the workers may share one account), only a
-# repository owner, member, or collaborator can answer an owner question.
-_ANSWER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
+WORKER_DONE_LABEL = "worker:done"
+# Besides `me` (the owner and the loops may share one account), only a
+# repository owner, member, or collaborator counts as the owner.
+OWNER_ASSOCIATIONS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+
+# Fixed marker kinds (issue #2994). A marker with another kind or verdict is ignored.
+GATEKEEPER_VERDICTS = frozenset({"changes-requested", "approve", "clean", "escalate"})
+WORKER_KINDS = frozenset({"response", "needs-owner"})
 
 
-def _worker_marker_kind(comment: dict, me: str) -> str | None:
-    """First word of a worker-loop marker written by me (`needs-owner`, `ci-attempt`, ...)."""
-    if (comment.get("author") or {}).get("login") != me:
-        return None
-    match = START_MARKER.match(comment.get("body") or "")
-    if not match or match.group(1) != "worker-loop":
-        return None
-    words = match.group(2).split()
-    return words[0] if words else None
+def _login(comment: dict) -> str:
+    return (comment.get("author") or {}).get("login") or ""
+
+
+def _fields(marker_text: str) -> dict[str, str]:
+    return dict(kv.split("=", 1) for kv in marker_text.split() if "=" in kv)
+
+
+def parse_markers(comments: list[dict], me: str) -> tuple[list[dict], list[dict]]:
+    """(gatekeeper verdict markers, worker markers), oldest first, written by `me` only.
+
+    Each entry has the marker fields (`verdict`, `head`, `round`, ...) and the
+    comment `createdAt` and `url`. Worker entries also have `kind` and `body`.
+    """
+    verdicts: list[dict] = []
+    worker: list[dict] = []
+    for comment in comments:
+        match = START_MARKER.match(comment.get("body") or "")
+        if _login(comment) != me or not match:
+            continue
+        entry = {**_fields(match.group(2)), "createdAt": comment["createdAt"], "url": comment.get("url")}
+        if match.group(1) == "gatekeeper-loop":
+            if entry.get("verdict") in GATEKEEPER_VERDICTS:
+                verdicts.append(entry)
+            continue
+        kind = (match.group(2).split() or [""])[0]
+        if kind in WORKER_KINDS:
+            worker.append({**entry, "kind": kind, "body": comment.get("body") or ""})
+    return verdicts, worker
+
+
+def owner_comments(comments: list[dict], me: str, since: str | None = None) -> list[dict]:
+    """Unmarked, non-bot comments from the owner (or `me`) newer than `since`."""
+    found = []
+    for c in comments:
+        login = _login(c)
+        if login.endswith("[bot]") or START_MARKER.match(c.get("body") or ""):
+            continue
+        if login != me and c.get("authorAssociation") not in OWNER_ASSOCIATIONS:
+            continue
+        if since is None or c["createdAt"] > since:
+            found.append({"author": login, "createdAt": c["createdAt"], "url": c.get("url")})
+    return found
 
 
 def owner_answer(comments: list[dict], me: str) -> dict | None:
-    """The answer to the latest worker-loop `needs-owner` question, or None.
-
-    The answer is the first later comment without a loop marker, written by `me`
-    or by a repository owner, member, or collaborator.
-    """
-    asked_at = None
-    for comment in comments:
-        if _worker_marker_kind(comment, me) == "needs-owner":
-            asked_at = comment["createdAt"]
-    if asked_at is None:
+    """The first owner comment after the latest worker `needs-owner` marker, or None."""
+    _, worker = parse_markers(comments, me)
+    asked = [w["createdAt"] for w in worker if w["kind"] == "needs-owner"]
+    if not asked:
         return None
-    for comment in comments:
-        if comment["createdAt"] <= asked_at or START_MARKER.match(comment.get("body") or ""):
-            continue
-        login = (comment.get("author") or {}).get("login")
-        if login == me or comment.get("authorAssociation") in _ANSWER_ASSOCIATIONS:
-            return {"author": login, "createdAt": comment["createdAt"], "url": comment.get("url")}
-    return None
-
-
-def ci_attempts(comments: list[dict], me: str) -> int:
-    """CI-only fix attempts recorded on a PR with `<!-- worker-loop: ci-attempt n=K -->`."""
-    return sum(1 for comment in comments if _worker_marker_kind(comment, me) == "ci-attempt")
-
-
-def parse_markers(
-    comments: list[dict], me: str
-) -> tuple[list[dict], list[dict]]:
-    """Return (gatekeeper markers incl. clean, worker responses) authored by me."""
-    verdicts: list[dict] = []
-    responses: list[dict] = []
-    for comment in comments:
-        if (comment.get("author") or {}).get("login") != me:
-            continue
-        match = START_MARKER.match(comment.get("body") or "")
-        if not match:
-            continue
-        fields = dict(
-            kv.split("=", 1) for kv in match.group(2).split() if "=" in kv
-        )
-        entry = {**fields, "createdAt": comment["createdAt"], "url": comment.get("url")}
-        if match.group(1) == "gatekeeper-loop":
-            verdicts.append(entry)
-        else:
-            responses.append(entry)
-    return verdicts, responses
-
-
-def latest_worker_response(
-    last_verdict: dict | None, responses: list[dict]
-) -> dict | None:
-    """Newest worker-loop response for the last verdict's round, after that verdict."""
-    if not last_verdict:
-        return None
-    target_round = last_verdict.get("round")
-    for response in reversed(responses):
-        if response.get("round") != target_round:
-            continue
-        if response["createdAt"] <= last_verdict["createdAt"]:
-            continue
-        return response
-    return None
+    answers = owner_comments(comments, me, asked[-1])
+    return answers[0] if answers else None

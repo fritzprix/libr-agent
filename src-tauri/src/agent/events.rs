@@ -25,6 +25,9 @@ pub enum WorkflowCompletionReason {
     Cancelled,
     /// Hard stop / terminate: session returns to idle (no resume stack).
     Terminated,
+    /// A hook (`continue: false`) stopped the turn; `WorkflowCompleted.stop_reason`
+    /// carries the user-visible reason (#3004 G3.1).
+    HookStopped,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -56,6 +59,18 @@ pub enum AgentEvent {
     WorkflowCompleted {
         session_id: String,
         reason: WorkflowCompletionReason,
+        /// Human-readable reason to display when a hook stopped the turn
+        /// (`reason == HookStopped`); `None` for every other completion (#3004 G3.1).
+        stop_reason: Option<String>,
+    },
+
+    /// A hook stopped the current turn while a queued prompt is continuing the
+    /// session (#3004 G1.2): delivers `stop_reason` to the UI without
+    /// end-of-turn completion semantics so the session stays `busy`.
+    #[serde(rename_all = "camelCase")]
+    HookStoppedNotice {
+        session_id: String,
+        stop_reason: String,
     },
 
     /// Workflow encountered an error
@@ -214,8 +229,7 @@ pub enum AgentEvent {
     /// still comes through `MessageAdded` once the call ends, so a listener may
     /// drop deltas it cannot use. Carries no UI fields: a TUI reads the same
     /// event. `provider` and `max_tokens` (the request's own value, if any)
-    /// let a listener apply the same loop and output-budget checks as the
-    /// WebView path.
+    /// let a listener apply the loop and output-budget checks.
     #[serde(rename_all = "camelCase")]
     LlmStreamDelta {
         session_id: String,
@@ -239,6 +253,46 @@ pub enum AgentEvent {
         fallback_provider: String,
         fallback_model: String,
         error_message: String,
+    },
+
+    /// A provider rejected the reasoning effort level and a retry succeeded
+    /// (#3256, #3275). The result is now remembered for this server, model,
+    /// and effort for the rest of the process. `effort` is the level that was
+    /// sent; `applied` is the level the retry sent, or `None` when the retry
+    /// dropped the parameter and the server answered with its model default.
+    #[serde(rename_all = "camelCase")]
+    LlmEffortOmitted {
+        session_id: String,
+        effort: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        applied: Option<String>,
+    },
+
+    /// The Rust LLM executor threw away the attempt it was streaming and
+    /// will answer again under the same `responseMessageId` (#3089).
+    ///
+    /// The Gemini malformed-function-call retry streams a first attempt whose
+    /// text must not linger in the chat: listeners drop the live message of
+    /// that id; a later delta starts a fresh live message.
+    #[serde(rename_all = "camelCase")]
+    LlmStreamReset {
+        session_id: String,
+        response_message_id: String,
+    },
+
+    /// A Rust-routed completion was aborted (workflow cancel/terminate) or
+    /// dropped for a recovery retry (#2788).
+    ///
+    /// Replaces the WebView-era `llm:completion-cancel` channel: listeners
+    /// drop the live streaming message of `response_message_id`, and the GUI
+    /// shows its recovery notice only when `will_retry` is true (a final
+    /// failure is explained by the error bubble instead).
+    #[serde(rename_all = "camelCase")]
+    LlmStreamCancelled {
+        session_id: String,
+        response_message_id: String,
+        reason: String,
+        will_retry: bool,
     },
 }
 
@@ -291,8 +345,15 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
         AgentEvent::WorkflowStarted { session_id } => {
             format!("WorkflowStarted(session={session_id})")
         }
-        AgentEvent::WorkflowCompleted { session_id, reason } => {
+        AgentEvent::WorkflowCompleted {
+            session_id,
+            reason,
+            ..
+        } => {
             format!("WorkflowCompleted(session={session_id}, reason={reason:?})")
+        }
+        AgentEvent::HookStoppedNotice { session_id, .. } => {
+            format!("HookStoppedNotice(session={session_id})")
         }
         AgentEvent::WorkflowError { session_id, .. } => {
             format!("WorkflowError(session={session_id})")
@@ -437,6 +498,26 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
             status_code
                 .map(|status| status.to_string())
                 .unwrap_or_else(|| "-".to_string())
+        ),
+        AgentEvent::LlmEffortOmitted {
+            session_id,
+            effort,
+            applied,
+        } => {
+            format!(
+                "LlmEffortOmitted(session={session_id}, effort={effort}, applied={applied:?})"
+            )
+        }
+        AgentEvent::LlmStreamReset {
+            session_id,
+            response_message_id,
+        } => format!("LlmStreamReset(session={session_id}, response={response_message_id})"),
+        AgentEvent::LlmStreamCancelled {
+            session_id,
+            response_message_id,
+            ..
+        } => format!(
+            "LlmStreamCancelled(session={session_id}, response={response_message_id})"
         ),
     }
 }

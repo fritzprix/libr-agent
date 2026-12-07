@@ -50,6 +50,17 @@ pub(crate) fn retained_state(session_id: &str) -> RetainedWorkspaceState {
         .clone()
 }
 
+/// Every retained shell manager, for the app-exit sweep (#3113): a normal app
+/// close must not leave any session's persistent shell or its children running.
+pub(crate) fn all_shell_managers() -> Vec<Arc<persistent_shell::PersistentShellManager>> {
+    RETAINED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .values()
+        .map(|state| state.shell_manager.clone())
+        .collect()
+}
+
 /// Drops the session's retained process registry, shell manager and terminate flag. Call on explicit
 /// terminate or delete, after session-owned processes were stopped; a server created
 /// afterwards starts empty.

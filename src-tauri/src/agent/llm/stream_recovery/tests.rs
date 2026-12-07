@@ -58,17 +58,20 @@ fn reasoning_budget_retries_once() {
 }
 
 #[test]
-fn completion_cancel_tells_the_frontend_whether_a_retry_follows() {
+fn stream_cancelled_event_tells_the_frontend_whether_a_retry_follows() {
     // The frontend shows "Retrying…" only when `willRetry` is true (#2705).
-    let cancel = crate::agent::llm::types::CompletionCancelRequest {
+    // #2788: this is the `agent:event` wire shape, not the old
+    // `llm:completion-cancel` payload.
+    let cancelled = crate::agent::events::AgentEvent::LlmStreamCancelled {
         session_id: "s1".to_string(),
         response_message_id: "r1".to_string(),
         reason: "reasoning-budget-exceeded".to_string(),
         will_retry: false,
     };
 
-    let json = serde_json::to_value(&cancel).unwrap();
+    let json = serde_json::to_value(&cancelled).unwrap();
 
+    assert_eq!(json["type"], "llmStreamCancelled");
     assert_eq!(json["willRetry"], serde_json::json!(false));
     assert_eq!(json["reason"], "reasoning-budget-exceeded");
 }

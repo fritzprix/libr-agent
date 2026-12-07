@@ -109,6 +109,7 @@ fn build_active_session(session_id: &str, messages: Vec<Message>) -> AgentSessio
         transition_lock: Arc::new(Mutex::new(())),
         cancellation_token: CancellationToken::new(),
         cancel_pending: Arc::new(AtomicBool::new(false)),
+        workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         pending_execution: None,
         messages: Arc::new(RwLock::new(messages)),
         cache_initialized: Arc::new(AtomicBool::new(true)),
@@ -418,10 +419,7 @@ async fn cancelled_session_with_invalid_tool_args_is_not_resampled() {
     );
     let proxy_manager = Arc::new(MCPServiceProxyManager::new(Arc::new(db), session_manager));
     let mock_app = tauri::test::mock_app();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_app.handle() as *const tauri::AppHandle<tauri::test::MockRuntime>
-            as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     let result = handle_llm_response(
         &session_repo,
@@ -467,10 +465,7 @@ async fn duplicate_reply_on_a_settled_session_is_skipped_without_side_effect() {
     );
     let proxy_manager = Arc::new(MCPServiceProxyManager::new(Arc::new(db), session_manager));
     let mock_app = tauri::test::mock_app();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_app.handle() as *const tauri::AppHandle<tauri::test::MockRuntime>
-            as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     // Same signature as the last cached message, different id: a redelivery
     // to a turn that already finished.

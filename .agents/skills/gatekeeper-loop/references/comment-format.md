@@ -1,26 +1,25 @@
 # Comment protocol
 
-Worker and gatekeeper share one GitHub account, and GitHub rejects Approve / Request changes on your own PR. The protocol therefore uses plain PR comments with a hidden marker on the first line. `review_queue.py` (gatekeeper) and `pr_status.py` (worker) only trust markers on comments authored by the authenticated user.
+Worker and gatekeeper share one GitHub account, and GitHub rejects Approve and Request changes on your own PR. Every loop comment starts with a hidden marker on its first line. `loop-shared/scripts/pr_state.py` (both loops) only reads markers on comments by the authenticated user (`loop-shared/scripts/comment_markers.py`). A marker with an unknown kind or verdict is ignored.
 
-## Gatekeeper verdict
+- Gatekeeper verdicts (`verdict=`): `changes-requested`, `approve`, `clean`, `escalate`.
+- Worker kinds (first word after `worker-loop:`): `response`, `needs-owner`.
 
-`head` = full SHA of the PR head that was reviewed. `base` = the PR's base branch at review time (a later change forces re-review). `round` starts at 1 and increments per verdict (`clean` markers do not count).
+## Gatekeeper markers
 
-**Before posting:** follow [pre-post-checklist.md](pre-post-checklist.md) (head drift, duplicate `head`+`verdict`, severity, clean→approve consistency).
+`head` is the full SHA you reviewed. `base` is the PR base branch at review time. `round` starts at 1 and counts verdicts after the last `escalate` (`clean` is not a round).
 
 ```markdown
 <!-- gatekeeper-loop: round=2 verdict=changes-requested head=<sha> base=<branch> -->
 
 ## Gatekeeper · round 2 · Changes requested
 
-Scope: <one line — what the PR claims and whether the diff matches it>
+Scope: <what the PR claims and whether the diff does it>
 
 ### Required
 
-- **G2.1** `src-tauri/src/agent/tool_approvals.rs:212` — <problem>. Expected: <concrete fix or acceptance check>.
-- **G2.2** <missing test> — Expected: a unit test covering <case>.
-- **G2.3** `CI failure (<job-name>)` — <diagnosed root cause from CI logs, PR-introduced only>. Expected: <concrete fix>.
-  - Base-branch / out-of-scope CI: **no `G` item** — note “Out-of-scope base CI: #<issue>” (gatekeeper-created §8 follow-up).
+- **G2.1** `src-tauri/src/agent/tool_approvals.rs:212` — <problem>. Expected: <fix or acceptance check>.
+- **G1.1** (kept) `src/a.ts:40` — <why the decline does not hold>. Expected: <fix>.
 
 ### Suggestions (non-blocking)
 
@@ -28,82 +27,47 @@ Scope: <one line — what the PR claims and whether the diff matches it>
 
 ### Previous findings
 
-- G1.1 ✅ fixed in <short-sha> · G1.2 ✅ decline accepted (<reason>)
-
-### Code quality score (gate: ≥86 to approve)
-
-Total **<sum>/100**. A total of 85 or lower requires changes (see the `G` items for the lowest categories).
-
-- **Correctness incl. boundary conditions (<n>/30)** — `<file>:<line>` — <one-line rationale with evidence>.
-- **Tests exercise the real production code path (<n>/20)** — `<file>:<line>` — <one-line rationale>.
-- **Simplicity (KISS/YAGNI) (<n>/15)** — `<file>:<line>` — <one-line rationale>.
-- **Readability and naming (<n>/15)** — `<file>:<line>` — <one-line rationale>.
-- **Error handling and robustness (<n>/10)** — `<file>:<line>` — <one-line rationale>.
-- **Scope discipline (<n>/10)** — `<file>:<line>` — <one-line rationale>.
-
-Do not score CI status or the PR body. See [review-rubric.md](review-rubric.md#code-quality-score-100-points-gate).
+- G1.2 fixed in <short-sha> · G1.3 decline accepted (<reason>)
 ```
-
-Approve:
-
-```markdown
-<!-- gatekeeper-loop: round=3 verdict=approve head=<sha> base=<branch> -->
-
-## Gatekeeper · round 3 · ✅ Approve
-
-<2–3 lines: what was verified (diff, tests, CI green at <short-sha>), residual risks, suggestions left open>
-
-### Checked
-
-- `<acceptance criterion 1 from linked issue>` — verified in `<file>:<line>` (<brief explanation>).
-- `<acceptance criterion 2 from linked issue>` — verified in `<file>:<line>` (<brief explanation>).
-
-### Code quality score (gate: ≥86 to approve)
-
-Total **<sum>/100** (≥86 required for approve).
-
-- **Correctness incl. boundary conditions (<n>/30)** — `<file>:<line>` — <one-line rationale>.
-- **Tests exercise the real production code path (<n>/20)** — `<file>:<line>` — <one-line rationale>.
-- **Simplicity (KISS/YAGNI) (<n>/15)** — `<file>:<line>` — <one-line rationale>.
-- **Readability and naming (<n>/15)** — `<file>:<line>` — <one-line rationale>.
-- **Error handling and robustness (<n>/10)** — `<file>:<line>` — <one-line rationale>.
-- **Scope discipline (<n>/10)** — `<file>:<line>` — <one-line rationale>.
-```
-
-> [!IMPORTANT]
-> The `### Checked` section is **mandatory**. Every acceptance criterion from the linked issue, every finding from earlier rounds and every owner concern must be listed with concrete verification evidence (`file:line`). For security-sensitive PRs (shell policy, tool approval, permissions, secrets) also list the bypass scenarios checked. For OS-sensitive changes also list the per-OS CI job results (ubuntu / windows / macos) for the reviewed head. If this section is missing or empty, an `approve` verdict cannot be issued.
-
-Clean, waiting for CI (no label change, not a round; lets any tick or machine see the review is done):
 
 ```markdown
 <!-- gatekeeper-loop: verdict=clean head=<sha> base=<branch> -->
 
-## Gatekeeper · reviewed clean · waiting for CI
+## Gatekeeper · reviewed clean · CI starts now
 
-<1–2 lines: what was reviewed, zero open required findings>
+### Requirements
 
-### Code quality score (gate: ≥86 to approve)
-
-Total **<sum>/100** (≥86 required for a clean marker).
-
-- **Correctness incl. boundary conditions (<n>/30)** — `<file>:<line>` — <one-line rationale>.
-- **Tests exercise the real production code path (<n>/20)** — `<file>:<line>` — <one-line rationale>.
-- **Simplicity (KISS/YAGNI) (<n>/15)** — `<file>:<line>` — <one-line rationale>.
-- **Readability and naming (<n>/15)** — `<file>:<line>` — <one-line rationale>.
-- **Error handling and robustness (<n>/10)** — `<file>:<line>` — <one-line rationale>.
-- **Scope discipline (<n>/10)** — `<file>:<line>` — <one-line rationale>.
+| Requirement | Evidence | Status |
+| ----------- | -------- | ------ |
+| <requirement from the linked issue, earlier G item, or owner comment> | `<file>:<line>` or <run URL or attached image> | met or not met |
 ```
 
-Escalate (round limit or unresolved disagreement):
+```markdown
+<!-- gatekeeper-loop: round=3 verdict=approve head=<sha> base=<branch> -->
+
+## Gatekeeper · round 3 · Approve
+
+CI passed at <short-sha> on every job.
+
+### Requirements
+
+<the Requirements table of the review, with current status>
+```
 
 ```markdown
-<!-- gatekeeper-loop: round=5 verdict=escalate head=<sha> -->
+<!-- gatekeeper-loop: round=4 verdict=escalate head=<sha> base=<branch> -->
 
-## Gatekeeper · round 5 · Needs maintainer decision
+## Gatekeeper · round 4 · Needs owner decision
 
-<the open disagreement, both positions, and the decision needed>
+<the declined items or the security or intent question, both positions with file:line, and the decision needed>
+```
 
-### Code quality score (gate: ≥86 to approve)
+## Code quality score
+
+Every verdict ends with this block:
+
+```markdown
+### Code quality score
 
 Total **<sum>/100**.
 
@@ -117,7 +81,7 @@ Total **<sum>/100**.
 
 ## Worker response
 
-Posted after addressing a `changes-requested` verdict, in the same round number.
+The worker posts one `response` for each `changes-requested` verdict, after its push, with the same round number, and then adds `worker:done`. The label, not the comment, gives the PR back to the gatekeeper. It is the only worker answer kind. Answer every `G` item on its own line, in this form. The queue counts `declined` per item id.
 
 ```markdown
 <!-- worker-loop: response round=2 head=<new-sha> -->
@@ -125,22 +89,18 @@ Posted after addressing a `changes-requested` verdict, in the same round number.
 ## Worker response · round 2
 
 - **G2.1** fixed in <short-sha> — <one line>
-- **G2.2** declined — <reason grounded in code, issue scope, or project rules>
-- **S2.1** deferred — <reason> (non-blocking; gatekeeper does **not** file an issue for `S` items)
-- **G2.x** declined — deferred out of scope — follow-up **#<issue>** (filed by gatekeeper, not the worker)
+- **G1.1** declined — <reason from the code, the issue scope, or project rules>
 ```
-
-Every `G` item must be answered as **fixed** or **declined**. Suggestions may be skipped silently.
 
 ## Labels
 
-| Label                          | Set by     | Meaning                                                                                  |
-| ------------------------------ | ---------- | ---------------------------------------------------------------------------------------- |
-| `gatekeeper:changes-requested` | gatekeeper | Latest verdict requests changes                                                          |
-| `gatekeeper:approved`          | gatekeeper | Approved at the current head; ready for a human merge                                    |
-| `gatekeeper:escalated`         | gatekeeper | Needs a maintainer decision; repository owner removes this label on GitHub to resume for +2 rounds |
-| `gatekeeper:needs-human`       | gatekeeper | Security-sensitive or loop-skill PR; human must confirm before merge (removing it never resumes an escalation) |
+| Label                          | Meaning                                                                                       |
+| ------------------------------ | --------------------------------------------------------------------------------------------- |
+| `gatekeeper:changes-requested` | The latest verdict requests changes.                                                          |
+| `gatekeeper:review-clean`      | Review is clean at the head. Adding it starts PR CI. The gatekeeper removes and adds it again for each clean verdict. |
+| `gatekeeper:approved`          | Approved at the head. A human merges.                                                         |
+| `gatekeeper:needs-human`       | Loop-skill or security-sensitive PR. A human checks it before the merge.                      |
+| `gatekeeper:escalated`         | The owner decides. The owner's next comment makes the PR `review`.                            |
+| `worker:done`                  | The worker pushed or answered after the last verdict. The gatekeeper removes it with every verdict. |
 
-Unmarked comments from the repo owner (or `@me`) posted after the last gatekeeper marker are read as required items and trigger a review (worker response markers do not hide them).
-
-Keep exactly one of the first three labels on a PR; swap them with each verdict. Create missing labels once with `gh label create <name> --color <hex> --description <text>`.
+Unmarked comments from the owner (or the shared account) after the last gatekeeper marker make the PR `review`, except after `changes-requested` at the head without `worker:done`: then the worker reads them while it addresses the verdict.

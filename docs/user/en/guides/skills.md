@@ -156,10 +156,11 @@ How to split work across child sessions: [Sub-agents & orchestration](sub-agents
 
 ## Plugins (Claude Code compatible)
 
-LibrAgent supports installing Claude Code plugins globally from **Skills** or for a single session directly in chat:
+Plugins are LibrAgent's main install unit. Install Claude Code plugins globally from the **Extensions** page (Plugins tab) or for a single session directly in chat:
 
-- **Install in chat**: Type `/plugin install <source>` to add a plugin to the current session.
-- **Update plugins**: Type `/plugin update` or use the update indicator in **Skills**.
+- **Install in chat**: Type `/plugin install <source>` to add a plugin to the current session. The source can be a GitHub URL, any other git URL (for example a company GitLab), or a local folder path.
+- **Update plugins**: Type `/plugin update` or use the update indicator in **Extensions**.
+- **Manage in Extensions**: Each plugin row counts the skills, agents, MCP servers, commands, and hooks it brings, and standalone user skills get their own group.
 - **What plugins can provide**:
   - **Skills** (automatically namespaced if a skill name collides)
   - **Slash commands** (`commands/`)
@@ -167,7 +168,29 @@ LibrAgent supports installing Claude Code plugins globally from **Skills** or fo
   - **MCP servers** (started after install-time approval)
   - **Lifecycle hooks** (`SessionStart`, `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SubagentStop`, `PreCompact`, `SessionEnd`, `Notification`)
 
-You can enable, disable, or uninstall plugins at any time from **Skills** or the session tools modal.
+  - **Further hook events**: `UserPromptExpansion` (a plugin slash command expands), `MessageDisplay` (a reply is shown), `InstructionsLoaded` (a workspace instruction file is loaded), `ConfigChange` (app settings change), `CwdChanged` (a shell command changes directory), `PreModelSwitch`, `PostModelSwitch`
+
+### Differences from Claude Code
+
+- `MessageDisplay` runs once per completed reply. `displayContent` changes the live view only; the stored message is shown again after the session reloads.
+- `ConfigChange` reports `user_settings` only, runs global plugins, and has an empty `session_id`.
+- `InstructionsLoaded` reports `session_start` and `compact` loads of the workspace instruction file.
+- The model switch events omit the prompt-cache and cost fields. A `PreModelSwitch` `ask` decision cancels the switch.
+- `systemMessage` and `watchPaths` are ignored.
+
+LibrAgent does not run these events. A plugin that declares one still installs, and the preview marks it as not supported:
+
+| Event                              | Reason                                                  |
+| ---------------------------------- | ------------------------------------------------------- |
+| `PreSkillShellCommand`             | Skills do not run inline shell commands                 |
+| `TeammateIdle`                     | No agent-team teammate lifecycle                        |
+| `DirectoryAdded`                   | A session has one workspace and no add-directory action |
+| `FileChanged`                      | No workspace file watcher                               |
+| `WorktreeCreate`, `WorktreeRemove` | Git worktrees are not managed                           |
+| `Elicitation`, `ElicitationResult` | The MCP client does not support elicitation             |
+| `TaskCreated`, `TaskCompleted`     | Mapping them to planning todos needs product judgment   |
+
+You can enable, disable, or uninstall plugins at any time from **Extensions** or the session tools modal. Uninstalling always asks for confirmation and lists every skill, agent, MCP server, and stored value it deletes.
 
 ---
 

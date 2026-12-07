@@ -55,27 +55,6 @@ pub fn write_file_then_shell_guidance() -> Vec<String> {
     ]
 }
 
-/// True when the failed command likely executed a script file (not a missing binary).
-fn looks_like_script_file_run(command: &str) -> bool {
-    let lower = command.to_ascii_lowercase();
-    const SCRIPT_EXTS: &[&str] = &[
-        ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".sh", ".bash", ".zsh", ".vim", ".rb", ".pl",
-        ".ps1",
-    ];
-    SCRIPT_EXTS.iter().any(|ext| lower.contains(ext))
-}
-
-fn rewrite_loop_recovery_hint() -> String {
-    "If this ran a script you just wrote, prefer a minimal diagnostic one-liner (or a tiny repro) before rewriting the entire script.".to_string()
-}
-
-fn with_rewrite_loop_hint(mut guidance: Vec<String>, command: &str) -> Vec<String> {
-    if looks_like_script_file_run(command) {
-        guidance.push(rewrite_loop_recovery_hint());
-    }
-    guidance
-}
-
 /// True when Docker/OCI could not start the process because the configured
 /// container working directory is missing (`chdir to cwd (...) failed`).
 ///
@@ -198,41 +177,34 @@ pub fn shell_command_failure_guidance(
         return skill_alias_in_shell_guidance(docker_session);
     }
 
+    // Generic catch-alls: when stdout/stderr already explain the failure, omit
+    // Suggested Recovery entirely (#3157). Pattern-matched branches above always
+    // keep their actionable hints.
+    let has_output = !(stdout.is_empty() && stderr.is_empty());
+
     match exit_code {
         Some(1) => {
-            let first = if stdout.is_empty() && stderr.is_empty() {
-                "General command failure - the command printed no output"
+            if has_output {
+                Vec::new()
             } else {
-                "General command failure - review error output above"
-            };
-            with_rewrite_loop_hint(
-                vec![
-                    first.to_string(),
-                    "Verify command syntax and required files exist".to_string(),
-                    "Use workspace__listDirectory to check file paths".to_string(),
-                ],
-                command,
-            )
+                vec!["General command failure - the command printed no output".to_string()]
+            }
         }
         // Exit 2 is not proof of a shell error: argparse-style usage errors and
         // programs with their own status codes also return 2 after running. Real
         // shell parse errors are caught above by `looks_like_shell_quote_parse_error`.
-        Some(2) => with_rewrite_loop_hint(
-            vec![
-                if stdout.is_empty() && stderr.is_empty() {
+        Some(2) => {
+            if has_output {
+                Vec::new()
+            } else {
+                // Quote/heredoc parse errors are handled above; keep only the
+                // short "no output" note (#3157 AC2).
+                vec![
                     "Exit code 2 - the command ran and printed no output. Many programs use 2 for a usage error or as their own status."
-                } else {
-                    "Exit code 2 - the command ran. Many programs use 2 for a usage error or as their own status; read its output above."
-                }
-                .to_string(),
-                format!(
-                    "For multi-line or quote-heavy scripts, use workspace__writeFile then {} with a short command.",
-                    crate::mcp::builtin::workspace::types::RUN_SHELL_TOOL
-                ),
-                "Verify required files exist with workspace__listDirectory.".to_string(),
-            ],
-            command,
-        ),
+                        .to_string(),
+                ]
+            }
+        }
         Some(127) => vec![
             "Command not found - program is not installed or not in PATH".to_string(),
             "Verify the program is installed on the system".to_string(),
@@ -245,16 +217,17 @@ pub fn shell_command_failure_guidance(
         ],
         Some(code) if is_signal_interrupt_exit(code) => shell_signal_interrupt_guidance(code),
         // -1 / missing: timeout/kill/signal, or (on Windows PowerShell 5.1) an
-        // early pipeline stop of a still-running native (#2806). No rewrite-loop
-        // hint: the exit alone does not say the script is wrong.
+        // early pipeline stop of a still-running native (#2806). These branches
+        // encode exit-semantics the streams alone do not (timeout vs early-stop).
         Some(-1) | None => no_exit_status_guidance(stdout, stderr, command),
         Some(code) => {
-            let mut guidance = vec![format!("Command failed with exit code: {code}")];
-            if !(stdout.is_empty() && stderr.is_empty()) {
-                guidance.push("Review error output above for specific failure reasons".to_string());
+            if has_output {
+                Vec::new()
+            } else {
+                vec![format!(
+                    "Command failed with exit code: {code} and printed no output"
+                )]
             }
-            guidance.push("Verify command syntax and required dependencies".to_string());
-            with_rewrite_loop_hint(guidance, command)
         }
     }
 }
@@ -439,30 +412,28 @@ mod tests {
         let joined = guidance.join("\n");
         assert!(joined.contains("printed no output"), "{joined}");
         assert!(!joined.contains("read its output above"), "{joined}");
+        assert!(
+            !joined.contains("writeFile"),
+            "empty-output exit 2 must be only the short note, not writeFile: {joined}"
+        );
+        assert!(
+            !joined.contains("listDirectory"),
+            "empty-output exit 2 must not dump listDirectory boilerplate: {joined}"
+        );
     }
 
     #[test]
-    fn test_shell_command_failure_guidance_exit_2_without_quote_signal() {
+    fn exit_2_with_output_omits_generic_recovery() {
         let guidance =
             shell_command_failure_guidance(Some(2), "", "usage: foo [-a]", "foo -x", false);
-        let joined = guidance.join("\n");
         assert!(
-            joined.contains("Exit code 2 - the command ran"),
-            "exit 2 must be described as a completed command, not shell misuse: {joined}"
-        );
-        assert!(!joined.contains("Misuse of shell command"));
-        assert!(
-            joined.contains("writeFile"),
-            "plain exit 2 should still offer workspace__writeFile alternative: {joined}"
-        );
-        assert!(
-            !joined.contains("rewriting the entire script"),
-            "non-script commands should not get rewrite-loop hint: {joined}"
+            guidance.is_empty(),
+            "stderr already explains exit 2; generic recovery must be empty: {guidance:?}"
         );
     }
 
     #[test]
-    fn test_shell_command_failure_guidance_script_run_adds_rewrite_loop_hint() {
+    fn exit_1_with_stderr_omits_generic_recovery() {
         let guidance = shell_command_failure_guidance(
             Some(1),
             "",
@@ -470,15 +441,23 @@ mod tests {
             "cd /workspace && python3 repro.py",
             false,
         );
-        let joined = guidance.join("\n");
         assert!(
-            joined.contains("rewriting the entire script"),
-            "failed script runs should discourage full rewrite loops: {joined}"
+            guidance.is_empty(),
+            "stderr already explains exit 1; generic recovery must be empty: {guidance:?}"
         );
     }
 
     #[test]
-    fn test_shell_command_failure_guidance_command_not_found_skips_rewrite_hint() {
+    fn exit_1_without_output_keeps_short_no_output_note() {
+        let guidance = shell_command_failure_guidance(Some(1), "", "", "false", false);
+        let joined = guidance.join("\n");
+        assert!(joined.contains("printed no output"), "{joined}");
+        assert!(!joined.contains("listDirectory"), "{joined}");
+        assert!(!joined.contains("review error output above"), "{joined}");
+    }
+
+    #[test]
+    fn test_shell_command_failure_guidance_command_not_found_keeps_pattern_hint() {
         let guidance = shell_command_failure_guidance(
             Some(127),
             "",
@@ -487,10 +466,9 @@ mod tests {
             false,
         );
         let joined = guidance.join("\n");
-        assert!(joined.contains("Command not found"));
         assert!(
-            !joined.contains("rewriting the entire script"),
-            "missing binaries are not rewrite-loop cases: {joined}"
+            joined.contains("Command not found"),
+            "exit 127 remains a pattern-matched recovery: {joined}"
         );
     }
 
@@ -711,21 +689,27 @@ mod tests {
     }
 
     #[test]
-    fn other_exit_codes_only_point_at_error_output_when_some_was_captured() {
+    fn other_exit_codes_omit_recovery_when_output_is_present() {
         for exit_code in [1, 42] {
             let empty =
-                shell_command_failure_guidance(Some(exit_code), "", "", "grep -q x f", false)
-                    .join("\n")
-                    .to_ascii_lowercase();
-            assert!(!empty.contains("review error output above"), "{empty}");
+                shell_command_failure_guidance(Some(exit_code), "", "", "grep -q x f", false);
+            assert!(
+                !empty.is_empty(),
+                "empty output should keep a short note for exit {exit_code}"
+            );
+            let empty_joined = empty.join("\n").to_ascii_lowercase();
+            assert!(empty_joined.contains("printed no output"), "{empty_joined}");
+            assert!(
+                !empty_joined.contains("review error output above"),
+                "{empty_joined}"
+            );
+            assert!(!empty_joined.contains("listdirectory"), "{empty_joined}");
 
             let with_stderr =
-                shell_command_failure_guidance(Some(exit_code), "", "boom", "grep -q x f", false)
-                    .join("\n")
-                    .to_ascii_lowercase();
+                shell_command_failure_guidance(Some(exit_code), "", "boom", "grep -q x f", false);
             assert!(
-                with_stderr.contains("review error output above"),
-                "{with_stderr}"
+                with_stderr.is_empty(),
+                "non-empty stderr must omit generic recovery for exit {exit_code}: {with_stderr:?}"
             );
         }
     }

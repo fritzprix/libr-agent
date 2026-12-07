@@ -67,6 +67,8 @@ fn thinking_budget(effort: ThinkingEffort, max_tokens: u32) -> Option<u32> {
         ThinkingEffort::Low => 1024,
         ThinkingEffort::Medium | ThinkingEffort::Auto => 8192,
         ThinkingEffort::High => 24576,
+        ThinkingEffort::Xhigh => 32768,
+        ThinkingEffort::Max => 65536,
     };
     let budget = preset.min(max_tokens.saturating_sub(1));
     (budget >= MIN_THINKING_BUDGET).then_some(budget)
@@ -321,6 +323,11 @@ pub(crate) fn request_body(model: &str, request: &ChatRequest) -> Value {
     }
     if !request.tools.is_empty() {
         body["tools"] = Value::Array(tools(&request.tools));
+        // The cached declaration prefix stays; calling is forbidden (#3298,
+        // spec §5.6).
+        if request.disable_tool_use {
+            body["tool_choice"] = json!({ "type": "none" });
+        }
     }
     body
 }
@@ -542,6 +549,7 @@ impl StreamParser for AnthropicStream {
             tool_calls,
             usage,
             finish_reason,
+            effort_fallback: None,
         }
     }
 }
@@ -708,6 +716,35 @@ mod tests {
     }
 
     #[test]
+    fn tool_use_disabled_keeps_the_cached_tool_list_and_forbids_calling() {
+        // #3298: the compaction request keeps the declaration prefix (with
+        // its cache breakpoint) but must not let the model call anything.
+        let body = request_body(
+            "claude-sonnet-4-5",
+            &ChatRequest {
+                tools: vec![ToolSpec {
+                    name: "a".to_string(),
+                    description: "first".to_string(),
+                    parameters: json!({ "properties": {} }),
+                }],
+                disable_tool_use: true,
+                ..ChatRequest::default()
+            },
+        );
+        assert_eq!(body["tool_choice"], json!({ "type": "none" }));
+        assert_eq!(body["tools"][0]["cache_control"]["type"], "ephemeral");
+        // Without declarations there is nothing to disable.
+        let bare = request_body(
+            "claude-sonnet-4-5",
+            &ChatRequest {
+                disable_tool_use: true,
+                ..ChatRequest::default()
+            },
+        );
+        assert!(bare.get("tool_choice").is_none());
+    }
+
+    #[test]
     fn thinking_effort_sets_a_budget_below_max_tokens_and_drops_temperature() {
         let body = |effort, max_tokens| {
             request_body(
@@ -734,6 +771,23 @@ mod tests {
         // High asks for more than the default limit, so it is cut below it.
         assert_eq!(
             body(ThinkingEffort::High, None)["thinking"]["budget_tokens"],
+            DEFAULT_MAX_TOKENS - 1
+        );
+        // `xhigh` and `max` (#3275): bigger budgets, still capped below the limit.
+        assert_eq!(
+            body(ThinkingEffort::Xhigh, Some(40_000))["thinking"]["budget_tokens"],
+            32768
+        );
+        assert_eq!(
+            body(ThinkingEffort::Max, Some(70_000))["thinking"]["budget_tokens"],
+            65536
+        );
+        assert_eq!(
+            body(ThinkingEffort::Xhigh, None)["thinking"]["budget_tokens"],
+            DEFAULT_MAX_TOKENS - 1
+        );
+        assert_eq!(
+            body(ThinkingEffort::Max, None)["thinking"]["budget_tokens"],
             DEFAULT_MAX_TOKENS - 1
         );
         // No room for the smallest budget: no thinking, temperature kept.

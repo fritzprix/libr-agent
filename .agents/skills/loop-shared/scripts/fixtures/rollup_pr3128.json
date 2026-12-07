@@ -1,0 +1,62 @@
+[
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T11:18:16Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46256564381/job/141326439742",
+  "name": "Test",
+  "startedAt": "2026-11-29T11:18:25Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T12:12:26Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46258796583/job/141333475084",
+  "name": "Test (ubuntu-latest)",
+  "startedAt": "2026-11-29T11:45:24Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T12:55:41Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46258796583/job/141333475279",
+  "name": "Test (windows-latest)",
+  "startedAt": "2026-11-29T11:45:24Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T12:27:56Z",
+  "conclusion": "SUCCESS",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46258796583/job/141333475253",
+  "name": "Test (macos-15)",
+  "startedAt": "2026-11-29T11:45:24Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T11:18:16Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46256564381/job/141326404394",
+  "name": "Build",
+  "startedAt": "2026-11-29T11:18:17Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ },
+ {
+  "__typename": "CheckRun",
+  "completedAt": "2026-11-29T12:55:41Z",
+  "conclusion": "SKIPPED",
+  "detailsUrl": "https://github.com/fritzprix/libr-agent/actions/runs/46258796583/job/141352203780",
+  "name": "Build",
+  "startedAt": "2026-11-29T12:55:41Z",
+  "status": "COMPLETED",
+  "workflowName": "LibrAgent CI/CD"
+ }
+]

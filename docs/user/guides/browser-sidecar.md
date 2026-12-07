@@ -46,7 +46,7 @@ LibrAgent 에이전트는 웹을 열고, 내용을 읽고, 화면을 캡처할 �
 
 ### 로컬 폴더로 설치 (개발용)
 
-리포의 `chrome-extension/` 폴더를 쓰려면 Settings에서 경로를 복사한 뒤, Chrome `chrome://extensions` → 개발자 모드 → 「압축해제된 확장 프로그램을 로드합니다」를 선택하세요.
+리포의 `chrome-extension/` 폴더를 쓰려면 Chrome `chrome://extensions` → 개발자 모드 → 「압축해제된 확장 프로그램을 로드합니다」를 선택하고 저장소의 `chrome-extension/` 폴더를 지정하세요.
 
 > [!NOTE]
 >

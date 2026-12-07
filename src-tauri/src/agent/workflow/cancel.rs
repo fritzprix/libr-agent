@@ -169,7 +169,8 @@ pub fn is_inactive_cancel_noop(status: &SessionStatus) -> bool {
 /// Abort any in-flight frontend LLM completion for this session.
 ///
 /// Status transitions alone must not cancel from the React side — that races with
-/// legitimate turns. Cancel/terminate own the abort via `llm:completion-cancel`.
+/// legitimate turns. Cancel/terminate own the abort via the
+/// `llmStreamCancelled` agent event (#2788).
 async fn cancel_frontend_completion_if_pending(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     dispatcher: &dyn AgentEventDispatcher,
@@ -196,7 +197,7 @@ async fn cancel_frontend_completion_if_pending(
         will_retry: false,
     }) {
         log::warn!(
-            "Failed to emit llm:completion-cancel for session {}: {}",
+            "Failed to emit llmStreamCancelled for session {}: {}",
             session_id,
             error
         );
@@ -263,9 +264,11 @@ pub async fn terminate_session_with_dispatcher(
 
     // 2. Force-stop session-owned resources (persistent shell, spawnProcess
     // trees) through the still-alive proxy BEFORE destroying it, so ownership
-    // is available until cleanup completes (issue #2633). The fence inserted
-    // here rejects late tool dispatches that would lazily recreate instances.
-    // Soft cancel keeps the proxy alive and uses kill_session_processes only.
+    // is available until cleanup completes (issue #2633). Bumping the
+    // execution id here rejects every late tool dispatch carried by the
+    // terminated execution, whenever it reaches dispatch — it cannot lazily
+    // recreate instances. Soft cancel keeps the proxy alive and uses
+    // kill_session_processes only.
     let killed = proxy_manager.terminate_session_resources(&session_id).await;
     log::info!(
         "Force-stopped {} session-owned resource(s) before teardown for session: {}",
@@ -329,6 +332,7 @@ pub async fn terminate_session_with_dispatcher(
     let event = crate::agent::events::AgentEvent::WorkflowCompleted {
         session_id: session_id.clone(),
         reason: crate::agent::events::WorkflowCompletionReason::Terminated,
+        stop_reason: None,
     };
     dispatcher
         .emit_agent_event(event)
@@ -477,6 +481,7 @@ pub async fn cancel_workflow(
     let event = crate::agent::events::AgentEvent::WorkflowCompleted {
         session_id: session_id.clone(),
         reason: crate::agent::events::WorkflowCompletionReason::Cancelled,
+        stop_reason: None,
     };
     TauriEventDispatcher::from_handle(app_handle)
         .emit_agent_event(event)

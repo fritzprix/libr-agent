@@ -97,28 +97,24 @@ class NextIssueTest(unittest.TestCase):
 
 
 class JudgeTest(unittest.TestCase):
-    def run_judge(self, fake, number, verdict, state=None, reason="Confirmed at src/a.rs:10."):
-        state = {} if state is None else state
+    def run_judge(self, fake, number, verdict, reason="Confirmed at src/a.rs:10."):
         with patch.object(issue_validation, "gh", fake):
-            return issue_validation.judge(number, verdict, reason, state), state
+            return issue_validation.judge(number, verdict, reason)
 
-    def test_validated_appends_evidence_and_counts_per_task(self):
+    def test_validated_appends_evidence_and_adds_label(self):
         fake = FakeGh([issue(7, ["auto:producer", "auto:security"])])
-        result, state = self.run_judge(fake, 7, "validated")
+        result = self.run_judge(fake, 7, "validated")
         self.assertEqual(fake.added_labels(), ["validated"])
         body = fake.edited_bodies[7]
         self.assertTrue(body.startswith("Finding.\n\nEvidence: a.py:1"))
         self.assertIn("verdict=validated", body)
         self.assertIn("Confirmed at src/a.rs:10.", body)
-        self.assertEqual(state["issueValidation"]["security"], {"validated": 1, "rejected": 0})
-        self.assertEqual(result["verdict"], "validated")
+        self.assertEqual(result, {"issue": 7, "task": "security", "verdict": "validated"})
 
-    def test_rejected_counts_separately(self):
-        state = {"issueValidation": {"security": {"validated": 2, "rejected": 0}}}
+    def test_rejected_adds_rejected_label(self):
         fake = FakeGh([issue(8, ["auto:producer", "auto:security"])])
-        self.run_judge(fake, 8, "rejected", state=state, reason="Already fixed in src/a.rs:12.")
+        self.run_judge(fake, 8, "rejected", reason="Already fixed in src/a.rs:12.")
         self.assertEqual(fake.added_labels(), ["rejected"])
-        self.assertEqual(state["issueValidation"]["security"], {"validated": 2, "rejected": 1})
 
     def test_already_judged_or_foreign_issue_is_refused(self):
         for labels in (["auto:producer", "auto:e2e", "validated"], ["bug"]):
@@ -148,20 +144,16 @@ class JudgeTest(unittest.TestCase):
         self.assertIn(("label", "create", "validated", "--description",
                        "Set by gatekeeper-loop issue validation"), fake.calls)
 
-    def test_cli_saves_counts_to_state(self):
+    def test_cli_judge_writes_no_local_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             reason = Path(tmp) / "reason.md"
             reason.write_text("Confirmed at src/a.rs:10.", encoding="utf-8")
-            state_file = Path(tmp) / "state.json"
-            state_file.write_text(json.dumps({"prs": {"1": {}}}), encoding="utf-8")
             fake = FakeGh([issue(13, ["auto:producer", "auto:doc-drift"])])
             with patch.object(issue_validation, "gh", fake), contextlib.redirect_stdout(io.StringIO()):
-                code = issue_validation.main(["--state-file", str(state_file), "judge", "13",
-                                              "--verdict", "rejected", "--reason-file", str(reason)])
+                code = issue_validation.main(["judge", "13", "--verdict", "rejected", "--reason-file", str(reason)])
             self.assertEqual(code, 0)
-            saved = json.loads(state_file.read_text(encoding="utf-8"))
-            self.assertEqual(saved["prs"], {"1": {}})
-            self.assertEqual(saved["issueValidation"]["doc-drift"], {"validated": 0, "rejected": 1})
+            self.assertEqual(fake.added_labels(), ["rejected"])
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["reason.md"])
 
 
 if __name__ == "__main__":

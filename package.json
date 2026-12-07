@@ -1,7 +1,7 @@
 {
   "name": "libragent",
   "private": true,
-  "version": "0.9.32",
+  "version": "0.9.34",
   "description": "A local agent operating environment — pick your model, install tools like apps, run coordination patterns; work stays on your machine",
   "author": "fritzprix",
   "license": "MIT",
@@ -141,9 +141,6 @@
     "bench:hermes:registry": "node scripts/run-harbor-bench.cjs --agent hermes --preset dataset"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.64.0",
-    "@cerebras/cerebras_cloud_sdk": "^1.64.1",
-    "@google/genai": "^1.10.0",
     "@hypothesi/tauri-plugin-mcp-bridge": "^0.9.0",
     "@mcp-ui/client": "^5.6.2",
     "@mcp-ui/server": "^5.2.0",
@@ -170,7 +167,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "fast-deep-equal": "^3.1.3",
-    "groq-sdk": "^1.1.2",
     "handlebars": "^4.7.8",
     "i18next": "^23.15.1",
     "i18next-browser-languagedetector": "^8.0.0",
@@ -179,8 +175,6 @@
     "lucide-react": "^0.526.0",
     "mermaid": "^11.17.2",
     "next-themes": "^0.4.6",
-    "ollama": "^0.6.3",
-    "openai": "^5.9.0",
     "postcss": "^8.5.6",
     "prism-react-renderer": "^2.4.1",
     "react": "^18.3.1",

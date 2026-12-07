@@ -7,7 +7,6 @@ import {
   useAgentSessionState,
   useAgentSessionActions,
 } from '../AgentSessionContext';
-import { AIServiceFactory } from '@/lib/ai-service/factory';
 import type { Message } from '@/models/chat';
 import { getMessagesPageForSession } from '@/lib/backend/messages';
 import { LLMServiceProvider } from '../LLMServiceContext';
@@ -46,12 +45,6 @@ vi.mock('@/lib/backend/messages', () => ({
   deleteMessage: vi.fn(),
 }));
 
-vi.mock('@/lib/ai-service/factory', () => ({
-  AIServiceFactory: {
-    getService: vi.fn(),
-  },
-}));
-
 // Mock logger
 vi.mock('@/lib/logger', () => ({
   getLogger: () => ({
@@ -75,9 +68,6 @@ export function TestWrapper({ children }: { children: ReactNode }) {
 
 export const mockUnlisten = vi.fn();
 export const mockSetError = vi.fn();
-export const mockStreamChat = vi.fn();
-export const mockListModels = vi.fn();
-export const mockDispose = vi.fn();
 
 export const mockMessages: Message[] = [
   {
@@ -127,23 +117,4 @@ export function setupAgentChatMocks() {
   (safeInvoke as ReturnType<typeof vi.fn>).mockResolvedValue({
     success: true,
   });
-
-  (AIServiceFactory.getService as ReturnType<typeof vi.fn>).mockReturnValue({
-    streamChat: mockStreamChat,
-    listModels: mockListModels,
-    dispose: mockDispose,
-    sanitizeMessages: vi.fn((messages: Message[]) => messages),
-  });
-
-  mockListModels.mockResolvedValue([
-    {
-      name: 'test-model',
-      contextWindow: 4096,
-      supportReasoning: false,
-      supportTools: true,
-      supportStreaming: true,
-      cost: { input: 0.001, output: 0.002 },
-      description: 'Test model for unit tests',
-    },
-  ]);
 }

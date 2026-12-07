@@ -57,6 +57,8 @@ pub trait ChatProvider: Send + Sync {
             ThinkingEffort::Low => "low",
             ThinkingEffort::Medium | ThinkingEffort::Auto => "medium",
             ThinkingEffort::High => "high",
+            ThinkingEffort::Xhigh => "xhigh",
+            ThinkingEffort::Max => "max",
         };
         body["reasoning_effort"] = json!(level);
     }
@@ -87,10 +89,58 @@ pub trait ChatProvider: Send + Sync {
     }
 
     /// A body to send once more after `error` rejected `body`, or `None` when
-    /// no change can fix the error. The client sends the new body one time.
-    fn body_after_error(&self, _body: &Value, _error: &LlmError) -> Option<Value> {
-        None
+    /// no change can fix the error.
+    ///
+    /// The default covers OpenAI shape A and llama.cpp shape B effort
+    /// rejections (#3256, #3275): `xhigh` and `max` first retry as `high`
+    /// (they are OpenAI levels some servers do not accept); any other
+    /// rejected value drops `reasoning_effort`, so the server answers with
+    /// its model default. Nothing else changes. The client walks the result
+    /// while it keeps getting rejected, so each step is sent at most once.
+    fn body_after_error(&self, body: &Value, error: &LlmError) -> Option<Value> {
+        if !is_effort_rejection(error) {
+            return None;
+        }
+        let mut retry = body.clone();
+        let object = retry.as_object_mut()?;
+        match object.get("reasoning_effort")?.as_str()? {
+            "xhigh" | "max" => {
+                object.insert("reasoning_effort".to_string(), json!("high"));
+            }
+            _ => {
+                object.remove("reasoning_effort")?;
+            }
+        }
+        Some(retry)
     }
+}
+
+/// True when `error` is an effort rejection per the detection contract (#3256).
+///
+/// Shape A (OpenAI): HTTP 400, string `code` `unsupported_value`, and `param`
+/// `reasoning_effort` or `reasoning.effort`.
+/// Shape B (llama.cpp): HTTP 400, `type` `invalid_request_error`, and a
+/// message that starts with `reasoning_effort "` and contains
+/// `is not supported by the chat template`. Matched on the parsed body
+/// fields, never on the wrapped client message.
+pub fn is_effort_rejection(error: &LlmError) -> bool {
+    if error.status != Some(400) {
+        return false;
+    }
+    let Some(provider) = error.provider_error.as_ref() else {
+        return false;
+    };
+    let shape_a = provider.code.as_deref() == Some("unsupported_value")
+        && matches!(
+            provider.param.as_deref(),
+            Some("reasoning_effort") | Some("reasoning.effort")
+        );
+    let shape_b = provider.error_type.as_deref() == Some("invalid_request_error")
+        && provider.message.as_deref().is_some_and(|message| {
+            message.starts_with("reasoning_effort \"")
+                && message.contains("is not supported by the chat template")
+        });
+    shape_a || shape_b
 }
 
 /// The built-in `openai` provider: OpenAI or a server at its Base URL setting.
@@ -244,6 +294,12 @@ impl ChatProvider for Ollama {
         let mut body = openai::request_body(&self.model_id(&request.model), request);
         self.apply_thinking_effort(&mut body, request.thinking_effort);
         if let Some(object) = body.as_object_mut() {
+            if request.disable_tool_use {
+                // No reliable `tool_choice: none` here (spec §5.6, #3298):
+                // omit the tool list so the summary stays plain text.
+                object.remove("tools");
+                object.remove("tool_choice");
+            }
             object.remove("max_completion_tokens");
         }
         body["max_tokens"] = json!(request
@@ -609,6 +665,34 @@ mod tests {
     }
 
     #[test]
+    fn ollama_omits_the_tool_list_when_tool_use_is_disabled() {
+        // #3298, spec §5.6: Ollama has no reliable `tool_choice: none`, so a
+        // compaction request omits the tools instead of sending them.
+        let ollama = resolve_provider("ollama", None, None).unwrap();
+        let tools = || {
+            vec![ToolSpec {
+                name: "t".to_string(),
+                description: "d".to_string(),
+                parameters: json!({ "type": "object" }),
+            }]
+        };
+        let body = ollama.build_body(&ChatRequest {
+            tools: tools(),
+            disable_tool_use: true,
+            ..ChatRequest::default()
+        });
+        assert!(body.get("tools").is_none());
+        assert!(body.get("tool_choice").is_none());
+        // Without the flag the declarations and `auto` stay.
+        let enabled = ollama.build_body(&ChatRequest {
+            tools: tools(),
+            ..ChatRequest::default()
+        });
+        assert_eq!(enabled["tool_choice"], "auto");
+        assert_eq!(enabled["tools"].as_array().map(Vec::len), Some(1));
+    }
+
+    #[test]
     fn ollama_drops_a_rejected_effort_level_and_nothing_else() {
         let ollama = resolve_provider("ollama", None, None).unwrap();
         let body = ollama.build_body(&ChatRequest {
@@ -673,6 +757,8 @@ mod tests {
         assert_eq!(effort(ThinkingEffort::Low), Some(json!("low")));
         assert_eq!(effort(ThinkingEffort::Auto), Some(json!("medium")));
         assert_eq!(effort(ThinkingEffort::High), Some(json!("high")));
+        assert_eq!(effort(ThinkingEffort::Xhigh), Some(json!("xhigh")));
+        assert_eq!(effort(ThinkingEffort::Max), Some(json!("max")));
     }
 
     #[test]
@@ -720,6 +806,25 @@ mod tests {
             .build_body(&request())
             .get("prompt_cache_key")
             .is_none());
+    }
+
+    #[test]
+    fn a_tool_use_disabled_request_keeps_the_prompt_cache_key() {
+        // #3298: a compaction call keeps the parent's tools and only
+        // disables calling, so the cache routing key (model + system +
+        // tools) must not change.
+        let official = OpenAi {
+            endpoint: endpoint(OPENAI_DEFAULT_BASE_URL),
+        };
+        let normal = official.build_body(&request());
+        let mut compaction = request();
+        compaction.disable_tool_use = true;
+        let summary = official.build_body(&compaction);
+        assert_eq!(summary["prompt_cache_key"], normal["prompt_cache_key"]);
+        assert_eq!(summary["tools"], normal["tools"]);
+        // The only difference is how calling is disabled.
+        assert_eq!(normal["tool_choice"], "auto");
+        assert_eq!(summary["tool_choice"], "none");
     }
 
     #[test]

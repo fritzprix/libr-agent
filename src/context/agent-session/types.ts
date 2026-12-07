@@ -28,6 +28,14 @@ export type AgentEventPayload =
       type: 'workflowCompleted';
       sessionId: string;
       reason: WorkflowCompletionReason;
+      /** User-visible reason when a hook stopped the turn (`reason === 'hookStopped'`). */
+      stopReason?: string | null;
+    }
+  | {
+      type: 'hookStoppedNotice';
+      sessionId: string;
+      /** User-visible reason when a hook stopped a turn while a queued prompt continues the session. */
+      stopReason: string;
     }
   | { type: 'workflowError'; sessionId: string; error: AgentRuntimeError }
   | {
@@ -128,6 +136,37 @@ export type AgentEventPayload =
       fallbackModel: string;
       /** Raw server error, shown in the notice's expandable detail. */
       errorMessage: string;
+    }
+  | {
+      /** The provider rejected the effort and a retry with a lower level or
+       * none succeeded (#3256, #3275). The result is now remembered for this
+       * server and model. */
+      type: 'llmEffortOmitted';
+      sessionId: string;
+      /** The effort level that was sent, for example `medium`. */
+      effort: string;
+      /** The level the retry applied, for example `high`; absent when the
+       * retry dropped the parameter and the model default answered. */
+      applied?: string;
+    }
+  | {
+      /** The executor threw away the streamed attempt and will answer again
+       * under the same `responseMessageId` (#3089). */
+      type: 'llmStreamReset';
+      sessionId: string;
+      responseMessageId: string;
+    }
+  | {
+      /** A Rust-routed completion was aborted (cancel/terminate) or dropped
+       * for a recovery retry (#2788). Replaces the WebView-era
+       * `llm:completion-cancel` channel: the live message of
+       * `responseMessageId` is dropped; the recovery notice shows only when
+       * `willRetry` is true. */
+      type: 'llmStreamCancelled';
+      sessionId: string;
+      responseMessageId: string;
+      reason: string;
+      willRetry: boolean;
     }
   | LlmStreamDeltaPayload;
 

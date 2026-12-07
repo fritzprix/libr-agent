@@ -114,7 +114,7 @@ describe('SkillsConflictDialog footer layout (#2896)', () => {
       screen.getByRole('button', { name: 'Install without approval' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Install and approve hooks' }),
+      screen.getByRole('button', { name: 'Install and approve' }),
     ).toBeInTheDocument();
   });
 
@@ -160,6 +160,65 @@ describe('SkillsConflictDialog long hook command wrapping (#2896)', () => {
     const matcher = screen.getByText('startup|clear|compact');
     expect(matcher).toHaveClass('break-all');
     expect(matcher).toHaveClass('min-w-0');
+  });
+
+  it('shows exec-form args so everything the hook runs is visible (#3005)', () => {
+    renderDialog(
+      buildPendingInstall({
+        hooks: [
+          {
+            event: 'PreToolUse',
+            command: 'node',
+            args: ['-e', 'process.exit(0)'],
+            executionStatus: 'executed',
+          },
+        ],
+      }),
+    );
+
+    // The dialog must render the whole argv, not just `node`.
+    expect(screen.getByText('node -e process.exit(0)')).toBeInTheDocument();
+  });
+});
+
+describe('SkillsConflictDialog http hook header disclosure (#3041 G1.1)', () => {
+  it('shows declared header templates and allowed env-var names', () => {
+    renderDialog(
+      buildPendingInstall({
+        hooks: [
+          {
+            event: 'PreToolUse',
+            matcher: 'workspace__runShell',
+            command: 'http://127.0.0.1:9/hook',
+            executionStatus: 'executed',
+            httpHeaders: { Authorization: 'Bearer $API_KEY' },
+            httpAllowedEnvVars: ['API_KEY', 'OTHER_VAR'],
+          },
+        ],
+      }),
+    );
+
+    expect(screen.getByText(/Authorization: Bearer \$API_KEY/)).toBeInTheDocument();
+    expect(screen.getByText(/API_KEY, OTHER_VAR/)).toBeInTheDocument();
+  });
+
+  it('omits the header and env-var lines for command hooks', () => {
+    renderDialog(
+      buildPendingInstall({
+        hooks: [
+          {
+            event: 'SessionStart',
+            command: 'echo hi',
+            executionStatus: 'executed',
+          },
+        ],
+      }),
+    );
+
+    expect(screen.queryByText(/Headers:/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/May read environment variables/),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -276,7 +335,7 @@ describe('SkillsConflictDialog MCP server approval (#2924)', () => {
       screen.getByRole('button', { name: 'Install without approval' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Install and approve servers' }),
+      screen.getByRole('button', { name: 'Install and approve' }),
     ).toBeInTheDocument();
   });
 
@@ -293,9 +352,9 @@ describe('SkillsConflictDialog MCP server approval (#2924)', () => {
     expect(
       screen.getByText('Allow hooks to run and MCP servers to start'),
     ).toBeInTheDocument();
-    // The hooks footer label wins when hooks exist.
+    // One generic label covers hooks and servers alike (#3279).
     expect(
-      screen.getByRole('button', { name: 'Install and approve hooks' }),
+      screen.getByRole('button', { name: 'Install and approve' }),
     ).toBeInTheDocument();
   });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui';
@@ -9,12 +9,11 @@ import {
 } from '@/components/ui/collapsible';
 import {
   getExtensionBridgeStatus,
-  getExtensionUnpackedPath,
   type ExtensionBridgeStatus,
 } from '@/lib/backend/browser';
 import { openExternalUrl } from '@/lib/backend/utils';
 
-type UserFacingState = 'checking' | 'connected' | 'waiting_extension';
+type UserFacingState = 'checking' | 'connected' | 'waiting_extension' | 'error';
 
 const CHROME_WEB_STORE_URL =
   'https://chromewebstore.google.com/detail/libragent-browser-bridge/eponcjengahlpkgbaolhemhmckopmfbe';
@@ -22,81 +21,72 @@ const CHROME_WEB_STORE_URL =
 export function ExtensionBridgeSettingsSection() {
   const { t } = useTranslation('common');
   const [status, setStatus] = useState<ExtensionBridgeStatus | null>(null);
-  const [unpackedPath, setUnpackedPath] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [pathError, setPathError] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isManualRefresh, setIsManualRefresh] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const next = await getExtensionBridgeStatus();
-      setStatus(next);
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : t(
-              'settings.system.extensionBridge.statusError',
-              'Could not read the Chrome connection status.',
-            );
-      toast.error(
-        t(
-          'settings.system.extensionBridge.statusErrorTitle',
-          'Chrome connection unavailable',
-        ),
-        { description: message },
-      );
-    } finally {
-      setLoading(false);
-    }
+  const mountedRef = useRef(true);
+  const requestIdRef = useRef(0);
+  const manualRequestIdRef = useRef(0);
+  const lastToastedErrorRef = useRef<string | null>(null);
 
-    try {
-      const path = await getExtensionUnpackedPath();
-      setUnpackedPath(path);
-      setPathError(null);
-    } catch (error) {
-      setUnpackedPath(null);
-      setPathError(
-        error instanceof Error
-          ? error.message
-          : t(
-              'settings.system.extensionBridge.pathError',
-              'Could not find the local install folder.',
+  const refresh = useCallback(
+    async (options?: { background?: boolean }) => {
+      const background = options?.background === true;
+      const requestId = ++requestIdRef.current;
+      if (!background) {
+        manualRequestIdRef.current = requestId;
+        setIsManualRefresh(true);
+      }
+      try {
+        const next = await getExtensionBridgeStatus();
+        if (!mountedRef.current || requestId !== requestIdRef.current) return;
+        setStatus(next);
+        setErrorMessage(null);
+        lastToastedErrorRef.current = null;
+      } catch (error) {
+        if (!mountedRef.current || requestId !== requestIdRef.current) return;
+        const message =
+          error instanceof Error
+            ? error.message
+            : t(
+                'settings.system.extensionBridge.statusError',
+                'Could not read the Chrome connection status.',
+              );
+        setErrorMessage(message);
+        if (lastToastedErrorRef.current !== message) {
+          lastToastedErrorRef.current = message;
+          toast.error(
+            t(
+              'settings.system.extensionBridge.statusErrorTitle',
+              'Chrome connection unavailable',
             ),
-      );
-    }
-  }, [t]);
+            { description: message },
+          );
+        }
+      } finally {
+        // A later background poll takes a newer request id and never sets
+        // isManualRefresh, so the click that did must clear it itself.
+        if (mountedRef.current && manualRequestIdRef.current === requestId) {
+          manualRequestIdRef.current = 0;
+          setIsManualRefresh(false);
+        }
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    void refresh();
+    mountedRef.current = true;
+    void refresh({ background: true });
     const timer = window.setInterval(() => {
-      void refresh();
+      void refresh({ background: true });
     }, 5000);
-    return () => window.clearInterval(timer);
+    return () => {
+      mountedRef.current = false;
+      window.clearInterval(timer);
+    };
   }, [refresh]);
-
-  const copyPath = async () => {
-    if (!unpackedPath) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(unpackedPath);
-      toast.success(
-        t(
-          'settings.system.extensionBridge.pathCopied',
-          'Install folder path copied',
-        ),
-      );
-    } catch {
-      toast.error(
-        t(
-          'settings.system.extensionBridge.pathCopyFailed',
-          'Could not copy the path',
-        ),
-      );
-    }
-  };
 
   const openStore = async () => {
     try {
@@ -106,25 +96,33 @@ export function ExtensionBridgeSettingsSection() {
     }
   };
 
-  const connected = status?.connected === true;
-  const userState: UserFacingState = loading
-    ? 'checking'
-    : connected
-      ? 'connected'
-      : 'waiting_extension';
+  const connected = errorMessage === null && status?.connected === true;
+  const userState: UserFacingState =
+    errorMessage !== null
+      ? 'error'
+      : status === null
+        ? 'checking'
+        : connected
+          ? 'connected'
+          : 'waiting_extension';
 
   const statusLabel =
     userState === 'checking'
       ? t('settings.system.extensionBridge.checking', 'Checking…')
-      : userState === 'connected'
+      : userState === 'error'
         ? t(
-            'settings.system.extensionBridge.connectedHeadline',
-            'Connected to your Chrome',
+            'settings.system.extensionBridge.statusErrorTitle',
+            'Chrome connection unavailable',
           )
-        : t(
-            'settings.system.extensionBridge.waitingHeadline',
-            'Waiting for the Chrome extension',
-          );
+        : userState === 'connected'
+          ? t(
+              'settings.system.extensionBridge.connectedHeadline',
+              'Connected to your Chrome',
+            )
+          : t(
+              'settings.system.extensionBridge.waitingHeadline',
+              'Waiting for the Chrome extension',
+            );
 
   const statusHint =
     userState === 'connected'
@@ -138,6 +136,8 @@ export function ExtensionBridgeSettingsSection() {
             'Install the extension once and leave it on. Until then, the agent uses only the built-in agent browser.',
           )
         : null;
+
+  const showInstallControls = userState === 'waiting_extension';
 
   return (
     <div className="space-y-4 max-w-lg">
@@ -157,20 +157,27 @@ export function ExtensionBridgeSettingsSection() {
         <p className="text-sm font-medium text-foreground">
           <span
             className={
-              connected
+              userState === 'connected'
                 ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-foreground'
+                : userState === 'error'
+                  ? 'text-destructive'
+                  : 'text-foreground'
             }
           >
             {statusLabel}
           </span>
         </p>
+        {userState === 'error' && errorMessage ? (
+          <p role="alert" className="text-xs text-destructive leading-relaxed">
+            {errorMessage}
+          </p>
+        ) : null}
         {statusHint ? (
           <p className="text-xs text-muted-foreground leading-relaxed">
             {statusHint}
           </p>
         ) : null}
-        {!connected && !loading ? (
+        {userState === 'waiting_extension' ? (
           <p className="text-xs text-muted-foreground leading-relaxed">
             {t(
               'settings.system.extensionBridge.fallbackNote',
@@ -180,7 +187,7 @@ export function ExtensionBridgeSettingsSection() {
         ) : null}
       </div>
 
-      {!connected && !loading ? (
+      {showInstallControls ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -197,7 +204,7 @@ export function ExtensionBridgeSettingsSection() {
             type="button"
             variant="outline"
             className="h-8"
-            disabled={loading}
+            disabled={isManualRefresh}
             onClick={() => void refresh()}
           >
             {t('settings.system.extensionBridge.refresh', 'Refresh status')}
@@ -209,7 +216,7 @@ export function ExtensionBridgeSettingsSection() {
             type="button"
             variant="outline"
             className="h-8"
-            disabled={loading}
+            disabled={isManualRefresh}
             onClick={() => void refresh()}
           >
             {t('settings.system.extensionBridge.refresh', 'Refresh status')}
@@ -217,7 +224,7 @@ export function ExtensionBridgeSettingsSection() {
         </div>
       )}
 
-      {!connected && !loading ? (
+      {showInstallControls ? (
         <ol className="list-decimal list-inside space-y-1 text-xs text-muted-foreground leading-relaxed">
           <li>
             {t(
@@ -240,10 +247,6 @@ export function ExtensionBridgeSettingsSection() {
         </ol>
       ) : null}
 
-      {pathError ? (
-        <p className="text-xs text-destructive">{pathError}</p>
-      ) : null}
-
       <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
         <CollapsibleTrigger asChild>
           <Button type="button" variant="ghost" className="h-8 px-2 text-xs">
@@ -259,33 +262,6 @@ export function ExtensionBridgeSettingsSection() {
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="space-y-2 pt-2 text-xs text-muted-foreground">
-          <p className="leading-relaxed">
-            {t(
-              'settings.system.extensionBridge.altInstallNote',
-              'Developers can load the extension from a local folder instead of the Store. Copy the path below, then in Chrome open chrome://extensions, turn on Developer mode, and choose Load unpacked.',
-            )}
-          </p>
-          {unpackedPath ? (
-            <p className="break-all">
-              <span className="font-medium text-foreground">
-                {t('settings.system.extensionBridge.pathLabel', 'Local folder')}
-                :{' '}
-              </span>
-              {unpackedPath}
-            </p>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            className="h-8"
-            disabled={!unpackedPath}
-            onClick={() => void copyPath()}
-          >
-            {t(
-              'settings.system.extensionBridge.copyPath',
-              'Copy local folder path',
-            )}
-          </Button>
           {status ? (
             <>
               <p>

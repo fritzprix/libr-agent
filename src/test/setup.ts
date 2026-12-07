@@ -44,6 +44,61 @@ if (typeof CSS === 'undefined' || !CSS.escape) {
   };
 }
 
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
+  return {
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      const normalized = String(key);
+      return store.has(normalized) ? (store.get(normalized) ?? null) : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(String(key));
+    },
+    setItem(key: string, value: string) {
+      store.set(String(key), String(value));
+    },
+  };
+}
+
+function hasWorkingStorage(storage: unknown): storage is Storage {
+  if (!storage || typeof storage !== 'object') {
+    return false;
+  }
+  const candidate = storage as Partial<Storage>;
+  return (
+    typeof candidate.getItem === 'function' &&
+    typeof candidate.setItem === 'function' &&
+    typeof candidate.removeItem === 'function' &&
+    typeof candidate.clear === 'function'
+  );
+}
+
+// Node 25 exposes an inert global localStorage when --localstorage-file is not
+// configured, shadowing jsdom's Storage in Vitest. Install an in-memory shim
+// when window.localStorage lacks the standard Storage methods (#3192).
+if (!hasWorkingStorage(window.localStorage)) {
+  const storage = createMemoryStorage();
+  Object.defineProperty(window, 'localStorage', {
+    value: storage,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: storage,
+    configurable: true,
+    writable: true,
+  });
+}
+
 // Extend expect with jest-dom matchers
 expect.extend(matchers);
 

@@ -7,7 +7,10 @@ import {
 } from '@/lib/backend/skills';
 import type { SkillImportPreview, SkillImportConflict } from '@/types/skills';
 import type { PendingInstall } from './skills-management-types';
-import { defaultPluginOptions, notifyImportWarnings } from './skills-management-utils';
+import {
+  defaultPluginOptions,
+  notifyImportWarnings,
+} from './skills-management-utils';
 
 /**
  * The shared `#2927` D6 update flow (#2954 gatekeeper G1.6): after the one
@@ -42,7 +45,7 @@ export async function planPluginUpdate(
   t: TFunction,
 ): Promise<PluginUpdatePlan | null> {
   const toastId = toast.loading(
-    t('settings.skills.githubInspecting', 'Inspecting GitHub repository...'),
+    t('settings.skills.githubInspecting', 'Inspecting plugin source...'),
   );
   try {
     const preview =
@@ -56,9 +59,7 @@ export async function planPluginUpdate(
     // non-system collision keeps the old review behavior. System-bundle
     // collisions are always excluded and never reviewed.
     const reviewable = (origin: SkillImportConflict['existingOrigin']) =>
-      scope === 'global'
-        ? origin === 'user'
-        : origin !== 'system';
+      scope === 'global' ? origin === 'user' : origin !== 'system';
     return {
       preview,
       userConflictNames: preview.conflicts

@@ -372,9 +372,9 @@ async function runIsolated(benchCommand, benchArgs) {
 
   // A debug binary loads its frontend from build.devUrl (tauri.conf.json,
   // http://localhost:1420); the release binary embeds dist/ instead. Without
-  // something serving that port the WebView stays blank, the frontend never
-  // registers its `llm:completion-request` listener, and every session hangs
-  // `busy` after "Emitted LLM completion request". Serve dist/ ourselves.
+  // something serving that port the WebView stays blank. LLM requests do not
+  // need it (the Rust executor answers them), but the GUI and its E2E control
+  // routes do. Serve dist/ ourselves.
   let frontendServerPid = null;
   if (debugAppBin) {
     try {

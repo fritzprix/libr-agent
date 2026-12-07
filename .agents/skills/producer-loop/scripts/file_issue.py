@@ -150,7 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     state_path = args.state_file or producer_gate.default_state_path()
-    state = producer_gate.tick_gate.load_state(state_path)
+    state = producer_gate.load_state(state_path)
     results: list[dict] = []
     error: str | None = None
     try:
@@ -165,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         # Save even on failure: issues created before the error must stay deduped,
         # because GitHub search can lag behind a fresh issue for minutes.
         if args.create:
-            producer_gate.tick_gate.save_state(state_path, state)
+            producer_gate.save_state(state_path, state)
     output: dict = {"dryRun": not args.create, "results": results}
     if error is not None:
         output["error"] = error

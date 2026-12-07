@@ -1,6 +1,6 @@
 [package]
 name = "libragent"
-version = "0.9.32"
+version = "0.9.34"
 description = "A desktop app for AI agents with built-in tools"
 authors = ["fritzprix"]
 license = "MIT"
@@ -129,6 +129,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_Storage_FileSystem",
   "Win32_System_Console",
   "Win32_System_Environment",
+  "Win32_System_JobObjects",
   "Win32_System_IO",
   "Win32_System_Power",
   "Win32_System_Threading",
@@ -164,9 +165,47 @@ fastembed = "5.15.0"
 # O_NOFOLLOW | O_NONBLOCK when copying container-staged skill files
 libc = "0.2"
 
+# Engine-level webview screenshot for the E2E control plane (#3124): capture
+# through the webview engine's own snapshot API instead of xcap so headless
+# Xvfb / Wayland sessions cannot return a stale or black compositor frame.
+[target.'cfg(target_os = "linux")'.dependencies]
+# Versions pinned to Cargo.lock (resolved by tauri/wry) to avoid duplicate versions.
+# `gtk` is a direct dependency because `webkit2gtk` 2.0 re-exports only
+# `ffi`/`gio`/`glib`, while the e2e window repair (#3163) needs widget and
+# window traits.
+gtk = "0.18"
+webkit2gtk = "2.0"
+cairo = { package = "cairo-rs", version = "0.18", features = ["png"] }
+
 [target.'cfg(windows)'.dependencies]
 # Read HKCU/HKLM Path so GUI-launched isolation recovers user tool dirs (cargo, uv, npm, …)
 winreg = "0.56"
+# WebView2 CapturePreview (#3124). `windows` matches webview2-com-sys 0.38's
+# dependency (0.61) so IStream and the COM interfaces unify into one crate.
+webview2-com = "0.38"
+windows = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+# WKWebView takeSnapshotWithConfiguration (#3124). Versions match tauri/wry's
+# resolution in Cargo.lock.
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSImage", "NSBitmapImageRep"] }
+objc2-foundation = { version = "0.3", features = [
+  "NSData",
+  "NSDictionary",
+  "NSError",
+  "NSString",
+] }
+objc2-web-kit = { version = "0.3", features = [
+  "WKWebView",
+  "WKSnapshotConfiguration",
+  "block2",
+] }
+block2 = "0.6"
 
 [features]
 default = ["workspace-str-replace"]

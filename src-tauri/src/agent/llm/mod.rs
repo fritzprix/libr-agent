@@ -9,11 +9,14 @@ pub mod request_layout;
 pub mod response;
 pub(crate) mod response_admission;
 pub(crate) mod response_circuit_breaker;
+mod response_display;
+pub(crate) mod response_persist;
+pub(crate) mod response_recovery;
 pub mod rust_executor;
 pub mod stream_recovery;
 pub mod token_utils;
 pub mod tool_args_validation;
-pub(crate) mod tool_execution;
+pub mod tool_execution;
 pub mod types;
 
 pub use assistant_message_shape::{inspect_assistant_message_shape, AssistantMessageShape};

@@ -227,8 +227,26 @@ export function SkillsConflictDialog({
                         </Badge>
                       </div>
                       <p className="text-xs text-muted-foreground break-all font-mono">
-                        {hook.command}
+                        {[hook.command, ...(hook.args ?? [])].join(' ')}
                       </p>
+                      {hook.httpHeaders ? (
+                        <p className="whitespace-pre-line text-xs text-muted-foreground break-all font-mono">
+                          {t('settings.skills.hookHttpHeaders', 'Headers')}:
+                          {'\n'}
+                          {Object.entries(hook.httpHeaders)
+                            .map(([name, value]) => `${name}: ${value}`)
+                            .join('\n')}
+                        </p>
+                      ) : null}
+                      {hook.httpAllowedEnvVars?.length ? (
+                        <p className="text-xs text-muted-foreground break-all font-mono">
+                          {t(
+                            'settings.skills.hookHttpEnvVars',
+                            'May read environment variables',
+                          )}
+                          : {hook.httpAllowedEnvVars.join(', ')}
+                        </p>
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -487,23 +505,17 @@ export function SkillsConflictDialog({
             {(isInstallingLocal || isInstallingGithub) && (
               <Loader2 className="w-4 h-4 mr-2 animate-spin" />
             )}
-            {hasHooks
-              ? t(
-                  'settings.skills.installWithHooks',
-                  'Install and approve hooks',
-                )
-              : hasMcp
-                ? t(
-                    'settings.skills.installWithMcp',
-                    'Install and approve servers',
-                  )
-                : userConflicts.length > 0 &&
-                    (pendingInstall?.selectedOverwriteNames.length ?? 0) > 0
-                  ? t('settings.skills.replaceConflicts', 'Replace and install')
-                  : t(
-                      'settings.skills.installNonConflicting',
-                      'Install remaining skills',
-                    )}
+            {hasHooks || hasMcp
+              ? // #3279: one generic label covers every plugin part that
+                // needs approval; the dialog above already lists them.
+                t('settings.skills.installAndApprove', 'Install and approve')
+              : userConflicts.length > 0 &&
+                  (pendingInstall?.selectedOverwriteNames.length ?? 0) > 0
+                ? t('settings.skills.replaceConflicts', 'Replace and install')
+                : t(
+                    'settings.skills.installNonConflicting',
+                    'Install remaining skills',
+                  )}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

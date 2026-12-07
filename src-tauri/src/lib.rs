@@ -79,14 +79,17 @@ use commands::knowledge_commands::{
     delete_global_knowledge, get_global_knowledge_detail, get_global_knowledge_graph,
     list_global_knowledge,
 };
+use commands::llm_commands::list_llm_models;
 use commands::log_commands::{
     backup_current_log, clear_current_log, get_launch_log_level, list_log_files, log_batch,
     log_debug, log_error_from_frontend, log_info, log_trace, log_warn,
 };
 use commands::mcp_commands::{
-    get_oauth_token, has_oauth_token, list_available_builtin_server_definitions,
-    list_builtin_servers, list_builtin_servers_with_metadata, list_builtin_tools, probe_mcp_server,
-    retry_session_mcp_server, revoke_oauth_token, start_oauth_flow, validate_tool_schema,
+    cancel_oauth_flow, get_oauth_token, has_oauth_token, is_oauth_flow_active,
+    list_available_builtin_server_definitions, list_builtin_servers,
+    list_builtin_servers_with_metadata, list_builtin_tools, probe_mcp_server,
+    retry_session_mcp_server, revoke_oauth_token, start_oauth_flow, take_oauth_flow_last_outcome,
+    validate_tool_schema,
 };
 use commands::mcp_server_config_commands::{
     create_mcp_server_config, delete_mcp_server_config, list_mcp_server_configs,
@@ -143,11 +146,12 @@ use commands::workspace_commands::{
 
 // Re-export state management functions
 pub use state::{
-    get_assistant_repository, get_attachments_repository, get_compact_context_repository,
-    get_database_connection, get_knowledge_repository, get_mcp_server_repository,
-    get_mcp_service_proxy_manager, get_message_repository, get_planning_repository,
-    get_playbook_repository, get_scheduled_task_repository, get_session_repository,
-    get_sqlite_db_url, init_active_sessions, init_concurrency_gate, init_session_bus, reset_state,
+    get_active_sessions, get_assistant_repository, get_attachments_repository,
+    get_compact_context_repository, get_concurrency_gate, get_database_connection,
+    get_knowledge_repository, get_mcp_server_repository, get_mcp_service_proxy_manager,
+    get_message_repository, get_planning_repository, get_playbook_repository,
+    get_scheduled_task_repository, get_session_bus, get_session_repository, get_sqlite_db_url,
+    init_active_sessions, init_concurrency_gate, init_session_bus, reset_state,
     set_assistant_repository, set_attachments_repository, set_compact_context_repository,
     set_database_connection, set_knowledge_repository, set_mcp_server_repository,
     set_mcp_service_proxy_manager, set_message_repository, set_pending_queue_repository,
@@ -279,11 +283,13 @@ pub(crate) fn configure_tauri_builder(
             navigate_forward,
             clear_agent_browser_data,
             get_extension_bridge_status,
-            get_extension_unpacked_path,
             // OAuth 2.1 Authentication commands
             has_oauth_token,
             get_oauth_token,
             revoke_oauth_token,
+            cancel_oauth_flow,
+            is_oauth_flow_active,
+            take_oauth_flow_last_outcome,
             start_oauth_flow,
             // Message management commands
             messages_get_page,
@@ -387,6 +393,7 @@ pub(crate) fn configure_tauri_builder(
             get_display_settings,
             get_experimental_settings,
             get_system_settings,
+            list_llm_models,
             get_pending_session_api_pairing,
             approve_session_api_pairing,
             reject_session_api_pairing,
@@ -557,6 +564,22 @@ fn run_with_visibility(show_windows: bool) {
                                 error!("❌ Failed to cleanup browser sessions on exit: {e}");
                             } else {
                                 info!("✅ All browser sessions cleaned up successfully");
+                            }
+                        }
+                        // #3113: persistent shells outlive their WorkspaceServer,
+                        // so app exit must sweep every retained shell manager —
+                        // each shell and its whole process tree — or background
+                        // jobs keep running after the app closes.
+                        let shell_managers = crate::mcp::builtin::workspace::workspace_server::retained::all_shell_managers();
+                        if !shell_managers.is_empty() {
+                            info!(
+                                "🚀 App exit detected - cleaning up {} retained persistent shell manager(s)...",
+                                shell_managers.len()
+                            );
+                            for manager in shell_managers {
+                                if let Err(e) = manager.cleanup_all().await {
+                                    error!("❌ Failed to cleanup persistent shells on exit: {e}");
+                                }
                             }
                         }
                     });

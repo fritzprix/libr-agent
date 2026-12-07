@@ -113,10 +113,7 @@ export function useSessionPluginInstall(sessionId: string | undefined) {
       }
       setIsInstalling(true);
       const toastId = toast.loading(
-        t(
-          'settings.skills.githubInspecting',
-          'Inspecting GitHub repository...',
-        ),
+        t('settings.skills.githubInspecting', 'Inspecting plugin source...'),
       );
       try {
         const preview = await previewSessionPluginInstall(sessionId, repoUrl);
@@ -256,12 +253,7 @@ export function useSessionPluginInstall(sessionId: string | undefined) {
     const { sourceUrl, scope } = pendingUpdate;
     setIsInstalling(true);
     try {
-      const plan = await planPluginUpdate(
-        sourceUrl,
-        scope,
-        sessionId,
-        t,
-      );
+      const plan = await planPluginUpdate(sourceUrl, scope, sessionId, t);
       if (!plan) {
         return;
       }
@@ -298,13 +290,7 @@ export function useSessionPluginInstall(sessionId: string | undefined) {
     } finally {
       setIsInstalling(false);
     }
-  }, [
-    isInstalling,
-    pendingUpdate,
-    refreshAfterChange,
-    sessionId,
-    t,
-  ]);
+  }, [isInstalling, pendingUpdate, refreshAfterChange, sessionId, t]);
 
   /** Props for `PluginUpdateNoticeDialog` (#2927 D6). */
   const updateNoticeProps = {

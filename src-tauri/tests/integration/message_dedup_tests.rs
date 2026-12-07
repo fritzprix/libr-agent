@@ -1,7 +1,6 @@
 use crate::common;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::test::MockRuntime;
 use tauri_mcp_agent_lib::agent::state::AgentSession;
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
@@ -90,6 +89,7 @@ fn build_agent_session(session_id: &str) -> AgentSession {
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
         cancel_pending: Arc::new(AtomicBool::new(false)),
+        workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         pending_execution: None,
         messages: Arc::new(RwLock::new(Vec::new())),
         cache_initialized: Arc::new(AtomicBool::new(true)),
@@ -142,10 +142,7 @@ async fn test_content_dedup_same_text() {
         .insert(session_id.to_string(), build_agent_session(session_id));
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     // 1. First message injection
     let msg1 = build_user_message(session_id, "msg-1", "Hello Antigravity");
@@ -213,10 +210,7 @@ async fn test_content_dedup_different_text() {
         .insert(session_id.to_string(), build_agent_session(session_id));
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     let msg1 = build_user_message(session_id, "msg-1", "First message");
     MessageService::inject_messages_to_session(
@@ -281,10 +275,7 @@ async fn test_content_dedup_rich_content_different() {
         .insert(session_id.to_string(), build_agent_session(session_id));
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     // msg1 has attachments, msg2 does not
     let mut msg1 = build_user_message(session_id, "msg-1", "Same text");
@@ -372,10 +363,7 @@ async fn test_tool_message_deduplication() {
         .insert(session_id.to_string(), build_agent_session(session_id));
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     // 1. Inject first tool message (call_1, output: "Success")
     let tool_msg1 = build_tool_message(session_id, "tool-1", "call_1", "Success");
@@ -538,10 +526,7 @@ async fn test_assistant_message_deduplication() {
         .insert(session_id.to_string(), build_agent_session(session_id));
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     use tauri_mcp_agent_lib::agent::types::{ToolCall, ToolCallFunction};
 
@@ -715,10 +700,7 @@ async fn test_batch_message_deduplication() {
         .insert(session_id.to_string(), build_agent_session(session_id));
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     // Inject multiple tool messages in a single batch.
     // Consecutive same tool_call_id+content is dropped; distinct call ids with same text are kept.
@@ -774,10 +756,7 @@ async fn test_handle_llm_response_duplicate_prevention() {
         .insert(session_id.to_string(), session);
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     // 1. Manually push the first assistant message into the session cache
     let msg1 = build_assistant_message_with_thinking(
@@ -912,10 +891,7 @@ async fn duplicate_reply_on_a_busy_session_is_cached_and_processed() {
         .insert(session_id.to_string(), session);
 
     let mock_app = tauri::test::mock_app();
-    let mock_handle = mock_app.handle();
-    let app_handle: &tauri::AppHandle = unsafe {
-        &*(mock_handle as *const tauri::AppHandle<MockRuntime> as *const tauri::AppHandle)
-    };
+    let app_handle = mock_app.handle();
 
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(

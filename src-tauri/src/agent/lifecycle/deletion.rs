@@ -103,6 +103,7 @@ pub async fn delete_session_with_dispatcher(
     for id in std::iter::once(&session_id).chain(&descendant_ids) {
         notify_session_end_stub(id).await;
         crate::services::hooks::clear_hook_context(id);
+        crate::services::hooks::lifecycle::clear_instruction_state(id);
         // #2926 gatekeeper G1.3: a deleted session must not keep its
         // `CLAUDE_ENV_FILE` variables in memory either.
         crate::services::hooks::plugin_env::clear_session_plugin_env(id);
@@ -111,12 +112,12 @@ pub async fn delete_session_with_dispatcher(
     let mut deleted_ids = vec![session_id.clone()];
     deleted_ids.extend(descendant_ids);
 
-    // 4. Keep the teardown fences of the deleted sessions (issue #2633 G2.1).
-    // A dispatch already in flight when delete started cannot be stopped by
-    // the deleted rows alone, so the fence must stay set: clearing it here
-    // would let that dispatch lazily recreate builtin instances for a
-    // session that no longer exists. The entries are tiny and bounded by the
-    // number of sessions in a local app.
+    // 4. Leave the session execution ids in place (#3131). A dispatch already
+    // in flight when delete started cannot be stopped by the deleted rows
+    // alone, but terminate_session_resources already bumped the execution id,
+    // so that stale dispatch is rejected before it can lazily recreate builtin
+    // instances for a session that no longer exists. The entries are tiny and
+    // bounded by the number of sessions in a local app.
 
     crate::agent::tauri_events::emit_resource_updated("session", "delete", Some(session_id));
 
@@ -171,10 +172,12 @@ pub async fn delete_session_only_with_dispatcher(
     let orphaned_ids =
         crate::services::SessionCleanupService::delete_session_data_only(&session_id).await?;
 
-    // Keep the teardown fence set (issue #2633 G2.1). A dispatch that
-    // started after the clear would lazily recreate builtin instances for
-    // a session whose rows are already gone; only an explicit lifecycle
-    // entry may lift the fence, and that can never happen for a deleted id.
+    // Leave the session execution id in place (#3131). Workflow dispatches
+    // carry the execution id their run started with, so a dispatch from the
+    // pre-terminate execution is rejected at dispatch even when it enters
+    // only after the rows are gone — it can never lazily recreate builtin
+    // instances for a deleted session. The entries are tiny and bounded by
+    // the number of sessions in a local app.
 
     log::info!(
         "✅ Deleted session only (children orphaned): {}",
@@ -184,6 +187,7 @@ pub async fn delete_session_only_with_dispatcher(
     // SessionEnd hook stub (#2812), same rationale as the cascade path.
     notify_session_end_stub(&session_id).await;
     crate::services::hooks::clear_hook_context(&session_id);
+    crate::services::hooks::lifecycle::clear_instruction_state(&session_id);
     // #2926 gatekeeper G1.3: drop the deleted session's in-memory
     // `CLAUDE_ENV_FILE` variables too.
     crate::services::hooks::plugin_env::clear_session_plugin_env(&session_id);
@@ -197,19 +201,21 @@ pub async fn delete_session_only_with_dispatcher(
     Ok((session_id, orphaned_ids))
 }
 
-/// Dispatch the `SessionEnd` plugin hook stub for a deleted session
-/// (#2812). The stub only logs "not yet executed" and prepares the stdin
-/// envelope; no hook command runs in v1.
+/// Dispatch the `SessionEnd` plugin hook for a deleted session (#2812, #3005).
+///
+/// The reason is `other`, the Claude Code value for an exit it does not name:
+/// Claude Code has no per-session delete, and "clear all sessions" / "reset all
+/// data" end sessions through this same deletion path.
 async fn notify_session_end_stub(session_id: &str) {
     let mut params = crate::services::hooks::HookEnvelopeParams::new(
         session_id,
         std::path::PathBuf::from("."),
         crate::services::hooks::HookEvent::SessionEnd,
     );
-    params.session_end_reason = Some(crate::services::hooks::SessionEndReason::Delete);
+    params.session_end_reason = Some(crate::services::hooks::SessionEndReason::Other);
     let _ = crate::services::hooks::dispatch_hook_event(
         crate::services::hooks::HookEvent::SessionEnd,
-        "delete",
+        crate::services::hooks::SessionEndReason::Other.as_str(),
         &params,
         session_id,
     )

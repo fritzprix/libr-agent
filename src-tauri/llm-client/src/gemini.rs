@@ -57,7 +57,8 @@ fn thinking_budget(effort: ThinkingEffort) -> Option<i64> {
         ThinkingEffort::Off => None,
         ThinkingEffort::Low => Some(1024),
         ThinkingEffort::Medium => Some(8192),
-        ThinkingEffort::High => Some(24576),
+        // Gemini has no levels above `high`; `xhigh` and `max` reuse it (#3275).
+        ThinkingEffort::High | ThinkingEffort::Xhigh | ThinkingEffort::Max => Some(24576),
         ThinkingEffort::Auto => Some(-1),
     }
 }
@@ -342,6 +343,11 @@ pub(crate) fn request_body(request: &ChatRequest) -> Value {
     if !request.tools.is_empty() {
         let declarations: Vec<Value> = request.tools.iter().map(function_declaration).collect();
         body["tools"] = json!([{ "functionDeclarations": declarations }]);
+        // The declarations stay for prefix reuse; calling is forbidden
+        // (#3298, spec §5.6).
+        if request.disable_tool_use {
+            body["toolConfig"] = json!({ "functionCallingConfig": { "mode": "NONE" } });
+        }
     }
     body
 }
@@ -515,6 +521,7 @@ impl StreamParser for GeminiStream {
             tool_calls: self.tool_calls,
             usage: self.usage,
             finish_reason,
+            effort_fallback: None,
         }
     }
 }
@@ -641,6 +648,7 @@ mod tests {
             max_tokens: Some(4096),
             temperature: Some(0.3),
             thinking_effort: ThinkingEffort::Auto,
+            disable_tool_use: false,
         };
 
         let body = request_body(&request);
@@ -674,6 +682,32 @@ mod tests {
     }
 
     #[test]
+    fn tool_use_disabled_keeps_the_declarations_and_sets_the_none_mode() {
+        // #3298: the compaction request keeps the declaration prefix but
+        // must not let the model call anything.
+        let body = request_body(&ChatRequest {
+            tools: vec![ToolSpec {
+                name: "a".to_string(),
+                description: "first".to_string(),
+                parameters: json!({ "type": "object" }),
+            }],
+            disable_tool_use: true,
+            ..ChatRequest::default()
+        });
+        assert_eq!(
+            body["toolConfig"],
+            json!({ "functionCallingConfig": { "mode": "NONE" } })
+        );
+        assert!(body["tools"].as_array().is_some());
+        // Without declarations there is nothing to disable.
+        let bare = request_body(&ChatRequest {
+            disable_tool_use: true,
+            ..ChatRequest::default()
+        });
+        assert!(bare.get("toolConfig").is_none());
+    }
+
+    #[test]
     fn effort_maps_to_the_gui_budgets_and_off_sends_none() {
         let budget = |effort| {
             request_body(&ChatRequest {
@@ -687,6 +721,9 @@ mod tests {
         assert_eq!(budget(ThinkingEffort::Low), Some(json!(1024)));
         assert_eq!(budget(ThinkingEffort::Medium), Some(json!(8192)));
         assert_eq!(budget(ThinkingEffort::High), Some(json!(24576)));
+        // `xhigh` and `max` reuse the `high` budget (#3275).
+        assert_eq!(budget(ThinkingEffort::Xhigh), Some(json!(24576)));
+        assert_eq!(budget(ThinkingEffort::Max), Some(json!(24576)));
     }
 
     #[test]

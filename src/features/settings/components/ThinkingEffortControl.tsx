@@ -21,6 +21,8 @@ const THINKING_EFFORT_LABEL_KEYS: Record<ThinkingEffort, string> = {
   low: 'settings.aiModels.thinkingEffortLow',
   medium: 'settings.aiModels.thinkingEffortMedium',
   high: 'settings.aiModels.thinkingEffortHigh',
+  xhigh: 'settings.aiModels.thinkingEffortXhigh',
+  max: 'settings.aiModels.thinkingEffortMax',
   auto: 'settings.aiModels.thinkingEffortAuto',
 };
 
@@ -29,6 +31,8 @@ const THINKING_EFFORT_DEFAULT_LABELS: Record<ThinkingEffort, string> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
+  xhigh: 'XHigh',
+  max: 'Max',
   auto: 'Auto',
 };
 

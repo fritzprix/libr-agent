@@ -1,11 +1,10 @@
 name: Loop skill tests
 
+# Starts only by hand. The worker runs these four suites before each push and
+# puts their output in its response; the gatekeeper checks that output before
+# it approves a loop skill change.
 on:
-  pull_request:
-    paths:
-      - '.agents/skills/worker-loop/**'
-      - '.agents/skills/producer-loop/**'
-      - '.github/workflows/loop-skill-tests.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,5 +28,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: |
+          python -m unittest discover -s .agents/skills/loop-shared/scripts -p "test_*.py"
           python -m unittest discover -s .agents/skills/worker-loop/scripts -p "test_*.py"
+          python -m unittest discover -s .agents/skills/gatekeeper-loop/scripts -p "test_*.py"
           python -m unittest discover -s .agents/skills/producer-loop/scripts -p "test_*.py"

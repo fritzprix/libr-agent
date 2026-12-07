@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AIServiceProvider } from '@/lib/ai-service';
-import { stableHashKeyPart } from '@/lib/ai-service/base-service-utils';
+import { stableHashKeyPart } from '@/lib/ai-service/stable-hash';
 import { buildProviderModelsSwrSegment } from '@/lib/ai-service/fetch-dynamic-provider-models';
 import { useGroupedAgentModels } from '../useGroupedAgentModels';
 
@@ -23,10 +23,7 @@ const mockState = vi.hoisted(() => ({
   }>,
 }));
 
-const mockedFactory = vi.hoisted(() => ({
-  getService: vi.fn(),
-  invalidateService: vi.fn(),
-}));
+const mockedListModels = vi.hoisted(() => vi.fn());
 
 const reportListModelsFallback = vi.hoisted(() => vi.fn());
 
@@ -47,35 +44,9 @@ vi.mock('swr', () => ({
   ),
 }));
 
-vi.mock('@/lib/ai-service', async () => {
-  const actual = await vi.importActual<typeof import('@/lib/ai-service')>(
-    '@/lib/ai-service',
-  );
-
-  return {
-    ...actual,
-    AIServiceFactory: {
-      ...actual.AIServiceFactory,
-      getService: mockedFactory.getService,
-      invalidateService: mockedFactory.invalidateService,
-    },
-  };
-});
-
-// fetchDynamicProviderModels imports the factory module directly.
-vi.mock('@/lib/ai-service/factory', async () => {
-  const actual = await vi.importActual<
-    typeof import('@/lib/ai-service/factory')
-  >('@/lib/ai-service/factory');
-  return {
-    ...actual,
-    AIServiceFactory: {
-      ...actual.AIServiceFactory,
-      getService: mockedFactory.getService,
-      invalidateService: mockedFactory.invalidateService,
-    },
-  };
-});
+vi.mock('@/lib/backend/llm-models', () => ({
+  listLlmModels: (...args: unknown[]) => mockedListModels(...args),
+}));
 
 vi.mock('@/lib/ai-service/list-models-errors', async () => {
   const actual = await vi.importActual<
@@ -127,8 +98,7 @@ describe('useGroupedAgentModels', () => {
       },
     };
     mockState.customProviders = [];
-    mockedFactory.getService.mockReset();
-    mockedFactory.invalidateService.mockReset();
+    mockedListModels.mockReset();
     reportListModelsFallback.mockReset();
     mockState.mutate.mockReset();
     mockState.mutate.mockResolvedValue({});
@@ -204,9 +174,7 @@ describe('useGroupedAgentModels', () => {
   });
 
   it('refreshModels notifies the user on failure and skips SWR revalidate', async () => {
-    mockedFactory.getService.mockReturnValue({
-      listModels: vi.fn().mockRejectedValue(new Error('Operation timed out')),
-    });
+    mockedListModels.mockRejectedValue(new Error('Operation timed out'));
 
     const { result } = renderHook(() =>
       useGroupedAgentModels({ currentProvider: AIServiceProvider.Ollama }),
@@ -216,7 +184,6 @@ describe('useGroupedAgentModels', () => {
       await result.current.refreshModels();
     });
 
-    expect(mockedFactory.invalidateService).toHaveBeenCalled();
     expect(mockState.mutate).toHaveBeenCalledWith(expect.any(Function), {
       revalidate: false,
     });
@@ -239,9 +206,7 @@ describe('useGroupedAgentModels', () => {
   });
 
   it('background fetcher reports failures without notifyUser', async () => {
-    mockedFactory.getService.mockReturnValue({
-      listModels: vi.fn().mockRejectedValue(new Error('connection refused')),
-    });
+    mockedListModels.mockRejectedValue(new Error('connection refused'));
 
     renderHook(() =>
       useGroupedAgentModels({ currentProvider: AIServiceProvider.Ollama }),

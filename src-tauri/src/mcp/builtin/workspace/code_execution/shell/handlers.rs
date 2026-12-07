@@ -65,29 +65,15 @@ impl WorkspaceServer {
         None
     }
 
-    /// Read exactly one of `command` / `script`; `script` is bash-only.
-    fn parse_run_shell_input<'a>(
-        &self,
-        args: &'a Value,
-        tool_name: &str,
-    ) -> Result<ShellInput<'a>, MCPResult> {
+    /// Read exactly one of `command` / `script`; `script` is verbatim on both
+    /// shells (#3116): bash gets the here-document wrapper, PowerShell is
+    /// written byte-for-byte into the isolation layer's `.ps1` file.
+    fn parse_run_shell_input<'a>(&self, args: &'a Value) -> Result<ShellInput<'a>, MCPResult> {
         let command = args.get("command").and_then(|v| v.as_str());
         let script = args.get("script").and_then(|v| v.as_str());
         match (command, script) {
             (Some(command), None) => Ok(ShellInput::Command(command)),
             (None, Some(script)) => {
-                let is_powershell = tool_name == "runPowerShell"
-                    || self.code_tools_profile()
-                        == super::super::super::tools::CodeToolsProfile::HostWindows;
-                if is_powershell {
-                    return Err(guided_error(
-                        ErrorCategory::InvalidInput,
-                        "script is only supported for bash shells",
-                        ToolGroup::Workspace,
-                    )
-                    .guidance(validation::write_file_then_shell_guidance())
-                    .to_mcp_result());
-                }
                 if script.trim().is_empty() {
                     return Err(missing_param_error("script", ToolGroup::Workspace));
                 }
@@ -247,7 +233,7 @@ impl WorkspaceServer {
         session_id: &str,
         tool_name: &str,
     ) -> Result<MCPResult, String> {
-        let input = match self.parse_run_shell_input(&args, tool_name) {
+        let input = match self.parse_run_shell_input(&args) {
             Ok(input) => input,
             Err(result) => return Ok(result),
         };
@@ -578,6 +564,7 @@ mod tests {
             transition_lock: Arc::new(tokio::sync::Mutex::new(())),
             cancellation_token: CancellationToken::new(),
             cancel_pending: Arc::new(AtomicBool::new(false)),
+            workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             pending_execution: None,
             pending_user_prompt: crate::agent::state::new_user_prompt_slot(),
             messages: Arc::new(RwLock::new(Vec::new())),
@@ -681,6 +668,34 @@ mod tests {
             result.expect("app database stays blocked in unsafe mode")
         );
         assert!(text.contains("LibrAgent's own database"), "{text}");
+    }
+
+    /// A `script`-only `runPowerShell` call must reach the shell policy (#3116):
+    /// the policy reads the script text before the dialect wrapper is built, so
+    /// a sensitive path inside a script is blocked exactly like in `command`.
+    #[tokio::test]
+    async fn script_only_powershell_call_is_evaluated_by_shell_policy() {
+        let temp_dir = tempdir().expect("temp dir");
+        let session_id = "workspace-shell-script-policy";
+        let session_manager = Arc::new(
+            SessionManager::new_with_base_dir(temp_dir.path().to_path_buf())
+                .expect("session manager"),
+        );
+        let server = WorkspaceServer::new(session_id.to_string(), session_manager);
+
+        let result = server
+            .handle_run_shell(
+                serde_json::json!({ "script": "Get-Content ~/.ssh/id_rsa\n" }),
+                session_id,
+                "runPowerShell",
+            )
+            .await
+            .expect("guided result");
+        let text = format!("{result:?}");
+        assert!(
+            text.contains("blocked by policy"),
+            "a script-only call must be checked by the shell policy: {text}"
+        );
     }
 
     /// `asRoot` values that are not exactly `false`; each one must take the root path.

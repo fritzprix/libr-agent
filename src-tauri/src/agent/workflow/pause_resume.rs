@@ -1,3 +1,4 @@
+use crate::agent::concurrency::{acquire_queued_permit, QueuedPermitError};
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
 use crate::agent::tauri_events::TauriEventDispatcher;
@@ -49,11 +50,11 @@ fn has_completed_assistant_tail(messages: &[Message]) -> bool {
 /// turn has nothing to continue: the resume settles back to `Idle` without
 /// starting an LLM turn (issue #2898). The caller is still responsible for
 /// reloading the runtime (`resume_session`).
-pub async fn resume_workflow(
+pub async fn resume_workflow<R: tauri::Runtime>(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    app_handle: &AppHandle<R>,
     session_id: String,
 ) -> Result<(), String> {
     {
@@ -95,12 +96,25 @@ pub async fn resume_workflow(
         }
     }
 
+    let app_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
+        .ok_or_else(|| "resume_workflow requires the Wry runtime".to_string())?;
+
     {
         let mut active = active_sessions.write().await;
         if let Some(session) = active.get_mut(&session_id) {
             crate::agent::workflow::start::reset_session_execution_state(session).await;
         }
     }
+    // A new workflow execution begins here (#3131): bump the session's execution
+    // id so dispatch carried from the previous execution is rejected, and record
+    // the id on the session so this execution's tool batches carry it to
+    // `call_tool_with_execution`.
+    crate::agent::workflow::start::begin_workflow_execution(
+        active_sessions,
+        proxy_manager,
+        &session_id,
+    )
+    .await;
 
     // Transition status to Queued immediately
     crate::agent::lifecycle::update_session_status(
@@ -121,11 +135,31 @@ pub async fn resume_workflow(
     let session_id_clone = session_id.clone();
 
     tokio::spawn(async move {
-        // 1. Acquire active agent permit first (blocks safely outside transition lock)
-        let gate = crate::state::get_concurrency_gate();
-        let permit = match gate.acquire_active_agent().await {
+        // 1. Acquire active agent permit first (blocks safely outside transition
+        //    lock). One shared queued-acquire helper (#3086 G1.4).
+        let permit = match acquire_queued_permit(
+            crate::state::get_concurrency_gate(),
+            &active_sessions,
+            &session_id_clone,
+        )
+        .await
+        {
             Ok(p) => p,
-            Err(e) => {
+            Err(QueuedPermitError::Cancelled) => {
+                log::info!(
+                    "Session {} cancelled while waiting in concurrency queue. Aborting background resume.",
+                    session_id_clone
+                );
+                return;
+            }
+            Err(QueuedPermitError::MissingSession) => {
+                log::warn!(
+                    "Session {} disappeared while waiting in concurrency queue. Aborting background resume.",
+                    session_id_clone
+                );
+                return;
+            }
+            Err(QueuedPermitError::Gate(e)) => {
                 log::error!(
                     "Failed to acquire active agent permit for session {}: {}",
                     session_id_clone,
@@ -219,51 +253,24 @@ pub async fn resume_workflow(
         )
         .await
         {
-            // A force-stop fence refusal is a correct outcome, not a failure:
-            // undo the Busy promotion and emit no WorkflowError (#2633 G4.1).
-            if crate::mcp::MCPServiceProxyManager::is_teardown_fence_rejection(&e) {
-                log::info!(
-                    "Background resume for session {} aborted by force-stop fence; no workflow error emitted",
-                    session_id_clone
-                );
-                if let Err(err) = crate::agent::lifecycle::end_fence_refused_wake(
-                    &session_repo,
-                    &active_sessions,
-                    &app_handle,
-                    &session_id_clone,
-                )
-                .await
-                {
-                    log::warn!(
-                        "Failed to end refused background resume for session {}: {}",
-                        session_id_clone,
-                        err
-                    );
-                }
-                return;
-            }
             log::error!(
                 "Proxy check failed during background resume for session {}: {}",
                 session_id_clone,
                 e
             );
-            let _ = crate::agent::lifecycle::update_session_status(
+            let error = crate::agent::llm::types::AgentRuntimeError::new(
+                crate::agent::llm::types::AgentRuntimeErrorType::AiServiceError,
+                e.to_string(),
+            )
+            .with_code("BACKGROUND_RESUME_FAILED");
+            let _ = crate::agent::workflow::finish::finalize_session_error(
                 &session_repo,
                 &active_sessions,
                 &app_handle,
                 &session_id_clone,
-                SessionStatus::Error,
+                error,
             )
             .await;
-            let error_event = crate::agent::events::AgentEvent::WorkflowError {
-                session_id: session_id_clone.clone(),
-                error: crate::agent::llm::types::AgentRuntimeError::new(
-                    crate::agent::llm::types::AgentRuntimeErrorType::AiServiceError,
-                    e.to_string(),
-                )
-                .with_code("BACKGROUND_RESUME_FAILED"),
-            };
-            let _ = TauriEventDispatcher::from_handle(&app_handle).emit_agent_event(error_event);
             return;
         }
 
@@ -282,23 +289,19 @@ pub async fn resume_workflow(
                 session_id_clone,
                 e
             );
-            let _ = crate::agent::lifecycle::update_session_status(
+            let error = crate::agent::llm::types::AgentRuntimeError::new(
+                crate::agent::llm::types::AgentRuntimeErrorType::AiServiceError,
+                e.to_string(),
+            )
+            .with_code("BACKGROUND_RESUME_FAILED");
+            let _ = crate::agent::workflow::finish::finalize_session_error(
                 &session_repo,
                 &active_sessions,
                 &app_handle,
                 &session_id_clone,
-                SessionStatus::Error,
+                error,
             )
             .await;
-            let error_event = crate::agent::events::AgentEvent::WorkflowError {
-                session_id: session_id_clone.clone(),
-                error: crate::agent::llm::types::AgentRuntimeError::new(
-                    crate::agent::llm::types::AgentRuntimeErrorType::AiServiceError,
-                    e.to_string(),
-                )
-                .with_code("BACKGROUND_RESUME_FAILED"),
-            };
-            let _ = TauriEventDispatcher::from_handle(&app_handle).emit_agent_event(error_event);
         }
     });
 

@@ -9,7 +9,7 @@ use crate::agent::poll_tracker::PollTracker;
 use crate::models::chat::Message;
 use crate::repositories::{CompactContextRecord, SessionMetadata};
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
 use std::time::SystemTime;
 use tokio::sync::{Mutex, RwLock};
@@ -33,6 +33,15 @@ pub struct AgentSession {
 
     /// Cancel-pending flag to block post-cancel recursion/re-entry
     pub cancel_pending: Arc<AtomicBool>,
+
+    /// The workflow-execution id of the execution currently started on this
+    /// session (#3131). Set from the id `begin_session_execution` returned
+    /// when an explicit entry (start / resume / message inject) begins an
+    /// execution; that execution's tool batches carry it to
+    /// `call_tool_with_execution`, where a terminate (or a newer execution)
+    /// invalidates it. Terminate never bumps this field — the stale execution
+    /// keeps carrying its own dead id, which the manager rejects at dispatch.
+    pub workflow_execution: Arc<AtomicU64>,
 
     /// State of current turn's tool execution
     pub pending_execution: Option<PendingToolExecution>,
@@ -158,6 +167,7 @@ impl AgentSession {
             transition_lock: Arc::new(Mutex::new(())),
             cancellation_token: CancellationToken::new(),
             cancel_pending: Arc::new(AtomicBool::new(false)),
+            workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             pending_execution: None,
             messages: Arc::new(RwLock::new(Vec::new())),
             cache_initialized: Arc::new(AtomicBool::new(false)),
@@ -254,6 +264,7 @@ pub(crate) fn build_test_session(session_id: &str) -> AgentSession {
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
         cancel_pending: Arc::new(AtomicBool::new(false)),
+        workflow_execution: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         pending_execution: None,
         messages: Arc::new(RwLock::new(Vec::new())),
         cache_initialized: Arc::new(AtomicBool::new(true)),

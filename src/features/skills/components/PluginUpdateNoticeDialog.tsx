@@ -70,9 +70,7 @@ export function PluginUpdateNoticeDialog({
               void onAgree();
             }}
           >
-            {isBusy ? (
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-            ) : null}
+            {isBusy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
             {t('settings.skills.pluginUpdateAgree', 'Agree & update')}
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -527,24 +527,24 @@ export const SessionCard = memo(function SessionCard({
                     { name: sessionNameFallback },
                   )
                 : isViewOnly
-                ? t(
-                    'sessionHistory.actions.viewAria',
-                    'View session {{name}}',
-                    {
-                      name: sessionNameFallback,
-                    },
-                  )
-                : isPaused
                   ? t(
-                      'sessionHistory.actions.resumeAria',
-                      'Resume session {{name}}',
-                      { name: sessionNameFallback },
+                      'sessionHistory.actions.viewAria',
+                      'View session {{name}}',
+                      {
+                        name: sessionNameFallback,
+                      },
                     )
-                  : t(
-                      'sessionHistory.actions.continueAria',
-                      'Continue session {{name}}',
-                      { name: sessionNameFallback },
-                    )
+                  : isPaused
+                    ? t(
+                        'sessionHistory.actions.resumeAria',
+                        'Resume session {{name}}',
+                        { name: sessionNameFallback },
+                      )
+                    : t(
+                        'sessionHistory.actions.continueAria',
+                        'Continue session {{name}}',
+                        { name: sessionNameFallback },
+                      )
             }
           >
             {isViewOnly ? (
