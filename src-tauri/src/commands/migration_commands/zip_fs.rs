@@ -269,24 +269,29 @@ pub(crate) fn archive_has_file_prefix(
         .any(|name| name.starts_with(&prefix) && !name.ends_with('/') && name.len() > prefix.len())
 }
 
-/// Resolve a writable export path under Downloads or an existing parent directory.
+/// Resolve a writable export path. Export output may only be written inside
+/// the user's Downloads folder (#3311); every other path is rejected.
 pub(crate) fn validate_export_output_path(output_path: &str) -> Result<PathBuf, String> {
+    let download_dir = dirs::download_dir().ok_or_else(|| {
+        "다운로드 폴더를 확인할 수 없어 내보내기 경로를 검증할 수 없습니다.".to_string()
+    })?;
+    validate_export_path_under_dir(output_path, &download_dir)
+}
+
+/// Allow `output_path` only when it lives inside `allowed_dir` (component-wise,
+/// so sibling names such as `Downloads_backup` do not pass). The rejection
+/// message names the rule that failed.
+fn validate_export_path_under_dir(
+    output_path: &str,
+    allowed_dir: &Path,
+) -> Result<PathBuf, String> {
     let path = Path::new(output_path);
-    let download_dir = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
-    let mut allowed = false;
-
-    if path.starts_with(&download_dir) {
-        allowed = true;
-    } else if let Some(parent) = path.parent() {
-        if parent.exists() {
-            allowed = true;
-        }
+    if !path.starts_with(allowed_dir) {
+        return Err(format!(
+            "내보내기 파일은 다운로드 폴더({}) 안에만 저장할 수 있습니다.",
+            allowed_dir.display()
+        ));
     }
-
-    if !allowed {
-        return Err("선택한 경로에 쓸 권한이 없거나 유효하지 않은 경로입니다.".to_string());
-    }
-
     Ok(path.to_path_buf())
 }
 
@@ -416,6 +421,49 @@ mod tests {
             !dir2.join("a.txt").exists(),
             "partial extraction must be removed on cap failure"
         );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn export_path_guard_accepts_paths_inside_allowed_dir() {
+        let dir = temp_dir("export-guard");
+        let allowed = dir.join("allowed");
+        fs::create_dir_all(&allowed).unwrap();
+
+        let inside = allowed.join("libragent-backup.libragent-migration");
+        let result = validate_export_path_under_dir(&inside.to_string_lossy(), &allowed);
+        assert_eq!(result.unwrap(), inside);
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn export_path_guard_rejects_paths_outside_allowed_dir() {
+        let dir = temp_dir("export-guard");
+        let allowed = dir.join("allowed");
+        fs::create_dir_all(&allowed).unwrap();
+
+        // A file whose parent already exists outside the allowed area was
+        // accepted before (#3311) and must now be refused.
+        let other = dir.join("other");
+        fs::create_dir_all(&other).unwrap();
+        let outside = other.join("libragent-backup.libragent-migration");
+        let err = validate_export_path_under_dir(&outside.to_string_lossy(), &allowed)
+            .expect_err("a path outside the allowed directory must be refused");
+        assert!(
+            err.contains("다운로드"),
+            "message must name the rule: {err}"
+        );
+
+        // A sibling directory whose name merely starts with the allowed name
+        // must also be refused, even when its parent exists.
+        let sibling = PathBuf::from(format!("{}_sibling", allowed.display()));
+        fs::create_dir_all(&sibling).unwrap();
+        let sibling_file = sibling.join("backup.zip");
+        let err = validate_export_path_under_dir(&sibling_file.to_string_lossy(), &allowed)
+            .expect_err("a sibling prefix directory must be refused");
+        assert!(err.contains("다운로드"), "unexpected: {err}");
 
         fs::remove_dir_all(&dir).ok();
     }
