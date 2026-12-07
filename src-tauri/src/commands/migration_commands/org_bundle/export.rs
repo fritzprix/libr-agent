@@ -5,7 +5,6 @@ use sea_orm::EntityTrait;
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::Write;
-use std::path::PathBuf;
 use tauri::command;
 
 use crate::commands::migration_commands::crypto::encrypt_data;
@@ -88,7 +87,7 @@ pub async fn export_org_bundle(
     }
 
     emit_progress(&window, 5);
-    validate_export_output_path(&output_path)?;
+    let output_path = validate_export_output_path(&output_path)?;
 
     let (org_id, org_name, root_session_id, assistant_ids) = resolve_org_sessions(&org_id).await?;
     emit_progress(&window, 15);
@@ -136,7 +135,7 @@ pub async fn export_org_bundle(
         let temp_dir = std::env::temp_dir();
         temp_dir.join(format!("libragent-org-export-{}.zip", uuid::Uuid::new_v4()))
     } else {
-        PathBuf::from(&output_path)
+        output_path.clone()
     };
 
     let file = File::create(&temp_zip_path).map_err(|e| e.to_string())?;
@@ -260,7 +259,7 @@ pub async fn export_org_bundle(
     emit_progress(&window, 100);
 
     Ok(OrgBundleExportInfo {
-        file_path: output_path,
+        file_path: output_path.to_string_lossy().into_owned(),
         file_size_bytes: final_file_size,
         org_id,
         org_name,
