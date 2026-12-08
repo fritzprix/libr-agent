@@ -184,12 +184,13 @@ pub async fn get_workspace_dir(session_id: String) -> Result<String, String> {
 ///
 /// This exists for frontend multimodal request preparation because webview
 /// `fetch(file://...)` is not reliable across platforms/runtime policies.
-#[tauri::command]
-pub async fn read_local_file_as_base64(
-    session_id: String,
-    file_url: String,
+/// Read a workspace-scoped `file://` URL into a base64 string, enforcing both
+/// workspace path containment and the global `max_file_size` bound.
+pub(crate) async fn read_workspace_file_url_as_base64(
+    workspace_dir: &Path,
+    file_url: &str,
 ) -> Result<String, String> {
-    let url = url::Url::parse(&file_url).map_err(|e| format!("Invalid file URL format: {e}"))?;
+    let url = url::Url::parse(file_url).map_err(|e| format!("Invalid file URL format: {e}"))?;
 
     if url.scheme() != "file" {
         return Err(format!(
@@ -202,14 +203,22 @@ pub async fn read_local_file_as_base64(
         .to_file_path()
         .map_err(|_| "URL cannot be converted to a local file path".to_string())?;
 
-    let session_manager = get_session_manager().map_err(|e| e.to_string())?;
-    let workspace_dir =
-        crate::session::resolve_session_workspace_dir(session_manager, &session_id).await?;
-    let file_path = resolve_workspace_scoped_file_path(&file_path, &workspace_dir).await?;
+    let file_path = resolve_workspace_scoped_file_path(&file_path, workspace_dir).await?;
 
     let bytes = read_file_bounded(&file_path, crate::config::max_file_size()).await?;
 
     Ok(general_purpose::STANDARD.encode(bytes))
+}
+
+#[tauri::command]
+pub async fn read_local_file_as_base64(
+    session_id: String,
+    file_url: String,
+) -> Result<String, String> {
+    let session_manager = get_session_manager().map_err(|e| e.to_string())?;
+    let workspace_dir =
+        crate::session::resolve_session_workspace_dir(session_manager, &session_id).await?;
+    read_workspace_file_url_as_base64(&workspace_dir, &file_url).await
 }
 
 /// Read a local file into memory only if its size does not exceed `max_bytes`.

@@ -48,9 +48,16 @@ pub(super) async fn provider_for(
     })
 }
 
-/// The temperature, thinking effort, retry policy, and default max tokens the
-/// GUI would use.
-pub(super) async fn generation_settings() -> (GenerationOptions, RetryPolicy, Option<u32>) {
+pub(super) struct GenerationSettings {
+    pub(super) options: GenerationOptions,
+    pub(super) retry: RetryPolicy,
+    pub(super) default_max_tokens: Option<u32>,
+    pub(super) max_recent_media_messages: usize,
+}
+
+/// The temperature, thinking effort, retry policy, default max tokens, and
+/// recent media retention the GUI would use.
+pub(super) async fn generation_settings() -> GenerationSettings {
     let advanced = AdvancedSettings::load_global().await;
     let temperature = convert::temperature_override(
         read_setting("temperatureOverrideEnabled").await.as_ref(),
@@ -67,7 +74,15 @@ pub(super) async fn generation_settings() -> (GenerationOptions, RetryPolicy, Op
     let default_max_tokens = u32::try_from(advanced.default_max_output_tokens)
         .ok()
         .filter(|tokens| *tokens > 0);
-    (options, retry, default_max_tokens)
+    let max_recent_media_messages = usize::try_from(advanced.max_recent_media_messages)
+        .unwrap_or(1)
+        .max(1);
+    GenerationSettings {
+        options,
+        retry,
+        default_max_tokens,
+        max_recent_media_messages,
+    }
 }
 
 pub(super) fn chat_is_empty(chat: &CompletedChat) -> bool {
