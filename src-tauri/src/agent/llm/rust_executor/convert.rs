@@ -47,11 +47,15 @@ fn content_part(item: &MCPContent) -> ContentPart {
                     mime_type: mime_type.clone(),
                 }
             } else {
+                let uri_label = uri
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or("missing-uri");
+                log::warn!(
+                    "Rust LLM executor: omitting unresolved image from multimodal request: {uri_label}"
+                );
                 ContentPart::Text(format!(
-                    "[unresolved image omitted from multimodal request: {}]",
-                    uri.as_deref()
-                        .filter(|value| !value.is_empty())
-                        .unwrap_or("missing-uri")
+                    "[unresolved image omitted from multimodal request: {uri_label}]"
                 ))
             }
         }
@@ -66,11 +70,15 @@ fn content_part(item: &MCPContent) -> ContentPart {
                     mime_type: mime_type.clone(),
                 }
             } else {
+                let uri_label = uri
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or("missing-uri");
+                log::warn!(
+                    "Rust LLM executor: omitting unresolved audio from multimodal request: {uri_label}"
+                );
                 ContentPart::Text(format!(
-                    "[unresolved audio omitted from multimodal request: {}]",
-                    uri.as_deref()
-                        .filter(|value| !value.is_empty())
-                        .unwrap_or("missing-uri")
+                    "[unresolved audio omitted from multimodal request: {uri_label}]"
                 ))
             }
         }

@@ -8,8 +8,10 @@ use super::media_assist_fallback::{
     messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
     remember_strip_for_route, should_attempt_media_assist_fallback, should_strip_for_route,
 };
+use super::media_hydration::hydrate_messages_media;
 use super::settings::{
     chat_is_empty, generation_settings, provider_for, read_fallback_model, runtime_error,
+    GenerationSettings,
 };
 use crate::agent::llm::types::{
     AgentRuntimeError, AgentRuntimeErrorType, CompactRequest, CompletionRequest,
@@ -135,6 +137,7 @@ async fn complete_once(
     options: GenerationOptions,
     retry: RetryPolicy,
     max_tokens: Option<u32>,
+    max_recent_media_messages: usize,
     tools: &[MCPTool],
 ) -> Result<CompletedChat, Box<AgentRuntimeError>> {
     let provider = provider_for(provider_id, config).await?;
@@ -144,6 +147,12 @@ async fn complete_once(
         &request.messages,
         &request.session_id,
         "",
+    )
+    .await;
+    active_messages = hydrate_messages_media(
+        &active_messages,
+        &request.session_id,
+        max_recent_media_messages,
     )
     .await;
 
@@ -268,7 +277,12 @@ pub(super) async fn run_completion(
     config: &ExecutorConfig,
     sink: &dyn ResponseSink,
 ) -> Result<Message, Box<AgentRuntimeError>> {
-    let (options, retry, default_max_tokens) = generation_settings().await;
+    let GenerationSettings {
+        options,
+        retry,
+        default_max_tokens,
+        max_recent_media_messages,
+    } = generation_settings().await;
     let max_tokens = request.max_tokens.or(default_max_tokens);
     let request_tools = request.available_tools.as_deref().unwrap_or(&[]);
     let primary = complete_once(
@@ -280,6 +294,7 @@ pub(super) async fn run_completion(
         options,
         retry,
         max_tokens,
+        max_recent_media_messages,
         request_tools,
     )
     .await;
@@ -314,6 +329,7 @@ pub(super) async fn run_completion(
                 options,
                 RetryPolicy::NONE,
                 max_tokens,
+                max_recent_media_messages,
                 request_tools,
             )
             .await
@@ -339,7 +355,12 @@ pub(super) async fn run_compaction(
     available_tools: Option<&[MCPTool]>,
     config: &ExecutorConfig,
 ) -> Result<(String, CompactStreamMeta), Box<AgentRuntimeError>> {
-    let (mut options, retry, default_max_tokens) = generation_settings().await;
+    let GenerationSettings {
+        mut options,
+        retry,
+        default_max_tokens,
+        max_recent_media_messages,
+    } = generation_settings().await;
     // Compaction summaries must not spend a thinking budget (#2760).
     options.thinking_effort = ThinkingEffort::Off;
 
@@ -351,6 +372,12 @@ pub(super) async fn run_compaction(
         &request.messages,
         &request.session_id,
         " during compaction",
+    )
+    .await;
+    active_messages = hydrate_messages_media(
+        &active_messages,
+        &request.session_id,
+        max_recent_media_messages,
     )
     .await;
 
