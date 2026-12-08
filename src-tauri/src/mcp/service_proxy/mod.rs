@@ -17,6 +17,9 @@ pub mod factory;
 pub mod routing;
 pub mod types;
 
+#[cfg(test)]
+mod determinism_tests;
+
 pub use builder::MCPServiceProxyBuilder;
 use factory::create_builtin_server;
 use routing::{route_tool, ToolRouting};
@@ -362,9 +365,16 @@ impl MCPServiceProxy {
         self.is_builtin_only
     }
 
-    /// Get list of available builtin tool IDs
+    /// Get list of available builtin tool IDs in sorted order.
+    ///
+    /// `builtin_servers` is a `HashMap`, so key order varies per instance.
+    /// Sorting keeps the `tools` array byte-identical across sessions and
+    /// restarts, which keeps provider prompt caches
+    /// (`OpenAi::prompt_cache_key`) valid (issue #3315).
     pub fn builtin_tool_ids(&self) -> Vec<String> {
-        self.builtin_servers.keys().cloned().collect()
+        let mut ids: Vec<String> = self.builtin_servers.keys().cloned().collect();
+        ids.sort();
+        ids
     }
 
     /// Returns the configured external server names for this proxy, regardless of
@@ -439,12 +449,18 @@ impl MCPServiceProxy {
         }
     }
 
-    /// Get tools from a specific builtin server
+    /// Get tools from a specific builtin server, sorted by their prefixed name.
+    ///
+    /// Sorting at this boundary makes the order independent of how each server
+    /// builds its tool list, so `collect_available_tools` output stays
+    /// byte-identical across sessions and restarts (issue #3315). Within one
+    /// server the `{server_id}__` prefix is constant and tool names are
+    /// unique, so this is a total order.
     pub fn get_builtin_server_tools(&self, server_id: &str) -> Vec<super::types::MCPTool> {
         self.builtin_servers
             .get(server_id)
             .map(|server| {
-                server
+                let mut tools: Vec<super::types::MCPTool> = server
                     .tools()
                     .into_iter()
                     .map(|mut tool| {
@@ -454,7 +470,9 @@ impl MCPServiceProxy {
                         tool.name = format!("{}__{}", server_id, tool.name);
                         tool
                     })
-                    .collect()
+                    .collect();
+                tools.sort_by(|left, right| left.name.cmp(&right.name));
+                tools
             })
             .unwrap_or_default()
     }
@@ -544,16 +562,34 @@ impl MCPServiceProxy {
         None
     }
 
+    /// Flatten a per-server tool cache into a deterministic order: servers in
+    /// sorted `server_name` order, tools within each server sorted by name.
+    ///
+    /// The caches are `HashMap`s whose iteration order varies per instance.
+    /// Sorting keeps `collect_available_tools` byte-identical across sessions
+    /// and restarts so provider prompt caches stay valid (issue #3315).
+    fn sorted_cached_tools(cache: &HashMap<String, Vec<MCPTool>>) -> Vec<MCPTool> {
+        let mut entries: Vec<(&String, &Vec<MCPTool>)> = cache.iter().collect();
+        entries.sort_unstable_by_key(|(server_name, _)| *server_name);
+        let mut tools = Vec::new();
+        for (_, server_tools) in entries {
+            let mut sorted = server_tools.clone();
+            sorted.sort_by(|left, right| left.name.cmp(&right.name));
+            tools.extend(sorted);
+        }
+        tools
+    }
+
     /// Get cached tools from session-isolated stdio servers
     ///
     /// Returns tools that were fetched during session creation (eager tool discovery).
     /// These tools are from stdio servers that are spawned per-session for isolation.
     ///
     /// # Returns
-    /// * `Vec<MCPTool>` - All cached tools from all session stdio servers
+    /// * `Vec<MCPTool>` - All cached tools from all session stdio servers, in deterministic order
     pub async fn get_session_stdio_tools(&self) -> Vec<MCPTool> {
         let cache = self.session_stdio_tool_cache.read().await;
-        cache.values().flatten().cloned().collect()
+        Self::sorted_cached_tools(&cache)
     }
 
     /// Set cached tools for a specific session-isolated stdio server
@@ -569,10 +605,10 @@ impl MCPServiceProxy {
         cache.insert(server_name, tools);
     }
 
-    /// Get cached tools from session-isolated HTTP servers
+    /// Get cached tools from session-isolated HTTP servers, in deterministic order
     pub async fn get_session_http_tools(&self) -> Vec<MCPTool> {
         let cache = self.session_http_tool_cache.read().await;
-        cache.values().flatten().cloned().collect()
+        Self::sorted_cached_tools(&cache)
     }
 
     /// Set cached tools for a specific session-isolated HTTP server
@@ -725,5 +761,42 @@ impl MCPServiceProxy {
         }
 
         Some(ServiceContext::new(prompt).with_volatility(ContextVolatility::Stable))
+    }
+}
+
+/// Test-only helpers for the deterministic-ordering regression tests (issue #3315).
+#[cfg(test)]
+impl MCPServiceProxy {
+    /// Build a proxy with the given builtin servers and empty external tool
+    /// caches, without the database and session-manager fixtures that
+    /// [`Self::create`] needs. Builtin servers are inserted in the given order
+    /// so tests can prove ordering does not depend on `HashMap` iteration.
+    pub(crate) fn for_test(
+        session_id: &str,
+        builtin_servers: Vec<(String, Box<dyn BuiltinMCPServer>)>,
+    ) -> Self {
+        let (channel_event_tx, _channel_rx) =
+            crate::mcp::session_isolation::channel_events::create_channel_event_bus();
+        Self {
+            session_id: session_id.to_string(),
+            builtin_servers: builtin_servers.into_iter().collect(),
+            session_stdio_tool_cache: Arc::new(RwLock::new(HashMap::new())),
+            session_http_tool_cache: Arc::new(RwLock::new(HashMap::new())),
+            session_managers: SessionManagers {
+                http: Arc::new(HttpSessionManager::new(
+                    session_id.to_string(),
+                    HashMap::new(),
+                )),
+                stdio: Arc::new(SessionMCPManager::new(
+                    session_id.to_string(),
+                    HashMap::new(),
+                    crate::mcp::session_isolation_config::SessionIsolationConfig::default(),
+                    std::path::PathBuf::new(),
+                    channel_event_tx,
+                )),
+            },
+            tool_timeout_seconds: 30,
+            is_builtin_only: false,
+        }
     }
 }
