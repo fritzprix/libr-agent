@@ -180,10 +180,6 @@ pub async fn get_workspace_dir(session_id: String) -> Result<String, String> {
     Ok(workspace_path.to_string_lossy().to_string())
 }
 
-/// Reads a local file URI and returns its contents as a base64 string.
-///
-/// This exists for frontend multimodal request preparation because webview
-/// `fetch(file://...)` is not reliable across platforms/runtime policies.
 /// Read a workspace-scoped `file://` URL into a base64 string, enforcing both
 /// workspace path containment and the global `max_file_size` bound.
 pub(crate) async fn read_workspace_file_url_as_base64(
@@ -194,7 +190,7 @@ pub(crate) async fn read_workspace_file_url_as_base64(
 
     if url.scheme() != "file" {
         return Err(format!(
-            "read_local_file_as_base64 only supports file:// URLs, got: {}",
+            "read_workspace_file_url_as_base64 only supports file:// URLs, got: {}",
             url.scheme()
         ));
     }
@@ -210,6 +206,10 @@ pub(crate) async fn read_workspace_file_url_as_base64(
     Ok(general_purpose::STANDARD.encode(bytes))
 }
 
+/// Reads a local file URI and returns its contents as a base64 string.
+///
+/// This exists for frontend multimodal request preparation because webview
+/// `fetch(file://...)` is not reliable across platforms/runtime policies.
 #[tauri::command]
 pub async fn read_local_file_as_base64(
     session_id: String,

@@ -9,22 +9,16 @@
 //! - reads workspace-scoped `file://` URIs back into base64 `data` while keeping `uri`
 //!   intact for `media_assist_fallback`.
 
+use super::media_assist_fallback::{is_multimodal_part, messages_have_multimodal_parts};
 use crate::commands::workspace_commands::read_workspace_file_url_as_base64;
 use crate::mcp::types::MCPContent;
 use crate::models::chat::Message;
 use std::collections::HashSet;
 use std::path::Path;
+use std::slice;
 
 fn has_inline_data(data: &Option<String>) -> bool {
     data.as_ref().is_some_and(|value| !value.trim().is_empty())
-}
-
-fn is_media_part(part: &MCPContent) -> bool {
-    matches!(part, MCPContent::Image { .. } | MCPContent::Audio { .. })
-}
-
-fn message_has_media(message: &Message) -> bool {
-    message.content.iter().any(is_media_part)
 }
 
 fn estimate_base64_bytes(data: &str) -> usize {
@@ -73,8 +67,14 @@ fn summarize_historical_media_part(part: &MCPContent, index: usize) -> Option<St
     ))
 }
 
+/// Returns the payload of a `data:` URI only when its header carries the
+/// `;base64` parameter (case-insensitive, RFC 2397). Plain-text `data:` URIs
+/// such as `data:image/svg+xml,<svg/>` must not be treated as base64.
 fn extract_data_uri_base64(uri: &str) -> Option<String> {
-    let (_, base64) = uri.split_once(',')?;
+    let (header, base64) = uri.split_once(',')?;
+    if !header.to_ascii_lowercase().contains(";base64") {
+        return None;
+    }
     let trimmed = base64.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
@@ -166,7 +166,9 @@ pub(super) async fn hydrate_messages_media_with_workspace(
     let media_indices: Vec<usize> = messages
         .iter()
         .enumerate()
-        .filter_map(|(idx, message)| message_has_media(message).then_some(idx))
+        .filter_map(|(idx, message)| {
+            messages_have_multimodal_parts(slice::from_ref(message)).then_some(idx)
+        })
         .collect();
 
     if media_indices.is_empty() {
@@ -180,7 +182,7 @@ pub(super) async fn hydrate_messages_media_with_workspace(
 
     let mut result = Vec::with_capacity(messages.len());
     for (idx, message) in messages.iter().enumerate() {
-        if !message_has_media(message) {
+        if !messages_have_multimodal_parts(slice::from_ref(message)) {
             result.push(message.clone());
             continue;
         }
@@ -196,7 +198,7 @@ pub(super) async fn hydrate_messages_media_with_workspace(
             let mut summarized = Vec::with_capacity(message.content.len());
             let mut media_num = 0usize;
             for part in &message.content {
-                if is_media_part(part) {
+                if is_multimodal_part(part) {
                     media_num += 1;
                     if let Some(summary) = summarize_historical_media_part(part, media_num) {
                         summarized.push(MCPContent::Text { text: summary });
@@ -219,17 +221,32 @@ pub(super) async fn hydrate_messages_media(
     session_id: &str,
     max_recent_media_messages: usize,
 ) -> Vec<Message> {
-    if !messages.iter().any(message_has_media) {
+    if !messages_have_multimodal_parts(messages) {
         return messages.to_vec();
     }
 
     let workspace_dir = match crate::session::get_session_manager() {
         Ok(session_manager) => {
-            crate::session::resolve_session_workspace_dir(session_manager, session_id)
-                .await
-                .ok()
+            match crate::session::resolve_session_workspace_dir(session_manager, session_id).await {
+                Ok(dir) => Some(dir),
+                Err(error) => {
+                    log::warn!(
+                        "Rust LLM executor: cannot resolve workspace directory for session {}: {}",
+                        session_id,
+                        error
+                    );
+                    None
+                }
+            }
         }
-        Err(_) => None,
+        Err(error) => {
+            log::warn!(
+                "Rust LLM executor: session manager unavailable for session {}: {}",
+                session_id,
+                error
+            );
+            None
+        }
     };
 
     hydrate_messages_media_with_workspace(
@@ -573,6 +590,63 @@ mod tests {
 
         if let Ok(manager) = crate::session::get_session_manager() {
             let _ = std::fs::remove_dir_all(manager.get_session_workspace_dir_by_id(&session_id));
+        }
+    }
+
+    #[test]
+    fn data_uri_payload_requires_base64_header() {
+        assert_eq!(
+            extract_data_uri_base64("data:image/png;base64,aGk="),
+            Some("aGk=".to_string())
+        );
+        assert_eq!(
+            extract_data_uri_base64("data:image/png;BASE64,aGk="),
+            Some("aGk=".to_string())
+        );
+        assert_eq!(extract_data_uri_base64("data:image/svg+xml,<svg/>"), None);
+        assert_eq!(extract_data_uri_base64("data:image/png;base64,"), None);
+        assert_eq!(extract_data_uri_base64("data:image/png"), None);
+    }
+
+    #[tokio::test]
+    async fn hydrates_base64_data_uri_and_leaves_plain_data_uri_unresolved() {
+        let png_uri = "data:image/png;base64,aGVsbG8=";
+        let svg_uri = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>";
+        let messages = vec![make_message(
+            "t1",
+            "tool",
+            vec![
+                MCPContent::Image {
+                    data: None,
+                    uri: Some(png_uri.to_string()),
+                    mime_type: "image/png".to_string(),
+                },
+                MCPContent::Image {
+                    data: None,
+                    uri: Some(svg_uri.to_string()),
+                    mime_type: "image/svg+xml".to_string(),
+                },
+            ],
+        )];
+
+        let hydrated = hydrate_messages_media_with_workspace(&messages, None, "s1", 1).await;
+
+        match &hydrated[0].content[0] {
+            MCPContent::Image { data, uri, .. } => {
+                assert_eq!(data.as_deref(), Some("aGVsbG8="));
+                assert_eq!(uri.as_deref(), Some(png_uri));
+            }
+            other => panic!("expected hydrated Image, got {other:?}"),
+        }
+        match &hydrated[0].content[1] {
+            MCPContent::Image { data, uri, .. } => {
+                assert!(
+                    data.is_none(),
+                    "plain data: URI must not be treated as base64"
+                );
+                assert_eq!(uri.as_deref(), Some(svg_uri));
+            }
+            other => panic!("expected unhydrated Image, got {other:?}"),
         }
     }
 }

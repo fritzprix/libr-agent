@@ -35,15 +35,15 @@ use tauri_mcp_agent_lib::repositories::{SettingsRepository, SqliteSettingsReposi
 use tauri_mcp_agent_lib::set_settings_repository;
 use tokio::sync::Mutex as AsyncMutex;
 
-static TEST_GUARD: AsyncMutex<()> = AsyncMutex::const_new(());
+pub static TEST_GUARD: AsyncMutex<()> = AsyncMutex::const_new(());
 
-const PROVIDER: &str = "custom:mock";
+pub const PROVIDER: &str = "custom:mock";
 const WAIT: Duration = Duration::from_secs(20);
 
 /// A loopback server that answers from a script and keeps every request body.
-struct MockProvider {
-    endpoint: Endpoint,
-    requests: Arc<Mutex<Vec<Value>>>,
+pub struct MockProvider {
+    pub endpoint: Endpoint,
+    pub requests: Arc<Mutex<Vec<Value>>>,
 }
 
 fn sse(chunks: &[Value]) -> warp::http::Response<String> {
@@ -59,7 +59,7 @@ fn sse(chunks: &[Value]) -> warp::http::Response<String> {
 }
 
 /// `replies[n]` answers the n-th request; the last one repeats after that.
-async fn mock_provider(replies: Vec<Vec<Value>>) -> MockProvider {
+pub async fn mock_provider(replies: Vec<Vec<Value>>) -> MockProvider {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = requests.clone();
     let counter = Arc::new(AtomicUsize::new(0));
@@ -84,7 +84,7 @@ async fn mock_provider(replies: Vec<Vec<Value>>) -> MockProvider {
     }
 }
 
-fn text_reply(text: &str) -> Vec<Value> {
+pub fn text_reply(text: &str) -> Vec<Value> {
     vec![
         json!({"choices":[{"delta":{"content":text},"finish_reason":"stop"}]}),
         json!({"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}),
@@ -160,7 +160,7 @@ async fn mock_anthropic_messages() -> (Endpoint, Arc<Mutex<Vec<Value>>>) {
     )
 }
 
-async fn install_settings(pairs: &[(&str, Value)]) -> SqliteSettingsRepository {
+pub async fn install_settings(pairs: &[(&str, Value)]) -> SqliteSettingsRepository {
     let db = common::setup_test_db_with_migrations().await;
     let repo = SqliteSettingsRepository::new(db);
     for (key, value) in pairs {
@@ -196,7 +196,7 @@ async fn failing_provider(status: u16) -> (Endpoint, Arc<Mutex<Vec<Value>>>) {
     )
 }
 
-fn tool_call_reply(name: &str) -> Vec<Value> {
+pub fn tool_call_reply(name: &str) -> Vec<Value> {
     vec![
         json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":name,"arguments":"{}"}}]},"finish_reason":"tool_calls"}]}),
         json!({"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":3,"total_tokens":13}}),
@@ -205,8 +205,8 @@ fn tool_call_reply(name: &str) -> Vec<Value> {
 
 /// Records what the executor delivers.
 #[derive(Default)]
-struct RecordingSink {
-    responses: Mutex<Vec<Message>>,
+pub struct RecordingSink {
+    pub responses: Mutex<Vec<Message>>,
     stream_events: Mutex<Vec<AgentEvent>>,
     llm_errors: Mutex<Vec<AgentRuntimeError>>,
     compactions: Mutex<Vec<(String, CompactStreamMeta)>>,
@@ -265,7 +265,7 @@ impl ResponseSink for RecordingSink {
     }
 }
 
-async fn wait_for(what: &str, check: impl Fn() -> bool) {
+pub async fn wait_for(what: &str, check: impl Fn() -> bool) {
     let deadline = Instant::now() + WAIT;
     while Instant::now() < deadline {
         if check() {
@@ -276,7 +276,7 @@ async fn wait_for(what: &str, check: impl Fn() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
-fn message(session_id: &str, id: &str, role: &str, text: &str, created_at: i64) -> Message {
+pub fn message(session_id: &str, id: &str, role: &str, text: &str, created_at: i64) -> Message {
     Message {
         id: id.to_string(),
         session_id: session_id.to_string(),
@@ -302,7 +302,7 @@ fn message(session_id: &str, id: &str, role: &str, text: &str, created_at: i64) 
     }
 }
 
-fn text_of(message: &Message) -> String {
+pub fn text_of(message: &Message) -> String {
     message
         .content
         .iter()
@@ -313,7 +313,7 @@ fn text_of(message: &Message) -> String {
         .collect()
 }
 
-fn request(
+pub fn request(
     session_id: &str,
     response_id: &str,
     provider: &str,
@@ -331,13 +331,13 @@ fn request(
     }
 }
 
-fn config(endpoint: Endpoint) -> ExecutorConfig {
+pub fn config(endpoint: Endpoint) -> ExecutorConfig {
     ExecutorConfig::new(Some(endpoint))
 }
 
 /// The delivery target a test hands to `dispatch_*` in place of the session
 /// manager that production finds in app state.
-fn deliver_to(sink: &Arc<RecordingSink>) -> impl FnOnce() -> Option<Arc<dyn ResponseSink>> {
+pub fn deliver_to(sink: &Arc<RecordingSink>) -> impl FnOnce() -> Option<Arc<dyn ResponseSink>> {
     let sink: Arc<dyn ResponseSink> = sink.clone();
     move || Some(sink)
 }
@@ -1816,7 +1816,7 @@ fn message_with_image(session_id: &str, id: &str) -> Message {
     }
 }
 
-fn body_has_media(body: &Value) -> bool {
+pub fn body_has_media(body: &Value) -> bool {
     let text = body.to_string();
     text.contains("image_url") || text.contains("input_audio")
 }
@@ -1824,7 +1824,7 @@ fn body_has_media(body: &Value) -> bool {
 /// First `fail_count` POSTs get `status` with body `fail_body`; later ones get
 /// `reply` as SSE. Unlike `fail_then_sse`, the failure text is under test
 /// control so the multimodal-hint decision can be exercised end to end.
-async fn fail_body_then_sse(
+pub async fn fail_body_then_sse(
     fail_count: usize,
     status: u16,
     fail_body: &str,
@@ -2163,189 +2163,6 @@ async fn a_compaction_with_rejected_media_retries_once_stripped() {
     assert!(!body_has_media(&requests[1]));
     drop(requests);
     assert_eq!(sink.compactions.lock().unwrap()[0].0, "A tidy summary.");
-    tauri_mcp_agent_lib::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory(
-    );
-}
-
-/// Regression test for #3316: tool-produced images externalized to workspace
-/// `file://` URIs (`data: None`) must be hydrated back to base64 before the
-/// provider request is built, instead of being silently replaced with
-/// `[unresolved image omitted from multimodal request: ...]`.
-#[tokio::test]
-async fn externalized_tool_result_image_is_hydrated_for_multimodal_request() {
-    let _guard = TEST_GUARD.lock().await;
-    let _settings = install_settings(&[("advancedSettings", json!({ "maxRetries": 0 }))]).await;
-    tauri_mcp_agent_lib::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory(
-    );
-
-    let session_id = "rust-executor-tool-media-hydrate-3316";
-    // Minimal 1x1 PNG bytes encoded as base64.
-    let raw_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-    let externalized = tauri_mcp_agent_lib::agent::tools::externalize_media_content_for_storage(
-        session_id,
-        vec![
-            MCPContent::Text {
-                text: "Screenshot captured successfully.".to_string(),
-            },
-            MCPContent::Image {
-                data: Some(raw_png_b64.to_string()),
-                uri: None,
-                mime_type: "image/png".to_string(),
-            },
-        ],
-    )
-    .await
-    .expect("externalize_media_content_for_storage should persist tool image");
-
-    // Confirm storage stripped inline base64 and left a workspace file:// URI.
-    match &externalized[1] {
-        MCPContent::Image { data, uri, .. } => {
-            assert!(
-                data.is_none(),
-                "stored tool media must not keep inline data"
-            );
-            assert!(
-                uri.as_deref().is_some_and(|u| u.starts_with("file://")),
-                "stored tool media must have a file:// URI"
-            );
-        }
-        other => panic!("expected externalized Image content, got {other:?}"),
-    }
-
-    let provider = mock_provider(vec![
-        tool_call_reply("browser__takeScreenshot"),
-        text_reply("I see the screenshot."),
-    ])
-    .await;
-    let sink = Arc::new(RecordingSink::default());
-    let _config = configure(config(provider.endpoint.clone()));
-    let user = message(session_id, "u1", "user", "take a screenshot", 1_000);
-
-    dispatch_completion(
-        &request(session_id, "resp-1", PROVIDER, vec![user.clone()]),
-        deliver_to(&sink),
-    )
-    .await
-    .unwrap();
-    wait_for("the tool-call turn", || {
-        !sink.responses.lock().unwrap().is_empty()
-    })
-    .await;
-    let assistant_turn = sink.responses.lock().unwrap()[0].clone();
-    let call_id = assistant_turn.tool_calls.as_ref().unwrap()[0].id.clone();
-
-    let mut tool_result = message(session_id, "t1", "tool", "", 2_000);
-    tool_result.tool_call_id = Some(call_id);
-    tool_result.content = externalized;
-
-    dispatch_completion(
-        &request(
-            session_id,
-            "resp-2",
-            PROVIDER,
-            vec![user, assistant_turn, tool_result],
-        ),
-        deliver_to(&sink),
-    )
-    .await
-    .unwrap();
-    wait_for("the vision answer", || {
-        sink.responses.lock().unwrap().len() == 2
-    })
-    .await;
-
-    let requests = provider.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2);
-    let second_body = &requests[1];
-    assert!(
-        body_has_media(second_body),
-        "externalized tool image must be hydrated into the outbound multimodal request: {second_body}"
-    );
-    let serialized = second_body.to_string();
-    assert!(
-        serialized.contains(&format!("data:image/png;base64,{raw_png_b64}")),
-        "outbound payload must contain the base64-inlined image data URL"
-    );
-    assert!(
-        !serialized.contains("[unresolved image omitted from multimodal request"),
-        "outbound payload must not silently omit the hydrated tool image"
-    );
-    drop(requests);
-    assert_eq!(
-        text_of(&sink.responses.lock().unwrap()[1]),
-        "I see the screenshot."
-    );
-}
-
-/// Regression test for #3316 + #3090: when a non-multimodal model rejects a
-/// hydrated tool-result image, the MediaAssist fallback must still retry once
-/// without media instead of failing the turn.
-#[tokio::test]
-async fn externalized_tool_result_image_triggers_media_assist_fallback_on_rejection() {
-    let _guard = TEST_GUARD.lock().await;
-    let _settings = install_settings(&[("advancedSettings", json!({ "maxRetries": 0 }))]).await;
-    tauri_mcp_agent_lib::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory(
-    );
-
-    let session_id = "rust-executor-tool-media-fallback-3316";
-    let raw_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-    let externalized = tauri_mcp_agent_lib::agent::tools::externalize_media_content_for_storage(
-        session_id,
-        vec![
-            MCPContent::Text {
-                text: "Screenshot captured.".to_string(),
-            },
-            MCPContent::Image {
-                data: Some(raw_png_b64.to_string()),
-                uri: None,
-                mime_type: "image/png".to_string(),
-            },
-        ],
-    )
-    .await
-    .expect("externalize_media_content_for_storage should persist tool image");
-
-    let provider = fail_body_then_sse(
-        1,
-        400,
-        "model does not support image input",
-        text_reply("fallback ok"),
-    )
-    .await;
-    let sink = Arc::new(RecordingSink::default());
-    let _config = configure(config(provider.endpoint.clone()));
-
-    let mut tool_result = message(session_id, "t1", "tool", "", 1_000);
-    tool_result.tool_call_id = Some("call-1".to_string());
-    tool_result.content = externalized;
-
-    dispatch_completion(
-        &request(session_id, "resp-1", PROVIDER, vec![tool_result]),
-        deliver_to(&sink),
-    )
-    .await
-    .unwrap();
-    wait_for("the fallback answer", || {
-        !sink.responses.lock().unwrap().is_empty()
-    })
-    .await;
-
-    let requests = provider.requests.lock().unwrap();
-    assert_eq!(
-        requests.len(),
-        2,
-        "must retry once stripped after rejection"
-    );
-    assert!(
-        body_has_media(&requests[0]),
-        "first attempt must send the hydrated tool image"
-    );
-    assert!(
-        !body_has_media(&requests[1]),
-        "retry must strip the rejected media"
-    );
-    drop(requests);
-    assert_eq!(text_of(&sink.responses.lock().unwrap()[0]), "fallback ok");
     tauri_mcp_agent_lib::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory(
     );
 }
