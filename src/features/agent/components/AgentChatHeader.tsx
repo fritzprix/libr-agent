@@ -76,9 +76,13 @@ export function AgentChatHeader({
 
   // #3326: a global scheduled task owns its pinned session; mark the header
   // while that session is open.
+  const sessionId = session?.id;
   const scheduledTask = useMemo(
-    () => scheduledTasks.find((task) => task.sessionId === session?.id),
-    [scheduledTasks, session?.id],
+    () =>
+      sessionId
+        ? scheduledTasks.find((task) => task.sessionId === sessionId)
+        : undefined,
+    [scheduledTasks, sessionId],
   );
 
   useEffect(() => {
