@@ -478,6 +478,27 @@ describe('AgentChatView', () => {
     expect(screen.queryByTestId('sheet-content-right')).not.toBeInTheDocument();
   });
 
+  it('renders the composer inside the chat body with the side-panel inset gutter', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    const chatBody = screen.getByTestId('agent-chat-body');
+    const composer = screen
+      .getByText('mock-input')
+      .closest<HTMLElement>('div.pl-4');
+
+    expect(composer).not.toBeNull();
+    expect(chatBody).toContainElement(composer as HTMLElement);
+    expect(composer).toHaveClass(
+      'pl-4',
+      'pr-[calc(1rem+var(--agent-side-panel-inset,0px))]',
+    );
+  });
+
   it('renders the mobile side panel shell inside a right sheet', () => {
     mocks.agentSessionState = createSessionState({
       session: createMockSession(),

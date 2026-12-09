@@ -177,7 +177,8 @@ function AgentChatComposer() {
   const isDocumentMode = isDocumentMessageLayout(display?.messageLayout);
 
   return (
-    <div className="relative shrink-0 px-4 pb-4">
+    // Composer ends at the side-panel rail's left edge; the inset is 0px on mobile.
+    <div className="relative shrink-0 pl-4 pr-[calc(1rem+var(--agent-side-panel-inset,0px))] pb-4">
       <div
         aria-hidden="true"
         style={{ height: 'var(--agent-chat-composer-overlap, 64px)' }}
@@ -377,6 +378,8 @@ function AgentChatInner() {
               </div>
             ) : null}
             <AgentChatMessages />
+            {/* Composer stays inside the chat column so the rail spans to the bottom. */}
+            <AgentChatComposer />
           </div>
 
           {!isMobile && hasOpenedShellDesktop ? (
@@ -398,7 +401,6 @@ function AgentChatInner() {
             </DesktopPanelRail>
           ) : null}
         </div>
-        <AgentChatComposer />
       </div>
 
       {isMobile ? (
