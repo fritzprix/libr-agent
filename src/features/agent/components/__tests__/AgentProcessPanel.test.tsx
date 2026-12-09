@@ -101,6 +101,60 @@ describe('AgentProcessPanel', () => {
     );
   });
 
+  it('renders one toolbar row with plain-text counts in the tab variant', async () => {
+    mockAgentCallBuiltinTool.mockResolvedValue({
+      isError: false,
+      structuredContent: {
+        processes: [],
+        total: 0,
+        running: 0,
+        finished: 0,
+      },
+    });
+
+    render(<AgentProcessPanel isVisible variant="tab" />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('No background processes in this session yet.'),
+      ).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('{{count}} running')).toBeInTheDocument();
+    expect(screen.getByText('{{count}} finished')).toBeInTheDocument();
+    expect(screen.queryByText('{{count}} total')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Background Processes'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Refresh process list')).toBeInTheDocument();
+  });
+
+  it('keeps the eyebrow row and shows plain-text counts in the rail variant', async () => {
+    mockAgentCallBuiltinTool.mockResolvedValue({
+      isError: false,
+      structuredContent: {
+        processes: [],
+        total: 0,
+        running: 0,
+        finished: 0,
+      },
+    });
+
+    render(<AgentProcessPanel isVisible />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('No background processes in this session yet.'),
+      ).toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Background Processes')).toBeInTheDocument();
+    expect(screen.getByText('{{count}} running')).toBeInTheDocument();
+    expect(screen.getByText('{{count}} finished')).toBeInTheDocument();
+    expect(screen.queryByText('{{count}} total')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Refresh process list')).toBeInTheDocument();
+  });
+
   it('renders process rows and can request stop', async () => {
     mockAgentCallBuiltinTool.mockImplementation(
       async (_sessionId: string, toolName: string) => {
