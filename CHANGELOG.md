@@ -1,3 +1,20 @@
+## [0.9.35] - 2026-12-09
+
+### 🚀 Features & Capabilities
+
+- **Keep thinking during auto-summarize** (#3314). New opt-in switch in Settings → Advanced → Performance & Concurrency. Auto-summarize normally turns the thinking step off to save tokens; with the switch on, the configured reasoning effort is preserved on compaction turns, so OpenAI-compatible servers can reuse the cached prompt prefix and long conversations respond faster. Summaries may use more tokens and can be cut short by the output limit. The switch stays off by default.
+
+### 🐛 Fixes & Hardening
+
+- **Workspace media reaches multimodal requests** (#3316): tool media referenced by workspace `file://` paths is hydrated before the request is built, and data URIs must carry `;base64`.
+- **Deterministic tool order for prompt-cache stability** (#3315): MCP tool collection order no longer shifts between requests, so the serialized tool prefix keeps matching the provider's prompt cache.
+- **Session export path guard** (#3311): the destination chosen in the OS folder picker is validated by one canonical rule — a real file name inside an existing folder, no `..` component, and no symlink leading out of the folder — each rejection names the rule that failed, and both export callers now write to the validated path.
+- **Shell block notice accuracy** (#3310): the app-database shell block message no longer overclaims policy coverage.
+
+### 🔧 Performance & Internal
+
+- **Dev scripts & tests**: `find_large_files.sh` scans `src-tauri/tests`, duplicate skill-script copies were removed, compaction-reasoning coverage moved to a dedicated integration test file, and the tool-order determinism test covers the OpenAI `prompt_cache_key`.
+
 ## [0.9.34] - 2026-12-07
 
 ### 🚀 Features & Capabilities

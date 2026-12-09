@@ -2204,6 +2204,11 @@
         "title": "Manage add-ons from Plugins",
         "body": "The Extensions panel is now plugin-first: every plugin row counts the skills, agents, servers, and hooks it brings, and removing one shows exactly what will be deleted.",
         "cta": "Open Extensions"
+      },
+      "preserveReasoningCompaction": {
+        "title": "Make long conversations respond faster",
+        "body": "A new option under Settings → Advanced keeps thinking on during auto-summarize, so long conversations reuse cached context and reply faster.",
+        "cta": "Open Advanced settings"
       }
     }
   }

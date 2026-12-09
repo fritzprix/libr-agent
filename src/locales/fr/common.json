@@ -2204,6 +2204,11 @@
         "title": "Gérez vos extensions depuis Plugins",
         "body": "Le panneau Extensions est désormais axé sur les plugins : chaque ligne indique les skills, sous-agents, serveurs et hooks inclus, et la suppression affiche exactement ce qui sera retiré.",
         "cta": "Ouvrir Extensions"
+      },
+      "preserveReasoningCompaction": {
+        "title": "Répondre plus vite dans les longues conversations",
+        "body": "La nouvelle option dans Paramètres → Avancé conserve la réflexion pendant le résumé automatique — les longues conversations réutilisent le contexte en cache et répondent plus vite.",
+        "cta": "Ouvrir les paramètres avancés"
       }
     }
   }

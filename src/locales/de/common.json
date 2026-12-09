@@ -2204,6 +2204,11 @@
         "title": "Add-ons zentral über Plugins verwalten",
         "body": "Der Erweiterungsbereich ist jetzt plugin-first: Jede Plugin-Zeile zählt Skills, Subagenten, Server und Hooks, und vor dem Entfernen wird genau aufgelistet, was gelöscht wird.",
         "cta": "Erweiterungen öffnen"
+      },
+      "preserveReasoningCompaction": {
+        "title": "Lange Gespräche schneller beantworten",
+        "body": "Die neue Option unter Einstellungen → Erweitert hält das Denken bei automatischer Zusammenfassung aktiv — lange Gespräche geben dann schneller Antworten, weil zwischengespeicherter Kontext wiederverwendet wird.",
+        "cta": "Erweiterte Einstellungen öffnen"
       }
     }
   }

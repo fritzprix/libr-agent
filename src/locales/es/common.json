@@ -2204,6 +2204,11 @@
         "title": "Gestiona los complementos desde Plugins",
         "body": "El panel de Extensiones ahora es plugin-first: cada fila cuenta skills, subagentes, servidores y hooks, y al eliminar se lista exactamente qué se borrará.",
         "cta": "Abrir Extensiones"
+      },
+      "preserveReasoningCompaction": {
+        "title": "Respuestas más rápidas en conversaciones largas",
+        "body": "La nueva opción en Configuración → Avanzado mantiene el razonamiento durante el resumen automático — las conversaciones largas reutilizan el contexto en caché y responden más rápido.",
+        "cta": "Abrir configuración avanzada"
       }
     }
   }

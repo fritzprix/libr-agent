@@ -2204,6 +2204,11 @@
         "title": "Gerencie complementos em Plugins",
         "body": "O painel de Extensões agora é focado em plugins: cada linha mostra skills, subagentes, servidores e hooks incluídos, e a remoção lista exatamente o que será excluído.",
         "cta": "Abrir Extensões"
+      },
+      "preserveReasoningCompaction": {
+        "title": "Respostas mais rápidas em conversas longas",
+        "body": "A nova opção em Configurações → Avançado mantém o raciocínio durante o resumo automático — conversas longas reutilizam o contexto em cache e respondem mais rápido.",
+        "cta": "Abrir configurações avançadas"
       }
     }
   }
