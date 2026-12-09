@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   agentSessionState: undefined as AgentSessionStateContextValue | undefined,
   isMobile: false,
   showSidePanel: false,
+  closeShell: vi.fn(),
   activeTab: 'workspace' as 'workspace' | 'planning' | 'processes',
   searchParams: new URLSearchParams(),
   setSearchParams: vi.fn(),
@@ -135,7 +136,7 @@ vi.mock('@/context/AgentPanelsContext', () => ({
   useAgentPanels: () => ({
     isShellOpen: () => mocks.showSidePanel,
     openShell: vi.fn(),
-    closeShell: vi.fn(),
+    closeShell: mocks.closeShell,
     toggleShell: vi.fn(),
     activeTab: mocks.activeTab,
     setActiveTab: vi.fn(),
@@ -203,9 +204,26 @@ vi.mock('../components/ComposerBusyTipStrip', () => ({
   ComposerBusyTipStrip: () => null,
 }));
 
-vi.mock('../components/AgentSidePanelShell', () => ({
-  AgentSidePanelShell: () => <div>mock-side-panel-shell</div>,
-}));
+vi.mock('../components/AgentSidePanelShell', async () => {
+  const { useAgentPanels } = await import('@/context/AgentPanelsContext');
+  return {
+    AgentSidePanelShell: () => {
+      const { closeShell } = useAgentPanels();
+      return (
+        <div>
+          <div>mock-side-panel-shell</div>
+          <button
+            type="button"
+            aria-label="Close agent panels"
+            onClick={closeShell}
+          >
+            mock-shell-close
+          </button>
+        </div>
+      );
+    },
+  };
+});
 
 vi.mock('../components/AgentPlanningUpdates', () => ({
   AgentPlanningUpdates: () => <div>mock-planning-updates</div>,
@@ -227,11 +245,16 @@ vi.mock('@/components/ui/sheet', () => ({
   SheetContent: ({
     children,
     side,
+    className,
   }: {
     children: ReactNode;
     side: string;
     className?: string;
-  }) => <div data-testid={`sheet-content-${side}`}>{children}</div>,
+  }) => (
+    <div data-testid={`sheet-content-${side}`} className={className}>
+      {children}
+    </div>
+  ),
   SheetHeader: ({ children }: { children: ReactNode }) => <>{children}</>,
   SheetTitle: ({ children }: { children: ReactNode }) => <>{children}</>,
   SheetDescription: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -281,6 +304,7 @@ describe('AgentChatView', () => {
     mocks.agentSessionState = createSessionState();
     mocks.isMobile = false;
     mocks.showSidePanel = false;
+    mocks.closeShell = vi.fn();
     mocks.activeTab = 'workspace';
     mocks.searchParams = new URLSearchParams();
     mocks.setSearchParams = vi.fn();
@@ -511,6 +535,34 @@ describe('AgentChatView', () => {
     expect(screen.getByTestId('sheet-content-right')).toBeInTheDocument();
     expect(screen.queryByTestId('sheet-content-left')).not.toBeInTheDocument();
     expect(screen.getByText('mock-side-panel-shell')).toBeInTheDocument();
+  });
+
+  it('hides the sheet built-in close button and drops the top padding band on mobile', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.isMobile = true;
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    const sheetContent = screen.getByTestId('sheet-content-right');
+    expect(sheetContent).toHaveClass('[&>button]:hidden');
+    expect(sheetContent.querySelector('.pt-12')).toBeNull();
+  });
+
+  it('closes the mobile sheet from the shell close button', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.isMobile = true;
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close agent panels' }));
+
+    expect(mocks.closeShell).toHaveBeenCalledTimes(1);
   });
 
   it('records selectPlaybook then submits to start the LLM turn', async () => {
