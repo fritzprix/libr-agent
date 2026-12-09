@@ -15,8 +15,10 @@ use crate::mcp::types::{MCPResult, MCPTool};
 use crate::mcp::MCPServiceProxyManager;
 use crate::session::SessionManager;
 use async_trait::async_trait;
-use serde_json::Value;
+use llm_client::{ChatProvider, ChatRequest, Endpoint, OpenAi, ToolSpec};
+use serde_json::{json, Value};
 use std::sync::Arc;
+use tempfile::TempDir;
 
 /// Minimal tool carrying only the fields the ordering invariant depends on.
 fn tool(name: &str) -> MCPTool {
@@ -29,6 +31,19 @@ fn tool(name: &str) -> MCPTool {
         annotations: None,
         libragent_wait: None,
     }
+}
+
+/// Same mapping the production executor uses to turn MCP tools into LLM tool
+/// specs (`agent/llm/rust_executor/convert.rs::tool_spec`).
+fn tool_specs(tools: &[MCPTool]) -> Vec<ToolSpec> {
+    tools
+        .iter()
+        .map(|tool| ToolSpec {
+            name: tool.name.clone(),
+            description: tool.description.clone(),
+            parameters: serde_json::to_value(&tool.input_schema).unwrap_or_else(|_| json!({})),
+        })
+        .collect()
 }
 
 /// Builtin server stand-in returning a fixed, deliberately scrambled tool list.
@@ -177,19 +192,21 @@ async fn session_http_tools_are_deterministic_across_insertion_orders() {
 }
 
 /// Build a manager holding one proxy assembled from the given servers and
-/// stdio caches. Mirrors what session creation produces, minus real servers.
+/// external tool caches. Mirrors what session creation produces, minus real
+/// servers. The returned `TempDir` keeps the SessionManager base directory
+/// alive for the test duration and is removed when the test ends.
 async fn manager_with_proxy(
     session_id: &str,
     builtin_order: &[(&str, &[&str])],
     stdio_order: &[(&str, Vec<MCPTool>)],
-) -> Arc<MCPServiceProxyManager> {
+    http_order: &[(&str, Vec<MCPTool>)],
+) -> (Arc<MCPServiceProxyManager>, TempDir) {
     let db = sea_orm::Database::connect("sqlite::memory:")
         .await
         .expect("in-memory sqlite connects");
-    let base_dir = std::env::temp_dir().join(format!("libragent-determinism-{session_id}"));
-    std::fs::create_dir_all(&base_dir).expect("temp dir for SessionManager");
-    let session_manager =
-        SessionManager::new_with_base_dir(base_dir).expect("session manager with temp dir");
+    let base_dir = tempfile::tempdir().expect("temp dir for SessionManager");
+    let session_manager = SessionManager::new_with_base_dir(base_dir.path().to_path_buf())
+        .expect("session manager with temp dir");
     let manager = Arc::new(MCPServiceProxyManager::new(
         Arc::new(db),
         Arc::new(session_manager),
@@ -201,30 +218,43 @@ async fn manager_with_proxy(
             .set_session_stdio_tools(server_name.to_string(), tools.clone())
             .await;
     }
+    for (server_name, tools) in http_order {
+        proxy
+            .set_session_http_tools(server_name.to_string(), tools.clone())
+            .await;
+    }
     manager
         .insert_proxy_for_test(session_id, Arc::new(proxy))
         .await;
-    manager
+    (manager, base_dir)
 }
 
 #[tokio::test]
 async fn collect_available_tools_is_byte_identical_across_separate_managers() {
     let session_id = "session-determinism";
-    let first = manager_with_proxy(
+    let (first, _first_dir) = manager_with_proxy(
         session_id,
         &[("zeta", &["z1"]), ("alpha", &["a2", "a1"])],
         &[
             ("zebra", vec![tool("t2"), tool("t1")]),
             ("alpha", vec![tool("t4")]),
         ],
+        &[
+            ("gamma", vec![tool("h3")]),
+            ("beta", vec![tool("h2"), tool("h1")]),
+        ],
     )
     .await;
-    let second = manager_with_proxy(
+    let (second, _second_dir) = manager_with_proxy(
         session_id,
         &[("alpha", &["a1", "a2"]), ("zeta", &["z1"])],
         &[
             ("alpha", vec![tool("t4")]),
             ("zebra", vec![tool("t1"), tool("t2")]),
+        ],
+        &[
+            ("beta", vec![tool("h1"), tool("h2")]),
+            ("gamma", vec![tool("h3")]),
         ],
     )
     .await;
@@ -243,7 +273,53 @@ async fn collect_available_tools_is_byte_identical_across_separate_managers() {
     );
     assert_eq!(
         tool_names(&first_tools),
-        vec!["alpha__a1", "alpha__a2", "zeta__z1", "t4", "t1", "t2"],
-        "builtin servers sorted (tools sorted within), then stdio servers sorted"
+        vec![
+            "alpha__a1",
+            "alpha__a2",
+            "zeta__z1",
+            "t4",
+            "t1",
+            "t2",
+            "h1",
+            "h2",
+            "h3"
+        ],
+        "builtin servers sorted (tools sorted within), then stdio, then http"
+    );
+
+    // The collected tools feed the provider request body, whose array order
+    // drives `OpenAi::prompt_cache_key` (issue #3315): both managers must
+    // produce identical `tools` and `prompt_cache_key` in the built body.
+    let provider = OpenAi {
+        endpoint: Endpoint {
+            base_url: "https://api.openai.com/v1".to_string(),
+            api_key: None,
+        },
+    };
+    let request_for = |tools: &[MCPTool]| ChatRequest {
+        model: "gpt-5".to_string(),
+        system_prompt: Some("determinism test".to_string()),
+        tools: tool_specs(tools),
+        ..Default::default()
+    };
+    let first_body = provider.build_body(&request_for(&first_tools));
+    let second_body = provider.build_body(&request_for(&second_tools));
+
+    assert!(
+        first_body["tools"]
+            .as_array()
+            .is_some_and(|array| !array.is_empty()),
+        "body must carry the tools array"
+    );
+    assert!(
+        first_body["prompt_cache_key"]
+            .as_str()
+            .is_some_and(|key| !key.is_empty()),
+        "official OpenAI endpoint must produce a prompt_cache_key"
+    );
+    assert_eq!(first_body["tools"], second_body["tools"]);
+    assert_eq!(
+        first_body["prompt_cache_key"], second_body["prompt_cache_key"],
+        "prompt cache keys must be identical across separately constructed proxies"
     );
 }
