@@ -53,6 +53,9 @@ pub(super) struct GenerationSettings {
     pub(super) retry: RetryPolicy,
     pub(super) default_max_tokens: Option<u32>,
     pub(super) max_recent_media_messages: usize,
+    /// `#3314`: the user opted in to keeping the thinking effort on during
+    /// compaction instead of forcing it off (#2760).
+    pub(super) preserve_reasoning_during_compaction: bool,
 }
 
 /// The temperature, thinking effort, retry policy, default max tokens, and
@@ -82,6 +85,7 @@ pub(super) async fn generation_settings() -> GenerationSettings {
         retry,
         default_max_tokens,
         max_recent_media_messages,
+        preserve_reasoning_during_compaction: advanced.preserve_reasoning_during_compaction,
     }
 }
 

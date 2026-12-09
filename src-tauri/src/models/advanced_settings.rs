@@ -57,6 +57,11 @@ pub struct AdvancedSettings {
     pub thinking_loop_min_repetitions: u64,
     pub max_recent_media_messages: u64,
     pub thinking_effort: ThinkingEffort,
+    /// Keeps the configured thinking effort during compaction instead of
+    /// forcing it off (#2760), so the provider's prompt-cache prefix stays
+    /// valid across compaction turns (#3314). Opt-in; `false` keeps the old
+    /// behavior.
+    pub preserve_reasoning_during_compaction: bool,
 }
 
 impl Default for AdvancedSettings {
@@ -82,6 +87,7 @@ impl Default for AdvancedSettings {
             thinking_loop_min_repetitions: 4,
             max_recent_media_messages: 1,
             thinking_effort: ThinkingEffort::Off,
+            preserve_reasoning_during_compaction: false,
         }
     }
 }
@@ -232,6 +238,10 @@ impl AdvancedSettings {
                 map.get("thinkingEffort"),
                 map.get("thinkingBudget"),
             ),
+            preserve_reasoning_during_compaction: map
+                .get("preserveReasoningDuringCompaction")
+                .and_then(Value::as_bool)
+                .unwrap_or(defaults.preserve_reasoning_during_compaction),
         }
     }
 
@@ -276,6 +286,19 @@ mod tests {
         assert_eq!(settings.thinking_effort, ThinkingEffort::High);
         assert_eq!(settings.retry_delay, 5000);
         assert_eq!(settings.diff_context_lines, 3);
+    }
+
+    #[test]
+    fn preserve_reasoning_during_compaction_is_an_opt_in_bool() {
+        assert!(!AdvancedSettings::default().preserve_reasoning_during_compaction);
+        let settings = AdvancedSettings::from_stored(Some(
+            r#"{"thinkingEffort":"medium","preserveReasoningDuringCompaction":true}"#,
+        ));
+        assert!(settings.preserve_reasoning_during_compaction);
+        assert_eq!(settings.thinking_effort, ThinkingEffort::Medium);
+        let wrong_typed =
+            AdvancedSettings::from_stored(Some(r#"{"preserveReasoningDuringCompaction":"yes"}"#));
+        assert!(!wrong_typed.preserve_reasoning_during_compaction);
     }
 
     #[test]

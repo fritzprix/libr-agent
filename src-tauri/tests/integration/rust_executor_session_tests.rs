@@ -209,7 +209,7 @@ pub struct RecordingSink {
     pub responses: Mutex<Vec<Message>>,
     stream_events: Mutex<Vec<AgentEvent>>,
     llm_errors: Mutex<Vec<AgentRuntimeError>>,
-    compactions: Mutex<Vec<(String, CompactStreamMeta)>>,
+    pub compactions: Mutex<Vec<(String, CompactStreamMeta)>>,
     compact_errors: Mutex<Vec<String>>,
     fallback_notices: Mutex<Vec<AgentEvent>>,
     /// Names in delivery order, so a test can check what was emitted first.
