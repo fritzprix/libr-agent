@@ -137,7 +137,7 @@ export function AgentChatHeader({
               'agent.header.integrateExternalAgentAria',
               'Integrate into Agent Session (copy instructions)',
             )}
-            className="h-6 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-7 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <KeyRound className="h-4 w-4" />
           </Button>
@@ -171,7 +171,7 @@ export function AgentChatHeader({
             }
             aria-controls="agent-side-panel-shell"
             aria-expanded={shellOpen}
-            className="relative h-6 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="relative h-7 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <PanelRight
               className={`h-4 w-4 ${shellOpen ? 'text-primary' : ''}`}
