@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import { Clock, Loader2, Timer, X } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ScrollArea } from '@/components/ui';
 import { Switch } from '@/components/ui/switch';
 import { getDateTimeFormatter } from '@/lib/date-utils';
 import type { SessionScheduledTask } from '@/lib/backend/scheduled-tasks';
@@ -106,130 +105,125 @@ export function SessionSchedulesSection({
         </span>
       </div>
 
-      <div className="max-h-40 overflow-hidden rounded-lg border border-border/40 bg-muted/[0.18]">
-        <ScrollArea className="h-full max-h-40">
-          {loading ? (
-            <div className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              {t('common.loading', 'Loading...')}
-            </div>
-          ) : tasks.length === 0 ? (
-            <div className="px-3 py-4 text-sm text-muted-foreground">
-              {t(
-                'agent.planning.schedules.empty',
-                'No session callbacks scheduled',
-              )}
-            </div>
-          ) : (
-            <div>
-              {tasks.map((task) => (
-                <div
-                  key={task.id}
-                  className={cn(
-                    'border-b border-border/25 px-3 py-3 last:border-b-0',
-                    !task.enabled && 'opacity-70',
-                  )}
-                >
-                  <div className="flex items-start gap-2">
-                    <Switch
-                      checked={task.enabled}
-                      onCheckedChange={() => void handleToggle(task)}
-                      className="mt-0.5 shrink-0"
-                      disabled={
-                        togglingIds.has(task.id) || cancellingIds.has(task.id)
-                      }
-                      aria-label={
-                        task.enabled
-                          ? t(
-                              'agent.planning.schedules.pauseAria',
-                              'Pause {{name}}',
-                              { name: task.name },
-                            )
-                          : t(
-                              'agent.planning.schedules.resumeAria',
-                              'Resume {{name}}',
-                              { name: task.name },
-                            )
-                      }
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">
-                          {task.name}
-                        </span>
-                        {task.isOneShot ? (
-                          <Badge variant="secondary" className="text-[10px]">
-                            {t('agent.planning.schedules.oneShot', 'One-shot')}
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-[10px]">
-                            {t(
-                              'agent.planning.schedules.recurring',
-                              'Recurring',
-                            )}
-                          </Badge>
-                        )}
-                        {task.enabled ? null : (
-                          <Badge variant="outline" className="text-[10px]">
-                            {t('agent.planning.schedules.paused', 'Paused')}
-                          </Badge>
-                        )}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                        {task.message}
-                      </p>
-                      <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        {task.isOneShot ? (
-                          <>
-                            <Timer className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              {t(
-                                'agent.planning.schedules.remaining',
-                                '{{time}} remaining',
-                                { time: formatCountdown(task.nextRunAt) },
-                              )}
-                            </span>
-                          </>
-                        ) : (
-                          <>
-                            <Clock className="h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              {t(
-                                'agent.planning.schedules.nextRun',
-                                'Next run: {{time}}',
-                                { time: formatNextRun(task.nextRunAt) },
-                              )}
-                            </span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                      onClick={() => void handleCancel(task.id)}
-                      disabled={
-                        cancellingIds.has(task.id) || togglingIds.has(task.id)
-                      }
-                      aria-label={t(
-                        'agent.planning.schedules.cancelAria',
-                        'Cancel {{name}}',
-                        { name: task.name },
-                      )}
-                    >
-                      {cancellingIds.has(task.id) ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+      <div className="overflow-hidden rounded-lg border border-border/40 bg-muted/[0.18]">
+        {loading ? (
+          <div className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            {t('common.loading', 'Loading...')}
+          </div>
+        ) : tasks.length === 0 ? (
+          <div className="px-3 py-4 text-sm text-muted-foreground">
+            {t(
+              'agent.planning.schedules.empty',
+              'No session callbacks scheduled',
+            )}
+          </div>
+        ) : (
+          <div>
+            {tasks.map((task) => (
+              <div
+                key={task.id}
+                className={cn(
+                  'border-b border-border/25 px-3 py-3 last:border-b-0',
+                  !task.enabled && 'opacity-70',
+                )}
+              >
+                <div className="flex items-start gap-2">
+                  <Switch
+                    checked={task.enabled}
+                    onCheckedChange={() => void handleToggle(task)}
+                    className="mt-0.5 shrink-0"
+                    disabled={
+                      togglingIds.has(task.id) || cancellingIds.has(task.id)
+                    }
+                    aria-label={
+                      task.enabled
+                        ? t(
+                            'agent.planning.schedules.pauseAria',
+                            'Pause {{name}}',
+                            { name: task.name },
+                          )
+                        : t(
+                            'agent.planning.schedules.resumeAria',
+                            'Resume {{name}}',
+                            { name: task.name },
+                          )
+                    }
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium text-foreground">
+                        {task.name}
+                      </span>
+                      {task.isOneShot ? (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {t('agent.planning.schedules.oneShot', 'One-shot')}
+                        </Badge>
                       ) : (
-                        <X className="h-3.5 w-3.5" />
+                        <Badge variant="outline" className="text-[10px]">
+                          {t('agent.planning.schedules.recurring', 'Recurring')}
+                        </Badge>
                       )}
-                    </Button>
+                      {task.enabled ? null : (
+                        <Badge variant="outline" className="text-[10px]">
+                          {t('agent.planning.schedules.paused', 'Paused')}
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                      {task.message}
+                    </p>
+                    <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      {task.isOneShot ? (
+                        <>
+                          <Timer className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {t(
+                              'agent.planning.schedules.remaining',
+                              '{{time}} remaining',
+                              { time: formatCountdown(task.nextRunAt) },
+                            )}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            {t(
+                              'agent.planning.schedules.nextRun',
+                              'Next run: {{time}}',
+                              { time: formatNextRun(task.nextRunAt) },
+                            )}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                    onClick={() => void handleCancel(task.id)}
+                    disabled={
+                      cancellingIds.has(task.id) || togglingIds.has(task.id)
+                    }
+                    aria-label={t(
+                      'agent.planning.schedules.cancelAria',
+                      'Cancel {{name}}',
+                      { name: task.name },
+                    )}
+                  >
+                    {cancellingIds.has(task.id) ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <X className="h-3.5 w-3.5" />
+                    )}
+                  </Button>
                 </div>
-              ))}
-            </div>
-          )}
-        </ScrollArea>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   );
