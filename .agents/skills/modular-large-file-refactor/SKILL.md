@@ -9,7 +9,7 @@ Refactor one large file into a small set of focused modules without creating a m
 
 ## Workflow
 
-1. Find the real target first. In this repository, start with the bundled `scripts/find_large_files.sh` helper instead of ad-hoc shell pipelines.
+1. Find the real target first. In this repository, start with the repo's `scripts/find_large_files.sh` helper (single source of truth; this skill ships no copy) instead of ad-hoc shell pipelines.
 2. Inspect the oversized file and list its responsibilities before touching code.
 3. Classify each block as one of: public API, orchestration, pure logic, state management, side effects, types, constants, or UI rendering.
 4. Choose the smallest useful module split that isolates responsibilities cleanly.
@@ -17,9 +17,9 @@ Refactor one large file into a small set of focused modules without creating a m
 6. Keep the original entrypoint stable unless the current public surface is the problem.
 7. Re-run the relevant validation after the split.
 
-## Built-in Large File Finder
+## Large File Finder
 
-Use the bundled script first:
+Use the repo-root script first. Run it from the repository root; `scripts/find_large_files.sh` is the single source of truth and this skill intentionally ships no copy of it:
 
 ```bash
 bash scripts/find_large_files.sh
