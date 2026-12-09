@@ -485,7 +485,7 @@ fn decide(
 }
 
 #[test]
-fn shell_policy_blocks_app_database_access_by_any_route() {
+fn shell_policy_blocks_commands_naming_the_app_database() {
     let db_path = default_app_data_dir().join("libragent_v2.db");
     let db = sh_quote(&db_path);
     let wal = sh_quote(&default_app_data_dir().join("libragent_v2.db-wal"));
@@ -504,6 +504,13 @@ fn shell_policy_blocks_app_database_access_by_any_route() {
             decision.reason.contains("LibrAgent's own database")
                 && decision.reason.contains("tool__*"),
             "reason should explain the policy and the sanctioned path: {}",
+            decision.reason
+        );
+        // The guard only blocks paths named directly as command words; the
+        // message must not claim broader coverage (#3310).
+        assert!(
+            !decision.reason.contains("by any method"),
+            "reason must not overclaim the guard's coverage: {}",
             decision.reason
         );
     }
