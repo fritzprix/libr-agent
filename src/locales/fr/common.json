@@ -583,6 +583,8 @@
       "allowLinkedWorktreesDescription": "Si l'espace de travail est un dépôt git, les outils de fichiers peuvent aussi lire et modifier les fichiers des autres dossiers de travail du même dépôt (worktrees git). Désactivez pour n'autoriser que le dossier de l'espace de travail.",
       "performance": "Performance et concurrence",
       "performanceDescription": "Ces limites d'exécution contrôlent combien d'agents et de processus d'espace de travail peuvent tourner en même temps.",
+      "preserveReasoningDuringCompaction": "Conserver la réflexion pendant le résumé automatique",
+      "preserveReasoningDuringCompactionDescription": "Le résumé automatique désactive normalement la réflexion du modèle pour économiser des tokens. Activez cette option pour conserver la réflexion pendant les résumés. Le fournisseur peut alors réutiliser le contexte mis en cache et répondre plus vite dans les longues conversations. Les résumés consomment plus de tokens et peuvent être interrompus à l'approche de la limite de sortie.",
       "title": "Contrôles d'exécution avancés",
       "summary": "Ces paramètres modifient les garde-fous d'exécution, les limites multi-agents et l'isolation du shell. La plupart des utilisateurs devraient les laisser tels quels.",
       "loopPreventionThreshold": "Seuil de prévention des boucles",

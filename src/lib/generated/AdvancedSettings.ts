@@ -30,4 +30,11 @@ toolWaitGuideCount: number,
 /**
  * Further identical wait calls after guidance before the hard break trips.
  */
-toolWaitBreakCount: number, thinkingLoopMinPatternLength: number, thinkingLoopMinRepetitions: number, maxRecentMediaMessages: number, thinkingEffort: ThinkingEffort, };
+toolWaitBreakCount: number, thinkingLoopMinPatternLength: number, thinkingLoopMinRepetitions: number, maxRecentMediaMessages: number, thinkingEffort: ThinkingEffort, 
+/**
+ * Keeps the configured thinking effort during compaction instead of
+ * forcing it off (#2760), so the provider's prompt-cache prefix stays
+ * valid across compaction turns (#3314). Opt-in; `false` keeps the old
+ * behavior.
+ */
+preserveReasoningDuringCompaction: boolean, };

@@ -583,6 +583,8 @@
       "allowLinkedWorktreesDescription": "当工作区是 git 仓库时，文件工具也可以读取和编辑同一仓库其他工作文件夹（git worktree）中的文件。关闭后只能访问工作区文件夹。",
       "performance": "性能与并发",
       "performanceDescription": "这些运行时限制控制可同时运行的代理和工作区进程数量。",
+      "preserveReasoningDuringCompaction": "自动摘要时保留思考",
+      "preserveReasoningDuringCompactionDescription": "自动摘要通常会关闭思考步骤以节省 token。打开此开关后，摘要时会保留思考。这样服务商可以重新使用之前缓存的上下文，在长对话中响应更快。但摘要会消耗更多 token，接近输出限制时摘要可能被截断。",
       "title": "高级运行时控制",
       "summary": "这些设置会更改运行时安全护栏、多代理限制和 shell 隔离。大多数用户应保持默认值。",
       "loopPreventionThreshold": "循环预防阈值",

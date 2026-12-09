@@ -583,6 +583,8 @@
       "allowLinkedWorktreesDescription": "Si el espacio de trabajo es un repositorio git, las herramientas de archivos también pueden leer y editar archivos en las otras carpetas de trabajo del mismo repositorio (worktrees de git). Desactívelo para permitir solo la carpeta del espacio de trabajo.",
       "performance": "Rendimiento y concurrencia",
       "performanceDescription": "Estos límites de ejecución controlan cuántos agentes y procesos del espacio de trabajo pueden ejecutarse al mismo tiempo.",
+      "preserveReasoningDuringCompaction": "Mantener el razonamiento durante el resumen automático",
+      "preserveReasoningDuringCompactionDescription": "El resumen automático normalmente desactiva el razonamiento del modelo para ahorrar tokens. Active esta opción para mantener el razonamiento durante los resúmenes. El proveedor puede entonces reutilizar el contexto en caché y responder más rápido en conversaciones largas. Los resúmenes consumen más tokens y pueden cortarse al acercarse al límite de salida.",
       "title": "Controles avanzados de ejecución",
       "summary": "Esta configuración cambia las barreras de seguridad en tiempo de ejecución, los límites multiagente y el aislamiento del shell. La mayoría de los usuarios debería dejarla como está.",
       "loopPreventionThreshold": "Umbral de prevención de bucles",

@@ -282,6 +282,7 @@ pub(super) async fn run_completion(
         retry,
         default_max_tokens,
         max_recent_media_messages,
+        preserve_reasoning_during_compaction: _,
     } = generation_settings().await;
     let max_tokens = request.max_tokens.or(default_max_tokens);
     let request_tools = request.available_tools.as_deref().unwrap_or(&[]);
@@ -360,9 +361,14 @@ pub(super) async fn run_compaction(
         retry,
         default_max_tokens,
         max_recent_media_messages,
+        preserve_reasoning_during_compaction,
     } = generation_settings().await;
-    // Compaction summaries must not spend a thinking budget (#2760).
-    options.thinking_effort = ThinkingEffort::Off;
+    // Compaction summaries must not spend a thinking budget (#2760), unless
+    // the user opted in to keeping it on so the provider's prompt-cache
+    // prefix stays valid across compaction (#3314).
+    if !preserve_reasoning_during_compaction {
+        options.thinking_effort = ThinkingEffort::Off;
+    }
 
     // Same media recovery as completions (#3090): a history with rejected
     // media must not fail compaction on the Rust path.

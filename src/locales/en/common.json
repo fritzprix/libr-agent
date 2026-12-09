@@ -583,6 +583,8 @@
       "allowLinkedWorktreesDescription": "When the workspace is a git repository, file tools can also read and edit files, and shell commands can run, in the other working folders of the same repository (git worktrees). Turn off to allow the workspace folder only.",
       "performance": "Performance & Concurrency",
       "performanceDescription": "These runtime limits control how many agents and workspace processes can run at once.",
+      "preserveReasoningDuringCompaction": "Keep thinking during auto-summarize",
+      "preserveReasoningDuringCompactionDescription": "Auto-summarize normally turns the thinking step off to save tokens. Turn this on to keep thinking on during summaries. Long conversations can then reuse cached context and respond faster. Summaries may use more tokens and can be cut short by the output limit.",
       "title": "Advanced Runtime Controls",
       "summary": "These settings change runtime safety rails, multi-agent limits, and shell isolation. Most users should leave them alone.",
       "loopPreventionThreshold": "Loop Prevention Threshold",

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { Switch } from '@/components/ui/switch';
 import { NumberSettingField } from '@/features/settings/components/NumberSettingField';
 import {
   formatBytesAsKilobytes,
@@ -206,6 +207,37 @@ function AdvancedPerformanceSectionComponent({
             onChange('toolResultInlineLimitBytes', value)
           }
         />
+      </div>
+
+      <div className="rounded-xl border border-border/70 p-4">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <label
+              htmlFor="preserve-reasoning-during-compaction"
+              className="block text-muted-foreground font-medium"
+            >
+              {t(
+                'settings.advanced.preserveReasoningDuringCompaction',
+                'Keep thinking during auto-summarize',
+              )}
+            </label>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {t(
+                'settings.advanced.preserveReasoningDuringCompactionDescription',
+                'Auto-summarize normally turns the thinking step off to save tokens. Turn this on to keep thinking on during summaries. Long conversations can then reuse cached context and respond faster. Summaries may use more tokens and can be cut short by the output limit.',
+              )}
+            </p>
+          </div>
+          <Switch
+            id="preserve-reasoning-during-compaction"
+            checked={
+              localAdvancedSettings.preserveReasoningDuringCompaction ?? false
+            }
+            onCheckedChange={(checked) =>
+              onChange('preserveReasoningDuringCompaction', checked)
+            }
+          />
+        </div>
       </div>
     </>
   );

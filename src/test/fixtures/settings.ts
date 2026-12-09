@@ -32,6 +32,7 @@ export const TEST_ADVANCED_SETTINGS: AdvancedSettings = {
   thinkingLoopMinRepetitions: 4,
   maxRecentMediaMessages: 1,
   thinkingEffort: 'off',
+  preserveReasoningDuringCompaction: false,
 };
 
 /** Test data only: Rust owns `display` (`get_display_settings`). */

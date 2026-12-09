@@ -579,6 +579,67 @@ async fn a_compaction_round_trip_delivers_the_summary_and_its_usage() {
     assert_eq!(messages[2]["role"].as_str(), Some("assistant"));
 }
 
+/// #3314: compaction turns the thinking off by default (#2760), so the
+/// provider sees no `reasoning_effort` on the compaction turn.
+#[tokio::test]
+async fn a_compaction_omits_reasoning_effort_by_default() {
+    let _guard = TEST_GUARD.lock().await;
+    let _settings =
+        install_settings(&[("advancedSettings", json!({ "thinkingEffort": "medium" }))]).await;
+    let session_id = "rust-executor-compaction-reasoning-default";
+    let provider = mock_provider(vec![text_reply("A tidy summary.")]).await;
+    let sink = Arc::new(RecordingSink::default());
+    let _config = configure(config(provider.endpoint.clone()));
+
+    dispatch_compaction(&compact_request(session_id), deliver_to(&sink))
+        .await
+        .unwrap();
+    wait_for("the compaction summary", || {
+        !sink.compactions.lock().unwrap().is_empty()
+    })
+    .await;
+
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(
+        requests[0].get("reasoning_effort").is_none(),
+        "compaction must omit reasoning_effort by default: {:#}",
+        requests[0]
+    );
+}
+
+/// #3314: with the opt-in setting on, the compaction turn keeps the
+/// configured `reasoning_effort`, so the provider's prompt-cache prefix
+/// stays valid across compaction.
+#[tokio::test]
+async fn a_compaction_preserves_reasoning_effort_when_opted_in() {
+    let _guard = TEST_GUARD.lock().await;
+    let _settings = install_settings(&[(
+        "advancedSettings",
+        json!({
+            "thinkingEffort": "medium",
+            "preserveReasoningDuringCompaction": true,
+        }),
+    )])
+    .await;
+    let session_id = "rust-executor-compaction-reasoning-preserved";
+    let provider = mock_provider(vec![text_reply("A tidy summary.")]).await;
+    let sink = Arc::new(RecordingSink::default());
+    let _config = configure(config(provider.endpoint.clone()));
+
+    dispatch_compaction(&compact_request(session_id), deliver_to(&sink))
+        .await
+        .unwrap();
+    wait_for("the compaction summary", || {
+        !sink.compactions.lock().unwrap().is_empty()
+    })
+    .await;
+
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["reasoning_effort"], json!("medium"));
+}
+
 /// #3298: Ollama has no reliable `tool_choice: none`; a compaction request
 /// for Ollama omits the tool list entirely instead.
 #[tokio::test]
