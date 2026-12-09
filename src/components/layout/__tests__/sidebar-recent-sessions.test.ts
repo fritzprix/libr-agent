@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentSession } from '@/models/agent';
-import {
-  buildSidebarSessionRows,
-  partitionScheduledSessions,
-} from '../sidebar-recent-sessions';
+import { buildSidebarSessionRows } from '../sidebar-recent-sessions';
 
 function createSession(
   id: string,
@@ -96,63 +93,5 @@ describe('buildSidebarSessionRows', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.hasExpandableChildren).toBe(true);
     expect(rows[0]?.isExpanded).toBe(false);
-  });
-});
-
-describe('partitionScheduledSessions', () => {
-  it('moves task-owned sessions out of Recent Sessions', () => {
-    const sessions = [
-      createSession('human-1'),
-      createSession('task-session'),
-      createSession('human-2'),
-    ];
-
-    const partition = partitionScheduledSessions(
-      sessions,
-      new Set(['task-session']),
-    );
-
-    expect(partition.recent.map((s) => s.id)).toEqual(['human-1', 'human-2']);
-    expect(partition.scheduled.map((s) => s.id)).toEqual(['task-session']);
-  });
-
-  it('keeps every session in Recent Sessions when no task owns one', () => {
-    const sessions = [createSession('human-1'), createSession('human-2')];
-
-    const partition = partitionScheduledSessions(sessions, new Set());
-
-    expect(partition.recent).toEqual(sessions);
-    expect(partition.scheduled).toEqual([]);
-  });
-
-  it('leaves in-session callback sessions in Recent Sessions', () => {
-    // In-session callbacks are not ScheduledTask rows, so their session ids
-    // are never in the scheduled id set (out of scope for #3265).
-    const sessions = [createSession('callback-session'), createSession('human')];
-
-    const partition = partitionScheduledSessions(sessions, new Set());
-
-    expect(partition.recent.map((s) => s.id)).toEqual([
-      'callback-session',
-      'human',
-    ]);
-    expect(partition.scheduled).toEqual([]);
-  });
-
-  it('preserves the input order within each group', () => {
-    const sessions = [
-      createSession('task-a'),
-      createSession('human-1'),
-      createSession('task-b'),
-      createSession('human-2'),
-    ];
-
-    const partition = partitionScheduledSessions(
-      sessions,
-      new Set(['task-a', 'task-b']),
-    );
-
-    expect(partition.recent.map((s) => s.id)).toEqual(['human-1', 'human-2']);
-    expect(partition.scheduled.map((s) => s.id)).toEqual(['task-a', 'task-b']);
   });
 });

@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import {
   Bookmark,
   BookmarkCheck,
+  CalendarClock,
   Check,
   Loader2,
   Pencil,
@@ -18,6 +19,8 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { buildScheduledTaskTooltip } from '@/features/scheduled-tasks/scheduled-task-utils';
+import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 
 interface AgentSessionHeaderProps {
   children?: React.ReactNode;
@@ -27,6 +30,8 @@ interface AgentSessionHeaderProps {
   isBookmarked?: boolean;
   assistantNameClassName?: string;
   sessionNameClassName?: string;
+  /** Set when a global scheduled task owns this session (#3326). */
+  scheduledTask?: ScheduledTask;
   onToggleBookmark?: () => void;
   onRenameSession?: (name: string) => Promise<void>;
 }
@@ -39,6 +44,7 @@ export default function AgentSessionHeader({
   isBookmarked,
   assistantNameClassName,
   sessionNameClassName,
+  scheduledTask,
   onToggleBookmark,
   onRenameSession,
 }: AgentSessionHeaderProps) {
@@ -248,6 +254,24 @@ export default function AgentSessionHeader({
             >
               {resolvedSessionName}
             </span>
+            {scheduledTask ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span
+                    className="inline-flex shrink-0 items-center"
+                    data-testid="scheduled-session-marker"
+                  >
+                    <CalendarClock
+                      className={`h-3.5 w-3.5 text-muted-foreground${scheduledTask.enabled ? '' : ' opacity-50'}`}
+                      aria-hidden="true"
+                    />
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {buildScheduledTaskTooltip(scheduledTask, t)}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
             {canEditSessionName ? (
               <Button
                 type="button"

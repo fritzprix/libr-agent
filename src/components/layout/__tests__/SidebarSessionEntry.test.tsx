@@ -98,7 +98,7 @@ describe('SidebarSessionEntry', () => {
     expect(button).toBeDisabled();
   });
 
-  it('shows a monochrome calendar icon for a task-owned session', () => {
+  it('shows a monochrome calendar icon next to the status dot for a task-owned session', () => {
     const { container } = renderEntry(
       createSession(),
       createScheduledTask(),
@@ -108,8 +108,9 @@ describe('SidebarSessionEntry', () => {
     expect(icon).toBeInTheDocument();
     expect(icon).toHaveClass('text-muted-foreground');
     expect(icon).not.toHaveClass('opacity-50');
-    // The status dot is replaced, not shown alongside the icon
-    expect(container.querySelector('.lucide-circle')).not.toBeInTheDocument();
+    // #3326: the status dot stays visible next to the icon so busy, queued,
+    // and error states are never hidden by the scheduled marker.
+    expect(container.querySelector('.lucide-circle')).toBeInTheDocument();
   });
 
   it('dims the calendar icon when the task is paused', () => {
