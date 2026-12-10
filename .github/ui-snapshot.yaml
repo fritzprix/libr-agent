@@ -12,6 +12,7 @@
 #   reveal: <selector>   scroll the element into view (e.g. reveal: 'div.mt-8 button')
 #   window: WxH          resize window in logical pixels (e.g. window: 700x900)
 #   session: <name>      create an idle session and open it (e.g. session: demo)
+#   schedule: <name>     bind a GLOBAL scheduled task to the screen's last session and delete it in cleanup (e.g. schedule: nightly)
 #   panel: <name>        open or close an agent side panel: workspace, processes, planning, close (e.g. panel: planning)
 #   input: {action, selector, ...}  dispatch DOM input on selector (e.g. input: {action: key, selector: body, key: u, modifiers: [Ctrl, Shift]})
 #
@@ -69,3 +70,9 @@ screens:
       - waitFor: '[data-testid="session-history-scheduled-toggle"]'
       - click: '[data-testid="session-history-scheduled-toggle"]'
       - waitFor: '[data-testid="session-history-scheduled-empty"]'
+  - name: history-scheduled-session-marker
+    steps:
+      - session: demo
+      - schedule: nightly
+      - goto: /history
+      - waitFor: '[data-testid="scheduled-session-marker"]'

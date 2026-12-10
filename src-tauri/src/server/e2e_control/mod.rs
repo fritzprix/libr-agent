@@ -9,6 +9,7 @@
 mod circuit_break;
 mod handlers;
 mod interactions;
+mod scheduled_tasks;
 mod token;
 pub mod ui;
 pub mod ui_plan;
