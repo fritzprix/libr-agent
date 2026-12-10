@@ -55,7 +55,21 @@ pub async fn request_llm_completion(
     session_id: String,
 ) -> Result<(), AgentRuntimeError> {
     // 1. Validate session status before mutating pending state
-    validate_session_status(active_sessions, &session_id).await?;
+    match validate_session_status(active_sessions, &session_id).await? {
+        StatusCheckOutcome::Proceed => {}
+        StatusCheckOutcome::Cancelled => {
+            // #3354: the user cancelled between "status is Busy" and the LLM
+            // request. The workflow already emitted
+            // `WorkflowCompleted { reason: Cancelled }`; end as a normal
+            // cancel — no LLM turn, no `WorkflowError` — and leave the pending
+            // messages queued for the next run.
+            log::info!(
+                "Ending LLM request for cancelled session {} without starting a turn (#3354).",
+                session_id
+            );
+            return Ok(());
+        }
+    }
 
     // 2. Drain pending messages only after the session is still eligible to run
     process_pending_messages(active_sessions, app_handle, &session_id).await?;
@@ -323,10 +337,20 @@ async fn process_pending_messages(
     }
 }
 
+/// Outcome of the pre-request session status check (#3354).
+#[derive(Debug, PartialEq, Eq)]
+enum StatusCheckOutcome {
+    /// `Busy` with no cancel signal: start the LLM request.
+    Proceed,
+    /// A cancel signal is present, or the session is `Paused` as a cancel
+    /// leaves it: end the turn quietly.
+    Cancelled,
+}
+
 async fn validate_session_status(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
-) -> Result<(), AgentRuntimeError> {
+) -> Result<StatusCheckOutcome, AgentRuntimeError> {
     let sessions = active_sessions.read().await;
     let session = sessions.get(session_id).ok_or_else(|| {
         AgentRuntimeError::new(
@@ -336,10 +360,18 @@ async fn validate_session_status(
         .with_code("SESSION_NOT_FOUND")
     })?;
 
+    // Check the cancel signals before the "not Busy" error: after a cancel the
+    // session is `Paused` (no open tool batch) or `Idle` (after `/clear`), and
+    // a `WorkflowError` for that would show an error banner for a normal
+    // cancel (#3354).
     if session.cancel_pending.load(Ordering::SeqCst)
         || session.cancellation_token.is_cancelled()
-        || session.metadata.status != SessionStatus::Busy
+        || session.metadata.status == SessionStatus::Paused
     {
+        return Ok(StatusCheckOutcome::Cancelled);
+    }
+
+    if session.metadata.status != SessionStatus::Busy {
         log::info!(
             "Rejecting LLM request for session {} (status: {:?}, cancel_pending={}, is_cancelled={})",
             session_id,
@@ -357,7 +389,7 @@ async fn validate_session_status(
         .with_code("INVALID_SESSION_STATUS"));
     }
 
-    Ok(())
+    Ok(StatusCheckOutcome::Proceed)
 }
 
 async fn snapshot_session(
@@ -652,11 +684,15 @@ async fn generate_response_message_id(
 
 #[cfg(test)]
 mod tests {
-    use super::commit_turn_state_after_dispatch_gate;
+    use super::{
+        commit_turn_state_after_dispatch_gate, validate_session_status, StatusCheckOutcome,
+    };
     use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
     use crate::agent::state::{build_test_session, AgentSession};
     use crate::models::chat::Message;
+    use crate::repositories::SessionStatus;
     use std::collections::HashMap;
+    use std::sync::atomic::Ordering;
     use std::sync::Arc;
     use tokio::sync::RwLock;
 
@@ -847,5 +883,94 @@ mod tests {
             .await
             .expect("snapshot after override");
         assert_eq!(after.agent_config.max_tokens, Some(8192));
+    }
+
+    /// #3354: a cancel that lands between "status is Busy" and the LLM request
+    /// must report `Cancelled` so `request_llm_completion` ends quietly instead
+    /// of returning an `INVALID_SESSION_STATUS` error that settles the session
+    /// as `Error` and shows an error banner for a normal cancel.
+    #[tokio::test]
+    async fn validate_status_reports_cancelled_for_paused_session() {
+        let mut session = build_test_session("s3354-paused");
+        session.metadata.status = SessionStatus::Paused;
+
+        let outcome = validate_session_status(&active_with(session), "s3354-paused")
+            .await
+            .expect("a paused session is an outcome, not an error");
+        assert_eq!(outcome, StatusCheckOutcome::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn validate_status_reports_cancelled_for_busy_session_with_cancel_pending() {
+        let session = build_test_session("s3354-pending");
+        session.cancel_pending.store(true, Ordering::SeqCst);
+
+        let outcome = validate_session_status(&active_with(session), "s3354-pending")
+            .await
+            .expect("cancel_pending is an outcome, not an error");
+        assert_eq!(outcome, StatusCheckOutcome::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn validate_status_reports_cancelled_for_busy_session_with_cancelled_token() {
+        let session = build_test_session("s3354-token");
+        session.cancellation_token.cancel();
+
+        let outcome = validate_session_status(&active_with(session), "s3354-token")
+            .await
+            .expect("a cancelled token is an outcome, not an error");
+        assert_eq!(outcome, StatusCheckOutcome::Cancelled);
+    }
+
+    /// After `/clear` the session is `Idle` with a cancelled token: the cancel
+    /// signals are checked before the "status is not Busy" error, so this ends
+    /// quietly instead of erroring.
+    #[tokio::test]
+    async fn validate_status_reports_cancelled_for_idle_session_with_cancelled_token() {
+        let mut session = build_test_session("s3354-cleared");
+        session.metadata.status = SessionStatus::Idle;
+        session.cancellation_token.cancel();
+
+        let outcome = validate_session_status(&active_with(session), "s3354-cleared")
+            .await
+            .expect("a cancelled token is an outcome even when Idle, not an error");
+        assert_eq!(outcome, StatusCheckOutcome::Cancelled);
+    }
+
+    #[tokio::test]
+    async fn validate_status_rejects_idle_session_without_cancel_signal() {
+        let mut session = build_test_session("s3354-idle");
+        session.metadata.status = SessionStatus::Idle;
+
+        let error = validate_session_status(&active_with(session), "s3354-idle")
+            .await
+            .expect_err("an Idle session without a cancel signal is a real error");
+        assert_eq!(
+            error
+                .details
+                .as_ref()
+                .and_then(|details| details.error_code.as_deref()),
+            Some("INVALID_SESSION_STATUS")
+        );
+        assert_eq!(
+            error.display_message,
+            "Cannot request LLM completion: session status is Idle"
+        );
+    }
+
+    #[tokio::test]
+    async fn validate_status_rejects_missing_session() {
+        let active = active_with(build_test_session("s3354-present"));
+
+        let error = validate_session_status(&active, "s3354-absent")
+            .await
+            .expect_err("a missing session is a real error");
+        assert_eq!(
+            error
+                .details
+                .as_ref()
+                .and_then(|details| details.error_code.as_deref()),
+            Some("SESSION_NOT_FOUND")
+        );
     }
 }
