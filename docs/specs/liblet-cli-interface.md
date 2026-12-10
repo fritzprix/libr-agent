@@ -115,16 +115,16 @@ No tool documents an exit code for "waiting on approval", because none of them w
 
 ### 3.2 Invocation
 
-| Command                          | Terminal                   | Behavior                                                                                       | Convention                                             |
-| -------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `liblet`                         | stdin and stdout are a TTY | Open the TUI on a new session in the current directory                                         | All four tools                                         |
-| `liblet "prompt"`                | stdin and stdout are a TTY | Open the TUI and send `prompt` as the first message                                            | Claude Code, Codex CLI, Gemini CLI                     |
-| `liblet -p "prompt"`             | Any                        | Headless: run one prompt in an ephemeral session, print the result, exit. Long form `--prompt` | Gemini CLI (`-p` / `--prompt`); Claude Code short form |
-| `cat file \| liblet -p "prompt"` | Any                        | Headless: piped stdin is appended to the prompt as context                                     | Claude Code, Codex CLI, Gemini CLI                     |
-| `echo "prompt" \| liblet`        | stdin is a pipe            | Headless: the piped text is the prompt                                                         | Codex CLI (`codex exec` with no prompt reads stdin)    |
-| `liblet --list-sessions`         | Any                        | Print the shared sessions (id, name, status, workspace path, last message time), then exit     | Gemini CLI                                             |
-| `liblet --inspect-session <id>`  | Any                        | Print a compact digest of one persisted session (metadata + per-turn summaries), then exit     | LibrAgent extension                                    |
-| `... --turn <N>` / `--message <id>` | Any                   | Drill into one message of that session with full content and tool bodies; the two are exclusive | LibrAgent extension                                    |
+| Command                             | Terminal                   | Behavior                                                                                        | Convention                                             |
+| ----------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| `liblet`                            | stdin and stdout are a TTY | Open the TUI on a new session in the current directory                                          | All four tools                                         |
+| `liblet "prompt"`                   | stdin and stdout are a TTY | Open the TUI and send `prompt` as the first message                                             | Claude Code, Codex CLI, Gemini CLI                     |
+| `liblet -p "prompt"`                | Any                        | Headless: run one prompt in an ephemeral session, print the result, exit. Long form `--prompt`  | Gemini CLI (`-p` / `--prompt`); Claude Code short form |
+| `cat file \| liblet -p "prompt"`    | Any                        | Headless: piped stdin is appended to the prompt as context                                      | Claude Code, Codex CLI, Gemini CLI                     |
+| `echo "prompt" \| liblet`           | stdin is a pipe            | Headless: the piped text is the prompt                                                          | Codex CLI (`codex exec` with no prompt reads stdin)    |
+| `liblet --list-sessions`            | Any                        | Print the shared sessions (id, name, status, workspace path, last message time), then exit      | Gemini CLI                                             |
+| `liblet --inspect-session <id>`     | Any                        | Print a compact digest of one persisted session (metadata + per-turn summaries), then exit      | LibrAgent extension                                    |
+| `... --turn <N>` / `--message <id>` | Any                        | Drill into one message of that session with full content and tool bodies; the two are exclusive | LibrAgent extension                                    |
 
 `--inspect-session` reads the profile database read-only, so it works while the GUI holds the same profile, and it never starts a backend. `--turn N` selects by **message index** — the position among all persisted messages of the session, tool results included. Unknown session ids, unknown message ids, and out-of-range message indices exit `1` with a diagnostic on stderr. The drill-down (`--turn` / `--message`) prints full persisted tool arguments and results without redaction, so treat its output as sensitive.
 
@@ -165,14 +165,14 @@ TUI only:
 
 Headless only:
 
-| Flag                                      | Meaning                                                                |
-| ----------------------------------------- | ---------------------------------------------------------------------- |
-| `--output-format text\|json\|stream-json` | What standard output carries. Default `text` (see 3.4)                 |
-| `--timeout <seconds>`                     | Stop the run after this long and exit with code 124. Default: no limit |
+| Flag                                      | Meaning                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------ |
+| `--output-format text\|json\|stream-json` | What standard output carries. Default `text` (see 3.4)                   |
+| `--timeout <seconds>`                     | Stop the run after this long and exit with code 124. Default: no limit   |
 | `--context-window <tokens>`               | Context window (tokens) for this run. Default: profile `maxInputContext` |
-| `--max-output-tokens <tokens>`            | Maximum output tokens for this run. Default: the assistant's value     |
+| `--max-output-tokens <tokens>`            | Maximum output tokens for this run. Default: the assistant's value       |
 
-`--context-window` and `--max-output-tokens` also read `LIBRAGENT_LLM_CONTEXT_WINDOW` and `LIBRAGENT_LLM_MAX_OUTPUT_TOKENS` when the flag is absent; the flag wins. A set-but-invalid variable value (not a positive integer) is a usage error (exit code 2). Both values are per-run session overrides: they reach the run's LLM requests but are never written to the profile settings rows `maxInputContext` / `defaultMaxOutputTokens` or to the assistant config.
+`--context-window` and `--max-output-tokens` also read `LIBRAGENT_LLM_CONTEXT_WINDOW` and `LIBRAGENT_LLM_MAX_OUTPUT_TOKENS` when the flag is absent; the flag wins. A set-but-invalid variable value (not a positive integer) is a usage error (exit code 2). Both values are per-run session overrides: they reach the run's LLM requests but are never written to the profile settings rows `maxInputContext` / `defaultMaxOutputTokens` or to the assistant config. A child session spawned by the run inherits both values; an explicit `maxInputContext` on the create request replaces the context value.
 
 There is no `--hook`, no `--on-approval`, and no per-tool allowlist. Profile, data directory, and worker isolation flags belong to instance management (#2701) and are not defined here.
 
