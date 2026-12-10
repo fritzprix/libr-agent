@@ -3,7 +3,6 @@ use crate::mcp::session_isolation::{HttpSessionManager, SessionMCPManager};
 use crate::session::SessionManager;
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
-use tauri::AppHandle;
 
 /// Builder for MCPServiceProxy
 pub struct MCPServiceProxyBuilder {
@@ -12,7 +11,6 @@ pub struct MCPServiceProxyBuilder {
     // external_mcp_manager: Arc<MCPServerManager>, // Removed as we use session isolation
     db: Arc<DatabaseConnection>,
     session_manager: Arc<SessionManager>,
-    app_handle: Option<AppHandle>,
     http_manager: Arc<HttpSessionManager>,
     stdio_manager: Arc<SessionMCPManager>,
     is_builtin_only: bool,
@@ -32,7 +30,6 @@ impl MCPServiceProxyBuilder {
             tool_ids: Vec::new(),
             db,
             session_manager,
-            app_handle: None,
             http_manager,
             stdio_manager,
             is_builtin_only: false,
@@ -51,26 +48,16 @@ impl MCPServiceProxyBuilder {
         self
     }
 
-    /// Set the app handle
-    pub fn with_app_handle(mut self, app_handle: Option<AppHandle>) -> Self {
-        self.app_handle = app_handle;
-        self
-    }
-
     /// Build the MCPServiceProxy
     pub async fn build(self) -> Result<MCPServiceProxy, String> {
         // Fetch system settings to get timeout configuration
         let timeout = Self::fetch_tool_timeout().await;
-        let app_handle = self
-            .app_handle
-            .or_else(|| crate::state::get_app_handle().cloned());
 
         MCPServiceProxy::create(
             self.session_id,
             self.tool_ids,
             self.db,
             self.session_manager,
-            app_handle,
             self.http_manager,
             self.stdio_manager,
             timeout,

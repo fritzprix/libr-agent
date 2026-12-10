@@ -279,6 +279,7 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let browser_server = InteractiveBrowserServer::new(startup_settings.web_action_timeout);
+    crate::state::init_interactive_browser_server(browser_server.clone());
     app.manage(browser_server);
     info!(
         "✅ Interactive Browser Server initialized with timeout: {:?}",

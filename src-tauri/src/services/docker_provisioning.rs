@@ -5,6 +5,7 @@ use crate::agent::runtime_state::{
     SessionRuntimeDockerState, SessionRuntimeInitResult, SessionRuntimePhase,
 };
 use crate::agent::state::AgentSession;
+use crate::agent::tauri_events::shared_event_dispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::workspace_isolation::WorkspaceIsolationMode;
 use crate::repositories::message_repository::MessageRepository;
@@ -506,8 +507,9 @@ async fn emit_docker_runtime_step(
     let step = step.to_string();
     let error = error.map(str::to_string);
 
+    let dispatcher = app_handle.map(shared_event_dispatcher);
     let _ = proxy_manager
-        .update_runtime_state(session_id, app_handle, move |state| {
+        .update_runtime_state(session_id, dispatcher.as_deref(), move |state| {
             state.phase = if failed {
                 SessionRuntimePhase::Failed
             } else if is_final {

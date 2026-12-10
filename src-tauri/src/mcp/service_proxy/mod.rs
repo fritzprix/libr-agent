@@ -2,7 +2,6 @@ use sea_orm::DatabaseConnection;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 use super::builtin::BuiltinMCPServer;
@@ -152,7 +151,6 @@ impl MCPServiceProxy {
         tool_ids: Vec<String>,
         db: Arc<DatabaseConnection>,
         session_manager: Arc<SessionManager>,
-        app_handle: Option<AppHandle>,
         http_manager: Arc<HttpSessionManager>,
         stdio_manager: Arc<SessionMCPManager>,
         tool_timeout_seconds: u64,
@@ -166,7 +164,6 @@ impl MCPServiceProxy {
                 session_id.clone(),
                 db.clone(),
                 session_manager.clone(),
-                app_handle.clone(),
             )
             .await?
             {

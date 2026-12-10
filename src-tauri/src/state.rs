@@ -15,6 +15,7 @@ use crate::repositories::{
     SqlitePlaybookRepository, SqliteScheduledTaskRepository, SqliteSessionRepository,
     SqliteSettingsRepository,
 };
+use crate::services::InteractiveBrowserServer;
 use sea_orm::DatabaseConnection;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -87,6 +88,10 @@ static ACTIVE_SESSIONS: OnceLock<Arc<TokioRwLock<HashMap<String, AgentSession>>>
 
 /// Shared clone of AgentSessionManager for native channel notification dispatch.
 static CHANNEL_DISPATCH_AGENT: OnceLock<AgentSessionManager> = OnceLock::new();
+/// Shared clone of the InteractiveBrowserServer so builtin browser tools can
+/// reach it without Tauri managed-state access (#3343). `app.manage` keeps the
+/// Tauri-command copy; this slot serves the MCP side.
+static INTERACTIVE_BROWSER_SERVER: OnceLock<InteractiveBrowserServer> = OnceLock::new();
 /// A global revision for skill-directory derived caches.
 static SKILLS_CATALOG_REVISION: OnceLock<AtomicU64> = OnceLock::new();
 /// Coordinates background startup preparation of managed skills directories.
@@ -618,6 +623,19 @@ pub fn try_get_channel_dispatch_agent() -> Option<&'static AgentSessionManager> 
     CHANNEL_DISPATCH_AGENT.get()
 }
 
+/// Store a clone of the InteractiveBrowserServer for builtin browser tools.
+/// Hosts call this where they create the server, next to `app.manage`.
+pub fn init_interactive_browser_server(server: InteractiveBrowserServer) {
+    if INTERACTIVE_BROWSER_SERVER.set(server).is_err() {
+        log::warn!("INTERACTIVE_BROWSER_SERVER already initialized");
+    }
+}
+
+/// Return the InteractiveBrowserServer when initialization has completed.
+pub fn try_get_interactive_browser_server() -> Option<&'static InteractiveBrowserServer> {
+    INTERACTIVE_BROWSER_SERVER.get()
+}
+
 /// Return a reference to the global active sessions map.
 ///
 /// # Panics
@@ -679,6 +697,7 @@ pub fn reset_state() {
         reset_lock(&CONCURRENCY_GATE);
         reset_lock(&ACTIVE_SESSIONS);
         reset_lock(&CHANNEL_DISPATCH_AGENT);
+        reset_lock(&INTERACTIVE_BROWSER_SERVER);
         reset_lock(&SKILLS_CATALOG_REVISION);
         reset_lock(&MANAGED_SKILLS_SYNC_STATE);
         reset_lock(&STARTUP_TIMER);

@@ -5,7 +5,6 @@ use async_trait::async_trait;
 use handlebars::Handlebars;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
 
 pub mod ask_user;
 pub mod tools;
@@ -64,10 +63,7 @@ impl UiServer {
         let Some(session_id) = session_id else {
             return Ok(MCPResult::error("ui__askUser needs an agent session"));
         };
-        let Some(manager) = crate::state::get_app_handle()
-            .and_then(|handle| handle.try_state::<crate::agent::AgentSessionManager>())
-            .map(|state| state.inner().clone())
-        else {
+        let Some(manager) = crate::state::try_get_channel_dispatch_agent() else {
             return Ok(MCPResult::error(
                 "User prompt requires the desktop UI runtime",
             ));

@@ -228,6 +228,7 @@ fn setup_hidden_headless_app(
     app.manage(dropped_file_service);
 
     let browser_server = crate::services::InteractiveBrowserServer::new(Duration::from_secs(30));
+    crate::state::init_interactive_browser_server(browser_server.clone());
     app.manage(browser_server);
 
     let proxy_manager_arc = crate::state::get_mcp_service_proxy_manager();

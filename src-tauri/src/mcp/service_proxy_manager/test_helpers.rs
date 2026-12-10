@@ -18,7 +18,7 @@ impl MCPServiceProxyManager {
             session_id.to_string(),
             ProxyReadinessEntry {
                 ready_tx: tx.clone(),
-                app_handle: None,
+                dispatcher: None,
             },
         );
         tx

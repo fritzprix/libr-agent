@@ -21,7 +21,7 @@ pub(super) async fn mark_server_failed(
     let update_result = update_runtime_state_store(
         &context.runtime_states,
         &context.session_id,
-        context.app_handle.as_ref(),
+        context.dispatcher.as_deref(),
         |state| {
             apply_server_failed(state, server_name, transport, error.clone());
         },

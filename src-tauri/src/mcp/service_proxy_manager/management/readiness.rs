@@ -3,8 +3,8 @@
 
 use super::super::runtime_updates::{apply_discovery_timeout_finalize, update_runtime_state_store};
 use super::MCPServiceProxyManager;
+use crate::agent::events::AgentEventDispatcher;
 use std::sync::Arc;
-use tauri::AppHandle;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProxyReadinessState {
@@ -13,11 +13,11 @@ pub enum ProxyReadinessState {
     AwaitSignal,
 }
 
-/// Per-session readiness watch + optional app handle for timeout finalize emits.
+/// Per-session readiness watch + optional event dispatcher for timeout finalize emits.
 #[derive(Clone)]
 pub struct ProxyReadinessEntry {
     pub ready_tx: Arc<tokio::sync::watch::Sender<bool>>,
-    pub app_handle: Option<AppHandle>,
+    pub dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
 }
 
 enum WaitOutcome {
@@ -153,12 +153,12 @@ impl MCPServiceProxyManager {
             let map = self.proxy_readiness.read().await;
             map.get(session_id).cloned()
         };
-        let app_handle = entry.as_ref().and_then(|e| e.app_handle.clone());
+        let dispatcher = entry.as_ref().and_then(|e| e.dispatcher.clone());
 
         let update_result = update_runtime_state_store(
             &self.runtime_states,
             session_id,
-            app_handle.as_ref(),
+            dispatcher.as_deref(),
             |state| {
                 let applied = apply_discovery_timeout_finalize(state, reason);
                 // Idempotent TimedOut skip must still open Session Ready for waiters
