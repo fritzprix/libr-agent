@@ -216,6 +216,17 @@ impl SessionRepository for StatusWriteFailingRepository {
             .await
     }
 
+    async fn count_sessions(
+        &self,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+    ) -> Result<u64, DbError> {
+        self.inner
+            .count_sessions(search, bookmarked_only, status)
+            .await
+    }
+
     async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, DbError> {
         self.inner.list_attention_sessions().await
     }

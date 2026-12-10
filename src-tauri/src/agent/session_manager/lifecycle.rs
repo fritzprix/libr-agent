@@ -128,6 +128,16 @@ impl AgentSessionManager {
         .await
     }
 
+    pub async fn count_sessions(
+        &self,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+    ) -> Result<u64, String> {
+        crate::agent::lifecycle::count_sessions(&self.session_repo, search, bookmarked_only, status)
+            .await
+    }
+
     pub async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, String> {
         crate::agent::lifecycle::list_attention_sessions(&self.session_repo).await
     }

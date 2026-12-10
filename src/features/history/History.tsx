@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import { SessionHistoryPanel } from '@/features/agent/components/SessionHistoryPanel';
 import type { SessionStatus } from '@/lib/session-utils';
 import { useSessionHistorySearch } from './useSessionHistorySearch';
+import { useSessionHistoryTotal } from './useSessionHistoryTotal';
 
 const logger = getLogger('History');
 
@@ -75,6 +76,7 @@ export default function History() {
     removeSearchSessionTree,
     removeSearchSessionOnly,
     setSearchSessionBookmarked,
+    listPageSessionIds,
   } = useSessionHistorySearch({
     searchQuery,
     bookmarkedOnly: showBookmarkedOnly,
@@ -84,6 +86,13 @@ export default function History() {
     browseLoading: isSessionsListLoading,
     browseLoadingMore: isLoadingMoreSessions,
     onBrowseLoadMore: handleBrowseLoadMore,
+    refreshToken: searchRefreshToken,
+  });
+
+  const { totalSessionCount, refreshTotal } = useSessionHistoryTotal({
+    searchQuery,
+    bookmarkedOnly: showBookmarkedOnly,
+    statusFilter: activeStatusFilter,
     refreshToken: searchRefreshToken,
   });
 
@@ -101,6 +110,7 @@ export default function History() {
         if (isServerSearchActive) {
           removeSearchSessionTree(sessionId);
         }
+        refreshTotal();
         toast.success(t('sessionHistory.toasts.deleted', 'Session deleted'));
       } catch (error) {
         logger.error('Failed to delete session', error);
@@ -109,7 +119,7 @@ export default function History() {
         );
       }
     },
-    [deleteSession, isServerSearchActive, removeSearchSessionTree, t],
+    [deleteSession, isServerSearchActive, refreshTotal, removeSearchSessionTree, t],
   );
 
   const handleDeleteSessionOnly = useCallback(
@@ -119,6 +129,7 @@ export default function History() {
         if (isServerSearchActive) {
           removeSearchSessionOnly(sessionId);
         }
+        refreshTotal();
         toast.success(t('sessionHistory.toasts.deleted', 'Session deleted'));
       } catch (error) {
         logger.error('Failed to delete session only', error);
@@ -127,7 +138,7 @@ export default function History() {
         );
       }
     },
-    [deleteSessionOnly, isServerSearchActive, removeSearchSessionOnly, t],
+    [deleteSessionOnly, isServerSearchActive, refreshTotal, removeSearchSessionOnly, t],
   );
 
   const handleToggleBookmark = useCallback(
@@ -143,6 +154,10 @@ export default function History() {
 
       try {
         await toggleBookmark(sessionId, currentBookmarked);
+        if (showBookmarkedOnly) {
+          // The bookmarked filter is the only scope this toggle can change.
+          refreshTotal();
+        }
       } catch (error) {
         if (isServerSearchActive) {
           setSearchSessionBookmarked(sessionId, currentBookmarked);
@@ -159,7 +174,9 @@ export default function History() {
     [
       displaySessions,
       isServerSearchActive,
+      refreshTotal,
       setSearchSessionBookmarked,
+      showBookmarkedOnly,
       t,
       toggleBookmark,
     ],
@@ -223,6 +240,8 @@ export default function History() {
         onToggleBookmark={handleToggleBookmark}
         showBookmarkedOnly={showBookmarkedOnly}
         onShowBookmarkedOnlyChange={handleShowBookmarkedOnlyChange}
+        totalSessionCount={totalSessionCount}
+        listPageSessionIds={listPageSessionIds}
         heading={t('sessionHistory.heading', 'Session History')}
         description={t(
           'sessionHistory.description',

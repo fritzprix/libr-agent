@@ -196,7 +196,6 @@
     "clearLineageFocus": "리니지 집중 해제",
     "noSessionsMatching": "\"{{query}}\"와 일치하는 세션이 없습니다",
     "clearSearch": "검색 지우기",
-    "bookmarkedCountSummary": "북마크된 세션 {{count}}개",
     "bookmarkedSection": {
       "heading": "북마크한 세션",
       "description": "고정한 세션을 여기서 바로 열고, 전체 기록은 아래에서 계속 탐색할 수 있습니다.",
@@ -316,8 +315,7 @@
       "subtitle": "대화를 시작하여 첫 번째 세션을 만드세요"
     },
     "loadMore": "더 보기",
-    "loadingMore": "더 불러오는 중...",
-    "moreAvailable": "더 있음"
+    "loadingMore": "더 불러오는 중..."
   },
   "orgHistory": {
     "heading": "조직 뷰",

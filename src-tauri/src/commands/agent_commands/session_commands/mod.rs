@@ -186,6 +186,38 @@ pub async fn agent_list_sessions(
     Ok(response)
 }
 
+/// Count sessions matching the search/bookmark/status filters, across all pages.
+/// Takes the same optional request as `agent_list_sessions`; `cursor` and `limit`
+/// are ignored (#3353).
+#[command]
+pub async fn agent_count_sessions(
+    manager: State<'_, AgentSessionManager>,
+    request: Option<ListAgentSessionsRequest>,
+) -> Result<u64, String> {
+    let request = request.unwrap_or(ListAgentSessionsRequest {
+        cursor: None,
+        limit: None,
+        search: None,
+        bookmarked_only: None,
+        status: None,
+    });
+    let search = request
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let bookmarked_only = request.bookmarked_only.unwrap_or(false);
+    let status = request
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+
+    manager
+        .count_sessions(search, bookmarked_only, status)
+        .await
+}
+
 /// List sessions with unread attention for the notifications UI.
 #[command]
 pub async fn agent_list_attention_sessions(

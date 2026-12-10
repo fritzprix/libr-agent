@@ -196,7 +196,6 @@
     "clearLineageFocus": "Effacer le focus sur la lignée",
     "noSessionsMatching": "Aucune session trouvée pour \"{{query}}\"",
     "clearSearch": "Effacer la recherche",
-    "bookmarkedCountSummary": "{{count}} sessions enregistrées dans les favoris",
     "bookmarkedSection": {
       "heading": "Sessions favorites",
       "description": "Les sessions épinglées restent ici pour un accès rapide, tandis que l'historique complet reste disponible en dessous.",
@@ -316,8 +315,7 @@
       "subtitle": "Commencez une conversation pour créer votre première session"
     },
     "loadMore": "Charger plus",
-    "loadingMore": "Chargement...",
-    "moreAvailable": "plus disponibles"
+    "loadingMore": "Chargement..."
   },
   "orgHistory": {
     "heading": "Vue organisationnelle",

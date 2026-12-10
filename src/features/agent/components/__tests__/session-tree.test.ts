@@ -119,4 +119,45 @@ describe('computeSessionTree', () => {
     expect(parentRow?.hasExpandableChildren).toBe(true);
     expect(parentRow?.hiddenChildrenCount).toBe(1);
   });
+
+  it('counts only page-returned sessions in matchedSessionCount when countedSessionIds is given', () => {
+    const sessions: AgentSession[] = [
+      createSession('page-1', 'Alpha One', { lineageId: 'page-1' }),
+      createSession('page-2', 'Alpha Two', { lineageId: 'page-2' }),
+      createSession('child-1', 'Child Session', {
+        parentSessionId: 'page-1',
+        lineageId: 'page-1',
+      }),
+    ];
+
+    const baseParams = {
+      deferredSessions: sessions,
+      selectedLineageId: null,
+      showBookmarkedOnly: false,
+      activeStatusFilter: 'all' as const,
+      deferredSearchQuery: '',
+      activeSortKey: 'updatedAt' as const,
+      activeSortDirection: 'desc' as const,
+      manuallyExpandedSessionIds: new Set<string>(),
+      collapsedAutoExpandedSessionIds: new Set<string>(),
+      descendantStatusCounts: new Map(),
+      t,
+    };
+
+    const withIds = computeSessionTree({
+      ...baseParams,
+      countedSessionIds: new Set(['page-1', 'page-2']),
+    });
+    const withoutIds = computeSessionTree(baseParams);
+
+    // All three sessions match the empty search, but only the two returned
+    // by the list pages count as visible.
+    expect(withIds.matchedSessionCount).toBe(2);
+    expect(withoutIds.matchedSessionCount).toBe(3);
+
+    // The counted subset does not change the rows.
+    expect(withIds.displayRows.map((row) => row.session.id)).toEqual(
+      withoutIds.displayRows.map((row) => row.session.id),
+    );
+  });
 });

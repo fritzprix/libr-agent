@@ -70,6 +70,17 @@ interface SessionHistoryPanelProps {
   initialSortDirection?: SessionSortDirection;
   showBookmarkedOnly?: boolean;
   onShowBookmarkedOnlyChange?: (value: boolean) => void;
+  /**
+   * Total sessions in the database matching the current filters (#3353).
+   * Absent means "not loaded yet"; the header then shows the visible
+   * number only.
+   */
+  totalSessionCount?: number;
+  /**
+   * Ids of the sessions the server list pages returned (#3353). Used as
+   * `countedSessionIds` so expanded children do not inflate the visible count.
+   */
+  listPageSessionIds?: ReadonlySet<string>;
 }
 
 export function SessionHistoryPanel({
@@ -99,6 +110,8 @@ export function SessionHistoryPanel({
   initialSortDirection = 'desc',
   showBookmarkedOnly: controlledShowBookmarkedOnly,
   onShowBookmarkedOnlyChange,
+  totalSessionCount,
+  listPageSessionIds,
 }: SessionHistoryPanelProps) {
   const { t } = useTranslation('common');
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -166,12 +179,6 @@ export function SessionHistoryPanel({
   const isPending =
     textFilterQuery !== deferredSearchQuery || sessions !== deferredSessions;
 
-  const filtersActive =
-    activeStatusFilter !== 'all' ||
-    searchQuery.trim().length > 0 ||
-    deferredSearchQuery.trim().length > 0 ||
-    showBookmarkedOnly;
-
   useEffect(() => {
     if (!selectedLineageId) {
       return;
@@ -232,10 +239,8 @@ export function SessionHistoryPanel({
 
   const {
     autoExpandedAncestorIds,
-    baseSessions,
     displayRows,
     matchedSessionCount,
-    statusCounts,
   } = useMemo(
     () =>
       computeSessionTree({
@@ -250,6 +255,7 @@ export function SessionHistoryPanel({
         collapsedAutoExpandedSessionIds,
         descendantStatusCounts,
         knownDirectChildCountByParentId,
+        countedSessionIds: listPageSessionIds,
         t,
       }),
     [
@@ -264,6 +270,7 @@ export function SessionHistoryPanel({
       collapsedAutoExpandedSessionIds,
       descendantStatusCounts,
       knownDirectChildCountByParentId,
+      listPageSessionIds,
       t,
     ],
   );
@@ -448,12 +455,8 @@ export function SessionHistoryPanel({
       <SessionHistoryHeader
         heading={defaultHeading}
         description={defaultDescription}
-        showBookmarkedOnly={showBookmarkedOnly}
-        baseSessionCount={baseSessions.length}
-        visibleRowCount={displayRows.length}
-        hasMoreSessions={hasMoreSessions}
-        filtersActive={filtersActive}
         matchedSessionCount={matchedSessionCount}
+        totalSessionCount={isLoading ? undefined : totalSessionCount}
         isLoading={isLoading}
         onRefresh={onRefresh}
       />
@@ -487,7 +490,6 @@ export function SessionHistoryPanel({
           onToggleShowBookmarkedOnly={() =>
             setShowBookmarkedOnly((previousState) => !previousState)
           }
-          bookmarkedCount={bookmarkedSessions.length}
           activeSortKey={activeSortKey}
           onActiveSortKeyChange={setActiveSortKey}
           activeSortDirection={activeSortDirection}
@@ -498,7 +500,6 @@ export function SessionHistoryPanel({
           }
           activeStatusFilter={activeStatusFilter}
           onActiveStatusFilterChange={onActiveStatusFilterChange}
-          statusCounts={statusCounts}
         />
       </div>
 

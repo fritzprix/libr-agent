@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set,
 };
 use std::str::FromStr;
 
@@ -45,6 +45,32 @@ const SESSION_UPSERT_COLUMNS: [session::Column; 25] = [
     session::Column::DockerContainerName,
     session::Column::DockerHostWorkspacePath,
 ];
+
+/// Shared filter condition for `list_sessions` and `count_sessions` (#3353):
+/// search, bookmark, and status must stay equal between the two queries.
+fn session_filter_condition(
+    search: Option<&str>,
+    bookmarked_only: bool,
+    status: Option<&str>,
+) -> Result<Condition, DbError> {
+    let mut condition = Condition::all();
+
+    if let Some(search_condition) = session_search_condition(search) {
+        condition = condition.add(search_condition);
+    }
+
+    if bookmarked_only {
+        condition = condition.add(session::Column::IsBookmarked.eq(true));
+    }
+
+    if let Some(status) = status.map(str::trim).filter(|value| !value.is_empty()) {
+        // Reject unknown statuses rather than matching a literal no-row value.
+        SessionStatus::from_str(status)?;
+        condition = condition.add(session::Column::Status.eq(status));
+    }
+
+    Ok(condition)
+}
 
 /// SQLite implementation of SessionRepository using SeaORM
 #[derive(Debug, Clone)]
@@ -261,7 +287,7 @@ impl SessionRepository for SqliteSessionRepository {
         status: Option<&str>,
     ) -> Result<SessionListPage, DbError> {
         let normalized_limit = limit.clamp(1, 200);
-        let mut condition = Condition::all();
+        let mut condition = session_filter_condition(search, bookmarked_only, status)?;
 
         if let Some(cursor) = cursor {
             condition = condition.add(
@@ -273,20 +299,6 @@ impl SessionRepository for SqliteSessionRepository {
                             .add(session::Column::Id.lt(cursor.id)),
                     ),
             );
-        }
-
-        if let Some(search_condition) = session_search_condition(search) {
-            condition = condition.add(search_condition);
-        }
-
-        if bookmarked_only {
-            condition = condition.add(session::Column::IsBookmarked.eq(true));
-        }
-
-        if let Some(status) = status.map(str::trim).filter(|value| !value.is_empty()) {
-            // Reject unknown statuses rather than matching a literal no-row value.
-            SessionStatus::from_str(status)?;
-            condition = condition.add(session::Column::Status.eq(status));
         }
 
         let mut models = Session::find()
@@ -313,6 +325,17 @@ impl SessionRepository for SqliteSessionRepository {
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(SessionListPage { items, next_cursor })
+    }
+
+    async fn count_sessions(
+        &self,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+    ) -> Result<u64, DbError> {
+        let condition = session_filter_condition(search, bookmarked_only, status)?;
+        let count = Session::find().filter(condition).count(&self.db).await?;
+        Ok(count)
     }
 
     async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, DbError> {

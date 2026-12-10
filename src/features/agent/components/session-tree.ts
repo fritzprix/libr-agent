@@ -38,36 +38,14 @@ interface ComputeSessionTreeParams {
   collapsedAutoExpandedSessionIds: Set<string>;
   descendantStatusCounts: Map<string, SessionStatusCounts>;
   knownDirectChildCountByParentId?: Map<string, number>;
+  /**
+   * Ids of the sessions the list pages returned (#3353). When given,
+   * `matchedSessionCount` counts only matched sessions in this set, so
+   * children loaded by `ensureSearchChildrenLoaded` (which need not match
+   * the search text) do not inflate the visible count.
+   */
+  countedSessionIds?: ReadonlySet<string>;
   t: SessionHistoryTranslate;
-}
-
-/**
- * Calculates the counts of sessions in each status.
- */
-function getStatusCounts(sessions: AgentSession[]): {
-  all: number;
-  busy: number;
-  idle: number;
-  paused: number;
-  error: number;
-  queued: number;
-  provisioning: number;
-} {
-  const counts = {
-    all: sessions.length,
-    busy: 0,
-    idle: 0,
-    paused: 0,
-    error: 0,
-    queued: 0,
-    provisioning: 0,
-  };
-  sessions.forEach((session) => {
-    if (Object.prototype.hasOwnProperty.call(counts, session.status)) {
-      counts[session.status as keyof typeof counts]++;
-    }
-  });
-  return counts;
 }
 
 /**
@@ -302,6 +280,7 @@ export function computeSessionTree({
   collapsedAutoExpandedSessionIds,
   descendantStatusCounts,
   knownDirectChildCountByParentId,
+  countedSessionIds,
   t,
 }: ComputeSessionTreeParams) {
   // 1. Determine base lineage sessions
@@ -316,16 +295,13 @@ export function computeSessionTree({
     ? lineageSessions.filter((session) => session.isBookmarked === true)
     : lineageSessions;
 
-  // 3. Count statuses in scope
-  const statusCounts = getStatusCounts(bookmarkedScopeSessions);
-
-  // 4. Determine derived filtersActive flag
+  // 3. Determine derived filtersActive flag
   const filtersActive =
     activeStatusFilter !== 'all' ||
     deferredSearchQuery.trim().length > 0 ||
     showBookmarkedOnly;
 
-  // 5. Filter and sort matched sessions (search/sort keys)
+  // 4. Filter and sort matched sessions (search/sort keys)
   const matchedSessions = getMatchedAndSortedSessions({
     sessions: bookmarkedScopeSessions,
     activeStatusFilter,
@@ -335,14 +311,14 @@ export function computeSessionTree({
     t,
   });
 
-  // 6. Build index & relationships
+  // 5. Build index & relationships
   const sessionById = new Map<string, AgentSession>();
   for (let i = 0; i < lineageSessions.length; i++) {
     sessionById.set(lineageSessions[i].id, lineageSessions[i]);
   }
   const childrenByParent = buildChildrenMap(lineageSessions);
 
-  // 7. Resolve visible sessions and automatically expanded ancestors
+  // 6. Resolve visible sessions and automatically expanded ancestors
   const { visibleIds, autoExpandedAncestorIds } =
     resolveVisibleAndAutoExpandedSessions({
       matchedSessions,
@@ -350,7 +326,7 @@ export function computeSessionTree({
       filtersActive,
     });
 
-  // 8. Merge manually expanded and auto-expanded ancestors
+  // 7. Merge manually expanded and auto-expanded ancestors
   const effectiveExpandedSessionIds = new Set(manuallyExpandedSessionIds);
   autoExpandedAncestorIds.forEach((sessionId) => {
     if (!collapsedAutoExpandedSessionIds.has(sessionId)) {
@@ -358,7 +334,7 @@ export function computeSessionTree({
     }
   });
 
-  // 9. Sort parent-child lists according to matched search/sorting order
+  // 8. Sort parent-child lists according to matched search/sorting order
   const sortIndexById = new Map<string, number>();
   for (let i = 0; i < matchedSessions.length; i++) {
     sortIndexById.set(matchedSessions[i].id, i);
@@ -373,7 +349,7 @@ export function computeSessionTree({
     children.sort(sortByCurrentOrder);
   }
 
-  // 10. Extract roots & Walk the tree to build display rows
+  // 9. Extract roots & Walk the tree to build display rows
   const roots = lineageSessions
     .filter((session) => {
       if (!visibleIds.has(session.id)) {
@@ -398,9 +374,11 @@ export function computeSessionTree({
 
   return {
     autoExpandedAncestorIds,
-    baseSessions: bookmarkedScopeSessions,
     displayRows,
-    matchedSessionCount: matchedSessions.length,
-    statusCounts,
+    matchedSessionCount: countedSessionIds
+      ? matchedSessions.filter((session) =>
+          countedSessionIds.has(session.id),
+        ).length
+      : matchedSessions.length,
   };
 }

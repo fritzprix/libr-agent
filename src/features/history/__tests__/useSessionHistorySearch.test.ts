@@ -89,6 +89,7 @@ describe('useSessionHistorySearch', () => {
     expect(result.current.isServerSearchActive).toBe(false);
     expect(result.current.displaySessions).toEqual(browseSessions);
     expect(result.current.hasMoreSessions).toBe(true);
+    expect(result.current.listPageSessionIds).toBeUndefined();
     expect(safeInvoke).not.toHaveBeenCalled();
   });
 
@@ -598,5 +599,120 @@ describe('useSessionHistorySearch', () => {
     expect(result.current.isServerSearchActive).toBe(true);
     expect(result.current.displaySessions).toEqual([]);
     expect(result.current.hasMoreSessions).toBe(false);
+    // A failed first page leaves no counted page ids behind.
+    expect(result.current.listPageSessionIds).toEqual(new Set());
+  });
+
+  it('tracks list page ids and excludes children merged by ensureSearchChildrenLoaded', async () => {
+    safeInvoke
+      .mockResolvedValueOnce({
+        items: [makeMetadata('hit-1', 'Alpha One', 3_000)],
+        nextCursor: { updatedAt: 3_000, id: 'hit-1' },
+      })
+      .mockResolvedValueOnce({
+        items: [makeMetadata('hit-2', 'Alpha Two', 1_000)],
+        nextCursor: undefined,
+      })
+      .mockImplementation(async (cmd: string) => {
+        if (cmd === 'agent_get_child_sessions') {
+          return [
+            {
+              ...makeMetadata('child-1', 'Child Session', 2_000),
+              parentSessionId: 'hit-1',
+            },
+          ];
+        }
+        throw new Error(`unexpected command: ${cmd}`);
+      });
+
+    const { result } = renderHook(() =>
+      useSessionHistorySearch({
+        searchQuery: 'alpha',
+        browseSessions,
+        browseHasMore: false,
+        browseLoading: false,
+        browseLoadingMore: false,
+        onBrowseLoadMore,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.listPageSessionIds).toEqual(new Set(['hit-1']));
+    });
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+
+    await waitFor(() => {
+      expect(result.current.listPageSessionIds).toEqual(
+        new Set(['hit-1', 'hit-2']),
+      );
+    });
+
+    await act(async () => {
+      await result.current.ensureSearchChildrenLoaded('hit-1');
+    });
+
+    await waitFor(() => {
+      expect(result.current.displaySessions).toHaveLength(3);
+    });
+    expect(result.current.displaySessions.map((session) => session.id)).toContain(
+      'child-1',
+    );
+
+    // The merged child is displayed but was not returned by a list page.
+    expect(result.current.listPageSessionIds).toEqual(
+      new Set(['hit-1', 'hit-2']),
+    );
+  });
+
+  it('clears list page ids on reset and keeps them empty while the new first page loads', async () => {
+    let resolvePendingFirstPage: ((value: unknown) => void) | undefined;
+    safeInvoke
+      .mockResolvedValueOnce({
+        items: [makeMetadata('hit-1', 'Alpha One', 3_000)],
+        nextCursor: undefined,
+      })
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvePendingFirstPage = resolve;
+          }),
+      );
+
+    const { result, rerender } = renderHook(
+      ({ searchQuery }: { searchQuery: string }) =>
+        useSessionHistorySearch({
+          searchQuery,
+          browseSessions,
+          browseHasMore: false,
+          browseLoading: false,
+          browseLoadingMore: false,
+          onBrowseLoadMore,
+        }),
+      { initialProps: { searchQuery: 'alpha' } },
+    );
+
+    await waitFor(() => {
+      expect(result.current.listPageSessionIds).toEqual(new Set(['hit-1']));
+    });
+
+    // Clearing the search hits the reset branch: browse list, no ids.
+    rerender({ searchQuery: '' });
+    await waitFor(() => {
+      expect(result.current.isServerSearchActive).toBe(false);
+    });
+    expect(result.current.listPageSessionIds).toBeUndefined();
+
+    // A new server search starts; while its first page is pending, the ids
+    // of the cleared previous search must not reappear.
+    rerender({ searchQuery: 'beta' });
+    await waitFor(() => {
+      expect(result.current.listPageSessionIds).toEqual(new Set());
+    });
+    expect(result.current.isLoading).toBe(true);
+
+    resolvePendingFirstPage?.({ items: [], nextCursor: undefined });
   });
 });

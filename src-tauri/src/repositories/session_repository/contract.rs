@@ -64,6 +64,16 @@ pub trait SessionRepository: Send + Sync {
         status: Option<&str>,
     ) -> Result<SessionListPage, DbError>;
 
+    /// Count sessions matching the same filters as `list_sessions`, across all
+    /// pages. `search`, `bookmarked_only`, and `status` apply exactly as in
+    /// `list_sessions`; the cursor and limit are ignored.
+    async fn count_sessions(
+        &self,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+    ) -> Result<u64, DbError>;
+
     /// List sessions that still have unread attention for notifications.
     async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, DbError>;
 
