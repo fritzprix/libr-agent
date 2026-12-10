@@ -179,7 +179,7 @@ function AgentChatComposer() {
 
   return (
     // Composer ends at the side-panel rail's left edge; the inset is 0px on mobile.
-    <div className="relative shrink-0 pl-4 pr-[calc(1rem+var(--agent-side-panel-inset,0px))] pb-4">
+    <div className="relative shrink-0 pl-4 pr-[calc(1rem+var(--agent-side-panel-inset,0px))] pb-4 transition-[padding-right] duration-300 ease-out group-has-[[data-dragging]]/chat-body:transition-none">
       <div
         aria-hidden="true"
         style={{ height: 'var(--agent-chat-composer-overlap, 64px)' }}
@@ -355,7 +355,7 @@ function AgentChatInner() {
         <AgentChatHeader />
         <div
           ref={containerRef}
-          className="relative flex min-h-0 flex-1 overflow-hidden"
+          className="group/chat-body relative flex min-h-0 flex-1 overflow-hidden"
           data-testid="agent-chat-body"
           style={
             {
