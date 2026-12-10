@@ -56,6 +56,8 @@ fn default_headless_args(prompt: &str, workspace: &std::path::Path) -> HeadlessA
         execution_mode: None,
         output_format: OutputFormat::Text,
         timeout_secs: Some(10),
+        context_window: None,
+        max_output_tokens: None,
         session: None,
     }
 }
