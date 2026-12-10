@@ -755,4 +755,23 @@ mod tests {
         reset_state();
         assert!(try_get_pending_queue_repository().is_none());
     }
+
+    #[tokio::test]
+    async fn test_resource_dir_lifecycle_reset_state() {
+        let _guard = lock_test_global_state().await;
+
+        reset_state();
+        assert!(try_get_resource_dir().is_none());
+
+        let resource_dir = std::env::temp_dir().join("libragent-resource-dir-test");
+        init_resource_dir(resource_dir.clone());
+        assert_eq!(try_get_resource_dir(), Some(resource_dir.as_path()));
+
+        // A second init must not overwrite the already-set value (#3344).
+        init_resource_dir(std::env::temp_dir().join("libragent-resource-dir-other"));
+        assert_eq!(try_get_resource_dir(), Some(resource_dir.as_path()));
+
+        reset_state();
+        assert!(try_get_resource_dir().is_none());
+    }
 }
