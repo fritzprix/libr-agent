@@ -2,6 +2,7 @@ use crate::common;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tauri_mcp_agent_lib::agent::state::AgentSession;
+use tauri_mcp_agent_lib::agent::tauri_events::TauriEventDispatcher;
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
 use tauri_mcp_agent_lib::models::chat::Message;
@@ -150,7 +151,7 @@ async fn test_content_dedup_same_text() {
 
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg1.clone()],
         true,
@@ -162,7 +163,7 @@ async fn test_content_dedup_same_text() {
     let msg2 = build_user_message(session_id, "msg-2", "Hello Antigravity");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg2.clone()],
         true,
@@ -216,7 +217,7 @@ async fn test_content_dedup_different_text() {
     let msg1 = build_user_message(session_id, "msg-1", "First message");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg1],
         true,
@@ -227,7 +228,7 @@ async fn test_content_dedup_different_text() {
     let msg2 = build_user_message(session_id, "msg-2", "Second message");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg2],
         true,
@@ -284,7 +285,7 @@ async fn test_content_dedup_rich_content_different() {
 
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg1],
         true,
@@ -295,7 +296,7 @@ async fn test_content_dedup_rich_content_different() {
     let msg2 = build_user_message(session_id, "msg-2", "Same text");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg2],
         true,
@@ -370,7 +371,7 @@ async fn test_tool_message_deduplication() {
     let tool_msg1 = build_tool_message(session_id, "tool-1", "call_1", "Success");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![tool_msg1.clone()],
         true,
@@ -382,7 +383,7 @@ async fn test_tool_message_deduplication() {
     let tool_msg2 = build_tool_message(session_id, "tool-2", "call_1", "Success");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![tool_msg2.clone()],
         true,
@@ -403,7 +404,7 @@ async fn test_tool_message_deduplication() {
     let tool_msg3 = build_tool_message(session_id, "tool-3", "call_2", "Success");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![tool_msg3.clone()],
         true,
@@ -424,7 +425,7 @@ async fn test_tool_message_deduplication() {
     let tool_msg4 = build_tool_message(session_id, "tool-4", "call_3", "Different Success");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![tool_msg4.clone()],
         true,
@@ -540,7 +541,7 @@ async fn test_assistant_message_deduplication() {
     );
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg1],
         true,
@@ -557,7 +558,7 @@ async fn test_assistant_message_deduplication() {
     );
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg2],
         true,
@@ -582,7 +583,7 @@ async fn test_assistant_message_deduplication() {
     );
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg3],
         true,
@@ -610,7 +611,7 @@ async fn test_assistant_message_deduplication() {
     let msg4 = build_assistant_message_with_tool_calls(session_id, "ast-4", vec![tc1.clone()]);
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg4],
         true,
@@ -630,7 +631,7 @@ async fn test_assistant_message_deduplication() {
     let msg5 = build_assistant_message_with_tool_calls(session_id, "ast-5", vec![tc2]);
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg5],
         true,
@@ -659,7 +660,7 @@ async fn test_assistant_message_deduplication() {
     let msg6 = build_assistant_message_with_tool_calls(session_id, "ast-6", vec![tc3]);
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![msg6],
         true,
@@ -712,7 +713,7 @@ async fn test_batch_message_deduplication() {
 
     MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         session_id,
         vec![tool_msg1, tool_msg1_dup, tool_msg2, tool_msg3],
         true,

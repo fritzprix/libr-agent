@@ -3,6 +3,7 @@ use crate::common;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tauri_mcp_agent_lib::agent::state::{AgentSession, PendingEvent, PendingEventManager};
+use tauri_mcp_agent_lib::agent::tauri_events::TauriEventDispatcher;
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
 use tauri_mcp_agent_lib::models::chat::Message;
@@ -996,7 +997,7 @@ async fn append_messages_without_workflow_bypasses_pending_queue_during_busy() {
 
     tauri_mcp_agent_lib::services::MessageService::append_messages_without_workflow(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         &session_id,
         vec![tool_call_msg, tool_result_msg],
     )
@@ -1140,7 +1141,7 @@ async fn inject_messages_to_session_during_busy_splits_user_and_non_user() {
     // Call inject_messages_to_session with emit_events_immediately = false (Busy simulation)
     tauri_mcp_agent_lib::services::MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         &session_id,
         vec![user_msg, tool_msg],
         false,
@@ -1332,7 +1333,7 @@ async fn append_during_open_tool_batch_is_deferred_until_batch_completes() {
 
     tauri_mcp_agent_lib::services::MessageService::append_messages_without_workflow(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         &session_id,
         vec![ui_assistant, ui_tool],
     )
@@ -1379,7 +1380,7 @@ async fn append_during_open_tool_batch_is_deferred_until_batch_completes() {
 
     tauri_mcp_agent_lib::services::MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         &session_id,
         vec![completed],
         true,
@@ -1388,7 +1389,7 @@ async fn append_during_open_tool_batch_is_deferred_until_batch_completes() {
     .expect("inject completing tool result");
     tauri_mcp_agent_lib::services::MessageService::inject_messages_to_session(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         &session_id,
         deferred,
         true,
@@ -1654,7 +1655,7 @@ async fn non_busy_session_flushes_stale_deferred_history_instead_of_parking() {
 
     tauri_mcp_agent_lib::services::MessageService::append_messages_without_workflow(
         &active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         &session_id,
         vec![incoming],
     )

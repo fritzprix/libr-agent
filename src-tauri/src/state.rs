@@ -18,6 +18,7 @@ use crate::repositories::{
 use crate::services::InteractiveBrowserServer;
 use sea_orm::DatabaseConnection;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -92,6 +93,10 @@ static CHANNEL_DISPATCH_AGENT: OnceLock<AgentSessionManager> = OnceLock::new();
 /// reach it without Tauri managed-state access (#3343). `app.manage` keeps the
 /// Tauri-command copy; this slot serves the MCP side.
 static INTERACTIVE_BROWSER_SERVER: OnceLock<InteractiveBrowserServer> = OnceLock::new();
+/// The app resource directory, set once by the host at startup (#3344), so
+/// runtime services (e.g. factory reset) can find bundled resources without
+/// naming Tauri types.
+static RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// A global revision for skill-directory derived caches.
 static SKILLS_CATALOG_REVISION: OnceLock<AtomicU64> = OnceLock::new();
 /// Coordinates background startup preparation of managed skills directories.
@@ -126,6 +131,20 @@ pub fn init_app_handle(handle: AppHandle) {
 /// Returns None if not initialized yet
 pub fn get_app_handle() -> Option<&'static AppHandle> {
     APP_HANDLE.get()
+}
+
+/// Initialize the global resource directory.
+/// Should be called once during application setup, next to `init_app_handle`.
+pub fn init_resource_dir(path: PathBuf) {
+    if RESOURCE_DIR.set(path).is_err() {
+        log::warn!("Resource dir already initialized");
+    }
+}
+
+/// Get the global resource directory.
+/// Returns None if not initialized yet (e.g. in tests).
+pub fn try_get_resource_dir() -> Option<&'static Path> {
+    RESOURCE_DIR.get().map(PathBuf::as_path)
 }
 
 /// Sets the global SQLite database URL.
@@ -693,6 +712,7 @@ pub fn reset_state() {
         reset_lock(&SCHEDULED_TASK_REPOSITORY);
         reset_lock(&COMPACT_CONTEXT_REPOSITORY);
         reset_lock(&APP_HANDLE);
+        reset_lock(&RESOURCE_DIR);
         reset_lock(&SESSION_BUS);
         reset_lock(&CONCURRENCY_GATE);
         reset_lock(&ACTIVE_SESSIONS);

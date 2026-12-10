@@ -1,8 +1,8 @@
 //! Due-task scheduler loop, execution claim coordination, and mode dispatch.
 
-use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::AgentSessionManager;
 use crate::repositories::{ScheduledTaskRepository, SessionRepository};
 use crate::scheduled::is_session_task;
@@ -32,18 +32,20 @@ fn scheduler_run_id() -> &'static str {
 /// skip it and wait for the next tick. The claim is released right after
 /// the run (success or failure); a crashed holder loses it once its expiry
 /// lapses, so the task is never stranded.
-pub async fn execute_due_tasks(app_handle: &AppHandle, now_ms: i64) -> Result<(), String> {
-    let manager: tauri::State<'_, AgentSessionManager> = app_handle.state();
+pub async fn execute_due_tasks(
+    manager: &AgentSessionManager,
+    dispatcher: &dyn AgentEventDispatcher,
+    now_ms: i64,
+) -> Result<(), String> {
     let session_repo = manager.session_repo_arc();
     let active_sessions = manager.active_sessions_arc();
     let proxy_manager = manager.proxy_manager_arc();
-    let dispatcher = crate::agent::tauri_events::TauriEventDispatcher::from_handle(app_handle);
     execute_due_tasks_with_dispatcher(
-        Some(&manager),
+        Some(manager),
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        &dispatcher,
+        dispatcher,
         now_ms,
     )
     .await

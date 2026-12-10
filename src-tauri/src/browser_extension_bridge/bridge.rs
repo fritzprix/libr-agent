@@ -71,6 +71,12 @@ impl ExtensionBridge {
     }
 
     /// Idempotent: spawn the loopback WS server once.
+    ///
+    /// The serve loop needs a Tokio runtime. Most callers are already inside
+    /// one (async Tauri commands, tokio tests); the synchronous Tauri setup
+    /// closure that builds `InteractiveBrowserServer` is not. There the loop
+    /// gets its own thread with a small runtime instead of panicking on a
+    /// bare `tokio::spawn` (#3344).
     pub fn ensure_started(&self) {
         if self
             .inner
@@ -83,7 +89,7 @@ impl ExtensionBridge {
 
         let bridge = self.clone();
         let preferred_port = self.inner.port.load(Ordering::SeqCst);
-        tauri::async_runtime::spawn(async move {
+        let serve = async move {
             let bridge_for_reset = bridge.clone();
             if let Err(error) = bridge.serve(preferred_port).await {
                 warn!("Extension bridge server exited: {error}");
@@ -96,7 +102,39 @@ impl ExtensionBridge {
                     .connected
                     .store(false, Ordering::SeqCst);
             }
-        });
+        };
+
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(serve);
+            }
+            Err(_) => {
+                let bridge_for_startup = self.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("extension-bridge".to_string())
+                    .spawn(move || {
+                        let runtime = match tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build()
+                        {
+                            Ok(runtime) => runtime,
+                            Err(error) => {
+                                warn!("Extension bridge runtime failed to start: {error}");
+                                bridge_for_startup
+                                    .inner
+                                    .started
+                                    .store(false, Ordering::SeqCst);
+                                return;
+                            }
+                        };
+                        runtime.block_on(serve);
+                    });
+                if spawned.is_err() {
+                    warn!("Extension bridge thread failed to start");
+                    self.inner.started.store(false, Ordering::SeqCst);
+                }
+            }
+        }
     }
 
     pub fn is_connected(&self) -> bool {

@@ -255,6 +255,11 @@ fn setup_hidden_headless_app(
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
         4, 8, 4, 8,
     ));
+    // Runtime services read the resource dir from global state instead of the
+    // Tauri handle (#3344).
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        crate::state::init_resource_dir(resource_dir);
+    }
     crate::state::init_app_handle(app_handle.clone());
     app.manage(agent_manager.clone());
 

@@ -73,13 +73,9 @@ impl DockerProvisioningRuntime for TauriDockerProvisioningRuntime {
         session_id: &str,
         message: &crate::models::chat::Message,
     ) -> Result<(), String> {
-        MessageService::queue_user_message(
-            &self.active_sessions,
-            &self.app_handle,
-            session_id,
-            message,
-        )
-        .await
+        // `TauriDockerProvisioningRuntime` is itself an `AgentEventDispatcher`
+        // over the same handle, so the service takes `self` (#3344).
+        MessageService::queue_user_message(&self.active_sessions, self, session_id, message).await
     }
 
     async fn finalize_session_error(
