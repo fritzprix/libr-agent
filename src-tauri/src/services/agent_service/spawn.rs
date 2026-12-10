@@ -143,10 +143,32 @@ impl AgentService {
             .await
             .map_err(|e| format!("Failed to set execution mode: {}", e))?;
 
+        let (parent_max_input_context, parent_max_output_tokens) =
+            if let Some(parent_id) = lineage_meta.parent_session_id.as_deref() {
+                (
+                    manager.get_max_input_context_override(parent_id).await,
+                    manager.get_max_output_tokens_override(parent_id).await,
+                )
+            } else {
+                (None, None)
+            };
+
+        let (resolved_max_input_context, resolved_max_output_tokens) =
+            resolve_child_token_overrides(
+                body.max_input_context,
+                parent_max_input_context,
+                parent_max_output_tokens,
+            );
+
         manager
-            .set_max_input_context_override(&session_id, body.max_input_context)
+            .set_max_input_context_override(&session_id, resolved_max_input_context)
             .await
             .map_err(|e| format!("Failed to set maxInputContext override: {}", e))?;
+
+        manager
+            .set_max_output_tokens_override(&session_id, resolved_max_output_tokens)
+            .await
+            .map_err(|e| format!("Failed to set maxOutputTokens override: {}", e))?;
 
         let Some(initial_request) = initial_request else {
             return Ok(CreateSessionResponse {
@@ -341,6 +363,17 @@ async fn cleanup_failed_spawn_workspace_registration(session_id: &str) {
     }
 }
 
+fn resolve_child_token_overrides(
+    request_max_input_context: Option<u64>,
+    parent_max_input_context: Option<u64>,
+    parent_max_output_tokens: Option<u32>,
+) -> (Option<u64>, Option<u32>) {
+    (
+        request_max_input_context.or(parent_max_input_context),
+        parent_max_output_tokens,
+    )
+}
+
 async fn handle_spawn_failure(
     parent_spawn_guard: Option<tokio::sync::OwnedMutexGuard<()>>,
     has_workspace_override: bool,
@@ -352,4 +385,33 @@ async fn handle_spawn_failure(
         cleanup_failed_spawn_workspace_registration(session_id).await;
     }
     Err(error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_child_token_overrides;
+
+    #[test]
+    fn inherits_both_overrides_from_parent() {
+        assert_eq!(
+            resolve_child_token_overrides(None, Some(64_000), Some(4_096)),
+            (Some(64_000), Some(4_096))
+        );
+    }
+
+    #[test]
+    fn request_max_input_context_replaces_parent_while_keeping_output_tokens() {
+        assert_eq!(
+            resolve_child_token_overrides(Some(32_000), Some(64_000), Some(4_096)),
+            (Some(32_000), Some(4_096))
+        );
+    }
+
+    #[test]
+    fn parent_without_overrides_gives_none_for_both() {
+        assert_eq!(
+            resolve_child_token_overrides(None, None, None),
+            (None, None)
+        );
+    }
 }
