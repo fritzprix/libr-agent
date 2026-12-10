@@ -5,18 +5,16 @@ use crate::agent::llm::completion::context::{uses_compaction_strategy, ContextMa
 use crate::agent::llm::completion::request::context_selection::trigger_preflight_compaction_for_messages_or_error;
 use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType, CompactionParentRequest};
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::models::chat::Message;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn check_token_limit(
     final_messages: Vec<Message>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     session_name: &str,
     context_settings: &ContextManagementSettings,
@@ -69,7 +67,7 @@ pub(super) async fn check_token_limit(
         session_id: session_id.to_string(),
         metrics: preflight_metrics,
     };
-    let _ = TauriEventDispatcher::from_handle(app_handle).emit_agent_event(event);
+    let _ = dispatcher.emit_agent_event(event);
 
     if total_budget_tokens < safe_input_token_limit {
         return Ok(final_messages);
@@ -151,7 +149,7 @@ pub(super) async fn check_token_limit(
 
     if trigger_preflight_compaction_for_messages_or_error(
         active_sessions,
-        app_handle,
+        dispatcher,
         session_id,
         session_name,
         normalized_messages,

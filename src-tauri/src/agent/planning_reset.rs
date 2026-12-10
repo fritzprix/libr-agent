@@ -1,6 +1,6 @@
 //! Narrow planning resets that must not wipe the whole session (`/clear`).
 
-use crate::agent::tauri_events::emit_resource_updated;
+use crate::agent::events::emit_resource_updated;
 use crate::repositories::PlanningRepository;
 use crate::state::{try_get_active_sessions, try_get_planning_repository};
 

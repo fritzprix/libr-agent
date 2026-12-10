@@ -1,7 +1,7 @@
 #![allow(clippy::result_large_err)]
 
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::compact_context_repository::CompactContextRepository;
@@ -9,7 +9,6 @@ use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 use crate::agent::llm::completion::context::{
@@ -51,7 +50,7 @@ pub async fn request_llm_completion(
     _session_repo: &Arc<dyn crate::repositories::SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
 ) -> Result<(), AgentRuntimeError> {
     // 1. Validate session status before mutating pending state
@@ -72,7 +71,7 @@ pub async fn request_llm_completion(
     }
 
     // 2. Drain pending messages only after the session is still eligible to run
-    process_pending_messages(active_sessions, app_handle, &session_id).await?;
+    process_pending_messages(active_sessions, dispatcher, &session_id).await?;
 
     // 3. Snapshot session config/messages after pending messages have been integrated
     let snapshot = snapshot_session(active_sessions, &session_id).await?;
@@ -135,7 +134,7 @@ pub async fn request_llm_completion(
     match check_empty_messages(
         &final_messages,
         active_sessions,
-        app_handle,
+        dispatcher,
         &session_id,
         &snapshot.session_name,
         &context_settings,
@@ -199,7 +198,7 @@ pub async fn request_llm_completion(
     let gate_result = check_token_limit(
         request_layout.messages,
         active_sessions,
-        app_handle,
+        dispatcher,
         &session_id,
         &snapshot.session_name,
         &context_settings,
@@ -244,9 +243,12 @@ pub async fn request_llm_completion(
     // Every LLM request is answered by the in-process Rust executor (#3094,
     // #2788): a provider the executor does not support fails with a clear
     // error here.
-    crate::agent::llm::rust_executor::try_dispatch_completion(app_handle, &request)
-        .await
-        .map_err(|e| *e)?;
+    crate::agent::llm::rust_executor::dispatch_completion(
+        &request,
+        crate::agent::llm::rust_executor::channel_manager_sink,
+    )
+    .await
+    .map_err(|e| *e)?;
     Ok(())
 }
 
@@ -302,12 +304,12 @@ async fn commit_turn_state_after_dispatch_gate(
 
 async fn process_pending_messages(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
 ) -> Result<(), AgentRuntimeError> {
     match crate::agent::pending_queue::claim_all_pending_messages(
         active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher,
         session_id,
     )
     .await
@@ -622,7 +624,7 @@ async fn store_last_completion_request(
 async fn check_empty_messages(
     final_messages: &[Message],
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     session_name: &str,
     context_settings: &ContextManagementSettings,
@@ -637,7 +639,7 @@ async fn check_empty_messages(
     if uses_compaction_strategy(&context_settings.context_strategy)
         && trigger_preflight_compaction_for_messages_or_error(
             active_sessions,
-            app_handle,
+            dispatcher,
             session_id,
             session_name,
             normalized_messages,

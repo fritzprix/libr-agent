@@ -10,6 +10,7 @@ use tauri_mcp_agent_lib::agent::concurrency::{
     DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
+use tauri_mcp_agent_lib::agent::events::AgentEventDispatcher;
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 use tauri_mcp_agent_lib::agent::state::{
     AgentSession, CompactionPhase, CompactionRuntimeState, PendingEventManager,
@@ -24,6 +25,33 @@ use tauri_mcp_agent_lib::repositories::{
 use tauri_mcp_agent_lib::{init_concurrency_gate, init_session_bus};
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
+
+/// No-op dispatcher: regenerate tests assert on truncation plans, not on events.
+#[derive(Default)]
+struct NoopDispatcher;
+
+impl AgentEventDispatcher for NoopDispatcher {
+    fn emit_agent_event(
+        &self,
+        _event: tauri_mcp_agent_lib::agent::events::AgentEvent,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_compact_state(
+        &self,
+        _event: tauri_mcp_agent_lib::agent::llm::types::CompactStateEvent,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_completion_cancel(
+        &self,
+        _request: tauri_mcp_agent_lib::agent::llm::types::CompletionCancelRequest,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
 
 static TEST_GUARD: Mutex<()> = Mutex::const_new(());
 
@@ -159,8 +187,7 @@ async fn regenerate_rejects_when_session_is_busy() {
         build_agent_session(metadata, messages),
     )])));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -178,7 +205,7 @@ async fn regenerate_rejects_when_session_is_busy() {
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
     )
     .await

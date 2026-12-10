@@ -65,11 +65,7 @@ pub async fn verify_server(
     let latency_ms = start_time.elapsed().as_millis();
 
     // Emit resource updated event for frontend cache revalidation
-    crate::agent::tauri_events::emit_resource_updated(
-        "mcpServer",
-        "verify",
-        Some(name.to_string()),
-    );
+    crate::agent::events::emit_resource_updated("mcpServer", "verify", Some(name.to_string()));
 
     match verification_result {
         Ok((tool_count, tools_json)) => {

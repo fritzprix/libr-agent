@@ -1,11 +1,11 @@
 use crate::agent::concurrency::{acquire_queued_permit, ConcurrencyGate, QueuedPermitError};
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Outcome of the per-turn active-permit guard (#3086 G1.1).
@@ -90,7 +90,7 @@ pub async fn request_llm_completion_with_recovery(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
 ) -> Result<(), String> {
     match ensure_active_permit_for_llm(
@@ -108,7 +108,7 @@ pub async fn request_llm_completion_with_recovery(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         session_id.clone(),
     )
     .await
@@ -118,7 +118,7 @@ pub async fn request_llm_completion_with_recovery(
             let outcome = crate::agent::llm::handle_llm_error_with_outcome(
                 session_repo,
                 active_sessions,
-                app_handle,
+                dispatcher,
                 session_id,
                 error.clone(),
             )

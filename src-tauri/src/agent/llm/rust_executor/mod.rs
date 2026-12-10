@@ -45,27 +45,16 @@ mod tests;
 use crate::agent::llm::types::{AgentRuntimeError, CompactRequest, CompletionRequest};
 use completion::{run_compaction, run_completion};
 use config::{no_compaction_parent, no_session_manager, route_for, unavailable, Route};
-use events::manager_sink;
 use std::sync::Arc;
 use tasks::spawn_tracked;
-use tauri::AppHandle;
 
 pub use config::{configure, ConfigGuard, ExecutorConfig};
+pub(crate) use events::channel_manager_sink;
 pub use events::ResponseSink;
 pub use llm_client::Endpoint;
 pub use tasks::cancel;
 
-/// Answer `request` in Rust. An unsupported provider (or `empty`) returns an
-/// error that names it; nothing waits for a WebView.
-pub async fn try_dispatch_completion(
-    app_handle: &AppHandle,
-    request: &CompletionRequest,
-) -> Result<(), Box<AgentRuntimeError>> {
-    dispatch_completion(request, || manager_sink(app_handle)).await
-}
-
-/// [`try_dispatch_completion`] with the session-manager lookup passed in, for
-/// a caller (a test) that cannot reach app state.
+/// Answer `request` in Rust with the session-manager lookup passed in.
 pub async fn dispatch_completion(
     request: &CompletionRequest,
     manager: impl FnOnce() -> Option<Arc<dyn ResponseSink>>,
@@ -104,15 +93,7 @@ pub async fn dispatch_completion(
     Ok(())
 }
 
-/// Compaction counterpart of [`try_dispatch_completion`].
-pub async fn try_dispatch_compaction(
-    app_handle: &AppHandle,
-    request: &CompactRequest,
-) -> Result<(), Box<AgentRuntimeError>> {
-    dispatch_compaction(request, || manager_sink(app_handle)).await
-}
-
-/// [`try_dispatch_compaction`] with the session-manager lookup passed in.
+/// Compaction counterpart of [`dispatch_completion`] with the session-manager lookup passed in.
 pub async fn dispatch_compaction(
     request: &CompactRequest,
     manager: impl FnOnce() -> Option<Arc<dyn ResponseSink>>,

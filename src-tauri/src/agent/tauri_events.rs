@@ -1,5 +1,5 @@
 use crate::agent::events::{summarize_agent_event, AgentEvent, AgentEventDispatcher};
-use crate::agent::llm::types::{CompactRequest, CompactStateEvent, CompletionCancelRequest};
+use crate::agent::llm::types::{CompactStateEvent, CompletionCancelRequest};
 use log::info;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Runtime, Wry};
@@ -65,16 +65,6 @@ impl<R: Runtime> AgentEventDispatcher for TauriEventDispatcher<R> {
     }
 }
 
-/// Safely downcast a generic [`AppHandle<R>`] to [`AppHandle<Wry>`] for paths
-/// that require the production runtime (e.g. spawning background tasks or
-/// creating configured MCP proxies). Returns `None` for non-Wry runtimes such
-/// as `tauri::test::MockRuntime` instead of reinterpreting memory (#3141).
-pub(crate) fn downcast_wry_handle<R: Runtime>(
-    app_handle: &AppHandle<R>,
-) -> Option<&AppHandle<Wry>> {
-    (app_handle as &dyn std::any::Any).downcast_ref::<AppHandle<Wry>>()
-}
-
 /// Emit an agent event to the frontend
 pub fn emit_agent_event<R: Runtime>(
     app_handle: &AppHandle<R>,
@@ -111,39 +101,4 @@ fn emit_compact_state<R: Runtime>(
     app_handle
         .emit("llm:compact-state", event)
         .map_err(|e| format!("Failed to emit llm:compact-state: {}", e))
-}
-
-pub async fn emit_compact_request(
-    app_handle: &AppHandle,
-    event: CompactRequest,
-) -> Result<(), String> {
-    // Every compaction is answered in this process (#3094); there is no
-    // WebView route to emit to.
-    crate::agent::llm::rust_executor::try_dispatch_compaction(app_handle, &event)
-        .await
-        .map_err(|e| e.display_message)
-}
-
-/// Emit a resource update event (convenience wrapper)
-///
-/// This is a shorthand for emitting ResourceUpdated events from builtin tools.
-/// Falls back silently if AppHandle is not available (e.g., during tests).
-pub fn emit_resource_updated(resource_type: &str, action: &str, resource_id: Option<String>) {
-    if let Some(app_handle) = crate::state::get_app_handle() {
-        let event = AgentEvent::ResourceUpdated {
-            resource_type: resource_type.to_string(),
-            action: action.to_string(),
-            resource_id,
-        };
-
-        if let Err(error) = emit_agent_event(app_handle, event) {
-            log::warn!("Failed to emit resource update event: {}", error);
-        }
-    } else {
-        log::debug!(
-            "AppHandle not available, skipping resource update event (resource_type: {}, action: {})",
-            resource_type,
-            action
-        );
-    }
 }

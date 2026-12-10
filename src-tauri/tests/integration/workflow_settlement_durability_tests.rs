@@ -8,7 +8,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::test::MockRuntime;
 use tauri_mcp_agent_lib::agent::concurrency::{
     ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
     DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
@@ -197,13 +196,13 @@ struct PendingDrainRestart {
     expected_session: String,
 }
 
-impl WorkflowRestart<MockRuntime> for PendingDrainRestart {
+impl WorkflowRestart for PendingDrainRestart {
     fn restart<'a>(
         &'a self,
         _session_repo: &'a Arc<dyn SessionRepository>,
         _active_sessions: &'a Arc<tokio::sync::RwLock<HashMap<String, AgentSession>>>,
         _proxy_manager: &'a Arc<MCPServiceProxyManager>,
-        _app_handle: &'a tauri::AppHandle<MockRuntime>,
+        _dispatcher: &'a dyn AgentEventDispatcher,
         session_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         assert_eq!(
@@ -231,13 +230,13 @@ impl WorkflowRestart<MockRuntime> for PendingDrainRestart {
 /// restart request panics, so a stray pending event cannot pass unnoticed.
 struct NeverRestart;
 
-impl WorkflowRestart<MockRuntime> for NeverRestart {
+impl WorkflowRestart for NeverRestart {
     fn restart<'a>(
         &'a self,
         _session_repo: &'a Arc<dyn SessionRepository>,
         _active_sessions: &'a Arc<tokio::sync::RwLock<HashMap<String, AgentSession>>>,
         _proxy_manager: &'a Arc<MCPServiceProxyManager>,
-        _app_handle: &'a tauri::AppHandle<MockRuntime>,
+        _dispatcher: &'a dyn AgentEventDispatcher,
         _session_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         panic!("this settlement must not restart the workflow")
@@ -245,7 +244,6 @@ impl WorkflowRestart<MockRuntime> for NeverRestart {
 }
 
 struct SettlementHarness {
-    mock_app: tauri::App<MockRuntime>,
     session_id: String,
     session_repo: Arc<dyn SessionRepository>,
     message_repo: SqliteMessageRepository,
@@ -256,10 +254,6 @@ struct SettlementHarness {
 }
 
 impl SettlementHarness {
-    fn app_handle(&self) -> &tauri::AppHandle<MockRuntime> {
-        self.mock_app.handle()
-    }
-
     async fn new(session_id: &str, status: SessionStatus) -> Self {
         let _guard = TEST_GUARD.lock().await;
 
@@ -324,7 +318,6 @@ impl SettlementHarness {
         ));
 
         Self {
-            mock_app: tauri::test::mock_app(),
             session_id: session_id.to_string(),
             session_repo,
             message_repo,
@@ -543,7 +536,6 @@ async fn settle_session_and_go_idle_persists_terminal_message_and_sets_idle() {
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
         &NeverRestart,
         harness.dispatcher.as_ref(),
         &harness.session_id,
@@ -622,7 +614,7 @@ async fn continue_workflow_if_pending_events_returns_false_when_queue_is_empty()
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
+        harness.dispatcher.as_ref(),
         &NeverRestart,
         &harness.session_id,
     )
@@ -705,7 +697,6 @@ async fn settle_session_and_go_idle_returns_error_when_terminal_cache_lookup_fai
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
         &NeverRestart,
         harness.dispatcher.as_ref(),
         "missing-session-id",
@@ -766,7 +757,6 @@ async fn settle_session_and_go_idle_returns_error_when_workflow_completed_emit_f
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
         &NeverRestart,
         &dispatcher,
         &harness.session_id,
@@ -944,7 +934,6 @@ async fn normal_completion_path_preserves_process_wake_execution_and_proxy() {
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
         &NeverRestart,
         harness.dispatcher.as_ref(),
         &harness.session_id,
@@ -1033,7 +1022,6 @@ async fn child_completing_after_parent_idle_delivers_result_to_waiting_parent() 
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
         &NeverRestart,
         harness.dispatcher.as_ref(),
         parent_id,
@@ -1071,7 +1059,6 @@ async fn child_completing_after_parent_idle_delivers_result_to_waiting_parent() 
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
         &NeverRestart,
         harness.dispatcher.as_ref(),
         child_id,
@@ -1132,7 +1119,6 @@ async fn settle_with_hook_stop_reason_settles_idle_and_delivers_stop_reason() {
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
         &NeverRestart,
         harness.dispatcher.as_ref(),
         &harness.session_id,
@@ -1228,7 +1214,7 @@ async fn stop_turn_from_hook_closes_remaining_calls_and_settles_without_new_comp
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
+        harness.dispatcher.as_ref(),
         &restart,
         &harness.session_id,
         &remaining,
@@ -1353,7 +1339,7 @@ async fn stop_turn_from_hook_with_queued_prompt_restarts_cleanly_and_surfaces_st
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
+        harness.dispatcher.as_ref(),
         &restart,
         &harness.session_id,
         &remaining,
@@ -1441,7 +1427,6 @@ async fn settle_session_with_queued_prompt_surfaces_stop_reason_via_hook_stopped
         &notice_harness.session_repo,
         &notice_harness.active_sessions,
         &notice_harness.proxy_manager,
-        notice_harness.app_handle(),
         &notice_restart,
         notice_harness.dispatcher.as_ref(),
         &notice_harness.session_id,
@@ -1534,7 +1519,7 @@ async fn stop_turn_from_hook_with_user_cancel_and_queued_prompt_settles_paused_w
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
+        harness.dispatcher.as_ref(),
         &NeverRestart,
         &harness.session_id,
         &remaining,
@@ -1577,7 +1562,7 @@ async fn stop_turn_from_hook_after_cancel_consumed_by_batch_completion_stays_pau
         &harness.session_repo,
         &harness.active_sessions,
         &harness.proxy_manager,
-        harness.app_handle(),
+        harness.dispatcher.as_ref(),
         &NeverRestart,
         &harness.session_id,
         &[],

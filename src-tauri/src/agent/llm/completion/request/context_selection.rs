@@ -1,16 +1,16 @@
 #![allow(clippy::result_large_err)]
 
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType, CompactionParentRequest};
 use crate::agent::state::AgentSession;
 use crate::models::chat::Message;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 pub async fn trigger_preflight_compaction_for_messages_or_error(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     session_name: &str,
     messages: &[Message],
@@ -19,7 +19,7 @@ pub async fn trigger_preflight_compaction_for_messages_or_error(
 ) -> Result<bool, AgentRuntimeError> {
     crate::agent::llm::completion::compaction::try_trigger_preflight_compaction(
         active_sessions,
-        app_handle,
+        dispatcher,
         crate::agent::llm::completion::compaction::PreflightCompactionTriggerInput {
             session_id,
             session_name,

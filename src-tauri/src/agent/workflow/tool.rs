@@ -1,6 +1,5 @@
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::agent::workflow::cancel::{
     should_consume_cancel_at_message_boundary, should_discard_workflow_before_continuation,
 };
@@ -10,16 +9,15 @@ use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
 /// Helper to handle tool result and trigger next steps if valid
-pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
+pub async fn continue_workflow_after_tool(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     tool_call_id: String,
     result: crate::commands::agent_commands::ToolExecutionResult,
@@ -28,7 +26,7 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
 
     match crate::agent::tools::handle_tool_result(
         active_sessions,
-        app_handle,
+        dispatcher,
         session_id.clone(),
         tool_call_id,
         result,
@@ -53,7 +51,7 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
             // Ingest the completed tool message immediately!
             crate::services::MessageService::inject_messages_to_session(
                 active_sessions,
-                &TauriEventDispatcher::from_handle(app_handle),
+                dispatcher,
                 &session_id,
                 completed_messages,
                 true,
@@ -72,7 +70,7 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
             if !deferred_history.is_empty() {
                 crate::services::MessageService::inject_messages_to_session(
                     active_sessions,
-                    &TauriEventDispatcher::from_handle(app_handle),
+                    dispatcher,
                     &session_id,
                     deferred_history,
                     true,
@@ -132,10 +130,10 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
 
                 // Soft cancel preserves the durable waiting prompt queue.
 
-                let _ = crate::agent::lifecycle::update_session_status(
+                let _ = crate::agent::lifecycle::update_session_status_with_dispatcher(
                     session_repo,
                     active_sessions,
-                    app_handle,
+                    dispatcher,
                     &session_id,
                     SessionStatus::Paused,
                 )
@@ -146,7 +144,7 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
                     reason: crate::agent::events::WorkflowCompletionReason::Cancelled,
                     stop_reason: None,
                 };
-                let _ = TauriEventDispatcher::from_handle(app_handle).emit_agent_event(event);
+                let _ = dispatcher.emit_agent_event(event);
                 return Ok(());
             }
 
@@ -195,15 +193,11 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
                     "UI interaction detected for session {}. Stopping loop.",
                     session_id
                 );
-                let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-                    .ok_or_else(|| {
-                        "continue_workflow_after_tool requires the Wry runtime".to_string()
-                    })?;
                 match crate::agent::workflow::settle_session_and_go_idle(
                     session_repo,
                     active_sessions,
                     proxy_manager,
-                    wry_handle,
+                    dispatcher,
                     &crate::agent::workflow::LlmCompletionRestart,
                     &session_id,
                     None,
@@ -273,15 +267,11 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
                 if batch_outcome.stops_processing {
                     let stop_reason =
                         batch_outcome.stop_message("PostToolBatch hook stopped processing.");
-                    let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-                        .ok_or_else(|| {
-                            "continue_workflow_after_tool requires the Wry runtime".to_string()
-                        })?;
                     Box::pin(crate::agent::llm::tool_execution::stop_turn_from_hook(
                         session_repo,
                         active_sessions,
                         proxy_manager,
-                        wry_handle,
+                        dispatcher,
                         &crate::agent::workflow::LlmCompletionRestart,
                         &session_id,
                         &[],
@@ -314,15 +304,11 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
                 }
 
                 // Request next LLM completion
-                let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-                    .ok_or_else(|| {
-                        "continue_workflow_after_tool requires the Wry runtime".to_string()
-                    })?;
                 if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
                     session_repo,
                     active_sessions,
                     proxy_manager,
-                    wry_handle,
+                    dispatcher,
                     session_id,
                 )
                 .await
@@ -351,18 +337,16 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
             }
 
             log::error!("Error handling tool result: {}", e);
-            if let Some(wry_handle) = crate::agent::tauri_events::downcast_wry_handle(app_handle) {
-                if let Err(err) = crate::agent::llm::handle_llm_error(
-                    session_repo,
-                    active_sessions,
-                    wry_handle,
-                    session_id,
-                    e.clone().into(),
-                )
-                .await
-                {
-                    log::error!("Failed to handle LLM error: {}", err);
-                }
+            if let Err(err) = crate::agent::llm::handle_llm_error(
+                session_repo,
+                active_sessions,
+                dispatcher,
+                session_id,
+                e.clone().into(),
+            )
+            .await
+            {
+                log::error!("Failed to handle LLM error: {}", err);
             }
             return Err(e);
         }

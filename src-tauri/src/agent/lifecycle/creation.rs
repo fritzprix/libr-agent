@@ -391,11 +391,7 @@ pub(crate) async fn create_session_with_runtime(
     }
 
     // Emit resource updated event for frontend cache revalidation
-    crate::agent::tauri_events::emit_resource_updated(
-        "session",
-        "create",
-        Some(session_id.clone()),
-    );
+    crate::agent::events::emit_resource_updated("session", "create", Some(session_id.clone()));
 
     Ok(session)
 }

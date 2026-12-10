@@ -10,12 +10,10 @@ use super::types::{
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::types::{CompletionCancelRequest, StreamingIssueKind, StreamingIssueReport};
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 fn repeated_loop_reason_from_report(
@@ -80,7 +78,7 @@ pub async fn handle_streaming_issue(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     report: StreamingIssueReport,
 ) -> Result<StreamingIssueOutcome, String> {
     let issue_kind = report.issue_kind;
@@ -138,14 +136,12 @@ pub async fn handle_streaming_issue(
     // completion. Otherwise the frontend stream may still be active and we would
     // risk dual completions or counting a retry that never stopped the loop.
     // See docs/architecture/text-loop-recovery.md (Recovery chain guarantees).
-    if let Err(error) = TauriEventDispatcher::from_handle(app_handle).emit_completion_cancel(
-        CompletionCancelRequest {
-            session_id: report.session_id.clone(),
-            response_message_id: report.response_message_id.clone(),
-            reason: cancel_reason_for_issue(issue_kind).to_string(),
-            will_retry: matches!(action, StreamingIssueAction::CancelAndRetry { .. }),
-        },
-    ) {
+    if let Err(error) = dispatcher.emit_completion_cancel(CompletionCancelRequest {
+        session_id: report.session_id.clone(),
+        response_message_id: report.response_message_id.clone(),
+        reason: cancel_reason_for_issue(issue_kind).to_string(),
+        will_retry: matches!(action, StreamingIssueAction::CancelAndRetry { .. }),
+    }) {
         let active = active_sessions.read().await;
         if let Some(session) = active.get(&report.session_id) {
             *session.expected_response_id.write().await = previous_expected_response_id;
@@ -162,7 +158,7 @@ pub async fn handle_streaming_issue(
                     session_repo,
                     active_sessions,
                     proxy_manager,
-                    app_handle,
+                    dispatcher,
                 },
                 report.session_id,
                 session_name,
@@ -178,7 +174,7 @@ pub async fn handle_streaming_issue(
                     session_repo,
                     active_sessions,
                     proxy_manager,
-                    app_handle,
+                    dispatcher,
                 },
                 report.session_id,
                 session_name,
@@ -195,7 +191,7 @@ pub async fn handle_thinking_only_completion(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     assistant_message_id: String,
 ) -> Result<StreamingIssueOutcome, String> {
@@ -225,7 +221,7 @@ pub async fn handle_thinking_only_completion(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            dispatcher,
         },
         session_id,
         session_name,
@@ -246,7 +242,7 @@ pub async fn handle_malformed_tool_markup_completion(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     assistant_message_id: String,
     tool_name: String,
@@ -277,7 +273,7 @@ pub async fn handle_malformed_tool_markup_completion(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            dispatcher,
         },
         session_id,
         session_name,

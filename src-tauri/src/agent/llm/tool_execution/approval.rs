@@ -1,24 +1,22 @@
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::{AgentSession, PendingApprovalKind};
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::agent::tool_approvals::ToolApprovalRequest;
 use crate::commands::agent_commands::ToolExecutionResult;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::{oneshot, RwLock};
 
 /// Claude Code's `Notification` type string for a tool-approval prompt (#3005).
 /// A plugin groups these with `"matcher": "permission_prompt"`.
 pub(crate) const NOTIFICATION_PERMISSION_PROMPT: &str = "permission_prompt";
 
-pub(super) struct ToolExecutionContext<'a, R: tauri::Runtime = tauri::Wry> {
+pub(super) struct ToolExecutionContext<'a> {
     pub(super) session_repo: &'a Arc<dyn SessionRepository>,
     pub(super) active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
     pub(super) proxy_manager: &'a Arc<MCPServiceProxyManager>,
-    pub(super) app_handle: &'a AppHandle<R>,
+    pub(super) dispatcher: &'a dyn AgentEventDispatcher,
     pub(super) session_id: &'a str,
     /// The workflow-execution id captured when this batch's execution started
     /// (#3131 G1.1). Carried through approval/hook awaits to every dispatch.
@@ -84,15 +82,13 @@ pub(super) fn build_pending_approval(
     (data, event)
 }
 
-impl<R: tauri::Runtime> ToolExecutionContext<'_, R> {
+impl ToolExecutionContext<'_> {
     pub(super) fn emit_tool_execution_started(&self, tool_name: &str) {
         let event = crate::agent::events::AgentEvent::ToolExecutionStarted {
             session_id: self.session_id.to_string(),
             tool_name: tool_name.to_string(),
         };
-        if let Err(error) =
-            TauriEventDispatcher::from_handle(self.app_handle).emit_agent_event(event)
-        {
+        if let Err(error) = self.dispatcher.emit_agent_event(event) {
             log::error!("Failed to emit tool execution started event: {}", error);
         }
     }
@@ -154,7 +150,7 @@ impl<R: tauri::Runtime> ToolExecutionContext<'_, R> {
             self.session_repo,
             self.active_sessions,
             self.proxy_manager,
-            self.app_handle,
+            self.dispatcher,
             self.session_id.to_string(),
             tool_call_id.to_string(),
             result,
@@ -236,9 +232,7 @@ impl<R: tauri::Runtime> ToolExecutionContext<'_, R> {
             );
         }
 
-        if let Err(error) =
-            TauriEventDispatcher::from_handle(self.app_handle).emit_agent_event(approval_event)
-        {
+        if let Err(error) = self.dispatcher.emit_agent_event(approval_event) {
             log::error!(
                 "Failed to emit ToolExecutionRequiresApproval event: {}",
                 error
@@ -280,9 +274,7 @@ impl<R: tauri::Runtime> ToolExecutionContext<'_, R> {
                 description: description.clone(),
                 input_preview: input_preview.clone(),
             };
-            if let Err(error) =
-                TauriEventDispatcher::from_handle(self.app_handle).emit_agent_event(channel_event)
-            {
+            if let Err(error) = self.dispatcher.emit_agent_event(channel_event) {
                 log::error!("Failed to emit ChannelPermissionRequest event: {}", error);
             }
 

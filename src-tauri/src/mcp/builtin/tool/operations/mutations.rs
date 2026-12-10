@@ -272,11 +272,7 @@ pub async fn register_server(
     // External servers are now created per-session through MCPServiceProxyManager
 
     // Emit resource updated event for frontend cache revalidation
-    crate::agent::tauri_events::emit_resource_updated(
-        "mcpServer",
-        "create",
-        Some(name.to_string()),
-    );
+    crate::agent::events::emit_resource_updated("mcpServer", "create", Some(name.to_string()));
 
     let status = match container_check {
         Some(ContainerCheck::Failed(error)) => {
@@ -370,7 +366,7 @@ pub async fn delete_server(_server: &ToolServer, args: Value) -> Result<MCPResul
     }
 
     // Emit resource updated event for frontend cache revalidation
-    crate::agent::tauri_events::emit_resource_updated(
+    crate::agent::events::emit_resource_updated(
         "mcpServer",
         "delete",
         Some(server.name.to_string()),
@@ -529,11 +525,7 @@ pub async fn update_server(
     // Configuration updates take effect when servers are next started in a session
 
     // Emit resource updated event for frontend cache revalidation
-    crate::agent::tauri_events::emit_resource_updated(
-        "mcpServer",
-        "update",
-        Some(name.to_string()),
-    );
+    crate::agent::events::emit_resource_updated("mcpServer", "update", Some(name.to_string()));
 
     let status = match container_check {
         Some(ContainerCheck::Failed(error)) => {

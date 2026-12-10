@@ -1,13 +1,11 @@
 use super::settings::{FallbackModel, HTTP_STATUS_CONTEXT_KEY};
-use crate::agent::events::{AgentEvent, AgentEventDispatcher};
+use crate::agent::events::AgentEvent;
 use crate::agent::llm::types::{AgentRuntimeError, CompactRequest, CompletionRequest};
 use crate::agent::session_manager::CompactStreamMeta;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::agent::AgentSessionManager;
 use crate::models::chat::Message;
 use llm_client::StreamDelta;
 use std::sync::Arc;
-use tauri::{AppHandle, Manager};
 
 /// The event that carries `delta` of the call answering `request`.
 pub(super) fn stream_delta_event(request: &CompletionRequest, delta: StreamDelta) -> AgentEvent {
@@ -122,28 +120,28 @@ pub trait ResponseSink: Send + Sync {
 #[async_trait::async_trait]
 impl ResponseSink for AgentSessionManager {
     fn llm_stream_delta(&self, event: AgentEvent) {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit a stream delta: {error}");
         }
     }
 
     fn llm_stream_reset(&self, event: AgentEvent) {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit a stream reset: {error}");
         }
     }
 
     fn llm_fallback_notice(&self, event: AgentEvent) {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit the fallback notice: {error}");
         }
     }
 
     fn llm_effort_omitted(&self, event: AgentEvent) {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit the effort-omitted notice: {error}");
         }
@@ -184,9 +182,8 @@ impl ResponseSink for AgentSessionManager {
     }
 }
 
-/// The session manager kept in the app's managed state, as a delivery target.
-pub(super) fn manager_sink(app_handle: &AppHandle) -> Option<Arc<dyn ResponseSink>> {
-    app_handle
-        .try_state::<AgentSessionManager>()
-        .map(|manager| Arc::new(manager.inner().clone_for_task()) as Arc<dyn ResponseSink>)
+/// The process-wide session manager, as a delivery target (#3345).
+pub(crate) fn channel_manager_sink() -> Option<Arc<dyn ResponseSink>> {
+    crate::state::try_get_channel_dispatch_agent()
+        .map(|manager| Arc::new(manager.clone_for_task()) as Arc<dyn ResponseSink>)
 }

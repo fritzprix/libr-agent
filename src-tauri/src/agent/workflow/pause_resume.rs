@@ -1,26 +1,24 @@
 use crate::agent::concurrency::{acquire_queued_permit, QueuedPermitError};
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 /// Pause a running workflow
 pub async fn pause_workflow(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
 ) -> Result<(), String> {
-    crate::agent::lifecycle::update_session_status(
+    crate::agent::lifecycle::update_session_status_with_dispatcher(
         session_repo,
         active_sessions,
-        app_handle,
+        dispatcher,
         &session_id,
         SessionStatus::Paused,
     )
@@ -50,11 +48,11 @@ fn has_completed_assistant_tail(messages: &[Message]) -> bool {
 /// turn has nothing to continue: the resume settles back to `Idle` without
 /// starting an LLM turn (issue #2898). The caller is still responsible for
 /// reloading the runtime (`resume_session`).
-pub async fn resume_workflow<R: tauri::Runtime>(
+pub async fn resume_workflow(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
+    dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: String,
 ) -> Result<(), String> {
     {
@@ -96,9 +94,6 @@ pub async fn resume_workflow<R: tauri::Runtime>(
         }
     }
 
-    let app_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-        .ok_or_else(|| "resume_workflow requires the Wry runtime".to_string())?;
-
     {
         let mut active = active_sessions.write().await;
         if let Some(session) = active.get_mut(&session_id) {
@@ -117,10 +112,10 @@ pub async fn resume_workflow<R: tauri::Runtime>(
     .await;
 
     // Transition status to Queued immediately
-    crate::agent::lifecycle::update_session_status(
+    crate::agent::lifecycle::update_session_status_with_dispatcher(
         session_repo,
         active_sessions,
-        app_handle,
+        dispatcher.as_ref(),
         &session_id,
         SessionStatus::Queued,
     )
@@ -131,7 +126,7 @@ pub async fn resume_workflow<R: tauri::Runtime>(
     let session_repo = Arc::clone(session_repo);
     let active_sessions = Arc::clone(active_sessions);
     let proxy_manager = Arc::clone(proxy_manager);
-    let app_handle = app_handle.clone();
+    let dispatcher = Arc::clone(dispatcher);
     let session_id_clone = session_id.clone();
 
     tokio::spawn(async move {
@@ -173,8 +168,7 @@ pub async fn resume_workflow<R: tauri::Runtime>(
                     )
                     .with_code("BACKGROUND_RESUME_FAILED"),
                 };
-                let _ =
-                    TauriEventDispatcher::from_handle(&app_handle).emit_agent_event(error_event);
+                let _ = dispatcher.emit_agent_event(error_event);
                 return;
             }
         };
@@ -205,10 +199,10 @@ pub async fn resume_workflow<R: tauri::Runtime>(
         }
 
         // Transition status to Busy (bypasses concurrency gate block since permit is held)
-        let promoted = crate::agent::lifecycle::promote_queued_session_to_busy(
+        let promoted = crate::agent::lifecycle::promote_queued_session_to_busy_with_dispatcher(
             &session_repo,
             &active_sessions,
-            &app_handle,
+            dispatcher.as_ref(),
             &session_id_clone,
         )
         .await;
@@ -239,7 +233,7 @@ pub async fn resume_workflow<R: tauri::Runtime>(
                 )
                 .with_code("BACKGROUND_RESUME_FAILED"),
             };
-            let _ = TauriEventDispatcher::from_handle(&app_handle).emit_agent_event(error_event);
+            let _ = dispatcher.emit_agent_event(error_event);
             return;
         }
 
@@ -247,7 +241,7 @@ pub async fn resume_workflow<R: tauri::Runtime>(
         let proxy_ready_timeout = proxy_manager.startup_timeout_secs().await;
         if let Err(e) = crate::agent::workflow::start::ensure_proxy_ready(
             &proxy_manager,
-            &app_handle,
+            &dispatcher,
             &session_id_clone,
             proxy_ready_timeout,
         )
@@ -266,7 +260,7 @@ pub async fn resume_workflow<R: tauri::Runtime>(
             let _ = crate::agent::workflow::finish::finalize_session_error(
                 &session_repo,
                 &active_sessions,
-                &app_handle,
+                dispatcher.as_ref(),
                 &session_id_clone,
                 error,
             )
@@ -279,7 +273,7 @@ pub async fn resume_workflow<R: tauri::Runtime>(
             &session_repo,
             &active_sessions,
             &proxy_manager,
-            &app_handle,
+            dispatcher.as_ref(),
             session_id_clone.clone(),
         )
         .await
@@ -297,7 +291,7 @@ pub async fn resume_workflow<R: tauri::Runtime>(
             let _ = crate::agent::workflow::finish::finalize_session_error(
                 &session_repo,
                 &active_sessions,
-                &app_handle,
+                dispatcher.as_ref(),
                 &session_id_clone,
                 error,
             )

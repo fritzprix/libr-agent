@@ -261,6 +261,9 @@ fn setup_hidden_headless_app(
         crate::state::init_resource_dir(resource_dir);
     }
     crate::state::init_app_handle(app_handle.clone());
+    crate::state::init_event_dispatcher(crate::agent::tauri_events::shared_event_dispatcher(
+        &app_handle,
+    ));
     app.manage(agent_manager.clone());
 
     tauri::async_runtime::spawn(async move {

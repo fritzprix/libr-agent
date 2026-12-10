@@ -522,6 +522,30 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
     }
 }
 
+/// Emit a resource update event through the global event dispatcher (#3345).
+///
+/// This is a shorthand for emitting `ResourceUpdated` events from builtin tools
+/// and services. Falls back silently if no dispatcher is registered (e.g., during tests).
+pub fn emit_resource_updated(resource_type: &str, action: &str, resource_id: Option<String>) {
+    if let Some(dispatcher) = crate::state::try_get_event_dispatcher() {
+        let event = AgentEvent::ResourceUpdated {
+            resource_type: resource_type.to_string(),
+            action: action.to_string(),
+            resource_id,
+        };
+
+        if let Err(error) = dispatcher.emit_agent_event(event) {
+            log::warn!("Failed to emit resource update event: {}", error);
+        }
+    } else {
+        log::debug!(
+            "EventDispatcher not available, skipping resource update event (resource_type: {}, action: {})",
+            resource_type,
+            action
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

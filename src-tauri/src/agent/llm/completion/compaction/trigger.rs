@@ -23,12 +23,10 @@ use crate::agent::state::{
     AgentSession, CompactionBeginOutcome, CompactionKind, CompactionRecoveryPhase,
     CompactionReuseOutcome,
 };
-use crate::agent::tauri_events::{emit_compact_request, TauriEventDispatcher};
 use crate::models::chat::Message;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 use super::diagnostics::log_preflight_split_boundary;
@@ -226,7 +224,7 @@ where
 /// post-compact resume budget check above.
 pub(crate) async fn try_trigger_preflight_compaction(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     input: PreflightCompactionTriggerInput<'_>,
 ) -> Result<bool, String> {
     let PreflightCompactionTriggerInput {
@@ -530,7 +528,6 @@ pub(crate) async fn try_trigger_preflight_compaction(
     } else {
         CompactionKind::Manual
     };
-    let dispatcher = TauriEventDispatcher::from_handle(app_handle);
     match compaction
         .try_begin(
             kind,
@@ -569,7 +566,13 @@ pub(crate) async fn try_trigger_preflight_compaction(
                     },
                 )
                 .await;
-            if let Err(error) = emit_compact_request(app_handle, compact_event).await {
+            if let Err(error) = crate::agent::llm::rust_executor::dispatch_compaction(
+                &compact_event,
+                crate::agent::llm::rust_executor::channel_manager_sink,
+            )
+            .await
+            .map_err(|e| e.display_message)
+            {
                 compaction.clear_runtime_state(true).await;
                 compaction.reset_recovery_progress().await;
                 return Err(error);
@@ -676,7 +679,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
 
 pub async fn trigger_preflight_compaction_for_session(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
 ) -> Result<bool, String> {
     let (session_name, merged_messages) =
@@ -688,7 +691,7 @@ pub async fn trigger_preflight_compaction_for_session(
         );
     try_trigger_preflight_compaction(
         active_sessions,
-        app_handle,
+        dispatcher,
         PreflightCompactionTriggerInput {
             session_id,
             session_name: &session_name,
@@ -728,7 +731,7 @@ pub(crate) fn build_pre_compact_params(
 
 pub async fn trigger_manual_compaction_for_session(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
 ) -> Result<bool, String> {
     let (session_name, merged_messages) =
@@ -740,7 +743,7 @@ pub async fn trigger_manual_compaction_for_session(
         );
     try_trigger_preflight_compaction(
         active_sessions,
-        app_handle,
+        dispatcher,
         PreflightCompactionTriggerInput {
             session_id,
             session_name: &session_name,

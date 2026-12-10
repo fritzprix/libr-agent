@@ -129,11 +129,7 @@ pub async fn set_execution_mode_in(
         }
     }
 
-    crate::agent::tauri_events::emit_resource_updated(
-        "session",
-        "update",
-        Some(session_id.to_string()),
-    );
+    crate::agent::events::emit_resource_updated("session", "update", Some(session_id.to_string()));
 
     Ok(resolved_ids)
 }

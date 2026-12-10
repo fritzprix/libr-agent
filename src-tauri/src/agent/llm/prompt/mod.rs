@@ -152,7 +152,7 @@ fn announce_instructions_loaded(session_id: &str, instructions: &[(String, Strin
     for (filename, _) in instructions {
         let path = workspace.join(filename);
         let session_id = session_id.to_string();
-        tauri::async_runtime::spawn(async move {
+        tokio::spawn(async move {
             if let Some(sources) = HookSources::for_session(&session_id) {
                 instructions_loaded(&sources, &session_id, &path).await;
             }
