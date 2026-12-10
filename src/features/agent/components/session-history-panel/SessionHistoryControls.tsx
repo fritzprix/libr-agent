@@ -80,8 +80,8 @@ export function SessionHistoryControls({
       : t('sessionHistory.sort.ascending', 'Sort ascending');
 
   return (
-    <div className="flex flex-col gap-3 md:flex-row md:items-center">
-      <div className="relative min-w-0 flex-1">
+    <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+      <div className="relative min-w-[12rem] flex-1">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transform text-muted-foreground" />
         <Input
           type="text"
@@ -129,7 +129,7 @@ export function SessionHistoryControls({
         </Button>
       </div>
 
-      <div className="flex items-center gap-2 md:w-64 md:shrink-0">
+      <div className="flex items-center gap-2 md:w-56 md:shrink-0">
         <Select
           value={activeSortKey}
           onValueChange={(value) => {
@@ -169,7 +169,7 @@ export function SessionHistoryControls({
         </Button>
       </div>
 
-      <div className="md:w-56 md:shrink-0">
+      <div className="md:w-48 md:shrink-0">
         <Select
           value={activeStatusFilter}
           onValueChange={(value) => {
