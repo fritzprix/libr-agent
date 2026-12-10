@@ -2,11 +2,17 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { memo } from 'react';
 import { SessionHistoryPanel } from '../SessionHistoryPanel';
 import type { AgentSession } from '@/models/agent';
+import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom';
 
-const { sessionCardRenderSpy } = vi.hoisted(() => ({
+const { sessionCardRenderSpy, scheduledTasksState } = vi.hoisted(() => ({
   sessionCardRenderSpy: vi.fn(),
+  scheduledTasksState: { tasks: [] as ScheduledTask[] },
+}));
+
+vi.mock('@/features/scheduled-tasks/hooks/useScheduledTasks', () => ({
+  useScheduledTasks: () => ({ tasks: scheduledTasksState.tasks }),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -46,6 +52,7 @@ vi.mock('../SessionCard', () => {
       hiddenChildrenCount,
       unloadedChildrenCount,
       onToggleExpand,
+      scheduledTask,
     }: {
       session: AgentSession;
       descendantCount: number;
@@ -54,11 +61,18 @@ vi.mock('../SessionCard', () => {
       hiddenChildrenCount?: number;
       unloadedChildrenCount?: number;
       onToggleExpand?: (sessionId: string) => void;
+      scheduledTask?: ScheduledTask;
     }) => {
       sessionCardRenderSpy(session.id);
       return (
         <div data-testid={`session-card-${session.id}`}>
           <span>{session.name}</span>
+          {scheduledTask ? (
+            <span
+              data-testid={`scheduled-marker-${session.id}`}
+              data-scheduled-task={scheduledTask.id}
+            />
+          ) : null}
           <span data-testid={`descendants-${session.id}`}>{descendantCount}</span>
           {hiddenChildrenCount ? (
             <span data-testid={`hidden-children-${session.id}`}>
@@ -181,6 +195,7 @@ function getRenderedSessionIds(): string[] {
 describe('SessionHistoryPanel', () => {
   beforeEach(() => {
     sessionCardRenderSpy.mockClear();
+    scheduledTasksState.tasks = [];
     animationFrameQueue = [];
   });
 
@@ -230,6 +245,51 @@ describe('SessionHistoryPanel', () => {
     expect(screen.queryByTestId('session-card-child')).not.toBeInTheDocument();
     expect(
       screen.queryByTestId('session-card-grandchild'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('passes the owning global task to task-owned session cards only', () => {
+    scheduledTasksState.tasks = [
+      {
+        id: 'task-1',
+        name: 'Daily report',
+        cronExpression: '0 9 * * *',
+        scheduleTimezone: 'local',
+        assistantId: 'assistant-1',
+        message: 'Run',
+        executionMode: 'normal',
+        createdBySessionId: null,
+        sessionId: 'root',
+        taskCategory: 'GLOBAL',
+        workspaceOverride: null,
+        resetPlanningState: false,
+        enabled: true,
+        lastRunAt: null,
+        nextRunAt: new Date('2026-12-10T09:00:00Z').getTime(),
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+
+    render(
+      <SessionHistoryPanel
+        sessions={[
+          createSession('root', 'Root'),
+          createSession('plain', 'Plain'),
+        ]}
+        isLoading={false}
+        {...defaultProps}
+        activeStatusFilter="all"
+        searchQuery=""
+      />,
+    );
+
+    const marker = screen.getByTestId('scheduled-marker-root');
+    expect(marker).toBeInTheDocument();
+    expect(marker).toHaveAttribute('data-scheduled-task', 'task-1');
+    expect(screen.getByTestId('session-card-plain')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('scheduled-marker-plain'),
     ).not.toBeInTheDocument();
   });
 

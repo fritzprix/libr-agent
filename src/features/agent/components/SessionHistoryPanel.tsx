@@ -18,6 +18,8 @@ import {
 } from '@/lib/session-utils';
 import { sortSessionsByLatestActivity } from '@/lib/session-metadata';
 import type { AgentSession } from '@/models/agent';
+import { useScheduledTasks } from '@/features/scheduled-tasks/hooks/useScheduledTasks';
+import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 import { SessionCard } from './SessionCard';
 
 // Extracted modules
@@ -204,6 +206,17 @@ export function SessionHistoryPanel({
     sessions,
     hasMoreSessions,
   );
+  // #3339: same map the sidebar builds — feeds the scheduled marker on each card.
+  const { tasks: scheduledTasks } = useScheduledTasks();
+  const taskBySessionId = useMemo(() => {
+    const map = new Map<string, ScheduledTask>();
+    for (const task of scheduledTasks) {
+      if (task.sessionId) {
+        map.set(task.sessionId, task);
+      }
+    }
+    return map;
+  }, [scheduledTasks]);
   const isPending =
     textFilterQuery !== deferredSearchQuery || sessions !== deferredSessions;
 
@@ -459,6 +472,7 @@ export function SessionHistoryPanel({
               isLoadingChildren={loadingChildrenParentIds?.has(session.id)}
               onToggleExpand={handleToggleExpand}
               onLineageSelect={handleLineageSelect}
+              scheduledTask={taskBySessionId.get(session.id)}
             />
           </div>
         </div>
@@ -474,6 +488,7 @@ export function SessionHistoryPanel({
       onResume,
       onToggleBookmark,
       selectedLineageId,
+      taskBySessionId,
     ],
   );
 
