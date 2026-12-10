@@ -16,7 +16,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 2. When no PR has work, work on issues (`approved`, blockers closed).
 3. Escalate security-sensitive parts or unclear intent with `needs-owner`, then go to the next item. Escalation is not idle.
 4. Each time you push to a PR or answer on it, add `worker:done`: `gh pr edit N --add-label worker:done`.
-5. When the PR changes UI, get a `UI snapshot` run for the pushed head. For a new screen, add or update its entry in `.github/ui-snapshot.yaml`; the run starts automatically. For an existing screen, run `gh workflow run ui-snapshot.yml --ref <branch>`. After the run finishes, comment on the PR (`<!-- worker-loop: ui-snapshot -->`) with the run URL, the artifact names, and the head SHA.
+5. When the PR changes UI, get a `UI snapshot` run for the pushed head. For a new screen, add or update its entry in `.github/ui-snapshot.yaml`; the run starts automatically. For an existing screen, run `gh workflow run ui-snapshot.yml --ref <branch>`. After the run finishes, comment on the PR (`<!-- worker-loop: ui-snapshot -->`) with the run URL, the artifact names, and the head SHA. In that comment, list each requirement of the linked issue that names visible UI. For each one, give the screen, its state, and the PNG file name (`<name>.png`) that shows the change. When no existing screen shows the change, add an entry to `.github/ui-snapshot.yaml`. When the runner cannot show the change, write `UI evidence: not producible (reason)` for that requirement. In the reason, name the runner limit and its `file:line`.
 
 ## Tick
 

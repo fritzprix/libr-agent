@@ -4,11 +4,16 @@
 # To capture the existing screens again without a change to this list,
 # run the workflow by hand: gh workflow run ui-snapshot.yml --ref <branch>
 #
-# Every entry starts from the home route. Steps run in order:
-#   goto: <path>         router navigation
-#   waitFor: <selector>  until a matching element has a size
-#   click: <selector>    DOM click
-#   reveal: <selector>   scroll the element into view
+# Every entry starts from the home route at the default window size.
+# Steps run in order, and the last step of every screen must be waitFor:
+#   goto: <path>         router navigation (e.g. goto: /settings)
+#   waitFor: <selector>  until a matching element has a size (e.g. waitFor: '[role="dialog"]')
+#   click: <selector>    DOM click (e.g. click: 'button[aria-expanded]')
+#   reveal: <selector>   scroll the element into view (e.g. reveal: 'div.mt-8 button')
+#   window: WxH          resize window in logical pixels (e.g. window: 700x900)
+#   session: <name>      create an idle session and open it (e.g. session: demo)
+#   panel: <name>        open or close an agent side panel: workspace, processes, planning, close (e.g. panel: planning)
+#   input: {action, selector, ...}  dispatch DOM input on selector (e.g. input: {action: key, selector: body, key: u, modifiers: [Ctrl, Shift]})
 #
 # The extension is never connected on CI, so the install steps list
 # ('... ol') appears once the Agent browser section has loaded its status.
@@ -35,3 +40,30 @@ screens:
       - waitFor: '[role="tabpanel"][data-state="active"] button[aria-controls][aria-expanded]:not([role])[aria-expanded="true"]'
       - reveal: '[role="tabpanel"][data-state="active"] div.mt-8.border-t button'
       - waitFor: '[role="tabpanel"][data-state="active"] ol'
+  - name: chat-session
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+  - name: planning-panel
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - panel: planning
+      - waitFor: '[role="region"][aria-label="Agent panels"]'
+  - name: processes-panel
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - panel: processes
+      - waitFor: '[role="region"][aria-label="Agent panels"]'
+  - name: mobile-panel-sheet
+    steps:
+      - window: 700x900
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input:
+          action: key
+          selector: body
+          key: u
+          modifiers: [Ctrl, Shift]
+      - waitFor: '[role="dialog"]'
