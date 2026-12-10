@@ -1,7 +1,7 @@
 use crate::agent::concurrency::{acquire_queued_permit, QueuedPermitError};
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
+use crate::agent::tauri_events::{shared_event_dispatcher, TauriEventDispatcher};
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::session_repository::SessionRepository;
@@ -420,7 +420,7 @@ pub(crate) async fn ensure_proxy_exists(
     );
 
     match proxy_manager
-        .ensure_configured_proxy(session_id, app_handle.cloned())
+        .ensure_configured_proxy(session_id, app_handle.map(shared_event_dispatcher))
         .await
     {
         Ok(_) => {

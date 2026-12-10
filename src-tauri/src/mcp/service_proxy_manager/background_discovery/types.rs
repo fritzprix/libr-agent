@@ -1,6 +1,7 @@
 use super::super::super::service_proxy::MCPServiceProxy;
 use super::super::super::session_isolation::{HttpSessionManager, SessionMCPManager};
 use super::super::retry_policy::{FailureKind, RetryStateStore};
+use crate::agent::events::AgentEventDispatcher;
 use crate::mcp::session_isolation::SessionMCPError;
 use std::any::Any;
 use std::collections::HashMap;
@@ -8,7 +9,6 @@ use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
-use tauri::AppHandle;
 
 pub(super) type RuntimeStateStore =
     Arc<tokio::sync::RwLock<HashMap<String, crate::agent::runtime_state::SessionRuntimeState>>>;
@@ -16,7 +16,7 @@ pub(super) type RuntimeStateStore =
 #[derive(Clone)]
 pub(super) struct DiscoveryContext {
     pub(super) session_id: String,
-    pub(super) app_handle: Option<AppHandle>,
+    pub(super) dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     pub(super) runtime_states: RuntimeStateStore,
     pub(super) server_name_to_id: Arc<HashMap<String, String>>,
     /// Filled secret values per server name; masked in failure messages.
@@ -64,7 +64,7 @@ pub(in super::super) struct BackgroundDiscoveryPlan {
     pub(in super::super) server_name_to_id: HashMap<String, String>,
     pub(in super::super) secret_values: HashMap<String, Vec<String>>,
     pub(in super::super) tool_discovery_timeout: Duration,
-    pub(in super::super) app_handle: Option<AppHandle>,
+    pub(in super::super) dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
 }
 
 pub(super) fn describe_panic_payload(payload: &(dyn Any + Send)) -> String {
@@ -96,5 +96,5 @@ pub(in super::super) struct RetryFailedServersParams {
     pub server_name_to_id: HashMap<String, String>,
     pub secret_values: HashMap<String, Vec<String>>,
     pub tool_discovery_timeout: Duration,
-    pub app_handle: Option<AppHandle>,
+    pub dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
 }

@@ -1,4 +1,5 @@
 use super::AgentSessionManager;
+use crate::agent::tauri_events::shared_event_dispatcher;
 
 impl AgentSessionManager {
     /// Get available tools for a session based on agent configuration.
@@ -12,7 +13,7 @@ impl AgentSessionManager {
         session_id: &str,
     ) -> Result<Vec<crate::mcp::types::MCPTool>, String> {
         self.proxy_manager
-            .ensure_configured_proxy(session_id, Some(self.app_handle.clone()))
+            .ensure_configured_proxy(session_id, Some(shared_event_dispatcher(&self.app_handle)))
             .await?;
 
         let timeout_secs = self.proxy_manager.startup_timeout_secs().await;

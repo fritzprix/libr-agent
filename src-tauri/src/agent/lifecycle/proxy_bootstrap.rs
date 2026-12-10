@@ -1,4 +1,5 @@
 use crate::agent::runtime_state::SessionRuntimeState;
+use crate::agent::tauri_events::shared_event_dispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use std::sync::Arc;
 use tauri::AppHandle;
@@ -22,11 +23,12 @@ pub async fn spawn_create_proxy_for_session(
             current.phase,
             crate::agent::runtime_state::SessionRuntimePhase::NotStarted
         ) {
+            let dispatcher = shared_event_dispatcher(&app_handle);
             let _ = proxy_manager
                 .set_runtime_state(
                     &session_id,
                     SessionRuntimeState::hydrating(),
-                    Some(&app_handle),
+                    Some(dispatcher.as_ref()),
                 )
                 .await;
         }
@@ -38,7 +40,7 @@ pub async fn spawn_create_proxy_for_session(
                 session_id.clone(),
                 tool_ids,
                 mcp_server_ids,
-                Some(app_handle.clone()),
+                Some(shared_event_dispatcher(&app_handle)),
             )
             .await
         {
@@ -54,11 +56,12 @@ pub async fn spawn_create_proxy_for_session(
                     session_id,
                     error
                 );
+                let dispatcher = shared_event_dispatcher(&app_handle);
                 let _ = proxy_manager
                     .set_runtime_state(
                         &session_id,
                         SessionRuntimeState::failed(error),
-                        Some(&app_handle),
+                        Some(dispatcher.as_ref()),
                     )
                     .await;
             }

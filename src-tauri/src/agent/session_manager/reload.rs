@@ -1,4 +1,5 @@
 use super::AgentSessionManager;
+use crate::agent::tauri_events::shared_event_dispatcher;
 
 /// Reload session tools, skills, and instructions context without wiping conversation history.
 ///
@@ -49,7 +50,10 @@ pub(crate) async fn reload_session(
     manager.proxy_manager.destroy_proxy(session_id).await;
     manager
         .proxy_manager
-        .ensure_configured_proxy(session_id, Some(manager.app_handle.clone()))
+        .ensure_configured_proxy(
+            session_id,
+            Some(shared_event_dispatcher(&manager.app_handle)),
+        )
         .await?;
 
     // 4. Invalidate skills scan cache so disk changes are picked up on revalidation

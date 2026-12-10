@@ -7,7 +7,6 @@ use crate::services::SessionStatus;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use std::sync::{Arc, RwLock};
-use tauri::{AppHandle, Manager};
 
 use super::BuiltinMCPServer;
 
@@ -48,7 +47,6 @@ mod tools;
 /// - **HTTP 403/401**: do NOT retry, search alternative sources
 #[derive(Debug)]
 pub struct BrowserServer {
-    pub(crate) app_handle: AppHandle,
     pub(crate) agent_session_id: String,
     /// Single active browser session id for this agent (SSOT slot; replaced on createSession).
     pub(crate) browser_session_id: Arc<RwLock<Option<String>>>,
@@ -94,9 +92,8 @@ pub(crate) fn handle_browser_op_error(
 }
 
 impl BrowserServer {
-    pub fn new(app_handle: AppHandle, agent_session_id: String) -> Self {
+    pub fn new(agent_session_id: String) -> Self {
         Self {
-            app_handle,
             agent_session_id,
             browser_session_id: Arc::new(RwLock::new(None)), // Initialize lazily
             state_cache: Arc::new(RwLock::new(None)),        // Initialize cache as empty
@@ -104,12 +101,12 @@ impl BrowserServer {
         }
     }
 
-    /// Get the browser service from Tauri state
+    /// Get the browser service from the process-wide slot the hosts fill at
+    /// startup (#3343: no Tauri managed-state access here).
     pub(crate) fn get_browser_service(&self) -> Result<InteractiveBrowserServer, String> {
-        self.app_handle
-            .try_state::<InteractiveBrowserServer>()
-            .map(|s| s.inner().clone())
-            .ok_or_else(|| "InteractiveBrowserServer state not found".to_string())
+        crate::state::try_get_interactive_browser_server()
+            .cloned()
+            .ok_or_else(|| "InteractiveBrowserServer is not initialized".to_string())
     }
 
     /// Invalidate state cache (call after navigation or page changes)

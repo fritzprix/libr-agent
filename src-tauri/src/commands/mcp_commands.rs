@@ -3,6 +3,7 @@
 /// This module contains commands related to built-in MCP servers,
 /// server probing, OAuth token management, and tool schema validation.
 /// Session-isolated external servers are managed through MCPServiceProxyManager per session.
+use crate::agent::tauri_events::shared_event_dispatcher;
 use crate::mcp::types::BuiltinServerInfo;
 use crate::mcp::{MCPServerManager, MCPTool};
 
@@ -240,6 +241,10 @@ pub async fn retry_session_mcp_server(
 ) -> Result<(), String> {
     let proxy_manager = crate::state::get_mcp_service_proxy_manager();
     proxy_manager
-        .retry_failed_server(&session_id, &server_name, Some(&app_handle))
+        .retry_failed_server(
+            &session_id,
+            &server_name,
+            Some(shared_event_dispatcher(&app_handle)),
+        )
         .await
 }

@@ -1,36 +1,50 @@
 use crate::agent::events::{summarize_agent_event, AgentEvent, AgentEventDispatcher};
 use crate::agent::llm::types::{CompactRequest, CompactStateEvent, CompletionCancelRequest};
 use log::info;
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Runtime, Wry};
 
-/// Event dispatcher backed by a borrowed Tauri [`AppHandle`].
+/// Event dispatcher backed by an owned Tauri [`AppHandle`] (a cheap clone).
 /// Generic over `R: tauri::Runtime` (defaulting to [`Wry`]) so tests can pass
 /// `&AppHandle<tauri::test::MockRuntime>` directly without casting (#3141).
+/// Owning the handle keeps the dispatcher storable and movable into tasks (#3343).
 #[derive(Clone)]
-pub struct TauriEventDispatcher<'a, R: Runtime = Wry> {
-    app_handle: &'a AppHandle<R>,
+pub struct TauriEventDispatcher<R: Runtime = Wry> {
+    app_handle: AppHandle<R>,
 }
 
-impl<'a, R: Runtime> TauriEventDispatcher<'a, R> {
-    pub fn new(app_handle: &'a AppHandle<R>) -> Self {
-        Self { app_handle }
+impl<R: Runtime> TauriEventDispatcher<R> {
+    pub fn new(app_handle: &AppHandle<R>) -> Self {
+        Self {
+            app_handle: app_handle.clone(),
+        }
     }
 
     /// Runtime code that only ever holds `&AppHandle<R>` (the llm paths do) takes
     /// the dispatcher from here (#2772). Same as [`Self::new`] — kept as the
-    /// name used at those call sites.
-    pub fn from_handle(app_handle: &'a AppHandle<R>) -> Self {
+    /// name used at those call sites. The handle is cloned, so the dispatcher
+    /// outlives the borrow (#3343).
+    pub fn from_handle(app_handle: &AppHandle<R>) -> Self {
         Self::new(app_handle)
     }
 }
 
-impl<R: Runtime> AgentEventDispatcher for TauriEventDispatcher<'_, R> {
+/// Clone the handle into a [`TauriEventDispatcher`] and share it as an
+/// `Arc<dyn AgentEventDispatcher>` (#3343). MCP proxy paths take dispatchers,
+/// never handles; callers outside `mcp/` wrap their handle with this at the call.
+pub fn shared_event_dispatcher<R: Runtime>(
+    app_handle: &AppHandle<R>,
+) -> Arc<dyn AgentEventDispatcher> {
+    Arc::new(TauriEventDispatcher::from_handle(app_handle))
+}
+
+impl<R: Runtime> AgentEventDispatcher for TauriEventDispatcher<R> {
     fn emit_agent_event(&self, event: AgentEvent) -> Result<(), String> {
-        emit_agent_event(self.app_handle, event)
+        emit_agent_event(&self.app_handle, event)
     }
 
     fn emit_compact_state(&self, event: CompactStateEvent) -> Result<(), String> {
-        emit_compact_state(self.app_handle, event)
+        emit_compact_state(&self.app_handle, event)
     }
 
     fn emit_completion_cancel(&self, request: CompletionCancelRequest) -> Result<(), String> {
@@ -40,7 +54,7 @@ impl<R: Runtime> AgentEventDispatcher for TauriEventDispatcher<'_, R> {
         // cancel rides the `agent:event` channel the stream listener already
         // listens on, so no frontend code listens for or emits a banned event.
         emit_agent_event(
-            self.app_handle,
+            &self.app_handle,
             AgentEvent::LlmStreamCancelled {
                 session_id: request.session_id,
                 response_message_id: request.response_message_id,
