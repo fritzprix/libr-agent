@@ -352,3 +352,109 @@ fn tui_only_flags_stay_hidden_without_the_dev_flag() {
         .expect("dev flag keeps --continue reachable");
     assert!(matches!(cmd, LibletCommand::Tui(_)));
 }
+
+// #3342: per-run LLM limit flags.
+
+#[test]
+fn context_window_and_max_output_tokens_parse_for_headless() {
+    let cmd = parse_cli(
+        &vec_args(&[
+            "-p",
+            "hi",
+            "--context-window",
+            "128000",
+            "--max-output-tokens",
+            "32000",
+        ]),
+        BOTH_TTY,
+        None,
+    )
+    .expect("token limit flags must parse with -p");
+    match cmd {
+        LibletCommand::Headless(args) => {
+            assert_eq!(args.context_window, Some(128_000));
+            assert_eq!(args.max_output_tokens, Some(32_000));
+        }
+        other => panic!("expected Headless, got {other:?}"),
+    }
+
+    // The inline `--flag=value` form parses the same way.
+    let cmd = parse_cli(
+        &vec_args(&[
+            "-p",
+            "hi",
+            "--context-window=64000",
+            "--max-output-tokens=4096",
+        ]),
+        BOTH_TTY,
+        None,
+    )
+    .expect("inline values must parse");
+    match cmd {
+        LibletCommand::Headless(args) => {
+            assert_eq!(args.context_window, Some(64_000));
+            assert_eq!(args.max_output_tokens, Some(4096));
+        }
+        other => panic!("expected Headless, got {other:?}"),
+    }
+}
+
+#[test]
+fn token_limit_flags_reject_zero_and_non_integers() {
+    for args in [
+        vec!["-p", "hi", "--max-output-tokens", "0"],
+        vec!["-p", "hi", "--context-window", "0"],
+        vec!["-p", "hi", "--context-window", "abc"],
+        vec!["-p", "hi", "--max-output-tokens", "abc"],
+        vec!["-p", "hi", "--context-window", "-1"],
+        vec!["-p", "hi", "--max-output-tokens", "1.5"],
+        vec!["-p", "hi", "--context-window"],
+    ] {
+        let err = parse_cli(&vec_args(&args), BOTH_TTY, None)
+            .expect_err("invalid token limit value must fail");
+        assert_eq!(err.exit_code(), exit_codes::USAGE_ERROR, "{args:?}");
+    }
+}
+
+#[test]
+fn token_limit_flags_are_headless_only() {
+    // A positional prompt (TUI path) rejects them like --timeout.
+    let err = parse_cli_with_tui_gate(
+        &vec_args(&["summarize", "--context-window", "128000"]),
+        BOTH_TTY,
+        None,
+        true,
+    )
+    .expect_err("--context-window must not combine with a TUI prompt");
+    assert_eq!(err.exit_code(), exit_codes::USAGE_ERROR);
+    assert!(err.message.contains("headless mode"), "{}", err.message);
+
+    let err = parse_cli_with_tui_gate(
+        &vec_args(&["summarize", "--max-output-tokens", "32000"]),
+        BOTH_TTY,
+        None,
+        true,
+    )
+    .expect_err("--max-output-tokens must not combine with a TUI prompt");
+    assert!(err.message.contains("headless mode"), "{}", err.message);
+
+    // --inspect-session rejects them like the other run options.
+    let err = parse_cli(
+        &vec_args(&["--inspect-session", "s-1", "--max-output-tokens", "5"]),
+        BOTH_TTY,
+        None,
+    )
+    .expect_err("--inspect-session must reject --max-output-tokens");
+    assert!(
+        err.message.contains("cannot be combined"),
+        "{}",
+        err.message
+    );
+}
+
+#[test]
+fn help_documents_the_token_limit_flags() {
+    let help = help_text();
+    assert!(help.contains("--context-window"));
+    assert!(help.contains("--max-output-tokens"));
+}

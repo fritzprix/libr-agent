@@ -23,7 +23,9 @@ mod webview;
 
 use self::launch::should_read_piped_stdin;
 use self::webview::run_headless_with_hidden_webview;
-use crate::headless::cli::{exit_codes, parse_cli, LibletCommand, TtyState};
+use crate::headless::cli::{
+    exit_codes, parse_cli, CliUsageError, HeadlessArgs, LibletCommand, TtyState,
+};
 use std::io::{IsTerminal, Read, Write};
 
 // The integration tests (`tests/liblet_headless_tests.rs`) drive these directly, so
@@ -73,8 +75,15 @@ pub fn run_liblet_main() -> i32 {
             let mut stderr = std::io::stderr();
             run_inspect_session(&inspect_args, &source_db_path, &mut stdout, &mut stderr)
         }
-        Ok(LibletCommand::Headless(headless_args)) => {
-            run_headless_with_hidden_webview(headless_args)
+        Ok(LibletCommand::Headless(mut headless_args)) => {
+            if let Err(usage_err) =
+                apply_llm_limit_env_fallback(&mut headless_args, |key| std::env::var(key).ok())
+            {
+                eprintln!("{usage_err}");
+                usage_err.exit_code()
+            } else {
+                run_headless_with_hidden_webview(headless_args)
+            }
         }
         Ok(LibletCommand::Tui(_tui_args)) => run_liblet_tui_entry(),
         Err(usage_err) => {
@@ -95,9 +104,57 @@ fn run_liblet_tui_entry() -> i32 {
     exit_codes::ERROR
 }
 
+/// Environment variables that seed the per-run LLM limits when the matching
+/// `liblet` flag is absent (#3342). The flag always wins over the variable.
+const CONTEXT_WINDOW_ENV: &str = "LIBRAGENT_LLM_CONTEXT_WINDOW";
+const MAX_OUTPUT_TOKENS_ENV: &str = "LIBRAGENT_LLM_MAX_OUTPUT_TOKENS";
+
+/// Fill `context_window` / `max_output_tokens` from the environment when the
+/// flags did not set them. An unset or blank variable leaves the flag as
+/// `None`; a set-but-invalid value (non-integer or zero) is a usage error,
+/// the same as an invalid flag value.
+fn apply_llm_limit_env_fallback(
+    args: &mut HeadlessArgs,
+    get_env: impl Fn(&str) -> Option<String>,
+) -> Result<(), CliUsageError> {
+    if args.context_window.is_none() {
+        if let Some(raw) = non_empty_trimmed(get_env(CONTEXT_WINDOW_ENV)) {
+            args.context_window = Some(parse_env_positive(CONTEXT_WINDOW_ENV, &raw)?);
+        }
+    }
+    if args.max_output_tokens.is_none() {
+        if let Some(raw) = non_empty_trimmed(get_env(MAX_OUTPUT_TOKENS_ENV)) {
+            args.max_output_tokens = Some(parse_env_positive(MAX_OUTPUT_TOKENS_ENV, &raw)?);
+        }
+    }
+    Ok(())
+}
+
+fn non_empty_trimmed(value: Option<String>) -> Option<String> {
+    value
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn parse_env_positive<T>(var: &str, raw: &str) -> Result<T, CliUsageError>
+where
+    T: std::str::FromStr<Err = std::num::ParseIntError> + Ord + Default,
+{
+    raw.parse::<T>()
+        .ok()
+        .filter(|value| *value > T::default())
+        .ok_or_else(|| {
+            CliUsageError::new(format!(
+                "invalid {var} value '{raw}' (expected a positive integer number of tokens)"
+            ))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::launch::args_want_headless;
+    use super::{apply_llm_limit_env_fallback, parse_cli};
+    use crate::headless::cli::{exit_codes, HeadlessArgs, LibletCommand, TtyState};
 
     fn argv(args: &[&str]) -> Vec<String> {
         args.iter().map(|s| (*s).to_string()).collect()
@@ -221,5 +278,64 @@ mod tests {
             stderr.contains("startup log line") && stderr.contains("frontend ready log line"),
             "logs must go to stderr, not be lost: {stderr:?}"
         );
+    }
+
+    /// #3342: build `HeadlessArgs` through the real parser so the env
+    /// fallback tests never hand-roll the struct.
+    fn headless_args_for_env_test() -> HeadlessArgs {
+        let tty = TtyState {
+            stdin_is_tty: true,
+            stdout_is_tty: true,
+        };
+        match parse_cli(&argv(&["-p", "hi"]), tty, None).expect("parse headless") {
+            LibletCommand::Headless(args) => args,
+            other => panic!("expected Headless, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn llm_limit_env_fallback_flag_wins_and_env_fills() {
+        let mut args = headless_args_for_env_test();
+        args.context_window = Some(64_000);
+        let env = [
+            ("LIBRAGENT_LLM_CONTEXT_WINDOW", "128000"),
+            ("LIBRAGENT_LLM_MAX_OUTPUT_TOKENS", "32000"),
+        ];
+        apply_llm_limit_env_fallback(&mut args, |key| {
+            env.iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| value.to_string())
+        })
+        .expect("valid env values");
+        assert_eq!(args.context_window, Some(64_000), "the flag wins");
+        assert_eq!(args.max_output_tokens, Some(32_000), "env fills the gap");
+    }
+
+    #[test]
+    fn llm_limit_env_invalid_values_are_usage_errors() {
+        for (key, bad) in [
+            ("LIBRAGENT_LLM_CONTEXT_WINDOW", "abc"),
+            ("LIBRAGENT_LLM_CONTEXT_WINDOW", "0"),
+            ("LIBRAGENT_LLM_CONTEXT_WINDOW", "-5"),
+            ("LIBRAGENT_LLM_MAX_OUTPUT_TOKENS", "1.5"),
+            ("LIBRAGENT_LLM_MAX_OUTPUT_TOKENS", "0"),
+        ] {
+            let mut args = headless_args_for_env_test();
+            let err =
+                apply_llm_limit_env_fallback(&mut args, |k| (k == key).then(|| bad.to_string()))
+                    .expect_err("invalid env value must fail");
+            assert_eq!(err.exit_code(), exit_codes::USAGE_ERROR);
+            assert!(err.message.contains(key), "{}", err.message);
+        }
+    }
+
+    #[test]
+    fn llm_limit_env_unset_or_blank_leaves_flags_untouched() {
+        let mut args = headless_args_for_env_test();
+        apply_llm_limit_env_fallback(&mut args, |_| None).expect("no env");
+        apply_llm_limit_env_fallback(&mut args, |_| Some("   ".to_string()))
+            .expect("blank env is unset");
+        assert_eq!(args.context_window, None);
+        assert_eq!(args.max_output_tokens, None);
     }
 }

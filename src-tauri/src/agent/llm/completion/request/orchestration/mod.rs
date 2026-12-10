@@ -373,7 +373,7 @@ async fn snapshot_session(
         .with_code("SESSION_NOT_FOUND")
     })?;
 
-    let agent_config = crate::agent::resolve_agent_config(&session.metadata)
+    let mut agent_config = crate::agent::resolve_agent_config(&session.metadata)
         .await
         .map_err(|e| {
             AgentRuntimeError::new(
@@ -382,6 +382,12 @@ async fn snapshot_session(
             )
             .with_code("INVALID_AGENT_CONFIG")
         })?;
+    // Per-run max-output-tokens override (#3342): the assistant row stays the
+    // SSOT; a session-scoped override only shapes this request's config.
+    crate::agent::apply_session_max_output_tokens_override(
+        &mut agent_config,
+        session.max_output_tokens_override,
+    );
 
     let messages = session
         .messages
@@ -784,5 +790,62 @@ mod tests {
             *session.session_context_turns_since_force_fresh.read().await,
             if outcome.force_fresh { 0 } else { 3 }
         );
+    }
+
+    /// #3342: the per-run max-output-tokens override must reach the config
+    /// snapshot that `CompletionRequest.max_tokens` is built from
+    /// (`snapshot.agent_config.max_tokens`), without touching the assistant row.
+    #[tokio::test]
+    async fn session_max_output_tokens_override_reaches_the_request_config() {
+        let _guard = crate::state::lock_test_global_state().await;
+        use crate::repositories::assistant_repository::AssistantRepository;
+        use sea_orm_migration::MigratorTrait;
+        crate::lifecycle::database::register_sqlite_vec();
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("memory db");
+        crate::migration::Migrator::up(&db, None)
+            .await
+            .expect("migrations");
+        crate::state::set_assistant_repository(
+            crate::repositories::assistant_repository::SqliteAssistantRepository::new(db),
+        );
+        crate::state::get_assistant_repository()
+            .create_assistant(
+                "llm-limits-assistant".to_string(),
+                "limits".to_string(),
+                serde_json::json!({ "systemPrompt": "test", "maxTokens": 8192 }).to_string(),
+            )
+            .await
+            .unwrap();
+
+        let active_with_override = |override_tokens: Option<u32>| {
+            let mut session = build_test_session("llm-limits-session");
+            session.metadata.assistant_id = Some("llm-limits-assistant".to_string());
+            session.max_output_tokens_override = override_tokens;
+            active_with(session)
+        };
+
+        let without = super::snapshot_session(&active_with_override(None), "llm-limits-session")
+            .await
+            .expect("snapshot without override");
+        assert_eq!(without.agent_config.max_tokens, Some(8192));
+
+        let with =
+            super::snapshot_session(&active_with_override(Some(32_000)), "llm-limits-session")
+                .await
+                .expect("snapshot with override");
+        assert_eq!(
+            with.agent_config.max_tokens,
+            Some(32_000),
+            "the override must replace the assistant's max_tokens in the request config"
+        );
+
+        // The assistant row is the SSOT and stays untouched: a fresh snapshot
+        // without the override still reads the stored value.
+        let after = super::snapshot_session(&active_with_override(None), "llm-limits-session")
+            .await
+            .expect("snapshot after override");
+        assert_eq!(after.agent_config.max_tokens, Some(8192));
     }
 }

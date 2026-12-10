@@ -329,6 +329,16 @@ async fn run_hidden_webview_turn(
             .await?;
     }
 
+    // Per-run LLM limits (#3342): session-scoped overrides reach every request
+    // of this run without touching the assistant config or the profile
+    // settings rows. Both setters are no-ops when the flag is absent.
+    agent_manager
+        .set_max_input_context_override(session_id, args.context_window)
+        .await?;
+    agent_manager
+        .set_max_output_tokens_override(session_id, args.max_output_tokens)
+        .await?;
+
     let _ = crate::agent::session_manager::execution_mode::set_execution_mode(
         agent_manager,
         session_id,

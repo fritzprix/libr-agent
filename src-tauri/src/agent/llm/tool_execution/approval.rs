@@ -124,14 +124,23 @@ impl<R: tauri::Runtime> ToolExecutionContext<'_, R> {
     /// Used to phrase argument-size guidance relative to what the model can
     /// actually emit in one turn, instead of a hardcoded character count.
     pub(super) async fn configured_max_output_tokens(&self) -> Option<u32> {
-        let metadata = {
+        let (metadata, max_output_tokens_override) = {
             let active = self.active_sessions.read().await;
-            active.get(self.session_id).map(|s| s.metadata.clone())
-        }?;
+            active
+                .get(self.session_id)
+                .map(|s| (s.metadata.clone(), s.max_output_tokens_override))?
+        };
 
         crate::agent::resolve_agent_config(&metadata)
             .await
             .ok()
+            .map(|mut config| {
+                crate::agent::apply_session_max_output_tokens_override(
+                    &mut config,
+                    max_output_tokens_override,
+                );
+                config
+            })
             .and_then(|config| config.max_tokens)
     }
 

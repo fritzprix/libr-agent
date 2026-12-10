@@ -63,6 +63,14 @@ pub struct HeadlessArgs {
     pub execution_mode: Option<ExecutionMode>,
     pub output_format: OutputFormat,
     pub timeout_secs: Option<u64>,
+    /// Session-scoped context window override in tokens for this run (#3342):
+    /// `--context-window` or `LIBRAGENT_LLM_CONTEXT_WINDOW`. Runtime-only —
+    /// never written to the profile's `maxInputContext` settings row.
+    pub context_window: Option<u64>,
+    /// Maximum output tokens for this run (#3342): `--max-output-tokens` or
+    /// `LIBRAGENT_LLM_MAX_OUTPUT_TOKENS`. Runtime-only — never written to the
+    /// assistant config or the profile's `defaultMaxOutputTokens` row.
+    pub max_output_tokens: Option<u32>,
     /// Persisted session to continue (#2859). The snapshot keeps this session's
     /// rows; the run executes under its id and the write-back seam merges it
     /// back into the profile DB.

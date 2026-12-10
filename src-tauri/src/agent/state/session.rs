@@ -141,6 +141,12 @@ pub struct AgentSession {
     /// When `Some(n)` with `n > 0`, compaction / orchestration use `n` instead of
     /// the global settings value. Runtime-only (not persisted).
     pub max_input_context_override: Option<usize>,
+
+    /// Optional session-scoped override for the resolved agent config's
+    /// `max_tokens` (maximum output tokens, #3342). When `Some(n)` with
+    /// `n > 0`, every request built for this session uses `n` instead of the
+    /// assistant's configured value. Runtime-only (not persisted).
+    pub max_output_tokens_override: Option<u32>,
 }
 
 impl AgentSession {
@@ -192,6 +198,7 @@ impl AgentSession {
             tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
             tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
             max_input_context_override: None,
+            max_output_tokens_override: None,
         }
     }
 
@@ -289,6 +296,7 @@ pub(crate) fn build_test_session(session_id: &str) -> AgentSession {
         tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
+        max_output_tokens_override: None,
     }
 }
 
