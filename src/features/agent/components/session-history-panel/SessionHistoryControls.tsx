@@ -122,6 +122,7 @@ export function SessionHistoryControls({
           className="shrink-0"
           aria-pressed={showScheduledOnly}
           onClick={onToggleShowScheduledOnly}
+          data-testid="session-history-scheduled-toggle"
         >
           <CalendarClock className="mr-2 h-4 w-4" />
           {t('sessionHistory.tabs.scheduled', 'Scheduled')}

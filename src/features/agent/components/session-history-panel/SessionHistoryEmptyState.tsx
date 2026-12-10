@@ -87,7 +87,7 @@ export function SessionHistoryEmptyState({
           </>
         ) : showScheduledOnly ? (
           <>
-            <p className="text-sm">
+            <p className="text-sm" data-testid="session-history-scheduled-empty">
               {t(
                 'sessionHistory.scheduledFilter.empty',
                 'No scheduled sessions',

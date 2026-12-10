@@ -435,6 +435,7 @@ async fn insert_task(
     task_category: &str,
     session_id: Option<&str>,
 ) {
+    use sea_orm::ActiveModelTrait;
     use sea_orm::ActiveValue::Set;
     use tauri_mcp_agent_lib::entity::scheduled_task;
 
