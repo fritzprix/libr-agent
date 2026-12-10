@@ -170,7 +170,7 @@ export function SessionSchedulesSection({
                         </Badge>
                       )}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                    <p className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground">
                       {task.message}
                     </p>
                     <div className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
