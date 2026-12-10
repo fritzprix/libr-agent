@@ -1,7 +1,6 @@
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::types::CompletionCancelRequest;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::commands::agent_commands::{CancelWorkflowOutcome, CancelWorkflowResult};
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
@@ -9,7 +8,6 @@ use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
@@ -209,15 +207,14 @@ pub async fn terminate_session(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
 ) -> Result<(), String> {
-    let dispatcher = TauriEventDispatcher::new(app_handle);
     terminate_session_with_dispatcher(
         session_repo,
         active_sessions,
         proxy_manager,
-        &dispatcher,
+        dispatcher,
         session_id,
     )
     .await
@@ -355,7 +352,7 @@ pub async fn cancel_workflow(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
 ) -> Result<CancelWorkflowResult, String> {
     log::info!("Cancelling workflow for session: {}", session_id);
@@ -381,7 +378,7 @@ pub async fn cancel_workflow(
     if is_inactive_cancel_noop(&current_status) {
         cancel_frontend_completion_if_pending(
             active_sessions,
-            &TauriEventDispatcher::new(app_handle),
+            dispatcher,
             &session_id,
             "workflow-cancel-noop-inactive",
         )
@@ -436,7 +433,7 @@ pub async fn cancel_workflow(
 
     cancel_frontend_completion_if_pending(
         active_sessions,
-        &TauriEventDispatcher::new(app_handle),
+        dispatcher,
         &session_id,
         "workflow-cancelled",
     )
@@ -461,10 +458,10 @@ pub async fn cancel_workflow(
 
     // No in-flight tool-call batch: stop immediately and leave the workflow paused
     // so the user can explicitly resume from the current stack.
-    crate::agent::lifecycle::update_session_status(
+    crate::agent::lifecycle::update_session_status_with_dispatcher(
         session_repo,
         active_sessions,
-        app_handle,
+        dispatcher,
         &session_id,
         SessionStatus::Paused,
     )
@@ -483,7 +480,7 @@ pub async fn cancel_workflow(
         reason: crate::agent::events::WorkflowCompletionReason::Cancelled,
         stop_reason: None,
     };
-    TauriEventDispatcher::from_handle(app_handle)
+    dispatcher
         .emit_agent_event(event)
         .map_err(|e| format!("Failed to emit event: {}", e))?;
 

@@ -1,7 +1,7 @@
 //! Guarantee pending user prompts survive compaction settle/resume.
 
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::{AgentSession, CompactionResumeAction};
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::message_repository::MessageRepository;
@@ -11,7 +11,6 @@ use crate::services::MessageService;
 use crate::state::get_message_repository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// How to continue after compaction settles when waiters may be queued.
@@ -65,7 +64,7 @@ pub async fn continue_pending_after_compaction(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: &str,
     resume_action: CompactionResumeAction,
     spawn_resume_completion: impl FnOnce(),
@@ -80,7 +79,7 @@ pub async fn continue_pending_after_compaction(
                 session_repo,
                 active_sessions,
                 proxy_manager,
-                app_handle,
+                dispatcher,
                 session_id,
             )
         },
@@ -134,7 +133,7 @@ pub(crate) async fn start_workflow_from_pending_queue(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: &str,
 ) -> Result<(), String> {
     let pending_ids = {
@@ -203,7 +202,7 @@ pub(crate) async fn start_workflow_from_pending_queue(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         session_id.to_string(),
         first.clone(),
     )
@@ -223,7 +222,7 @@ pub(crate) async fn start_workflow_from_pending_queue(
     for (index, message) in rest.iter().enumerate() {
         if let Err(error) = MessageService::queue_user_message(
             active_sessions,
-            &TauriEventDispatcher::from_handle(app_handle),
+            dispatcher.as_ref(),
             session_id,
             message,
         )
@@ -242,7 +241,7 @@ pub(crate) async fn start_workflow_from_pending_queue(
 
     let _ = crate::agent::pending_queue::emit_pending_queue_updated(
         active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
     )
     .await;

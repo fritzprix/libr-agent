@@ -1,7 +1,6 @@
-use crate::agent::events::{AgentEvent, AgentEventDispatcher};
+use crate::agent::events::AgentEvent;
 use crate::agent::llm::circuit_breaker;
 use crate::agent::llm::natural_recovery::LoopPreventionKind;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::agent::types::{ToolCall, ToolCallFunction};
 use crate::models::chat::Message;
 
@@ -79,17 +78,15 @@ pub(super) fn emit_circuit_breaker_triggered(
     action: &str,
 ) {
     let safe_tool = circuit_breaker::sanitize_circuit_breaker_log_tool_name(tool_name);
-    let Some(app_handle) = crate::state::get_app_handle() else {
+    let Some(dispatcher) = crate::state::try_get_event_dispatcher() else {
         return;
     };
-    let _ = TauriEventDispatcher::from_handle(app_handle).emit_agent_event(
-        AgentEvent::CircuitBreakerTriggered {
-            session_id: session_id.to_string(),
-            tool_name: safe_tool,
-            count,
-            action: action.to_string(),
-        },
-    );
+    let _ = dispatcher.emit_agent_event(AgentEvent::CircuitBreakerTriggered {
+        session_id: session_id.to_string(),
+        tool_name: safe_tool,
+        count,
+        action: action.to_string(),
+    });
 }
 
 pub(super) fn circuit_breaker_action_label(kind: &LoopPreventionKind) -> &'static str {

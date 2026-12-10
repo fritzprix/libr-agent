@@ -475,11 +475,13 @@ pub async fn inject_messages(
                 return;
             }
 
+            let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&app_handle);
+
             // Ensure proxy is ready
             let proxy_ready_timeout = proxy_manager.startup_timeout_secs().await;
             if let Err(e) = crate::agent::workflow::start::ensure_proxy_ready(
                 &proxy_manager,
-                &app_handle,
+                &dispatcher,
                 &session_id_clone,
                 proxy_ready_timeout,
             )
@@ -498,7 +500,7 @@ pub async fn inject_messages(
                 let _ = crate::agent::workflow::finish::finalize_session_error(
                     &session_repo,
                     &active_sessions,
-                    &app_handle,
+                    dispatcher.as_ref(),
                     &session_id_clone,
                     error,
                 )
@@ -511,7 +513,7 @@ pub async fn inject_messages(
                 &session_repo,
                 &active_sessions,
                 &proxy_manager,
-                &app_handle,
+                dispatcher.as_ref(),
                 session_id_clone.clone(),
             )
             .await
@@ -529,7 +531,7 @@ pub async fn inject_messages(
                 let _ = crate::agent::workflow::finish::finalize_session_error(
                     &session_repo,
                     &active_sessions,
-                    &app_handle,
+                    dispatcher.as_ref(),
                     &session_id_clone,
                     error,
                 )

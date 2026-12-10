@@ -1,10 +1,8 @@
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::models::chat::Message;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 use super::classification::{classify_tool_result, ToolResultAcceptance};
@@ -20,9 +18,9 @@ use super::messages::{
 /// `deferred` holds history rows that waited for this tool batch and must be flushed
 /// after the completing tool result is committed (empty unless `all_completed`).
 /// Returns `Ok(None)` if we are still waiting / ignoring stale-duplicate results.
-pub async fn handle_tool_result<R: tauri::Runtime>(
+pub async fn handle_tool_result(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle<R>,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     tool_call_id: String,
     result: crate::commands::agent_commands::ToolExecutionResult,
@@ -150,7 +148,7 @@ pub async fn handle_tool_result<R: tauri::Runtime>(
                         tool_name: tool_name.clone(),
                         success: !is_error && success,
                     };
-                    let _ = TauriEventDispatcher::from_handle(app_handle).emit_agent_event(event);
+                    let _ = dispatcher.emit_agent_event(event);
                 }
 
                 log::debug!(

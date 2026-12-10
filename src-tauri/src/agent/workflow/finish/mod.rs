@@ -30,7 +30,6 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 use messages::emit_settlement_agent_event;
@@ -46,13 +45,13 @@ use stop_hook::{maybe_continue_from_stop_hook, subagent_matcher_value, StopHookT
 /// completion entry point directly, so a test can own its restart stub. A
 /// process-wide test hook would leak into release builds and race between
 /// tests (#3028 G2.1/G2.2).
-pub trait WorkflowRestart<R: tauri::Runtime = tauri::Wry>: Send + Sync {
+pub trait WorkflowRestart: Send + Sync {
     fn restart<'a>(
         &'a self,
         session_repo: &'a Arc<dyn SessionRepository>,
         active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
         proxy_manager: &'a Arc<MCPServiceProxyManager>,
-        app_handle: &'a AppHandle<R>,
+        dispatcher: &'a dyn AgentEventDispatcher,
         session_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
 }
@@ -60,23 +59,21 @@ pub trait WorkflowRestart<R: tauri::Runtime = tauri::Wry>: Send + Sync {
 /// The production restart: request another turn through the completion path.
 pub struct LlmCompletionRestart;
 
-impl<R: tauri::Runtime> WorkflowRestart<R> for LlmCompletionRestart {
+impl WorkflowRestart for LlmCompletionRestart {
     fn restart<'a>(
         &'a self,
         session_repo: &'a Arc<dyn SessionRepository>,
         active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
         proxy_manager: &'a Arc<MCPServiceProxyManager>,
-        app_handle: &'a AppHandle<R>,
+        dispatcher: &'a dyn AgentEventDispatcher,
         session_id: String,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         Box::pin(async move {
-            let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-                .ok_or_else(|| "LlmCompletionRestart requires the Wry runtime".to_string())?;
             crate::agent::llm::request_llm_completion_with_recovery(
                 session_repo,
                 active_sessions,
                 proxy_manager,
-                wry_handle,
+                dispatcher,
                 session_id,
             )
             .await
@@ -101,19 +98,18 @@ fn hook_stopped_completion_event(session_id: &str, stop_reason: &str) -> AgentEv
 /// `Stop` hook (`StopHookTransition::StoppedByHook`). Reset the continuation
 /// counter, settle to `Idle` with the reason, and surface it through
 /// `WorkflowCompleted`.
-async fn settle_hook_stopped_to_idle<R: tauri::Runtime>(
+async fn settle_hook_stopped_to_idle(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle<R>,
     dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     stop_reason: &str,
 ) -> Result<(), String> {
     crate::services::hooks::reset_stop_hook_continuations(session_id);
-    crate::agent::lifecycle::update_session_status_with_reason(
+    crate::agent::lifecycle::update_session_status_with_reason_and_dispatcher(
         session_repo,
         active_sessions,
-        app_handle,
+        dispatcher,
         session_id,
         SessionStatus::Idle,
         stop_reason,
@@ -221,19 +217,18 @@ pub(super) async fn finalize_session_error_with_hook_sink(
     Ok(())
 }
 
-/// AppHandle wrapper for background paths that do not already hold a dispatcher.
+/// Finalize a session error with the given event dispatcher.
 pub async fn finalize_session_error(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     error: AgentRuntimeError,
 ) -> Result<(), String> {
-    let dispatcher = crate::agent::tauri_events::TauriEventDispatcher::new(app_handle);
     finalize_session_error_with_dispatcher(
         session_repo,
         active_sessions,
-        &dispatcher,
+        dispatcher,
         session_id,
         error,
     )
@@ -382,12 +377,11 @@ pub fn spawn_subagent_start_with_dispatcher(
 /// *before* the restart is requested so the UI never sees a completion for the
 /// continuing turn (#3004 G5.2).
 #[allow(clippy::too_many_arguments)]
-pub async fn settle_session_and_go_idle_with_dispatcher<R: tauri::Runtime>(
+pub async fn settle_session_and_go_idle_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
-    restart: &dyn WorkflowRestart<R>,
+    restart: &dyn WorkflowRestart,
     dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     terminal_message: Option<&Message>,
@@ -398,7 +392,7 @@ pub async fn settle_session_and_go_idle_with_dispatcher<R: tauri::Runtime>(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         restart,
         session_id,
         terminal_message,
@@ -434,7 +428,7 @@ pub async fn settle_session_and_go_idle_with_dispatcher<R: tauri::Runtime>(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         restart,
         session_id,
     )
@@ -454,7 +448,6 @@ pub async fn settle_session_and_go_idle_with_dispatcher<R: tauri::Runtime>(
         settle_hook_stopped_to_idle(
             session_repo,
             active_sessions,
-            app_handle,
             dispatcher,
             session_id,
             stop_reason,
@@ -470,7 +463,7 @@ pub async fn settle_session_and_go_idle_with_dispatcher<R: tauri::Runtime>(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         restart,
         session_id,
     )
@@ -481,7 +474,6 @@ pub async fn settle_session_and_go_idle_with_dispatcher<R: tauri::Runtime>(
             settle_hook_stopped_to_idle(
                 session_repo,
                 active_sessions,
-                app_handle,
                 dispatcher,
                 session_id,
                 &reason,
@@ -519,24 +511,22 @@ pub async fn settle_session_and_go_idle_with_dispatcher<R: tauri::Runtime>(
 /// Returns `Ok(true)` when pending events restarted the workflow (caller must not treat
 /// the session as terminal). Returns `Ok(false)` when the session settled to `Idle`.
 #[allow(clippy::too_many_arguments)]
-pub async fn settle_session_and_go_idle<R: tauri::Runtime>(
+pub async fn settle_session_and_go_idle(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
-    restart: &dyn WorkflowRestart<R>,
+    dispatcher: &dyn AgentEventDispatcher,
+    restart: &dyn WorkflowRestart,
     session_id: &str,
     terminal_message: Option<&Message>,
     completion_reason: WorkflowCompletionReason,
 ) -> Result<bool, String> {
-    let dispatcher = crate::agent::tauri_events::TauriEventDispatcher::new(app_handle);
     settle_session_and_go_idle_with_dispatcher(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
         restart,
-        &dispatcher,
+        dispatcher,
         session_id,
         terminal_message,
         completion_reason,
@@ -594,16 +584,15 @@ pub async fn settle_session_and_finalize_error_with_dispatcher(
 pub async fn settle_session_and_finalize_error(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     terminal_message: Option<&Message>,
     error: AgentRuntimeError,
 ) -> Result<(), String> {
-    let dispatcher = crate::agent::tauri_events::TauriEventDispatcher::new(app_handle);
     settle_session_and_finalize_error_with_dispatcher(
         session_repo,
         active_sessions,
-        &dispatcher,
+        dispatcher,
         session_id,
         terminal_message,
         error,

@@ -75,6 +75,11 @@ static COMPACT_CONTEXT_REPOSITORY: OnceLock<SqliteCompactContextRepository> = On
 
 /// A global, thread-safe, once-initialized Tauri AppHandle for event emission.
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+/// A global, thread-safe, once-initialized event dispatcher (#3345).
+/// Filled by the host at startup so runtime code can emit events without
+/// naming Tauri types.
+static EVENT_DISPATCHER: OnceLock<Arc<dyn crate::agent::events::AgentEventDispatcher>> =
+    OnceLock::new();
 
 /// A global, thread-safe, once-initialized session event bus (SP1).
 static SESSION_BUS: OnceLock<SessionBus> = OnceLock::new();
@@ -131,6 +136,20 @@ pub fn init_app_handle(handle: AppHandle) {
 /// Returns None if not initialized yet
 pub fn get_app_handle() -> Option<&'static AppHandle> {
     APP_HANDLE.get()
+}
+
+/// Initialize the global event dispatcher (#3345).
+/// Should be called once during application setup, next to `init_app_handle`.
+pub fn init_event_dispatcher(dispatcher: Arc<dyn crate::agent::events::AgentEventDispatcher>) {
+    if EVENT_DISPATCHER.set(dispatcher).is_err() {
+        log::warn!("EventDispatcher already initialized");
+    }
+}
+
+/// Get the global event dispatcher if initialized.
+/// Returns None if not initialized yet (e.g. in tests).
+pub fn try_get_event_dispatcher() -> Option<Arc<dyn crate::agent::events::AgentEventDispatcher>> {
+    EVENT_DISPATCHER.get().cloned()
 }
 
 /// Initialize the global resource directory.
@@ -712,6 +731,7 @@ pub fn reset_state() {
         reset_lock(&SCHEDULED_TASK_REPOSITORY);
         reset_lock(&COMPACT_CONTEXT_REPOSITORY);
         reset_lock(&APP_HANDLE);
+        reset_lock(&EVENT_DISPATCHER);
         reset_lock(&RESOURCE_DIR);
         reset_lock(&SESSION_BUS);
         reset_lock(&CONCURRENCY_GATE);

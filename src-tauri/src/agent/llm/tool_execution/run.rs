@@ -14,6 +14,7 @@ use super::results::{
     args_parse_error_result, error_result, inject_cancel_tombstones_for_remaining,
     session_cancel_requested,
 };
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::natural_recovery::{
     build_loop_prevention_guidance, loop_prevention_tool_result, LoopPreventionShortCircuit,
 };
@@ -24,14 +25,13 @@ use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 pub async fn execute_tool_calls(
     session_repo: Arc<dyn SessionRepository>,
     active_sessions: Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: Arc<MCPServiceProxyManager>,
-    app_handle: AppHandle,
+    dispatcher: Arc<dyn AgentEventDispatcher>,
     session_id: String,
     tool_calls: Vec<ToolCall>,
     loop_prevention_short_circuits: HashMap<String, LoopPreventionShortCircuit>,
@@ -65,7 +65,7 @@ pub async fn execute_tool_calls(
         session_repo: &session_repo,
         active_sessions: &active_sessions,
         proxy_manager: &proxy_manager,
-        app_handle: &app_handle,
+        dispatcher: dispatcher.as_ref(),
         session_id: &session_id,
         workflow_execution,
     };
@@ -103,7 +103,7 @@ pub async fn execute_tool_calls(
                         context.session_repo,
                         context.active_sessions,
                         context.proxy_manager,
-                        context.app_handle,
+                        context.dispatcher,
                         &crate::agent::workflow::LlmCompletionRestart,
                         context.session_id,
                         &tool_calls[index + 1..],
@@ -129,7 +129,7 @@ pub async fn execute_tool_calls(
                     context.session_repo,
                     context.active_sessions,
                     context.proxy_manager,
-                    context.app_handle,
+                    context.dispatcher,
                     &crate::agent::workflow::LlmCompletionRestart,
                     context.session_id,
                     &tool_calls[index + 1..],

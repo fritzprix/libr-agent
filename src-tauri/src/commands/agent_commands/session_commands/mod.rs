@@ -371,7 +371,7 @@ pub async fn agent_update_session_name(
     }
     drop(active);
 
-    crate::agent::tauri_events::emit_resource_updated("session", "update", Some(session_id));
+    crate::agent::events::emit_resource_updated("session", "update", Some(session_id));
 
     Ok(())
 }

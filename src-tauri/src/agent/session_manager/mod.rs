@@ -140,6 +140,11 @@ impl AgentSessionManager {
         &self.app_handle
     }
 
+    /// Build a shared event dispatcher for this session manager (#3345).
+    pub(crate) fn event_dispatcher(&self) -> Arc<dyn crate::agent::events::AgentEventDispatcher> {
+        crate::agent::tauri_events::shared_event_dispatcher(&self.app_handle)
+    }
+
     /// Resolve message repository: returns injected repository or falls back to global state.
     pub fn message_repo(&self) -> Option<Arc<dyn MessageRepositoryTrait>> {
         self.repositories.message_repo()

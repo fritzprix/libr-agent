@@ -282,8 +282,7 @@ async fn resume_workflow_rejects_while_compaction_in_flight() {
         ),
     )])));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -301,7 +300,7 @@ async fn resume_workflow_rejects_while_compaction_in_flight() {
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
     )
     .await
@@ -350,8 +349,7 @@ async fn resume_workflow_is_noop_for_idle_completed_session() {
         session,
     )])));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -369,7 +367,7 @@ async fn resume_workflow_is_noop_for_idle_completed_session() {
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
     )
     .await
@@ -434,8 +432,7 @@ async fn resume_workflow_is_noop_for_cold_idle_completed_session() {
         .store(false, std::sync::atomic::Ordering::SeqCst);
     let active_sessions = Arc::new(RwLock::new(HashMap::from([(session_id.clone(), session)])));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -452,7 +449,7 @@ async fn resume_workflow_is_noop_for_cold_idle_completed_session() {
         &session_repo_dyn,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.clone(),
     )
     .await
@@ -502,8 +499,7 @@ async fn user_message_during_manual_compaction_is_enqueued_without_clearing_infl
         ),
     );
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -522,7 +518,7 @@ async fn user_message_during_manual_compaction_is_enqueued_without_clearing_infl
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.clone(),
         user_message.clone(),
     )

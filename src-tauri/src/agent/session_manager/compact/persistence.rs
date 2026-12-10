@@ -4,7 +4,7 @@ use crate::agent::compaction_telemetry::{CompactionTelemetryEventDraft, Compacti
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::types::CompactStatePhase;
 use crate::agent::state::{AgentSession, CompactionResumeAction};
-use crate::agent::tauri_events::{emit_compact_request, TauriEventDispatcher};
+use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::{CompactContextRecord, MessageRepository, SessionRepository};
@@ -71,11 +71,12 @@ impl CompactPersistenceRuntime for TauriCompactPersistenceRuntime<'_> {
     }
 
     async fn start_workflow_from_pending_queue(&self, session_id: &str) -> Result<(), String> {
+        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(self.app_handle);
         crate::agent::workflow::compact_pending::start_workflow_from_pending_queue(
             self.session_repo,
             self.active_sessions,
             self.proxy_manager,
-            self.app_handle,
+            &dispatcher,
             session_id,
         )
         .await
@@ -109,11 +110,12 @@ pub(super) fn spawn_resume_completion(
     let resume_session_id = session_id.to_string();
 
     tokio::spawn(async move {
+        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&app_handle);
         if let Err(error) = crate::agent::llm::request_llm_completion_with_recovery(
             &session_repo,
             &active_sessions,
             &proxy_manager,
-            &app_handle,
+            dispatcher.as_ref(),
             resume_session_id.clone(),
         )
         .await
@@ -212,7 +214,7 @@ async fn invalidate_retained_tail_prompt_token_checkpoints(
 
 pub(super) async fn retry_invalid_compact_summary_if_possible(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    _app_handle: &AppHandle,
     session_id: &str,
     validation_error: &str,
 ) -> Result<Option<CompactResponseOutcome>, String> {
@@ -247,7 +249,12 @@ pub(super) async fn retry_invalid_compact_summary_if_possible(
         retry_count,
         validation_error
     );
-    emit_compact_request(app_handle, compact_event).await?;
+    crate::agent::llm::rust_executor::dispatch_compaction(
+        &compact_event,
+        crate::agent::llm::rust_executor::channel_manager_sink,
+    )
+    .await
+    .map_err(|error| error.to_string())?;
     Ok(Some(CompactResponseOutcome { retried: true }))
 }
 
@@ -329,11 +336,12 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
     let resume_proxy_manager = proxy_manager.clone();
     let resume_app_handle = app_handle.clone();
     let resume_session_id = session_id.to_string();
+    let dispatcher_arc = crate::agent::tauri_events::shared_event_dispatcher(app_handle);
     crate::agent::workflow::continue_pending_after_compaction(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        &dispatcher_arc,
         session_id,
         resume_action,
         || {

@@ -57,11 +57,12 @@ impl DockerProvisioningRuntime for TauriDockerProvisioningRuntime {
         session_id: String,
         message: crate::models::chat::Message,
     ) -> Result<(), String> {
+        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&self.app_handle);
         crate::agent::workflow::start_workflow(
             &self.session_repo,
             &self.active_sessions,
             &self.proxy_manager,
-            &self.app_handle,
+            &dispatcher,
             session_id,
             message,
         )
@@ -86,7 +87,7 @@ impl DockerProvisioningRuntime for TauriDockerProvisioningRuntime {
         let _ = crate::agent::workflow::finish::finalize_session_error(
             &self.session_repo,
             &self.active_sessions,
-            &self.app_handle,
+            self,
             session_id,
             error,
         )

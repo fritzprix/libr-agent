@@ -1357,7 +1357,7 @@ async fn append_during_open_tool_batch_is_deferred_until_batch_completes() {
     // Completing the open batch clears pending_execution and returns deferred rows.
     let outcome = tauri_mcp_agent_lib::agent::tools::handle_tool_result(
         &active_sessions,
-        app_handle,
+        &NoopDispatcher,
         session_id.clone(),
         "call-open".to_string(),
         tauri_mcp_agent_lib::commands::agent_commands::ToolExecutionResult {
@@ -1466,12 +1466,9 @@ async fn complete_single_tool_call(
         .await
         .insert(session_id.clone(), session);
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
-
     let outcome = tauri_mcp_agent_lib::agent::tools::handle_tool_result(
         &active_sessions,
-        app_handle,
+        &NoopDispatcher,
         session_id,
         "call-dur".to_string(),
         execution,

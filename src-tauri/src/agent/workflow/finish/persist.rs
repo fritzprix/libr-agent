@@ -9,7 +9,6 @@ use crate::repositories::message_repository::MessageRepository as MessageReposit
 use crate::repositories::{SessionRepository, SessionStatus};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 use super::messages::{
@@ -77,12 +76,12 @@ pub async fn persist_terminal_assistant_sync(
 /// path still performs a second pending scan in
 /// [`settle_session_and_go_idle_with_dispatcher`] to close the finish-window
 /// race that can occur after this function returns.
-pub async fn settle_before_terminal_transition<R: tauri::Runtime>(
+pub async fn settle_before_terminal_transition(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
-    restart: &dyn WorkflowRestart<R>,
+    dispatcher: &dyn AgentEventDispatcher,
+    restart: &dyn WorkflowRestart,
     session_id: &str,
     terminal_message: Option<&Message>,
 ) -> Result<bool, String> {
@@ -92,7 +91,7 @@ pub async fn settle_before_terminal_transition<R: tauri::Runtime>(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         restart,
         session_id,
     )

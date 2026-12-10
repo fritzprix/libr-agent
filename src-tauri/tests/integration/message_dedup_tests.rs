@@ -1,8 +1,8 @@
 use crate::common;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tauri_mcp_agent_lib::agent::events::AgentEventDispatcher;
 use tauri_mcp_agent_lib::agent::state::AgentSession;
-use tauri_mcp_agent_lib::agent::tauri_events::TauriEventDispatcher;
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
 use tauri_mcp_agent_lib::models::chat::Message;
@@ -12,6 +12,33 @@ use tauri_mcp_agent_lib::repositories::{
 };
 use tauri_mcp_agent_lib::services::MessageService;
 use tokio::sync::RwLock;
+
+/// No-op dispatcher: dedup tests assert on message dedup, not on emitted events.
+#[derive(Default)]
+struct NoopDispatcher;
+
+impl AgentEventDispatcher for NoopDispatcher {
+    fn emit_agent_event(
+        &self,
+        _event: tauri_mcp_agent_lib::agent::events::AgentEvent,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_compact_state(
+        &self,
+        _event: tauri_mcp_agent_lib::agent::llm::types::CompactStateEvent,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_completion_cancel(
+        &self,
+        _request: tauri_mcp_agent_lib::agent::llm::types::CompletionCancelRequest,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
 
 fn build_session_metadata(session_id: &str) -> SessionMetadata {
     let now = chrono::Utc::now().timestamp_millis();
@@ -143,15 +170,14 @@ async fn test_content_dedup_same_text() {
         .await
         .insert(session_id.to_string(), build_agent_session(session_id));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     // 1. First message injection
     let msg1 = build_user_message(session_id, "msg-1", "Hello Antigravity");
 
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg1.clone()],
         true,
@@ -163,7 +189,7 @@ async fn test_content_dedup_same_text() {
     let msg2 = build_user_message(session_id, "msg-2", "Hello Antigravity");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg2.clone()],
         true,
@@ -211,13 +237,12 @@ async fn test_content_dedup_different_text() {
         .await
         .insert(session_id.to_string(), build_agent_session(session_id));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     let msg1 = build_user_message(session_id, "msg-1", "First message");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg1],
         true,
@@ -228,7 +253,7 @@ async fn test_content_dedup_different_text() {
     let msg2 = build_user_message(session_id, "msg-2", "Second message");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg2],
         true,
@@ -276,8 +301,7 @@ async fn test_content_dedup_rich_content_different() {
         .await
         .insert(session_id.to_string(), build_agent_session(session_id));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     // msg1 has attachments, msg2 does not
     let mut msg1 = build_user_message(session_id, "msg-1", "Same text");
@@ -285,7 +309,7 @@ async fn test_content_dedup_rich_content_different() {
 
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg1],
         true,
@@ -296,7 +320,7 @@ async fn test_content_dedup_rich_content_different() {
     let msg2 = build_user_message(session_id, "msg-2", "Same text");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg2],
         true,
@@ -364,14 +388,13 @@ async fn test_tool_message_deduplication() {
         .await
         .insert(session_id.to_string(), build_agent_session(session_id));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     // 1. Inject first tool message (call_1, output: "Success")
     let tool_msg1 = build_tool_message(session_id, "tool-1", "call_1", "Success");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![tool_msg1.clone()],
         true,
@@ -383,7 +406,7 @@ async fn test_tool_message_deduplication() {
     let tool_msg2 = build_tool_message(session_id, "tool-2", "call_1", "Success");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![tool_msg2.clone()],
         true,
@@ -404,7 +427,7 @@ async fn test_tool_message_deduplication() {
     let tool_msg3 = build_tool_message(session_id, "tool-3", "call_2", "Success");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![tool_msg3.clone()],
         true,
@@ -425,7 +448,7 @@ async fn test_tool_message_deduplication() {
     let tool_msg4 = build_tool_message(session_id, "tool-4", "call_3", "Different Success");
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![tool_msg4.clone()],
         true,
@@ -527,8 +550,7 @@ async fn test_assistant_message_deduplication() {
         .await
         .insert(session_id.to_string(), build_agent_session(session_id));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     use tauri_mcp_agent_lib::agent::types::{ToolCall, ToolCallFunction};
 
@@ -541,7 +563,7 @@ async fn test_assistant_message_deduplication() {
     );
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg1],
         true,
@@ -558,7 +580,7 @@ async fn test_assistant_message_deduplication() {
     );
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg2],
         true,
@@ -583,7 +605,7 @@ async fn test_assistant_message_deduplication() {
     );
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg3],
         true,
@@ -611,7 +633,7 @@ async fn test_assistant_message_deduplication() {
     let msg4 = build_assistant_message_with_tool_calls(session_id, "ast-4", vec![tc1.clone()]);
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg4],
         true,
@@ -631,7 +653,7 @@ async fn test_assistant_message_deduplication() {
     let msg5 = build_assistant_message_with_tool_calls(session_id, "ast-5", vec![tc2]);
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg5],
         true,
@@ -660,7 +682,7 @@ async fn test_assistant_message_deduplication() {
     let msg6 = build_assistant_message_with_tool_calls(session_id, "ast-6", vec![tc3]);
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![msg6],
         true,
@@ -701,8 +723,7 @@ async fn test_batch_message_deduplication() {
         .await
         .insert(session_id.to_string(), build_agent_session(session_id));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     // Inject multiple tool messages in a single batch.
     // Consecutive same tool_call_id+content is dropped; distinct call ids with same text are kept.
@@ -713,7 +734,7 @@ async fn test_batch_message_deduplication() {
 
     MessageService::inject_messages_to_session(
         &active_sessions,
-        &TauriEventDispatcher::from_handle(app_handle),
+        dispatcher.as_ref(),
         session_id,
         vec![tool_msg1, tool_msg1_dup, tool_msg2, tool_msg3],
         true,
@@ -757,8 +778,7 @@ async fn test_handle_llm_response_duplicate_prevention() {
         .await
         .insert(session_id.to_string(), session);
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     // 1. Manually push the first assistant message into the session cache
     let msg1 = build_assistant_message_with_thinking(
@@ -801,7 +821,7 @@ async fn test_handle_llm_response_duplicate_prevention() {
         &session_repo_arc,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
         msg2,
     )
@@ -892,8 +912,7 @@ async fn duplicate_reply_on_a_busy_session_is_cached_and_processed() {
         .await
         .insert(session_id.to_string(), session);
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
@@ -916,7 +935,7 @@ async fn duplicate_reply_on_a_busy_session_is_cached_and_processed() {
         &session_repo_arc,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
         duplicate,
     )

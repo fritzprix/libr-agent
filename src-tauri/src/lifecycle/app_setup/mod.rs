@@ -345,8 +345,11 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         );
     }
 
-    // Initialize global AppHandle for event emission from builtin tools
+    // Initialize global AppHandle and event dispatcher for event emission from builtin tools
     crate::state::init_app_handle(app.handle().clone());
+    crate::state::init_event_dispatcher(crate::agent::tauri_events::shared_event_dispatcher(
+        app.handle(),
+    ));
     info!("✅ Global AppHandle initialized for event emission");
 
     // Each GUI hosts its own backend (#2853). A new window starts its own

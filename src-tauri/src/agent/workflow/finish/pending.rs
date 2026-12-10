@@ -1,12 +1,12 @@
 //! Pending-event continuation used by the finish-window guards.
 
 use super::WorkflowRestart;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 pub async fn session_has_pending_events(
@@ -31,12 +31,12 @@ pub async fn session_has_pending_events(
 /// `Idle`. Between those two scans another task can enqueue into
 /// `pending_events` (the finish-window race). The second scan closes that
 /// window without introducing a new terminal state machine.
-pub async fn continue_workflow_if_pending_events<R: tauri::Runtime>(
+pub async fn continue_workflow_if_pending_events(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
-    restart: &dyn WorkflowRestart<R>,
+    dispatcher: &dyn AgentEventDispatcher,
+    restart: &dyn WorkflowRestart,
     session_id: &str,
 ) -> Result<bool, String> {
     if !session_has_pending_events(active_sessions, session_id).await {
@@ -53,7 +53,7 @@ pub async fn continue_workflow_if_pending_events<R: tauri::Runtime>(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            dispatcher,
             session_id.to_string(),
         )
         .await?;

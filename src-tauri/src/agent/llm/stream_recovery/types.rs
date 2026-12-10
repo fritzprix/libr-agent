@@ -1,9 +1,9 @@
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,5 +68,5 @@ pub(super) struct RecoveryContext<'a> {
     pub(super) session_repo: &'a Arc<dyn SessionRepository>,
     pub(super) active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
     pub(super) proxy_manager: &'a Arc<MCPServiceProxyManager>,
-    pub(super) app_handle: &'a AppHandle,
+    pub(super) dispatcher: &'a dyn AgentEventDispatcher,
 }

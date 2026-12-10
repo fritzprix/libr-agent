@@ -349,11 +349,7 @@ impl AgentService {
         let proxy_manager = get_mcp_service_proxy_manager();
 
         proxy_manager
-            .ensure_configured_proxy(
-                &session_id,
-                crate::state::get_app_handle()
-                    .map(crate::agent::tauri_events::shared_event_dispatcher),
-            )
+            .ensure_configured_proxy(&session_id, crate::state::try_get_event_dispatcher())
             .await?;
 
         let proxy = proxy_manager

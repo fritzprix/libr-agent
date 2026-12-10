@@ -121,11 +121,7 @@ pub(crate) async fn reset_session(
     settle_idle(manager, session_id, is_active).await?;
 
     // 7. Notify frontend that history is gone (drives UI clear)
-    crate::agent::tauri_events::emit_resource_updated(
-        "session",
-        "clear",
-        Some(session_id.to_string()),
-    );
+    crate::agent::events::emit_resource_updated("session", "clear", Some(session_id.to_string()));
 
     // 8. Browser dispose can hang for seconds — never block `/clear` on it
     let app_handle = manager.app_handle.clone();

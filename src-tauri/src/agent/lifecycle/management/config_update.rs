@@ -92,11 +92,7 @@ pub async fn update_session_config(
     }
 
     // Emit resource update event to trigger frontend session list refresh
-    crate::agent::tauri_events::emit_resource_updated(
-        "session",
-        "update",
-        Some(session_id.to_string()),
-    );
+    crate::agent::events::emit_resource_updated("session", "update", Some(session_id.to_string()));
 
     log::info!(
         "Updated agent config for session: {} (recursive: {:?})",

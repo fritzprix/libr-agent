@@ -119,7 +119,7 @@ pub async fn delete_session_with_dispatcher(
     // instances for a session that no longer exists. The entries are tiny and
     // bounded by the number of sessions in a local app.
 
-    crate::agent::tauri_events::emit_resource_updated("session", "delete", Some(session_id));
+    crate::agent::events::emit_resource_updated("session", "delete", Some(session_id));
 
     Ok(deleted_ids)
 }
@@ -192,11 +192,7 @@ pub async fn delete_session_only_with_dispatcher(
     // `CLAUDE_ENV_FILE` variables too.
     crate::services::hooks::plugin_env::clear_session_plugin_env(&session_id);
 
-    crate::agent::tauri_events::emit_resource_updated(
-        "session",
-        "delete",
-        Some(session_id.clone()),
-    );
+    crate::agent::events::emit_resource_updated("session", "delete", Some(session_id.clone()));
 
     Ok((session_id, orphaned_ids))
 }
