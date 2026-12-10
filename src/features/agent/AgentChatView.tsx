@@ -156,15 +156,16 @@ function MobilePanelSheet({
 }: MobilePanelSheetProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
+      {/* The shell header provides the close button; hide SheetContent's built-in one. */}
       <SheetContent
         side={side}
-        className="w-full max-w-none gap-0 p-0 sm:max-w-sm"
+        className="w-full max-w-none gap-0 p-0 sm:max-w-sm [&>button]:hidden"
       >
         <SheetHeader className="sr-only">
           <SheetTitle>{title}</SheetTitle>
           <SheetDescription>{description}</SheetDescription>
         </SheetHeader>
-        <div className="h-full pt-12">{children}</div>
+        <div className="h-full">{children}</div>
       </SheetContent>
     </Sheet>
   );
