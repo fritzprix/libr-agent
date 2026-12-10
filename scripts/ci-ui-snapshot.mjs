@@ -3,6 +3,7 @@
 // /api/e2e-control, capture one PNG per screen, then kill only the process tree started here.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,10 +13,93 @@ import { parse } from 'yaml';
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
 
+const STEP_KINDS = new Set([
+  'goto',
+  'waitFor',
+  'click',
+  'reveal',
+  'window',
+  'session',
+  'panel',
+  'input',
+]);
+
+function parseWindowSize(value) {
+  const match = /^(\d+)x(\d+)$/.exec(String(value).trim());
+  if (!match) {
+    throw new Error(`invalid window size "${value}"; expected WxH`);
+  }
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (width <= 0 || height <= 0) {
+    throw new Error(
+      `invalid window size "${value}"; width and height must be positive`,
+    );
+  }
+  return { width, height };
+}
+
+function validateScreens(screens) {
+  if (!Array.isArray(screens) || !screens.length) {
+    throw new Error('ui-snapshot.yaml must define a non-empty screens list');
+  }
+  for (const screen of screens) {
+    if (!screen || typeof screen.name !== 'string' || !screen.name.trim()) {
+      throw new Error('every screen must have a non-empty name');
+    }
+    if (!Array.isArray(screen.steps) || !screen.steps.length) {
+      throw new Error(
+        `screen "${screen.name}" must have a non-empty steps list`,
+      );
+    }
+    let lastKind = null;
+    for (const step of screen.steps) {
+      if (!step || typeof step !== 'object' || Array.isArray(step)) {
+        throw new Error(`screen "${screen.name}" has a non-object step`);
+      }
+      const entries = Object.entries(step);
+      if (entries.length !== 1) {
+        throw new Error(
+          `screen "${screen.name}" has a step with ${entries.length} keys; expected 1`,
+        );
+      }
+      const [[kind, value]] = entries;
+      if (!STEP_KINDS.has(kind)) {
+        throw new Error(
+          `screen "${screen.name}" has unknown step kind "${kind}"`,
+        );
+      }
+      if (kind === 'window') {
+        parseWindowSize(value);
+      }
+      if (kind === 'input') {
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          Array.isArray(value) ||
+          typeof value.selector !== 'string' ||
+          !value.selector.trim()
+        ) {
+          throw new Error(
+            `screen "${screen.name}" input step requires a selector`,
+          );
+        }
+      }
+      lastKind = kind;
+    }
+    if (lastKind !== 'waitFor') {
+      throw new Error(
+        `screen "${screen.name}" must end with waitFor (found "${lastKind}")`,
+      );
+    }
+  }
+}
+
 // Screens to capture come from .github/ui-snapshot.yaml.
 const { screens: SCREENS } = parse(
   fs.readFileSync('.github/ui-snapshot.yaml', 'utf8'),
 );
+validateScreens(SCREENS);
 
 // Logical pixels. The default 800x600 window cuts off most of a settings
 // section; the OS may clamp this to the runner's screen.
@@ -210,6 +294,20 @@ try {
     return JSON.parse(reply.body);
   }
 
+  async function api(method, route, body) {
+    const reply = await request(`${base}/api/${route}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body && JSON.stringify(body),
+    });
+    if (reply.status < 200 || reply.status >= 300) {
+      throw new Error(
+        `${method} /api/${route} returned HTTP ${reply.status}: ${reply.body}`,
+      );
+    }
+    return reply.body ? JSON.parse(reply.body) : null;
+  }
+
   async function elements(selector) {
     return (await control('ui/elements', { selector })).elements;
   }
@@ -223,6 +321,47 @@ try {
     click: (selector) => control('ui/input', { action: 'click', selector }),
     // ui/input scrolls its target into view before dispatching the action.
     reveal: (selector) => control('ui/input', { action: 'move', selector }),
+    window: async (value) => {
+      const { width, height } = parseWindowSize(value);
+      const reply = await control('window', { width, height });
+      if (
+        typeof reply.width !== 'number' ||
+        typeof reply.height !== 'number' ||
+        reply.width < width ||
+        reply.height < height
+      ) {
+        throw new Error(
+          `window resize to ${width}x${height} returned ${reply.width}x${reply.height}`,
+        );
+      }
+    },
+    session: async (name, screenSessions) => {
+      const { assistants } = await api('GET', 'assistants');
+      const assistantId = assistants?.[0]?.id;
+      if (!assistantId) {
+        throw new Error('no assistant returned by GET /api/assistants');
+      }
+      const created = await api('POST', 'sessions', {
+        assistantId,
+        name: String(name),
+        request: '',
+      });
+      screenSessions.push(created.id);
+      await control('ui/navigate', { sessionId: created.id });
+    },
+    panel: (name) => control('ui/navigate', { panel: name }),
+    input: (spec) => {
+      if (
+        !spec ||
+        typeof spec !== 'object' ||
+        Array.isArray(spec) ||
+        typeof spec.selector !== 'string' ||
+        !spec.selector.trim()
+      ) {
+        throw new Error('input step requires a selector');
+      }
+      return control('ui/input', spec);
+    },
   };
 
   await poll('UI elements', 60, async () => (await elements()).length);
@@ -232,13 +371,15 @@ try {
 
   const failed = [];
   for (const { name, steps } of SCREENS) {
+    const screenSessions = [];
     try {
+      await control('window', WINDOW_SIZE);
       // Leaving the page resets component state left by the previous screen.
       await runStep.goto('/agent');
       await poll('home route', 30, async () => !(await elements(PANEL)).length);
       for (const step of steps) {
         const [[kind, value]] = Object.entries(step);
-        await runStep[kind](value);
+        await runStep[kind](value, screenSessions);
       }
       await sleep(1500);
       const {
@@ -253,11 +394,48 @@ try {
       alive();
       failed.push(name);
       summary(`${name}: FAILED ${error.message}`);
+    } finally {
+      if (exited === null) {
+        try {
+          await runStep.goto('/agent');
+        } catch (error) {
+          summary(`${name}: cleanup goto /agent failed: ${error.message}`);
+        }
+        for (const sessionId of screenSessions) {
+          try {
+            await api('DELETE', `sessions/${encodeURIComponent(sessionId)}`);
+          } catch (error) {
+            summary(
+              `${name}: cleanup delete session ${sessionId} failed: ${error.message}`,
+            );
+          }
+        }
+      }
     }
   }
   if (failed.length) {
     throw new Error(`screens not captured: ${failed.join(', ')}`);
   }
+
+  const seenHashes = new Map();
+  const duplicates = [];
+  for (const { name } of SCREENS) {
+    const hash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(path.join(out, `${name}.png`)))
+      .digest('hex');
+    summary(`${name}: sha256=${hash}`);
+    const prev = seenHashes.get(hash);
+    if (prev) {
+      duplicates.push(`${name} == ${prev} (${hash})`);
+    } else {
+      seenHashes.set(hash, name);
+    }
+  }
+  if (duplicates.length) {
+    throw new Error(`duplicate screenshots: ${duplicates.join(', ')}`);
+  }
+
   summary(`Done after ${Math.round((Date.now() - launched) / 1000)}s`);
 } catch (error) {
   console.log(`::error::${error.message}`);
