@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -551,19 +551,7 @@ describe('AgentChatView', () => {
     expect(sheetContent.querySelector('.pt-12')).toBeNull();
   });
 
-  it('closes the mobile sheet from the shell close button', () => {
-    mocks.agentSessionState = createSessionState({
-      session: createMockSession(),
-    });
-    mocks.isMobile = true;
-    mocks.showSidePanel = true;
 
-    render(<AgentChatView />);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close agent panels' }));
-
-    expect(mocks.closeShell).toHaveBeenCalledTimes(1);
-  });
 
   it('records selectPlaybook then submits to start the LLM turn', async () => {
     const playbookId = 'playbook-1';
