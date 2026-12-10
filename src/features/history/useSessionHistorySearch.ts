@@ -124,7 +124,9 @@ export function useSessionHistorySearch({
   const isDebouncing = trimmedInput !== trimmedDebounced;
   /** True once the user typed a query — even before debounce settles. */
   const wantsServerSearch = trimmedInput.length > 0;
-  const isServerSearchActive = trimmedDebounced.length > 0;
+  /** Server query runs for search text and/or an enabled result filter. */
+  const isServerSearchActive =
+    trimmedDebounced.length > 0 || bookmarkedOnly || statusFilter !== 'all';
 
   const [searchSessions, setSearchSessions] = useState<AgentSession[]>([]);
   const [searchCursor, setSearchCursor] = useState<
@@ -134,6 +136,11 @@ export function useSessionHistorySearch({
   const [isSearchLoading, setIsSearchLoading] = useState(false);
   const [isSearchLoadingMore, setIsSearchLoadingMore] = useState(false);
   const [activeSearchQuery, setActiveSearchQuery] = useState('');
+  /** bookmarkedOnly/statusFilter the committed `searchSessions` rows were loaded with. */
+  const [resultFilters, setResultFilters] = useState<{
+    bookmarkedOnly: boolean;
+    statusFilter: 'all' | SessionStatus;
+  }>({ bookmarkedOnly: false, statusFilter: 'all' });
 
   const requestGenerationRef = useRef(0);
   const searchCursorRef = useRef<AgentSessionListCursor | undefined>(undefined);
@@ -152,7 +159,7 @@ export function useSessionHistorySearch({
   }, []);
 
   useEffect(() => {
-    if (!trimmedDebounced) {
+    if (!isServerSearchActive) {
       requestGenerationRef.current += 1;
       assistantsByIdRef.current = new Map();
       childrenLoadCompletedRef.current = new Set();
@@ -163,6 +170,7 @@ export function useSessionHistorySearch({
       setIsSearchLoading(false);
       resetSearchLoadingMore();
       setActiveSearchQuery('');
+      setResultFilters({ bookmarkedOnly: false, statusFilter: 'all' });
       return;
     }
 
@@ -204,6 +212,7 @@ export function useSessionHistorySearch({
         setSearchSessions(
           mapSessionMetadataList(normalized.items, new Map(), assistantsById),
         );
+        setResultFilters({ bookmarkedOnly, statusFilter });
         setSearchCursor(normalized.nextCursor);
         setSearchHasMore(Boolean(normalized.nextCursor));
       } catch (error) {
@@ -212,6 +221,7 @@ export function useSessionHistorySearch({
         }
         logger.error('Failed to search sessions', error);
         setSearchSessions([]);
+        setResultFilters({ bookmarkedOnly, statusFilter });
         setSearchCursor(undefined);
         setSearchHasMore(false);
       } finally {
@@ -221,6 +231,7 @@ export function useSessionHistorySearch({
       }
     })();
   }, [
+    isServerSearchActive,
     trimmedDebounced,
     bookmarkedOnly,
     statusFilter,
@@ -231,7 +242,7 @@ export function useSessionHistorySearch({
   const loadMoreSearch = useCallback(async () => {
     const cursor = searchCursorRef.current;
     const query = activeSearchQuery;
-    if (!cursor || !query || isSearchLoadingMoreRef.current) {
+    if (!cursor || !isServerSearchActive || isSearchLoadingMoreRef.current) {
       return;
     }
 
@@ -290,7 +301,7 @@ export function useSessionHistorySearch({
       isSearchLoadingMoreRef.current = false;
       setIsSearchLoadingMore(false);
     }
-  }, [activeSearchQuery, bookmarkedOnly, statusFilter]);
+  }, [activeSearchQuery, bookmarkedOnly, statusFilter, isServerSearchActive]);
 
   const ensureSearchChildrenLoaded = useCallback(
     async (parentSessionId: string) => {
@@ -424,6 +435,27 @@ export function useSessionHistorySearch({
       clientSearchQuery: searchQuery,
       isServerSearchActive: false,
       loadMore: onBrowseLoadMore,
+      ...idleMutations,
+    };
+  }
+
+  // The committed rows were loaded with `resultFilters`. While the current
+  // filters differ, show the loading state instead of the old rows (the panel
+  // re-filters rows in memory and can drop all of them, showing the empty
+  // state) or the empty state before the first page of the new filter.
+  const filtersAreCurrent =
+    resultFilters.bookmarkedOnly === bookmarkedOnly &&
+    resultFilters.statusFilter === statusFilter;
+
+  if (!filtersAreCurrent) {
+    return {
+      displaySessions: [],
+      hasMoreSessions: false,
+      isLoading: true,
+      isLoadingMore: false,
+      clientSearchQuery: '',
+      isServerSearchActive: true,
+      loadMore: loadMoreSearch,
       ...idleMutations,
     };
   }
