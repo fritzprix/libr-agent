@@ -250,6 +250,7 @@ fn runtime_agent_session(metadata: SessionMetadata) -> AgentSession {
         tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
+        max_output_tokens_override: None,
     }
 }
 
