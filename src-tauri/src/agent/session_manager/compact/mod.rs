@@ -576,6 +576,35 @@ impl AgentSessionManager {
         Ok(())
     }
 
+    /// Apply an optional session-scoped max-output-tokens override (runtime-only, #3342).
+    ///
+    /// When `max_output_tokens` is `None`, this is a no-op. When `Some(0)`, returns
+    /// an error. Used by headless runs (`--max-output-tokens`) to cap one run's
+    /// output without mutating the assistant config or the profile settings.
+    pub async fn set_max_output_tokens_override(
+        &self,
+        session_id: &str,
+        max_output_tokens: Option<u32>,
+    ) -> Result<(), String> {
+        let Some(tokens) = max_output_tokens else {
+            return Ok(());
+        };
+        if tokens == 0 {
+            return Err("maxOutputTokens must be greater than 0".to_string());
+        }
+        let mut active = self.active_sessions.write().await;
+        let Some(session) = active.get_mut(session_id) else {
+            return Err(format!("Session not found: {}", session_id));
+        };
+        session.max_output_tokens_override = Some(tokens);
+        log::info!(
+            "Set session maxOutputTokens override: session={}, value={}",
+            session_id,
+            tokens
+        );
+        Ok(())
+    }
+
     /// Get compacted context for a session
     pub async fn get_compact_context(
         &self,

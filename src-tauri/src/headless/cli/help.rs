@@ -18,6 +18,8 @@ pub fn help_text() -> String {
         "      --execution-mode <mode>   Tool approval policy: normal (default), yolo, or unsafe\n",
         "      --output-format <fmt>     Headless stdout format: text (default), json, or stream-json\n",
         "      --timeout <seconds>       Wall-clock limit for a headless run\n",
+        "      --context-window <n>      Context window (tokens) for one headless run\n",
+        "      --max-output-tokens <n>   Max output tokens for one headless run\n",
         "      --headless                Run one command without opening the GUI (with -p or piped stdin)\n",
         "      --session <id>            Continue a persisted session (implies --headless)\n",
         "      --list-sessions           Print persisted sessions for the current directory and exit\n",

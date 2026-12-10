@@ -169,6 +169,10 @@ Headless only:
 | ----------------------------------------- | ---------------------------------------------------------------------- |
 | `--output-format text\|json\|stream-json` | What standard output carries. Default `text` (see 3.4)                 |
 | `--timeout <seconds>`                     | Stop the run after this long and exit with code 124. Default: no limit |
+| `--context-window <tokens>`               | Context window (tokens) for this run. Default: profile `maxInputContext` |
+| `--max-output-tokens <tokens>`            | Maximum output tokens for this run. Default: the assistant's value     |
+
+`--context-window` and `--max-output-tokens` also read `LIBRAGENT_LLM_CONTEXT_WINDOW` and `LIBRAGENT_LLM_MAX_OUTPUT_TOKENS` when the flag is absent; the flag wins. A set-but-invalid variable value (not a positive integer) is a usage error (exit code 2). Both values are per-run session overrides: they reach the run's LLM requests but are never written to the profile settings rows `maxInputContext` / `defaultMaxOutputTokens` or to the assistant config.
 
 There is no `--hook`, no `--on-approval`, and no per-tool allowlist. Profile, data directory, and worker isolation flags belong to instance management (#2701) and are not defined here.
 

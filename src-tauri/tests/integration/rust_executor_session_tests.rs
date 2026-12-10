@@ -1066,6 +1066,33 @@ async fn default_max_output_tokens_is_sent_when_request_omits_max_tokens() {
     assert_eq!(body["max_completion_tokens"], 2048);
 }
 
+/// #3342: the companion of the default test above — when the request carries
+/// an explicit `max_tokens` (what the per-run `--max-output-tokens` override
+/// becomes after the session override reaches `CompletionRequest`), the
+/// executor sends that value instead of the profile default.
+#[tokio::test]
+async fn explicit_request_max_tokens_overrides_the_default_in_body() {
+    let _guard = TEST_GUARD.lock().await;
+    let _settings = install_settings(&[(
+        "advancedSettings",
+        json!({ "defaultMaxOutputTokens": 2048, "maxRetries": 0 }),
+    )])
+    .await;
+    let provider = mock_provider(vec![text_reply("ok")]).await;
+    let sink = Arc::new(RecordingSink::default());
+    let _config = configure(config(provider.endpoint.clone()));
+    let user = message("s-max-explicit", "u1", "user", "hi", 1_000);
+
+    let mut req = request("s-max-explicit", "resp-1", PROVIDER, vec![user]);
+    req.max_tokens = Some(32_000);
+
+    dispatch_completion(&req, deliver_to(&sink)).await.unwrap();
+    wait_for("the answer", || !sink.responses.lock().unwrap().is_empty()).await;
+
+    let body = &provider.requests.lock().unwrap()[0];
+    assert_eq!(body["max_completion_tokens"], 32_000);
+}
+
 #[tokio::test]
 async fn compaction_request_carries_no_thinking_parameter() {
     let _guard = TEST_GUARD.lock().await;
