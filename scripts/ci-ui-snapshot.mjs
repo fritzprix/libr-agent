@@ -452,7 +452,10 @@ try {
   for (const { name, steps } of SCREENS) {
     const screenSessions = [];
     try {
-      await control('window', WINDOW_SIZE);
+      // Keep settleOnScreen's viewport reference in sync with the window
+      // this screen starts from: a stale width left by a previous screen's
+      // `window:` step would misjudge containment (#3365 review G2.1).
+      lastWindowWidth = (await control('window', WINDOW_SIZE)).width;
       // Leaving the page resets component state left by the previous screen.
       await runStep.goto('/agent');
       await poll(
