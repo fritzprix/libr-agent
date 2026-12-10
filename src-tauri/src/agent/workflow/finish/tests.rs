@@ -210,9 +210,17 @@ impl SessionRepository for StatusWriteFailingRepository {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<SessionListPage, DbError> {
         self.inner
-            .list_sessions(cursor, limit, search, bookmarked_only, status)
+            .list_sessions(
+                cursor,
+                limit,
+                search,
+                bookmarked_only,
+                status,
+                scheduled_only,
+            )
             .await
     }
 
@@ -221,9 +229,10 @@ impl SessionRepository for StatusWriteFailingRepository {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<u64, DbError> {
         self.inner
-            .count_sessions(search, bookmarked_only, status)
+            .count_sessions(search, bookmarked_only, status, scheduled_only)
             .await
     }
 

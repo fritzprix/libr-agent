@@ -60,7 +60,7 @@ async fn list_sessions_returns_cursor_ordered_pages() {
     }
 
     let first_page = repo
-        .list_sessions(None, 2, None, false, None)
+        .list_sessions(None, 2, None, false, None, false)
         .await
         .expect("first page should load");
 
@@ -74,7 +74,7 @@ async fn list_sessions_returns_cursor_ordered_pages() {
     );
 
     let second_page = repo
-        .list_sessions(first_page.next_cursor.clone(), 2, None, false, None)
+        .list_sessions(first_page.next_cursor.clone(), 2, None, false, None, false)
         .await
         .expect("second page should load");
 
@@ -106,7 +106,7 @@ async fn list_sessions_filters_by_search_across_pages() {
     }
 
     let first_page = repo
-        .list_sessions(None, 2, Some("alpha"), false, None)
+        .list_sessions(None, 2, Some("alpha"), false, None, false)
         .await
         .expect("search page should load");
 
@@ -121,7 +121,7 @@ async fn list_sessions_filters_by_search_across_pages() {
     assert!(first_page.next_cursor.is_none());
 
     let id_match = repo
-        .list_sessions(None, 10, Some("id-hit"), false, None)
+        .list_sessions(None, 10, Some("id-hit"), false, None, false)
         .await
         .expect("id search should load");
     assert_eq!(
@@ -150,7 +150,7 @@ async fn list_sessions_search_treats_like_wildcards_as_literals() {
         .expect("plain session should insert");
 
     let page = repo
-        .list_sessions(None, 10, Some("foo_bar"), false, None)
+        .list_sessions(None, 10, Some("foo_bar"), false, None, false)
         .await
         .expect("literal underscore search should load");
 
@@ -188,7 +188,7 @@ async fn list_sessions_filters_bookmarked_and_status_before_limit() {
     }
 
     let bookmarked_search = repo
-        .list_sessions(None, 10, Some("alpha"), true, None)
+        .list_sessions(None, 10, Some("alpha"), true, None, false)
         .await
         .expect("bookmarked search should load");
     assert_eq!(
@@ -201,7 +201,7 @@ async fn list_sessions_filters_bookmarked_and_status_before_limit() {
     );
 
     let busy_search = repo
-        .list_sessions(None, 10, Some("alpha"), false, Some("busy"))
+        .list_sessions(None, 10, Some("alpha"), false, Some("busy"), false)
         .await
         .expect("status search should load");
     assert_eq!(
@@ -214,7 +214,7 @@ async fn list_sessions_filters_bookmarked_and_status_before_limit() {
     );
 
     let combined = repo
-        .list_sessions(None, 10, Some("alpha"), true, Some("busy"))
+        .list_sessions(None, 10, Some("alpha"), true, Some("busy"), false)
         .await
         .expect("combined filters should load");
     assert_eq!(
@@ -247,35 +247,37 @@ async fn count_sessions_matches_filters_across_all_pages() {
     }
 
     assert_eq!(
-        repo.count_sessions(None, false, None).await.expect("count"),
+        repo.count_sessions(None, false, None, false)
+            .await
+            .expect("count"),
         5
     );
     assert_eq!(
-        repo.count_sessions(Some("alpha"), false, None)
+        repo.count_sessions(Some("alpha"), false, None, false)
             .await
             .expect("search count"),
         2
     );
     assert_eq!(
-        repo.count_sessions(None, true, None)
+        repo.count_sessions(None, true, None, false)
             .await
             .expect("bookmark count"),
         3
     );
     assert_eq!(
-        repo.count_sessions(None, false, Some("busy"))
+        repo.count_sessions(None, false, Some("busy"), false)
             .await
             .expect("status count"),
         2
     );
     assert_eq!(
-        repo.count_sessions(Some("alpha"), true, None)
+        repo.count_sessions(Some("alpha"), true, None, false)
             .await
             .expect("search+bookmark count"),
         1
     );
     assert_eq!(
-        repo.count_sessions(Some("beta"), true, Some("busy"))
+        repo.count_sessions(Some("beta"), true, Some("busy"), false)
             .await
             .expect("combined count"),
         1
@@ -287,7 +289,7 @@ async fn count_sessions_matches_filters_across_all_pages() {
     let mut cursor = None;
     loop {
         let page = repo
-            .list_sessions(cursor, 2, Some("alpha"), true, None)
+            .list_sessions(cursor, 2, Some("alpha"), true, None, false)
             .await
             .expect("page should load");
         paged_total += page.items.len() as u64;
@@ -298,14 +300,14 @@ async fn count_sessions_matches_filters_across_all_pages() {
     }
     assert_eq!(
         paged_total,
-        repo.count_sessions(Some("alpha"), true, None)
+        repo.count_sessions(Some("alpha"), true, None, false)
             .await
             .expect("count")
     );
 
     // Unknown statuses are rejected, exactly as in list_sessions.
     assert!(repo
-        .count_sessions(None, false, Some("nope"))
+        .count_sessions(None, false, Some("nope"), false)
         .await
         .is_err());
 }
@@ -349,4 +351,117 @@ async fn list_attention_sessions_only_returns_unread_attention() {
             .collect::<Vec<_>>(),
         vec!["unread"]
     );
+}
+
+#[tokio::test]
+async fn scheduled_only_filters_task_owned_sessions_across_pages_and_matches_count() {
+    let db = common::setup_test_db_with_migrations().await;
+    let repo = SqliteSessionRepository::new(db.clone());
+
+    for (id, updated_at) in [
+        ("owned-new", 4_000),
+        ("plain-a", 3_000),
+        ("session-owned", 2_000),
+        ("owned-old", 1_000),
+    ] {
+        repo.upsert_session(&build_session(id, updated_at))
+            .await
+            .expect("session should insert");
+    }
+
+    // A GLOBAL task owns its session after the first run (#3340). A GLOBAL task
+    // that never ran owns nothing, and a SESSION task's session is out of scope.
+    insert_task(&db, "task-owned-new", "GLOBAL", Some("owned-new")).await;
+    insert_task(&db, "task-owned-old", "GLOBAL", Some("owned-old")).await;
+    insert_task(&db, "task-fresh", "GLOBAL", None).await;
+    insert_task(&db, "task-session", "SESSION", Some("session-owned")).await;
+
+    let first_page = repo
+        .list_sessions(None, 1, None, false, None, true)
+        .await
+        .expect("scheduled first page should load");
+    assert_eq!(
+        first_page
+            .items
+            .iter()
+            .map(|session| session.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["owned-new"]
+    );
+    assert!(first_page.next_cursor.is_some());
+
+    let second_page = repo
+        .list_sessions(first_page.next_cursor.clone(), 1, None, false, None, true)
+        .await
+        .expect("scheduled second page should load");
+    assert_eq!(
+        second_page
+            .items
+            .iter()
+            .map(|session| session.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["owned-old"]
+    );
+    assert!(second_page.next_cursor.is_none());
+
+    // The count with `scheduled_only` equals the total across pages.
+    assert_eq!(
+        repo.count_sessions(None, false, None, true)
+            .await
+            .expect("scheduled count"),
+        2
+    );
+
+    // Turning the filter off restores the full list.
+    let unfiltered = repo
+        .list_sessions(None, 10, None, false, None, false)
+        .await
+        .expect("unfiltered list should load");
+    assert_eq!(
+        unfiltered
+            .items
+            .iter()
+            .map(|session| session.id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["owned-new", "plain-a", "session-owned", "owned-old"]
+    );
+}
+
+/// Inserts a `scheduled_tasks` row mirroring the production create path
+/// (`SqliteScheduledTaskRepository::create_scheduled_task`).
+async fn insert_task(
+    db: &sea_orm::DatabaseConnection,
+    id: &str,
+    task_category: &str,
+    session_id: Option<&str>,
+) {
+    use sea_orm::ActiveModelTrait;
+    use sea_orm::ActiveValue::Set;
+    use tauri_mcp_agent_lib::entity::scheduled_task;
+
+    let now = 1_000i64;
+    scheduled_task::ActiveModel {
+        id: Set(id.to_string()),
+        name: Set(format!("Task {id}")),
+        task_category: Set(task_category.to_string()),
+        cron_expression: Set(None),
+        schedule_timezone: Set("local".to_string()),
+        assistant_id: Set("assistant".to_string()),
+        message: Set("run".to_string()),
+        execution_mode: Set(ExecutionMode::Normal.as_str().to_string()),
+        created_by_session_id: Set(None),
+        session_id: Set(session_id.map(str::to_string)),
+        workspace_override: Set(None),
+        reset_planning_state: Set(false),
+        enabled: Set(true),
+        last_run_at: Set(None),
+        next_run_at: Set(None),
+        run_claim_run: Set(None),
+        run_claim_expires_at: Set(None),
+        created_at: Set(now),
+        updated_at: Set(now),
+    }
+    .insert(db)
+    .await
+    .expect("scheduled task should insert");
 }

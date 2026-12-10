@@ -62,6 +62,25 @@ describe('useSessionHistoryTotal', () => {
     });
   });
 
+  it('forwards the scheduled filter to the count request', async () => {
+    safeInvoke.mockResolvedValue(3);
+
+    const { result } = renderHook(() =>
+      useSessionHistoryTotal({
+        searchQuery: '',
+        scheduledOnly: true,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.totalSessionCount).toBe(3);
+    });
+
+    expect(safeInvoke).toHaveBeenCalledWith('agent_count_sessions', {
+      request: { search: '', scheduledOnly: true },
+    });
+  });
+
   it('clears the stored total when the scope changes and refetches', async () => {
     let resolveSecond: ((value: number) => void) | undefined;
     safeInvoke

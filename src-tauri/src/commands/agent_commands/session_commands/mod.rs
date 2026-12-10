@@ -144,6 +144,7 @@ pub async fn agent_list_sessions(
         search: None,
         bookmarked_only: None,
         status: None,
+        scheduled_only: None,
     });
     let limit = request
         .limit
@@ -160,6 +161,7 @@ pub async fn agent_list_sessions(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
+    let scheduled_only = request.scheduled_only.unwrap_or(false);
 
     let mut response: AgentSessionListResponse = manager
         .list_sessions(
@@ -168,6 +170,7 @@ pub async fn agent_list_sessions(
             search,
             bookmarked_only,
             status,
+            scheduled_only,
         )
         .await
         .map(Into::into)?;
@@ -200,6 +203,7 @@ pub async fn agent_count_sessions(
         search: None,
         bookmarked_only: None,
         status: None,
+        scheduled_only: None,
     });
     let search = request
         .search
@@ -212,9 +216,10 @@ pub async fn agent_count_sessions(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
+    let scheduled_only = request.scheduled_only.unwrap_or(false);
 
     manager
-        .count_sessions(search, bookmarked_only, status)
+        .count_sessions(search, bookmarked_only, status, scheduled_only)
         .await
 }
 

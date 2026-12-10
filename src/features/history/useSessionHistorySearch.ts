@@ -27,6 +27,8 @@ interface UseSessionHistorySearchArgs {
   searchQuery: string;
   bookmarkedOnly?: boolean;
   statusFilter?: 'all' | SessionStatus;
+  /** Show only sessions owned by a `GLOBAL` scheduled task (#3340). */
+  scheduledOnly?: boolean;
   browseSessions: AgentSession[];
   browseHasMore: boolean;
   browseLoading: boolean;
@@ -88,11 +90,13 @@ function buildSearchRequest({
   cursor,
   bookmarkedOnly,
   statusFilter,
+  scheduledOnly,
 }: {
   search: string;
   cursor?: AgentSessionListCursor;
   bookmarkedOnly: boolean;
   statusFilter: 'all' | SessionStatus;
+  scheduledOnly: boolean;
 }): AgentSessionListRequest {
   const request: AgentSessionListRequest = {
     limit: SESSION_LIST_PAGE_SIZE,
@@ -107,6 +111,9 @@ function buildSearchRequest({
   if (statusFilter !== 'all') {
     request.status = statusFilter;
   }
+  if (scheduledOnly) {
+    request.scheduledOnly = true;
+  }
   return request;
 }
 
@@ -114,6 +121,7 @@ export function useSessionHistorySearch({
   searchQuery,
   bookmarkedOnly = false,
   statusFilter = 'all',
+  scheduledOnly = false,
   browseSessions,
   browseHasMore,
   browseLoading,
@@ -132,7 +140,10 @@ export function useSessionHistorySearch({
   const wantsServerSearch = trimmedInput.length > 0;
   /** Server query runs for search text and/or an enabled result filter. */
   const isServerSearchActive =
-    trimmedDebounced.length > 0 || bookmarkedOnly || statusFilter !== 'all';
+    trimmedDebounced.length > 0 ||
+    bookmarkedOnly ||
+    statusFilter !== 'all' ||
+    scheduledOnly;
 
   const [searchSessions, setSearchSessions] = useState<AgentSession[]>([]);
   const [listPageSessionIds, setListPageSessionIds] = useState<
@@ -145,11 +156,12 @@ export function useSessionHistorySearch({
   const [isSearchLoading, setIsSearchLoading] = useState(false);
   const [isSearchLoadingMore, setIsSearchLoadingMore] = useState(false);
   const [activeSearchQuery, setActiveSearchQuery] = useState('');
-  /** bookmarkedOnly/statusFilter the committed `searchSessions` rows were loaded with. */
+  /** bookmarkedOnly/statusFilter/scheduledOnly the committed `searchSessions` rows were loaded with. */
   const [resultFilters, setResultFilters] = useState<{
     bookmarkedOnly: boolean;
     statusFilter: 'all' | SessionStatus;
-  }>({ bookmarkedOnly: false, statusFilter: 'all' });
+    scheduledOnly: boolean;
+  }>({ bookmarkedOnly: false, statusFilter: 'all', scheduledOnly: false });
 
   const requestGenerationRef = useRef(0);
   const searchCursorRef = useRef<AgentSessionListCursor | undefined>(undefined);
@@ -180,7 +192,11 @@ export function useSessionHistorySearch({
       setIsSearchLoading(false);
       resetSearchLoadingMore();
       setActiveSearchQuery('');
-      setResultFilters({ bookmarkedOnly: false, statusFilter: 'all' });
+      setResultFilters({
+        bookmarkedOnly: false,
+        statusFilter: 'all',
+        scheduledOnly: false,
+      });
       return;
     }
 
@@ -195,6 +211,7 @@ export function useSessionHistorySearch({
       search: trimmedDebounced,
       bookmarkedOnly,
       statusFilter,
+      scheduledOnly,
     });
 
     void (async () => {
@@ -226,7 +243,7 @@ export function useSessionHistorySearch({
         );
         setSearchSessions(mapped);
         setListPageSessionIds(new Set(mapped.map((session) => session.id)));
-        setResultFilters({ bookmarkedOnly, statusFilter });
+        setResultFilters({ bookmarkedOnly, statusFilter, scheduledOnly });
         setSearchCursor(normalized.nextCursor);
         setSearchHasMore(Boolean(normalized.nextCursor));
       } catch (error) {
@@ -236,7 +253,7 @@ export function useSessionHistorySearch({
         logger.error('Failed to search sessions', error);
         setSearchSessions([]);
         setListPageSessionIds(new Set());
-        setResultFilters({ bookmarkedOnly, statusFilter });
+        setResultFilters({ bookmarkedOnly, statusFilter, scheduledOnly });
         setSearchCursor(undefined);
         setSearchHasMore(false);
       } finally {
@@ -250,6 +267,7 @@ export function useSessionHistorySearch({
     trimmedDebounced,
     bookmarkedOnly,
     statusFilter,
+    scheduledOnly,
     refreshToken,
     resetSearchLoadingMore,
   ]);
@@ -274,6 +292,7 @@ export function useSessionHistorySearch({
             cursor,
             bookmarkedOnly,
             statusFilter,
+            scheduledOnly,
           }),
         },
       );
@@ -307,8 +326,9 @@ export function useSessionHistorySearch({
           dedupeSessionsById([...previous, ...incoming]),
         ),
       );
-      setListPageSessionIds((previous) =>
-        new Set([...previous, ...incoming.map((session) => session.id)]),
+      setListPageSessionIds(
+        (previous) =>
+          new Set([...previous, ...incoming.map((session) => session.id)]),
       );
       setSearchCursor(normalized.nextCursor);
       setSearchHasMore(Boolean(normalized.nextCursor));
@@ -319,7 +339,13 @@ export function useSessionHistorySearch({
       isSearchLoadingMoreRef.current = false;
       setIsSearchLoadingMore(false);
     }
-  }, [activeSearchQuery, bookmarkedOnly, statusFilter, isServerSearchActive]);
+  }, [
+    activeSearchQuery,
+    bookmarkedOnly,
+    statusFilter,
+    scheduledOnly,
+    isServerSearchActive,
+  ]);
 
   const ensureSearchChildrenLoaded = useCallback(
     async (parentSessionId: string) => {
@@ -465,7 +491,8 @@ export function useSessionHistorySearch({
   // state) or the empty state before the first page of the new filter.
   const filtersAreCurrent =
     resultFilters.bookmarkedOnly === bookmarkedOnly &&
-    resultFilters.statusFilter === statusFilter;
+    resultFilters.statusFilter === statusFilter &&
+    resultFilters.scheduledOnly === scheduledOnly;
 
   if (!filtersAreCurrent) {
     return {

@@ -1,5 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { BookmarkCheck, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import {
+  BookmarkCheck,
+  CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  Search,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -25,6 +32,8 @@ interface SessionHistoryControlsProps {
   onSearchQueryChange: (value: string) => void;
   showBookmarkedOnly: boolean;
   onToggleShowBookmarkedOnly: () => void;
+  showScheduledOnly: boolean;
+  onToggleShowScheduledOnly: () => void;
   activeSortKey: SessionSortKey;
   onActiveSortKeyChange: (value: SessionSortKey) => void;
   activeSortDirection: SessionSortDirection;
@@ -33,13 +42,15 @@ interface SessionHistoryControlsProps {
   onActiveStatusFilterChange: (value: 'all' | SessionStatus) => void;
 }
 
-/** Search box, bookmark toggle, sort, and status filter row. */
+/** Search box, bookmark and scheduled toggles, sort, and status filter row. */
 export function SessionHistoryControls({
   searchPlaceholder,
   searchQuery,
   onSearchQueryChange,
   showBookmarkedOnly,
   onToggleShowBookmarkedOnly,
+  showScheduledOnly,
+  onToggleShowScheduledOnly,
   activeSortKey,
   onActiveSortKeyChange,
   activeSortDirection,
@@ -69,8 +80,8 @@ export function SessionHistoryControls({
       : t('sessionHistory.sort.ascending', 'Sort ascending');
 
   return (
-    <div className="flex flex-col gap-3 md:flex-row md:items-center">
-      <div className="relative min-w-0 flex-1">
+    <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
+      <div className="relative min-w-[12rem] flex-1">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 transform text-muted-foreground" />
         <Input
           type="text"
@@ -104,9 +115,21 @@ export function SessionHistoryControls({
           <BookmarkCheck className="mr-2 h-4 w-4" />
           {t('sessionHistory.tabs.bookmarked', 'Bookmarked')}
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={showScheduledOnly ? 'secondary' : 'outline'}
+          className="shrink-0"
+          aria-pressed={showScheduledOnly}
+          onClick={onToggleShowScheduledOnly}
+          data-testid="session-history-scheduled-toggle"
+        >
+          <CalendarClock className="mr-2 h-4 w-4" />
+          {t('sessionHistory.tabs.scheduled', 'Scheduled')}
+        </Button>
       </div>
 
-      <div className="flex items-center gap-2 md:w-64 md:shrink-0">
+      <div className="flex items-center gap-2 md:w-56 md:shrink-0">
         <Select
           value={activeSortKey}
           onValueChange={(value) => {
@@ -146,7 +169,7 @@ export function SessionHistoryControls({
         </Button>
       </div>
 
-      <div className="md:w-56 md:shrink-0">
+      <div className="md:w-48 md:shrink-0">
         <Select
           value={activeStatusFilter}
           onValueChange={(value) => {

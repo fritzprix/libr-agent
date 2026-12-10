@@ -243,6 +243,7 @@ pub(super) async fn list_sessions_reply(
             query.search.as_deref(),
             query.bookmarked.unwrap_or(false),
             query.status.as_deref(),
+            false,
         )
         .await
     {

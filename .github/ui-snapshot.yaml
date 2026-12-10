@@ -63,3 +63,9 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - panel: workspace
       - waitFor: '[data-slot="sheet-content"][data-state="open"] button[aria-label="Close agent panels"]'
+  - name: history-scheduled-filter
+    steps:
+      - goto: /history
+      - waitFor: '[data-testid="session-history-scheduled-toggle"]'
+      - click: '[data-testid="session-history-scheduled-toggle"]'
+      - waitFor: '[data-testid="session-history-scheduled-empty"]'

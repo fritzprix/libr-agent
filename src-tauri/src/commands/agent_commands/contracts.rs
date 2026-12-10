@@ -269,6 +269,9 @@ pub struct ListAgentSessionsRequest {
     /// When set, only sessions with this status are returned (`idle`, `busy`, …).
     #[serde(default)]
     pub status: Option<String>,
+    /// When true, only sessions owned by a `GLOBAL` scheduled task are returned (#3340).
+    #[serde(default)]
+    pub scheduled_only: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

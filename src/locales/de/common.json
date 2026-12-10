@@ -215,6 +215,7 @@
     "tabs": {
       "all": "Alle",
       "bookmarked": "Favoriten",
+      "scheduled": "Geplant",
       "busy": "Beschäftigt",
       "idle": "Leerlauf",
       "paused": "Pausiert",
@@ -229,6 +230,10 @@
       "focused": "Favoriten-Sitzungen werden angezeigt",
       "clear": "Alle Sitzungen anzeigen",
       "empty": "Noch keine Favoriten-Sitzungen"
+    },
+    "scheduledFilter": {
+      "empty": "Keine geplanten Sitzungen",
+      "clear": "Alle Sitzungen anzeigen"
     },
     "sort": {
       "label": "Sitzungen sortieren",

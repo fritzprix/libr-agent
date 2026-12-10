@@ -54,7 +54,9 @@ pub trait SessionRepository: Send + Sync {
     ///
     /// When `search` is non-empty (after trim), results are restricted to sessions
     /// whose name/id or linked assistant name/config contain the query (case-insensitive).
-    /// `bookmarked_only` and `status` further narrow the page before the limit is applied.
+    /// `bookmarked_only`, `status`, and `scheduled_only` further narrow the page before
+    /// the limit is applied. `scheduled_only` keeps only sessions that a `GLOBAL`
+    /// scheduled task owns (its id stored in `scheduled_tasks.session_id`, #3340).
     async fn list_sessions(
         &self,
         cursor: Option<SessionListCursor>,
@@ -62,16 +64,18 @@ pub trait SessionRepository: Send + Sync {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<SessionListPage, DbError>;
 
     /// Count sessions matching the same filters as `list_sessions`, across all
-    /// pages. `search`, `bookmarked_only`, and `status` apply exactly as in
-    /// `list_sessions`; the cursor and limit are ignored.
+    /// pages. `search`, `bookmarked_only`, `status`, and `scheduled_only` apply
+    /// exactly as in `list_sessions`; the cursor and limit are ignored.
     async fn count_sessions(
         &self,
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<u64, DbError>;
 
     /// List sessions that still have unread attention for notifications.

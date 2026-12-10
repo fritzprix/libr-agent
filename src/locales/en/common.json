@@ -215,6 +215,7 @@
     "tabs": {
       "all": "All",
       "bookmarked": "Bookmarked",
+      "scheduled": "Scheduled",
       "busy": "Busy",
       "idle": "Idle",
       "paused": "Paused",
@@ -229,6 +230,10 @@
       "focused": "Showing bookmarked sessions",
       "clear": "Show all sessions",
       "empty": "No bookmarked sessions yet"
+    },
+    "scheduledFilter": {
+      "empty": "No scheduled sessions",
+      "clear": "Show all sessions"
     },
     "sort": {
       "label": "Sort sessions",

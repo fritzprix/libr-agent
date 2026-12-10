@@ -776,6 +776,30 @@ describe('SessionHistoryPanel', () => {
     expect(onShowBookmarkedOnlyChange).toHaveBeenCalledWith(true);
   });
 
+  it('shows the scheduled empty state with a clear-filter action', () => {
+    const onShowScheduledOnlyChange = vi.fn();
+
+    render(
+      <SessionHistoryPanel
+        sessions={[]}
+        isLoading={false}
+        {...defaultProps}
+        activeStatusFilter="all"
+        searchQuery=""
+        showScheduledOnly={true}
+        onShowScheduledOnlyChange={onShowScheduledOnlyChange}
+      />,
+    );
+
+    expect(screen.getByText('No scheduled sessions')).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Show all sessions' }),
+    );
+
+    expect(onShowScheduledOnlyChange).toHaveBeenCalledWith(false);
+  });
+
   it('does not re-render unaffected SessionCards when panel re-renders with stable card props', () => {
     const sessions: AgentSession[] = [
       createSession('s1', 'Session 1'),
