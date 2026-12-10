@@ -58,12 +58,8 @@ screens:
       - waitFor: '[role="region"][aria-label="Agent panels"]'
   - name: mobile-panel-sheet
     steps:
-      - window: 700x900
+      - window: 700x650
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - input:
-          action: key
-          selector: body
-          key: u
-          modifiers: [Ctrl, Shift]
-      - waitFor: '[role="dialog"]'
+      - panel: workspace
+      - waitFor: '[data-slot="sheet-content"][data-state="open"] button[aria-label="Close agent panels"]'
