@@ -146,6 +146,14 @@ if (process.platform === 'linux') {
   env.XDG_STATE_HOME = dir('state');
   env.XDG_RUNTIME_DIR = dir('run');
   fs.chmodSync(env.XDG_RUNTIME_DIR, 0o700);
+  // #3365 G1.1: headless Xvfb gives no compositor frame clock, and
+  // WebKitGTK's DMABUF/compositing path can leave transform/opacity
+  // animations frozen on their first frame: the mobile sheet stayed
+  // translated off-screen (and its overlay at opacity 0) while the DOM
+  // reported it open, so the capture showed a bare page. Render through
+  // the non-DMABUF, non-composited path so animated layers tick.
+  env.WEBKIT_DISABLE_DMABUF_RENDERER = '1';
+  env.WEBKIT_DISABLE_COMPOSITING_MODE = '1';
 }
 
 // OS APIs may resolve the user profile without reading the variables above.
@@ -309,14 +317,14 @@ try {
   }
 
   async function elements(selector) {
-    return (await control('ui/elements', { selector })).elements;
+    return await control('ui/elements', { selector });
   }
 
   const runStep = {
     goto: (route) => control('ui/navigate', { path: route }),
     waitFor: (selector) =>
       poll(`visible ${selector}`, 30, async () =>
-        (await elements(selector)).some((element) => element.visible),
+        (await elements(selector)).elements.some((element) => element.visible),
       ),
     click: (selector) => control('ui/input', { action: 'click', selector }),
     // ui/input scrolls its target into view before dispatching the action.
@@ -324,6 +332,7 @@ try {
     window: async (value) => {
       const { width, height } = parseWindowSize(value);
       const reply = await control('window', { width, height });
+      lastWindowWidth = reply.width;
       if (
         typeof reply.width !== 'number' ||
         typeof reply.height !== 'number' ||
@@ -364,8 +373,78 @@ try {
     },
   };
 
-  await poll('UI elements', 60, async () => (await elements()).length);
+  // Last window resize width in logical window pixels. Used to convert
+  // CSS-pixel element bounds into the viewport containment check in
+  // settleOnScreen below.
+  let lastWindowWidth = null;
+
+  // #3365 G1.1: `waitFor` resolves as soon as an element has a size, which
+  // can precede the open animation's final paint: under headless Xvfb
+  // WebKitGTK can freeze composited transform/opacity animations on frame
+  // 0, leaving the element off-screen while the DOM reports it visible.
+  // Before capture, require the last `waitFor` element to sit horizontally
+  // inside the viewport with an unchanged rect, so a frozen animation
+  // fails the screen loudly instead of capturing a bare page.
+  function lastWaitForSelector(steps) {
+    for (const step of [...steps].reverse()) {
+      const [[kind, value]] = Object.entries(step);
+      if (kind === 'waitFor') return value;
+    }
+    return null;
+  }
+
+  async function settleOnScreen(selector) {
+    if (!selector) return;
+    const deadline = Date.now() + 8000;
+    let previousKey = '';
+    let lastRect = null;
+    let lastNote = 'no visible element yet';
+    while (Date.now() < deadline) {
+      let reply;
+      try {
+        reply = await elements(selector);
+      } catch (error) {
+        previousKey = '';
+        lastNote = `inspect failed: ${error.message}`;
+        await sleep(400);
+        continue;
+      }
+      const match = reply.elements.find((element) => element.visible);
+      const viewport =
+        lastWindowWidth && reply.scaleFactor > 0
+          ? lastWindowWidth / reply.scaleFactor
+          : null;
+      if (!match) {
+        previousKey = '';
+        lastNote = 'no visible element';
+      } else {
+        const rect = match.rect;
+        lastRect = rect;
+        const inside =
+          viewport === null ||
+          (rect.x >= -1 && rect.x + rect.width <= viewport + 1);
+        if (!inside) {
+          previousKey = '';
+          lastNote = `outside viewport (viewport css width ${viewport})`;
+        } else {
+          const key = [rect.x, rect.y, rect.width, rect.height]
+            .map((value) => Math.round(value * 2))
+            .join(',');
+          if (key === previousKey) return;
+          previousKey = key;
+          lastNote = `still moving (rect ${key})`;
+        }
+      }
+      await sleep(400);
+    }
+    throw new Error(
+      `settle timed out for ${selector}: ${lastNote}, last rect ${JSON.stringify(lastRect)}`,
+    );
+  }
+
+  await poll('UI elements', 60, async () => (await elements()).elements.length);
   const size = await control('window', WINDOW_SIZE);
+  lastWindowWidth = size.width;
   summary(`Window resize reply: ${JSON.stringify(size)}`);
   await sleep(5000);
 
@@ -376,11 +455,16 @@ try {
       await control('window', WINDOW_SIZE);
       // Leaving the page resets component state left by the previous screen.
       await runStep.goto('/agent');
-      await poll('home route', 30, async () => !(await elements(PANEL)).length);
+      await poll(
+        'home route',
+        30,
+        async () => !(await elements(PANEL)).elements.length,
+      );
       for (const step of steps) {
         const [[kind, value]] = Object.entries(step);
         await runStep[kind](value, screenSessions);
       }
+      await settleOnScreen(lastWaitForSelector(steps));
       await sleep(1500);
       const {
         path: pngPath,
