@@ -228,6 +228,89 @@ async fn list_sessions_filters_bookmarked_and_status_before_limit() {
 }
 
 #[tokio::test]
+async fn count_sessions_matches_filters_across_all_pages() {
+    let repo = setup_repo().await;
+    for (id, name, updated_at, bookmarked, status) in [
+        ("count-a1", "Alpha One", 6_000, true, SessionStatus::Idle),
+        ("count-a2", "Alpha Two", 5_000, false, SessionStatus::Busy),
+        ("count-b1", "Beta One", 4_000, true, SessionStatus::Busy),
+        ("count-b2", "Beta Two", 3_000, true, SessionStatus::Idle),
+        ("count-c1", "Gamma", 2_000, false, SessionStatus::Idle),
+    ] {
+        let mut session = build_session(id, updated_at);
+        session.name = Some(name.to_string());
+        session.is_bookmarked = bookmarked;
+        session.status = status;
+        repo.upsert_session(&session)
+            .await
+            .expect("session should insert");
+    }
+
+    assert_eq!(
+        repo.count_sessions(None, false, None).await.expect("count"),
+        5
+    );
+    assert_eq!(
+        repo.count_sessions(Some("alpha"), false, None)
+            .await
+            .expect("search count"),
+        2
+    );
+    assert_eq!(
+        repo.count_sessions(None, true, None)
+            .await
+            .expect("bookmark count"),
+        3
+    );
+    assert_eq!(
+        repo.count_sessions(None, false, Some("busy"))
+            .await
+            .expect("status count"),
+        2
+    );
+    assert_eq!(
+        repo.count_sessions(Some("alpha"), true, None)
+            .await
+            .expect("search+bookmark count"),
+        1
+    );
+    assert_eq!(
+        repo.count_sessions(Some("beta"), true, Some("busy"))
+            .await
+            .expect("combined count"),
+        1
+    );
+
+    // The count spans pages the list query would split: paging the same
+    // filters with a small limit must add up to the count.
+    let mut paged_total = 0u64;
+    let mut cursor = None;
+    loop {
+        let page = repo
+            .list_sessions(cursor, 2, Some("alpha"), true, None)
+            .await
+            .expect("page should load");
+        paged_total += page.items.len() as u64;
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(
+        paged_total,
+        repo.count_sessions(Some("alpha"), true, None)
+            .await
+            .expect("count")
+    );
+
+    // Unknown statuses are rejected, exactly as in list_sessions.
+    assert!(repo
+        .count_sessions(None, false, Some("nope"))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
 async fn list_attention_sessions_only_returns_unread_attention() {
     let repo = setup_repo().await;
     let unread = build_session("unread", 3_000);

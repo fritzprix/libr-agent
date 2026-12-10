@@ -196,7 +196,6 @@
     "clearLineageFocus": "系統のフォーカスをクリア",
     "noSessionsMatching": "\"{{query}}\" に一致するセッションは見つかりませんでした",
     "clearSearch": "検索をクリア",
-    "bookmarkedCountSummary": "{{count}} 件のブックマークされたセッション",
     "bookmarkedSection": {
       "heading": "ブックマークしたセッション",
       "description": "固定したセッションへここからすぐ戻れます。完全な履歴は下にそのまま表示されます。",
@@ -316,8 +315,7 @@
       "subtitle": "会話を開始して最初のセッションを作成してください"
     },
     "loadMore": "さらに読み込む",
-    "loadingMore": "読み込み中...",
-    "moreAvailable": "さらにあり"
+    "loadingMore": "読み込み中..."
   },
   "orgHistory": {
     "heading": "Org ビュー",

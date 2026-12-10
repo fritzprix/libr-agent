@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { SessionStatus, SessionStatusCounts } from '@/lib/session-utils';
+import type { SessionStatus } from '@/lib/session-utils';
 import {
   isSessionSortKey,
   isSessionStatusFilterValue,
@@ -25,14 +25,12 @@ interface SessionHistoryControlsProps {
   onSearchQueryChange: (value: string) => void;
   showBookmarkedOnly: boolean;
   onToggleShowBookmarkedOnly: () => void;
-  bookmarkedCount: number;
   activeSortKey: SessionSortKey;
   onActiveSortKeyChange: (value: SessionSortKey) => void;
   activeSortDirection: SessionSortDirection;
   onToggleSortDirection: () => void;
   activeStatusFilter: 'all' | SessionStatus;
   onActiveStatusFilterChange: (value: 'all' | SessionStatus) => void;
-  statusCounts: SessionStatusCounts;
 }
 
 /** Search box, bookmark toggle, sort, and status filter row. */
@@ -42,25 +40,23 @@ export function SessionHistoryControls({
   onSearchQueryChange,
   showBookmarkedOnly,
   onToggleShowBookmarkedOnly,
-  bookmarkedCount,
   activeSortKey,
   onActiveSortKeyChange,
   activeSortDirection,
   onToggleSortDirection,
   activeStatusFilter,
   onActiveStatusFilterChange,
-  statusCounts,
 }: SessionHistoryControlsProps) {
   const { t } = useTranslation('common');
 
   const statusFilterLabelByValue: Record<'all' | SessionStatus, string> = {
     all: t('sessionHistory.statusFilter.all', 'All statuses'),
-    busy: `${t('sessionHistory.tabs.busy', 'Busy')} (${statusCounts.busy})`,
-    idle: `${t('sessionHistory.tabs.idle', 'Idle')} (${statusCounts.idle})`,
-    paused: `${t('sessionHistory.tabs.paused', 'Paused')} (${statusCounts.paused})`,
-    error: `${t('sessionHistory.tabs.error', 'Error')} (${statusCounts.error})`,
-    queued: `${t('sessionHistory.tabs.queued', 'Queued')} (${statusCounts.queued})`,
-    provisioning: `${t('sessionHistory.tabs.provisioning', 'Setting up')} (${statusCounts.provisioning})`,
+    busy: t('sessionHistory.tabs.busy', 'Busy'),
+    idle: t('sessionHistory.tabs.idle', 'Idle'),
+    paused: t('sessionHistory.tabs.paused', 'Paused'),
+    error: t('sessionHistory.tabs.error', 'Error'),
+    queued: t('sessionHistory.tabs.queued', 'Queued'),
+    provisioning: t('sessionHistory.tabs.provisioning', 'Setting up'),
   };
   const sortLabelByValue: Record<SessionSortKey, string> = {
     updatedAt: t('sessionHistory.sort.updatedAt', 'Recent activity'),
@@ -106,8 +102,7 @@ export function SessionHistoryControls({
           onClick={onToggleShowBookmarkedOnly}
         >
           <BookmarkCheck className="mr-2 h-4 w-4" />
-          {t('sessionHistory.tabs.bookmarked', 'Bookmarked')} ({bookmarkedCount}
-          )
+          {t('sessionHistory.tabs.bookmarked', 'Bookmarked')}
         </Button>
       </div>
 

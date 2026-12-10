@@ -196,7 +196,6 @@
     "clearLineageFocus": "清除血统聚焦",
     "noSessionsMatching": "未找到匹配 \"{{query}}\" 的会话",
     "clearSearch": "清除搜索",
-    "bookmarkedCountSummary": "{{count}} 个已加书签的会话",
     "bookmarkedSection": {
       "heading": "已收藏的会话",
       "description": "置顶的会话会显示在这里，方便快速返回；完整历史记录仍保留在下方。",
@@ -316,8 +315,7 @@
       "subtitle": "开始对话以创建您的第一个会话"
     },
     "loadMore": "加载更多",
-    "loadingMore": "正在加载更多...",
-    "moreAvailable": "还有更多"
+    "loadingMore": "正在加载更多..."
   },
   "orgHistory": {
     "heading": "组织视图",

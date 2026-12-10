@@ -196,7 +196,6 @@
     "clearLineageFocus": "Clear lineage focus",
     "noSessionsMatching": "No sessions found matching \"{{query}}\"",
     "clearSearch": "Clear search",
-    "bookmarkedCountSummary": "{{count}} bookmarked sessions",
     "bookmarkedSection": {
       "heading": "Bookmarked Sessions",
       "description": "Pinned sessions stay here for quick access while the full history remains below.",
@@ -316,8 +315,7 @@
       "subtitle": "Start a conversation to create your first session"
     },
     "loadMore": "Load more",
-    "loadingMore": "Loading more...",
-    "moreAvailable": "more available"
+    "loadingMore": "Loading more..."
   },
   "orgHistory": {
     "heading": "Org View",

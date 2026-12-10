@@ -196,7 +196,6 @@
     "clearLineageFocus": "Abstammungsfokus löschen",
     "noSessionsMatching": "Keine Sitzungen für \"{{query}}\" gefunden",
     "clearSearch": "Suche löschen",
-    "bookmarkedCountSummary": "{{count}} mit Lesezeichen versehene Sitzungen",
     "bookmarkedSection": {
       "heading": "Gespeicherte Sitzungen",
       "description": "Markierte Sitzungen bleiben hier für den Schnellzugriff, während der vollständige Verlauf darunter sichtbar bleibt.",
@@ -316,8 +315,7 @@
       "subtitle": "Starten Sie eine Konversation, um Ihre erste Sitzung zu erstellen"
     },
     "loadMore": "Mehr laden",
-    "loadingMore": "Weitere werden geladen...",
-    "moreAvailable": "weitere verfügbar"
+    "loadingMore": "Weitere werden geladen..."
   },
   "orgHistory": {
     "heading": "Organisationsansicht",

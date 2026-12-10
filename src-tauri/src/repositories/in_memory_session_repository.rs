@@ -59,6 +59,39 @@ impl InMemorySessionRepository {
         let mut sessions = self.sessions.write().await;
         sessions.clear();
     }
+
+    /// Applies the search, bookmark, and status filters shared by
+    /// `list_sessions` and `count_sessions` (#3353), so the two stay equal.
+    fn retain_filtered(
+        result: &mut Vec<SessionMetadata>,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+    ) -> Result<(), DbError> {
+        if let Some(query) = search.map(str::trim).filter(|value| !value.is_empty()) {
+            let lower_query = query.to_lowercase();
+            result.retain(|session| {
+                session
+                    .name
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains(&lower_query)
+                    || session.id.to_lowercase().contains(&lower_query)
+            });
+        }
+
+        if bookmarked_only {
+            result.retain(|session| session.is_bookmarked);
+        }
+
+        if let Some(status) = status.map(str::trim).filter(|value| !value.is_empty()) {
+            let parsed = SessionStatus::from_str(status)?;
+            result.retain(|session| session.status == parsed);
+        }
+
+        Ok(())
+    }
 }
 
 impl Default for InMemorySessionRepository {
@@ -228,27 +261,7 @@ impl SessionRepository for InMemorySessionRepository {
             });
         }
 
-        if let Some(query) = search.map(str::trim).filter(|value| !value.is_empty()) {
-            let lower_query = query.to_lowercase();
-            result.retain(|session| {
-                session
-                    .name
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_lowercase()
-                    .contains(&lower_query)
-                    || session.id.to_lowercase().contains(&lower_query)
-            });
-        }
-
-        if bookmarked_only {
-            result.retain(|session| session.is_bookmarked);
-        }
-
-        if let Some(status) = status.map(str::trim).filter(|value| !value.is_empty()) {
-            let parsed = SessionStatus::from_str(status)?;
-            result.retain(|session| session.status == parsed);
-        }
+        Self::retain_filtered(&mut result, search, bookmarked_only, status)?;
 
         let next_cursor = if result.len() > normalized_limit {
             let cursor_source = result[normalized_limit - 1].clone();
@@ -265,6 +278,18 @@ impl SessionRepository for InMemorySessionRepository {
             items: result,
             next_cursor,
         })
+    }
+
+    async fn count_sessions(
+        &self,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+    ) -> Result<u64, DbError> {
+        let sessions = self.sessions.read().await;
+        let mut result: Vec<SessionMetadata> = sessions.values().cloned().collect();
+        Self::retain_filtered(&mut result, search, bookmarked_only, status)?;
+        Ok(result.len() as u64)
     }
 
     async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, DbError> {

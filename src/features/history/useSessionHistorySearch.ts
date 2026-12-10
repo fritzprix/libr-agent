@@ -53,6 +53,12 @@ interface UseSessionHistorySearchResult {
   removeSearchSessionOnly: (sessionId: string) => void;
   /** Optimistically update bookmark flag in search results. */
   setSearchSessionBookmarked: (sessionId: string, bookmarked: boolean) => void;
+  /**
+   * Ids of the sessions the server list pages returned (#3353), excluding
+   * children merged by `ensureSearchChildrenLoaded`. `undefined` when the
+   * server query is not active.
+   */
+  listPageSessionIds?: ReadonlySet<string>;
 }
 
 function collectSubtreeIds(
@@ -129,6 +135,9 @@ export function useSessionHistorySearch({
     trimmedDebounced.length > 0 || bookmarkedOnly || statusFilter !== 'all';
 
   const [searchSessions, setSearchSessions] = useState<AgentSession[]>([]);
+  const [listPageSessionIds, setListPageSessionIds] = useState<
+    ReadonlySet<string>
+  >(new Set());
   const [searchCursor, setSearchCursor] = useState<
     AgentSessionListCursor | undefined
   >(undefined);
@@ -165,6 +174,7 @@ export function useSessionHistorySearch({
       childrenLoadCompletedRef.current = new Set();
       childrenLoadInflightRef.current = new Map();
       setSearchSessions([]);
+      setListPageSessionIds(new Set());
       setSearchCursor(undefined);
       setSearchHasMore(false);
       setIsSearchLoading(false);
@@ -209,9 +219,13 @@ export function useSessionHistorySearch({
         }
 
         assistantsByIdRef.current = assistantsById;
-        setSearchSessions(
-          mapSessionMetadataList(normalized.items, new Map(), assistantsById),
+        const mapped = mapSessionMetadataList(
+          normalized.items,
+          new Map(),
+          assistantsById,
         );
+        setSearchSessions(mapped);
+        setListPageSessionIds(new Set(mapped.map((session) => session.id)));
         setResultFilters({ bookmarkedOnly, statusFilter });
         setSearchCursor(normalized.nextCursor);
         setSearchHasMore(Boolean(normalized.nextCursor));
@@ -221,6 +235,7 @@ export function useSessionHistorySearch({
         }
         logger.error('Failed to search sessions', error);
         setSearchSessions([]);
+        setListPageSessionIds(new Set());
         setResultFilters({ bookmarkedOnly, statusFilter });
         setSearchCursor(undefined);
         setSearchHasMore(false);
@@ -291,6 +306,9 @@ export function useSessionHistorySearch({
         sortSessionsByLatestActivity(
           dedupeSessionsById([...previous, ...incoming]),
         ),
+      );
+      setListPageSessionIds((previous) =>
+        new Set([...previous, ...incoming.map((session) => session.id)]),
       );
       setSearchCursor(normalized.nextCursor);
       setSearchHasMore(Boolean(normalized.nextCursor));
@@ -421,6 +439,7 @@ export function useSessionHistorySearch({
       isLoadingMore: false,
       clientSearchQuery: '',
       isServerSearchActive: false,
+      listPageSessionIds: undefined,
       loadMore: onBrowseLoadMore,
       ...idleMutations,
     };
@@ -434,6 +453,7 @@ export function useSessionHistorySearch({
       isLoadingMore: browseLoadingMore,
       clientSearchQuery: searchQuery,
       isServerSearchActive: false,
+      listPageSessionIds: undefined,
       loadMore: onBrowseLoadMore,
       ...idleMutations,
     };
@@ -455,6 +475,7 @@ export function useSessionHistorySearch({
       isLoadingMore: false,
       clientSearchQuery: '',
       isServerSearchActive: true,
+      listPageSessionIds,
       loadMore: loadMoreSearch,
       ...idleMutations,
     };
@@ -467,6 +488,7 @@ export function useSessionHistorySearch({
     isLoadingMore: isSearchLoadingMore,
     clientSearchQuery: '',
     isServerSearchActive: true,
+    listPageSessionIds,
     loadMore: loadMoreSearch,
     ...idleMutations,
   };

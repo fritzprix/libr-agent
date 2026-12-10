@@ -38,6 +38,19 @@ pub async fn list_sessions(
         .map_err(|e| format!("Failed to list sessions: {}", e))
 }
 
+/// Count sessions matching the search/bookmark/status filters, across all pages.
+pub async fn count_sessions(
+    session_repo: &Arc<dyn SessionRepository>,
+    search: Option<&str>,
+    bookmarked_only: bool,
+    status: Option<&str>,
+) -> Result<u64, String> {
+    session_repo
+        .count_sessions(search, bookmarked_only, status)
+        .await
+        .map_err(|e| format!("Failed to count sessions: {}", e))
+}
+
 /// List sessions with unread attention state.
 pub async fn list_attention_sessions(
     session_repo: &Arc<dyn SessionRepository>,

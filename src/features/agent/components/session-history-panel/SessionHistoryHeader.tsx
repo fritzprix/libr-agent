@@ -7,12 +7,13 @@ import { HISTORY_CONTENT_RAIL_CLASS } from '../session-history-utils';
 interface SessionHistoryHeaderProps {
   heading: string;
   description: string;
-  showBookmarkedOnly: boolean;
-  baseSessionCount: number;
-  visibleRowCount: number;
-  hasMoreSessions: boolean;
-  filtersActive: boolean;
+  /** Loaded sessions matching the current filters (the visible number). */
   matchedSessionCount: number;
+  /**
+   * All sessions in the database matching the current filters (#3353).
+   * `undefined` means "not loaded yet": show the visible number only.
+   */
+  totalSessionCount?: number;
   isLoading: boolean;
   onRefresh: () => void;
 }
@@ -20,12 +21,8 @@ interface SessionHistoryHeaderProps {
 export function SessionHistoryHeader({
   heading,
   description,
-  showBookmarkedOnly,
-  baseSessionCount,
-  visibleRowCount,
-  hasMoreSessions,
-  filtersActive,
   matchedSessionCount,
+  totalSessionCount,
   isLoading,
   onRefresh,
 }: SessionHistoryHeaderProps) {
@@ -51,40 +48,13 @@ export function SessionHistoryHeader({
           </h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {description} (
-            {showBookmarkedOnly
-              ? t(
-                  'sessionHistory.bookmarkedCountSummary',
-                  '{{count}} bookmarked sessions',
-                  {
-                    count: baseSessionCount,
-                  },
-                )
-              : t(
-                  'sessionHistory.loadedCountSummary',
-                  '{{count}} loaded sessions',
-                  {
-                    count: baseSessionCount,
-                  },
-                )}
-            {visibleRowCount !== baseSessionCount
-              ? `, ${t(
-                  'sessionHistory.visibleCountSummary',
-                  '{{count}} visible in tree',
-                  {
-                    count: visibleRowCount,
-                  },
-                )}`
-              : ''}
-            {hasMoreSessions
-              ? `, ${t('sessionHistory.moreAvailable', 'more available')}`
-              : ''}
-            {filtersActive
-              ? `, ${t(
-                  'sessionHistory.matchCountSummary',
-                  '{{count}} matching filters',
-                  { count: matchedSessionCount },
-                )}`
-              : ''}
+            <span className="text-foreground">{matchedSessionCount}</span>
+            {totalSessionCount !== undefined ? (
+              <span className="text-muted-foreground">
+                {' / '}
+                {totalSessionCount}
+              </span>
+            ) : null}
             )
           </p>
         </div>
