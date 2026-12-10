@@ -38,6 +38,7 @@ export default function History() {
   >('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchRefreshToken, setSearchRefreshToken] = useState(0);
+  const [showScheduledOnly, setShowScheduledOnly] = useState(false);
 
   const showBookmarkedOnly = location.hash === '#bookmarked-sessions';
 
@@ -81,6 +82,7 @@ export default function History() {
     searchQuery,
     bookmarkedOnly: showBookmarkedOnly,
     statusFilter: activeStatusFilter,
+    scheduledOnly: showScheduledOnly,
     browseSessions: sessions,
     browseHasMore: hasMoreSessions,
     browseLoading: isSessionsListLoading,
@@ -93,6 +95,7 @@ export default function History() {
     searchQuery,
     bookmarkedOnly: showBookmarkedOnly,
     statusFilter: activeStatusFilter,
+    scheduledOnly: showScheduledOnly,
     refreshToken: searchRefreshToken,
   });
 
@@ -119,7 +122,13 @@ export default function History() {
         );
       }
     },
-    [deleteSession, isServerSearchActive, refreshTotal, removeSearchSessionTree, t],
+    [
+      deleteSession,
+      isServerSearchActive,
+      refreshTotal,
+      removeSearchSessionTree,
+      t,
+    ],
   );
 
   const handleDeleteSessionOnly = useCallback(
@@ -138,7 +147,13 @@ export default function History() {
         );
       }
     },
-    [deleteSessionOnly, isServerSearchActive, refreshTotal, removeSearchSessionOnly, t],
+    [
+      deleteSessionOnly,
+      isServerSearchActive,
+      refreshTotal,
+      removeSearchSessionOnly,
+      t,
+    ],
   );
 
   const handleToggleBookmark = useCallback(
@@ -240,6 +255,8 @@ export default function History() {
         onToggleBookmark={handleToggleBookmark}
         showBookmarkedOnly={showBookmarkedOnly}
         onShowBookmarkedOnlyChange={handleShowBookmarkedOnlyChange}
+        showScheduledOnly={showScheduledOnly}
+        onShowScheduledOnlyChange={setShowScheduledOnly}
         totalSessionCount={totalSessionCount}
         listPageSessionIds={listPageSessionIds}
         heading={t('sessionHistory.heading', 'Session History')}

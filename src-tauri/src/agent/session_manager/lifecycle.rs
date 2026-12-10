@@ -116,6 +116,7 @@ impl AgentSessionManager {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<SessionListPage, String> {
         crate::agent::lifecycle::list_sessions(
             &self.session_repo,
@@ -124,6 +125,7 @@ impl AgentSessionManager {
             search,
             bookmarked_only,
             status,
+            scheduled_only,
         )
         .await
     }
@@ -133,9 +135,16 @@ impl AgentSessionManager {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<u64, String> {
-        crate::agent::lifecycle::count_sessions(&self.session_repo, search, bookmarked_only, status)
-            .await
+        crate::agent::lifecycle::count_sessions(
+            &self.session_repo,
+            search,
+            bookmarked_only,
+            status,
+            scheduled_only,
+        )
+        .await
     }
 
     pub async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, String> {

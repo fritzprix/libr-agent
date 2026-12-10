@@ -215,6 +215,7 @@
     "tabs": {
       "all": "Todas",
       "bookmarked": "Favoritas",
+      "scheduled": "Programadas",
       "busy": "Ocupado",
       "idle": "Inactivo",
       "paused": "En pausa",
@@ -229,6 +230,10 @@
       "focused": "Mostrando sesiones favoritas",
       "clear": "Mostrar todas las sesiones",
       "empty": "Todavía no hay sesiones favoritas"
+    },
+    "scheduledFilter": {
+      "empty": "No hay sesiones programadas",
+      "clear": "Mostrar todas las sesiones"
     },
     "sort": {
       "label": "Ordenar sesiones",

@@ -215,6 +215,7 @@
     "tabs": {
       "all": "全部",
       "bookmarked": "已收藏",
+      "scheduled": "已计划",
       "busy": "忙碌",
       "idle": "空闲",
       "paused": "已暂停",
@@ -229,6 +230,10 @@
       "focused": "正在显示已加书签的会话",
       "clear": "显示所有会话",
       "empty": "还没有已加书签的会话"
+    },
+    "scheduledFilter": {
+      "empty": "还没有计划任务的会话",
+      "clear": "显示所有会话"
     },
     "sort": {
       "label": "排序会话",

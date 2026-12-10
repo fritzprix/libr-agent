@@ -23,7 +23,7 @@ pub async fn get_all_sessions(
         .map_err(|e| format!("Failed to get all sessions: {}", e))
 }
 
-/// List sessions using cursor pagination with optional search/bookmark/status filters.
+/// List sessions using cursor pagination with optional search/bookmark/status/scheduled filters.
 pub async fn list_sessions(
     session_repo: &Arc<dyn SessionRepository>,
     cursor: Option<SessionListCursor>,
@@ -31,22 +31,31 @@ pub async fn list_sessions(
     search: Option<&str>,
     bookmarked_only: bool,
     status: Option<&str>,
+    scheduled_only: bool,
 ) -> Result<SessionListPage, String> {
     session_repo
-        .list_sessions(cursor, limit, search, bookmarked_only, status)
+        .list_sessions(
+            cursor,
+            limit,
+            search,
+            bookmarked_only,
+            status,
+            scheduled_only,
+        )
         .await
         .map_err(|e| format!("Failed to list sessions: {}", e))
 }
 
-/// Count sessions matching the search/bookmark/status filters, across all pages.
+/// Count sessions matching the search/bookmark/status/scheduled filters, across all pages.
 pub async fn count_sessions(
     session_repo: &Arc<dyn SessionRepository>,
     search: Option<&str>,
     bookmarked_only: bool,
     status: Option<&str>,
+    scheduled_only: bool,
 ) -> Result<u64, String> {
     session_repo
-        .count_sessions(search, bookmarked_only, status)
+        .count_sessions(search, bookmarked_only, status, scheduled_only)
         .await
         .map_err(|e| format!("Failed to count sessions: {}", e))
 }

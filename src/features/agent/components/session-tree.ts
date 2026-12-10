@@ -30,6 +30,7 @@ interface ComputeSessionTreeParams {
   deferredSessions: AgentSession[];
   selectedLineageId: string | null;
   showBookmarkedOnly: boolean;
+  showScheduledOnly: boolean;
   activeStatusFilter: 'all' | SessionStatus;
   deferredSearchQuery: string;
   activeSortKey: SessionSortKey;
@@ -272,6 +273,7 @@ export function computeSessionTree({
   deferredSessions,
   selectedLineageId,
   showBookmarkedOnly,
+  showScheduledOnly,
   activeStatusFilter,
   deferredSearchQuery,
   activeSortKey,
@@ -299,7 +301,8 @@ export function computeSessionTree({
   const filtersActive =
     activeStatusFilter !== 'all' ||
     deferredSearchQuery.trim().length > 0 ||
-    showBookmarkedOnly;
+    showBookmarkedOnly ||
+    showScheduledOnly;
 
   // 4. Filter and sort matched sessions (search/sort keys)
   const matchedSessions = getMatchedAndSortedSessions({
@@ -376,9 +379,8 @@ export function computeSessionTree({
     autoExpandedAncestorIds,
     displayRows,
     matchedSessionCount: countedSessionIds
-      ? matchedSessions.filter((session) =>
-          countedSessionIds.has(session.id),
-        ).length
+      ? matchedSessions.filter((session) => countedSessionIds.has(session.id))
+          .length
       : matchedSessions.length,
   };
 }

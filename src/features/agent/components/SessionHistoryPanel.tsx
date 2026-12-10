@@ -71,6 +71,12 @@ interface SessionHistoryPanelProps {
   showBookmarkedOnly?: boolean;
   onShowBookmarkedOnlyChange?: (value: boolean) => void;
   /**
+   * When true, only sessions owned by a global scheduled task are shown
+   * (#3340).
+   */
+  showScheduledOnly?: boolean;
+  onShowScheduledOnlyChange?: (value: boolean) => void;
+  /**
    * Total sessions in the database matching the current filters (#3353).
    * Absent means "not loaded yet"; the header then shows the visible
    * number only.
@@ -110,6 +116,8 @@ export function SessionHistoryPanel({
   initialSortDirection = 'desc',
   showBookmarkedOnly: controlledShowBookmarkedOnly,
   onShowBookmarkedOnlyChange,
+  showScheduledOnly: controlledShowScheduledOnly,
+  onShowScheduledOnlyChange,
   totalSessionCount,
   listPageSessionIds,
 }: SessionHistoryPanelProps) {
@@ -139,6 +147,26 @@ export function SessionHistoryPanel({
       }
     },
     [controlledShowBookmarkedOnly, onShowBookmarkedOnlyChange],
+  );
+  const [localShowScheduledOnly, setLocalShowScheduledOnly] = useState(false);
+  const showScheduledOnly =
+    controlledShowScheduledOnly !== undefined
+      ? controlledShowScheduledOnly
+      : localShowScheduledOnly;
+
+  const setShowScheduledOnly = useCallback(
+    (value: boolean | ((prev: boolean) => boolean)) => {
+      if (controlledShowScheduledOnly !== undefined) {
+        const nextValue =
+          typeof value === 'function'
+            ? value(controlledShowScheduledOnly)
+            : value;
+        onShowScheduledOnlyChange?.(nextValue);
+      } else {
+        setLocalShowScheduledOnly(value);
+      }
+    },
+    [controlledShowScheduledOnly, onShowScheduledOnlyChange],
   );
   const [activeSortKey, setActiveSortKey] =
     useState<SessionSortKey>(initialSortKey);
@@ -201,6 +229,7 @@ export function SessionHistoryPanel({
     deferredSearchQuery,
     selectedLineageId,
     showBookmarkedOnly,
+    showScheduledOnly,
   ]);
 
   const bookmarkedSessions = useMemo(
@@ -237,16 +266,13 @@ export function SessionHistoryPanel({
     return nextCounts;
   }, [sessions]);
 
-  const {
-    autoExpandedAncestorIds,
-    displayRows,
-    matchedSessionCount,
-  } = useMemo(
+  const { autoExpandedAncestorIds, displayRows, matchedSessionCount } = useMemo(
     () =>
       computeSessionTree({
         deferredSessions,
         selectedLineageId,
         showBookmarkedOnly,
+        showScheduledOnly,
         activeStatusFilter,
         deferredSearchQuery,
         activeSortKey,
@@ -262,6 +288,7 @@ export function SessionHistoryPanel({
       deferredSessions,
       selectedLineageId,
       showBookmarkedOnly,
+      showScheduledOnly,
       activeStatusFilter,
       deferredSearchQuery,
       activeSortKey,
@@ -463,6 +490,7 @@ export function SessionHistoryPanel({
 
       {!selectedLineageId &&
         !showBookmarkedOnly &&
+        !showScheduledOnly &&
         bookmarkedSessions.length > 0 && (
           <BookmarkedSessionsSection
             totalCount={bookmarkedSessions.length}
@@ -489,6 +517,10 @@ export function SessionHistoryPanel({
           showBookmarkedOnly={showBookmarkedOnly}
           onToggleShowBookmarkedOnly={() =>
             setShowBookmarkedOnly((previousState) => !previousState)
+          }
+          showScheduledOnly={showScheduledOnly}
+          onToggleShowScheduledOnly={() =>
+            setShowScheduledOnly((previousState) => !previousState)
           }
           activeSortKey={activeSortKey}
           onActiveSortKeyChange={setActiveSortKey}
@@ -539,11 +571,13 @@ export function SessionHistoryPanel({
             selectedLineageId={selectedLineageId}
             searchQuery={searchQuery}
             showBookmarkedOnly={showBookmarkedOnly}
+            showScheduledOnly={showScheduledOnly}
             emptyTitle={defaultEmptyTitle}
             emptySubtitle={defaultEmptySubtitle}
             onClearLineage={() => setSelectedLineageId(null)}
             onClearSearch={() => onSearchQueryChange('')}
             onClearBookmarkFilter={() => setShowBookmarkedOnly(false)}
+            onClearScheduledFilter={() => setShowScheduledOnly(false)}
           />
         ) : (
           <div

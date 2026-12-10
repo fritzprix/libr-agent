@@ -13,6 +13,8 @@ interface UseSessionHistoryTotalArgs {
   searchQuery: string;
   bookmarkedOnly?: boolean;
   statusFilter?: 'all' | SessionStatus;
+  /** Show the total of only sessions owned by a `GLOBAL` scheduled task (#3340). */
+  scheduledOnly?: boolean;
   /** Bump to re-run the count immediately (e.g. refresh button). */
   refreshToken?: number;
 }
@@ -33,14 +35,15 @@ interface UseSessionHistoryTotalResult {
 
 /**
  * Backend `total` for the History header count (#3353). Runs
- * `agent_count_sessions` with the same search/bookmark/status scope as the
- * list query. A generation counter drops stale responses, matching
+ * `agent_count_sessions` with the same search/bookmark/status/scheduled scope
+ * as the list query. A generation counter drops stale responses, matching
  * `useSessionHistorySearch`.
  */
 export function useSessionHistoryTotal({
   searchQuery,
   bookmarkedOnly = false,
   statusFilter = 'all',
+  scheduledOnly = false,
   refreshToken = 0,
 }: UseSessionHistoryTotalArgs): UseSessionHistoryTotalResult {
   const debouncedSearchQuery = useDebouncedValue(
@@ -58,11 +61,13 @@ export function useSessionHistoryTotal({
     search: trimmedDebounced,
     bookmarkedOnly,
     statusFilter,
+    scheduledOnly,
   });
   latestArgsRef.current = {
     search: trimmedDebounced,
     bookmarkedOnly,
     statusFilter,
+    scheduledOnly,
   };
 
   const requestTotal = useCallback((clearStoredTotal: boolean) => {
@@ -71,6 +76,7 @@ export function useSessionHistoryTotal({
       search,
       bookmarkedOnly: nextBookmarkedOnly,
       statusFilter: nextStatusFilter,
+      scheduledOnly: nextScheduledOnly,
     } = latestArgsRef.current;
     if (clearStoredTotal) {
       setTotalSessionCount(undefined);
@@ -81,6 +87,9 @@ export function useSessionHistoryTotal({
     }
     if (nextStatusFilter !== 'all') {
       request.status = nextStatusFilter;
+    }
+    if (nextScheduledOnly) {
+      request.scheduledOnly = true;
     }
     void safeInvoke<number>('agent_count_sessions', { request })
       .then((total) => {
@@ -97,14 +106,20 @@ export function useSessionHistoryTotal({
       });
   }, []);
 
-  // Scope changes (initial load, search text, bookmark filter, status
-  // filter): clear the stored total until the new response arrives.
+  // Scope changes (initial load, search text, bookmark filter, status filter,
+  // scheduled filter): clear the stored total until the new response arrives.
   useEffect(() => {
-    const scopeKey = `${trimmedDebounced}\u0000${bookmarkedOnly}\u0000${statusFilter}`;
+    const scopeKey = `${trimmedDebounced}\u0000${bookmarkedOnly}\u0000${statusFilter}\u0000${scheduledOnly}`;
     const scopeChanged = scopeKeyRef.current !== scopeKey;
     scopeKeyRef.current = scopeKey;
     requestTotal(scopeChanged);
-  }, [trimmedDebounced, bookmarkedOnly, statusFilter, requestTotal]);
+  }, [
+    trimmedDebounced,
+    bookmarkedOnly,
+    statusFilter,
+    scheduledOnly,
+    requestTotal,
+  ]);
 
   // Refresh button: keep the old total until the new response arrives.
   const isFirstRefreshToken = useRef(true);

@@ -1,5 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { BookmarkCheck, ChevronDown, ChevronUp, Search, X } from 'lucide-react';
+import {
+  BookmarkCheck,
+  CalendarClock,
+  ChevronDown,
+  ChevronUp,
+  Search,
+  X,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -25,6 +32,8 @@ interface SessionHistoryControlsProps {
   onSearchQueryChange: (value: string) => void;
   showBookmarkedOnly: boolean;
   onToggleShowBookmarkedOnly: () => void;
+  showScheduledOnly: boolean;
+  onToggleShowScheduledOnly: () => void;
   activeSortKey: SessionSortKey;
   onActiveSortKeyChange: (value: SessionSortKey) => void;
   activeSortDirection: SessionSortDirection;
@@ -33,13 +42,15 @@ interface SessionHistoryControlsProps {
   onActiveStatusFilterChange: (value: 'all' | SessionStatus) => void;
 }
 
-/** Search box, bookmark toggle, sort, and status filter row. */
+/** Search box, bookmark and scheduled toggles, sort, and status filter row. */
 export function SessionHistoryControls({
   searchPlaceholder,
   searchQuery,
   onSearchQueryChange,
   showBookmarkedOnly,
   onToggleShowBookmarkedOnly,
+  showScheduledOnly,
+  onToggleShowScheduledOnly,
   activeSortKey,
   onActiveSortKeyChange,
   activeSortDirection,
@@ -103,6 +114,17 @@ export function SessionHistoryControls({
         >
           <BookmarkCheck className="mr-2 h-4 w-4" />
           {t('sessionHistory.tabs.bookmarked', 'Bookmarked')}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant={showScheduledOnly ? 'secondary' : 'outline'}
+          className="shrink-0"
+          aria-pressed={showScheduledOnly}
+          onClick={onToggleShowScheduledOnly}
+        >
+          <CalendarClock className="mr-2 h-4 w-4" />
+          {t('sessionHistory.tabs.scheduled', 'Scheduled')}
         </Button>
       </div>
 

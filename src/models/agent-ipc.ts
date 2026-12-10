@@ -355,6 +355,8 @@ export interface AgentSessionListRequest {
   search?: string;
   bookmarkedOnly?: boolean;
   status?: AgentSessionMetadata['status'];
+  /** When true, only sessions owned by a `GLOBAL` scheduled task (#3340). */
+  scheduledOnly?: boolean;
 }
 
 export interface AgentSessionListResponse {

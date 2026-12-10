@@ -47,11 +47,12 @@ const SESSION_UPSERT_COLUMNS: [session::Column; 25] = [
 ];
 
 /// Shared filter condition for `list_sessions` and `count_sessions` (#3353):
-/// search, bookmark, and status must stay equal between the two queries.
+/// search, bookmark, status, and scheduled must stay equal between the two queries.
 fn session_filter_condition(
     search: Option<&str>,
     bookmarked_only: bool,
     status: Option<&str>,
+    scheduled_only: bool,
 ) -> Result<Condition, DbError> {
     let mut condition = Condition::all();
 
@@ -67,6 +68,15 @@ fn session_filter_condition(
         // Reject unknown statuses rather than matching a literal no-row value.
         SessionStatus::from_str(status)?;
         condition = condition.add(session::Column::Status.eq(status));
+    }
+
+    if scheduled_only {
+        // A session is task-owned while a `GLOBAL` task stores its id in
+        // `scheduled_tasks.session_id` (populated after the first run, #3340).
+        // The subquery mirrors the assistant-name search pattern in search.rs.
+        condition = condition.add(Expr::cust(
+            "id IN (SELECT session_id FROM scheduled_tasks WHERE task_category = 'GLOBAL' AND session_id IS NOT NULL)",
+        ));
     }
 
     Ok(condition)
@@ -285,9 +295,11 @@ impl SessionRepository for SqliteSessionRepository {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<SessionListPage, DbError> {
         let normalized_limit = limit.clamp(1, 200);
-        let mut condition = session_filter_condition(search, bookmarked_only, status)?;
+        let mut condition =
+            session_filter_condition(search, bookmarked_only, status, scheduled_only)?;
 
         if let Some(cursor) = cursor {
             condition = condition.add(
@@ -332,8 +344,9 @@ impl SessionRepository for SqliteSessionRepository {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<u64, DbError> {
-        let condition = session_filter_condition(search, bookmarked_only, status)?;
+        let condition = session_filter_condition(search, bookmarked_only, status, scheduled_only)?;
         let count = Session::find().filter(condition).count(&self.db).await?;
         Ok(count)
     }

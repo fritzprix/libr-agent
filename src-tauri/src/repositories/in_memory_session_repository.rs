@@ -242,7 +242,16 @@ impl SessionRepository for InMemorySessionRepository {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<SessionListPage, DbError> {
+        // This repository stores sessions only; `scheduled_tasks.session_id`
+        // ownership (#3340) is never recorded here, so no session is task-owned.
+        if scheduled_only {
+            return Ok(SessionListPage {
+                items: vec![],
+                next_cursor: None,
+            });
+        }
         let sessions = self.sessions.read().await;
         let normalized_limit = limit.clamp(1, 200) as usize;
         let mut result: Vec<SessionMetadata> = sessions.values().cloned().collect();
@@ -285,7 +294,12 @@ impl SessionRepository for InMemorySessionRepository {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<u64, DbError> {
+        // No task ownership is recorded here (#3340), so the count is zero.
+        if scheduled_only {
+            return Ok(0);
+        }
         let sessions = self.sessions.read().await;
         let mut result: Vec<SessionMetadata> = sessions.values().cloned().collect();
         Self::retain_filtered(&mut result, search, bookmarked_only, status)?;

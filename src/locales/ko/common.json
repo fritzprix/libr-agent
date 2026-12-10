@@ -215,6 +215,7 @@
     "tabs": {
       "all": "전체",
       "bookmarked": "북마크",
+      "scheduled": "예약",
       "busy": "진행 중",
       "idle": "대기 중",
       "paused": "일시 중지",
@@ -229,6 +230,10 @@
       "focused": "북마크한 세션만 표시 중",
       "clear": "모든 세션 보기",
       "empty": "북마크한 세션이 없습니다"
+    },
+    "scheduledFilter": {
+      "empty": "예약된 세션이 없습니다",
+      "clear": "모든 세션 보기"
     },
     "sort": {
       "label": "세션 정렬",

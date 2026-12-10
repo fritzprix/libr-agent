@@ -402,6 +402,41 @@ describe('useSessionHistorySearch', () => {
     expect(result.current.clientSearchQuery).toBe('');
   });
 
+  it('runs the server query with only the scheduled filter and no search text', async () => {
+    safeInvoke.mockResolvedValue({
+      items: [makeMetadata('sch-1', 'Scheduled One', 2_000)],
+      nextCursor: undefined,
+    });
+
+    const { result } = renderHook(() =>
+      useSessionHistorySearch({
+        searchQuery: '',
+        scheduledOnly: true,
+        browseSessions,
+        browseHasMore: true,
+        browseLoading: false,
+        browseLoadingMore: false,
+        onBrowseLoadMore,
+      }),
+    );
+
+    expect(result.current.isServerSearchActive).toBe(true);
+
+    await waitFor(() => {
+      expect(safeInvoke).toHaveBeenCalledWith('agent_list_sessions', {
+        request: { limit: 20, search: '', scheduledOnly: true },
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        result.current.displaySessions.map((session) => session.id),
+      ).toEqual(['sch-1']);
+    });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.clientSearchQuery).toBe('');
+  });
+
   it('runs the server query with only the status filter and no search text', async () => {
     safeInvoke.mockResolvedValue({
       items: [makeMetadata('busy-1', 'Busy One', 2_000)],
@@ -479,6 +514,54 @@ describe('useSessionHistorySearch', () => {
         search: '',
         cursor: { updatedAt: 3_000, id: 'bm-1' },
         bookmarkedOnly: true,
+      },
+    });
+    expect(result.current.hasMoreSessions).toBe(false);
+  });
+
+  it('loads more with the stored cursor and the scheduled filter when search text is empty', async () => {
+    safeInvoke
+      .mockResolvedValueOnce({
+        items: [makeMetadata('sch-1', 'Sch One', 3_000)],
+        nextCursor: { updatedAt: 3_000, id: 'sch-1' },
+      })
+      .mockResolvedValueOnce({
+        items: [makeMetadata('sch-2', 'Sch Two', 1_000)],
+        nextCursor: undefined,
+      });
+
+    const { result } = renderHook(() =>
+      useSessionHistorySearch({
+        searchQuery: '',
+        scheduledOnly: true,
+        browseSessions,
+        browseHasMore: false,
+        browseLoading: false,
+        browseLoadingMore: false,
+        onBrowseLoadMore,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.displaySessions).toHaveLength(1);
+    });
+
+    await act(async () => {
+      await result.current.loadMore();
+    });
+
+    await waitFor(() => {
+      expect(
+        result.current.displaySessions.map((session) => session.id),
+      ).toEqual(['sch-1', 'sch-2']);
+    });
+
+    expect(safeInvoke).toHaveBeenLastCalledWith('agent_list_sessions', {
+      request: {
+        limit: 20,
+        search: '',
+        cursor: { updatedAt: 3_000, id: 'sch-1' },
+        scheduledOnly: true,
       },
     });
     expect(result.current.hasMoreSessions).toBe(false);

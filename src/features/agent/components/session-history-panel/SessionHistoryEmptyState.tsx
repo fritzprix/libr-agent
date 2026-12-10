@@ -5,11 +5,13 @@ interface SessionHistoryEmptyStateProps {
   selectedLineageId: string | null;
   searchQuery: string;
   showBookmarkedOnly: boolean;
+  showScheduledOnly: boolean;
   emptyTitle: string;
   emptySubtitle: string;
   onClearLineage: () => void;
   onClearSearch: () => void;
   onClearBookmarkFilter: () => void;
+  onClearScheduledFilter: () => void;
 }
 
 /** Empty-list message that explains which focus or filter hides sessions. */
@@ -17,11 +19,13 @@ export function SessionHistoryEmptyState({
   selectedLineageId,
   searchQuery,
   showBookmarkedOnly,
+  showScheduledOnly,
   emptyTitle,
   emptySubtitle,
   onClearLineage,
   onClearSearch,
   onClearBookmarkFilter,
+  onClearScheduledFilter,
 }: SessionHistoryEmptyStateProps) {
   const { t } = useTranslation('common');
 
@@ -79,6 +83,23 @@ export function SessionHistoryEmptyState({
               className="mt-2"
             >
               {t('sessionHistory.bookmarkFilter.clear', 'Show all sessions')}
+            </Button>
+          </>
+        ) : showScheduledOnly ? (
+          <>
+            <p className="text-sm">
+              {t(
+                'sessionHistory.scheduledFilter.empty',
+                'No scheduled sessions',
+              )}
+            </p>
+            <Button
+              variant="link"
+              size="sm"
+              onClick={onClearScheduledFilter}
+              className="mt-2"
+            >
+              {t('sessionHistory.scheduledFilter.clear', 'Show all sessions')}
             </Button>
           </>
         ) : (
