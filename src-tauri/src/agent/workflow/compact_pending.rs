@@ -221,9 +221,13 @@ pub(crate) async fn start_workflow_from_pending_queue(
     }
 
     for (index, message) in rest.iter().enumerate() {
-        if let Err(error) =
-            MessageService::queue_user_message(active_sessions, app_handle, session_id, message)
-                .await
+        if let Err(error) = MessageService::queue_user_message(
+            active_sessions,
+            &TauriEventDispatcher::from_handle(app_handle),
+            session_id,
+            message,
+        )
+        .await
         {
             let to_restore = rest[index..].to_vec();
             crate::agent::pending_queue::restore_pending_messages_after_take(

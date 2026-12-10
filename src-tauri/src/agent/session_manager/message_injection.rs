@@ -211,7 +211,7 @@ pub async fn inject_messages_with_dispatcher(
 
     // Delegate message persistence, caching, and event emission to MessageService
     // On error the guard releases the claim on the way out (#3276 G2.1).
-    crate::services::MessageService::inject_messages_to_session_with_dispatcher(
+    crate::services::MessageService::inject_messages_to_session(
         active_sessions,
         dispatcher,
         &session_id,
@@ -562,7 +562,7 @@ impl AgentSessionManager {
         self.ensure_session_active(session_id).await?;
         crate::services::MessageService::append_messages_without_workflow(
             &self.active_sessions,
-            &self.app_handle,
+            &TauriEventDispatcher::from_handle(&self.app_handle),
             session_id,
             messages,
         )

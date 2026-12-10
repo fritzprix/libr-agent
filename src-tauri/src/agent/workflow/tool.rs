@@ -53,7 +53,7 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
             // Ingest the completed tool message immediately!
             crate::services::MessageService::inject_messages_to_session(
                 active_sessions,
-                app_handle,
+                &TauriEventDispatcher::from_handle(app_handle),
                 &session_id,
                 completed_messages,
                 true,
@@ -72,7 +72,7 @@ pub async fn continue_workflow_after_tool<R: tauri::Runtime>(
             if !deferred_history.is_empty() {
                 crate::services::MessageService::inject_messages_to_session(
                     active_sessions,
-                    app_handle,
+                    &TauriEventDispatcher::from_handle(app_handle),
                     &session_id,
                     deferred_history,
                     true,

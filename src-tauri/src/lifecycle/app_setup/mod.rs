@@ -226,6 +226,9 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(std::io::Error::other)?
         .clone();
     let resource_dir = app.path().resource_dir()?;
+    // Runtime services read the resource dir from global state instead of the
+    // Tauri handle (#3344).
+    crate::state::init_resource_dir(resource_dir.clone());
 
     // Ensure default assistants are loaded from the resource directory (Fixes Correctness #2)
     let assistants_start = std::time::Instant::now();
@@ -359,6 +362,10 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .state::<agent::AgentSessionManager>()
         .inner()
         .clone_for_task();
+    let scheduler_manager = app
+        .state::<agent::AgentSessionManager>()
+        .inner()
+        .clone_for_task();
     let app_handle = app.handle().clone();
     let http_port = startup_settings.http_port;
     let http_expose = startup_settings.http_expose;
@@ -424,7 +431,8 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         },
         move || {
             let scheduler_worker = crate::scheduled::SchedulerWorker::new(
-                app_handle.clone(),
+                scheduler_manager,
+                crate::agent::tauri_events::shared_event_dispatcher(&app_handle),
                 std::time::Duration::from_secs(60),
             );
             app_handle.manage(scheduler_worker);

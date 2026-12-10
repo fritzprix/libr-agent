@@ -132,7 +132,7 @@ pub async fn start_workflow<R: tauri::Runtime>(
         // This prevents polluting the active context window mid-tool-execution
         crate::services::MessageService::queue_user_message(
             active_sessions,
-            app_handle,
+            &TauriEventDispatcher::from_handle(app_handle),
             &session_id,
             &user_message,
         )
@@ -203,7 +203,7 @@ pub async fn start_workflow<R: tauri::Runtime>(
     // to the MessageService to maintain clean architectural boundaries.
     crate::services::MessageService::append_user_message_to_session(
         active_sessions,
-        app_handle,
+        &TauriEventDispatcher::from_handle(app_handle),
         &session_id,
         &user_message,
     )

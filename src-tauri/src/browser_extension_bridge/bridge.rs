@@ -71,6 +71,12 @@ impl ExtensionBridge {
     }
 
     /// Idempotent: spawn the loopback WS server once.
+    ///
+    /// The serve loop needs a Tokio runtime. Most callers are already inside
+    /// one (async Tauri commands, tokio tests); the synchronous Tauri setup
+    /// closure that builds `InteractiveBrowserServer` is not. There the loop
+    /// gets its own thread with a small runtime instead of panicking on a
+    /// bare `tokio::spawn` (#3344).
     pub fn ensure_started(&self) {
         if self
             .inner
@@ -83,7 +89,7 @@ impl ExtensionBridge {
 
         let bridge = self.clone();
         let preferred_port = self.inner.port.load(Ordering::SeqCst);
-        tauri::async_runtime::spawn(async move {
+        let serve = async move {
             let bridge_for_reset = bridge.clone();
             if let Err(error) = bridge.serve(preferred_port).await {
                 warn!("Extension bridge server exited: {error}");
@@ -96,7 +102,39 @@ impl ExtensionBridge {
                     .connected
                     .store(false, Ordering::SeqCst);
             }
-        });
+        };
+
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(serve);
+            }
+            Err(_) => {
+                let bridge_for_startup = self.clone();
+                let spawned = std::thread::Builder::new()
+                    .name("extension-bridge".to_string())
+                    .spawn(move || {
+                        let runtime = match tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build()
+                        {
+                            Ok(runtime) => runtime,
+                            Err(error) => {
+                                warn!("Extension bridge runtime failed to start: {error}");
+                                bridge_for_startup
+                                    .inner
+                                    .started
+                                    .store(false, Ordering::SeqCst);
+                                return;
+                            }
+                        };
+                        runtime.block_on(serve);
+                    });
+                if spawned.is_err() {
+                    warn!("Extension bridge thread failed to start");
+                    self.inner.started.store(false, Ordering::SeqCst);
+                }
+            }
+        }
     }
 
     pub fn is_connected(&self) -> bool {
@@ -674,5 +712,64 @@ mod tests {
         assert!(!should_persist_home_extension_bridge_port(Some(
             OsStr::new("/tmp/isolated")
         )));
+    }
+
+    #[test]
+    fn ensure_started_serves_health_without_tokio_runtime() {
+        // Keep the persisted port file out of the real home directory.
+        let data_dir =
+            std::env::temp_dir().join(format!("libragent-bridge-sync-test-{}", std::process::id()));
+        std::fs::create_dir_all(&data_dir).expect("create temp data dir");
+        std::env::set_var("LIBRAGENT_DATA_DIR", &data_dir);
+
+        // A plain #[test] runs outside any Tokio runtime, so this exercises
+        // the synchronous thread + current_thread runtime fallback (#3344).
+        assert!(
+            tokio::runtime::Handle::try_current().is_err(),
+            "this test must not run inside a Tokio runtime"
+        );
+
+        let bridge = ExtensionBridge::new(0, "test-token".to_string());
+        bridge.ensure_started();
+
+        // serve() stores the OS-assigned port once the listener is bound.
+        let port = (0..400)
+            .find_map(|_| {
+                std::thread::sleep(Duration::from_millis(25));
+                let bound = bridge.inner.port.load(Ordering::SeqCst);
+                (bound != 0).then_some(bound)
+            })
+            .expect("extension bridge did not bind within 10s");
+
+        // The health endpoint answers over loopback HTTP (raw TCP keeps the
+        // test dependency-free).
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port))
+            .unwrap_or_else(|error| panic!("connect to bridge on port {port}: {error}"));
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("set read timeout");
+        write!(
+            stream,
+            "GET /extension-bridge/health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .expect("write health request");
+        let mut response = String::new();
+        stream
+            .read_to_string(&mut response)
+            .expect("read health response");
+        assert!(
+            response.starts_with("HTTP/1.1 200"),
+            "unexpected health response: {response}"
+        );
+        assert!(response.contains("\r\n\r\nok"), "health body: {response}");
+
+        // Best-effort cleanup: if an env-var race with another test let
+        // serve() persist the port file into the real home, remove it again.
+        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+            let port_file =
+                home_extension_bridge_port_file(std::path::Path::new(&home), std::process::id());
+            let _ = std::fs::remove_file(port_file);
+        }
     }
 }
