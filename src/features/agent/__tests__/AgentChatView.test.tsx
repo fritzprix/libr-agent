@@ -517,9 +517,14 @@ describe('AgentChatView', () => {
 
     expect(composer).not.toBeNull();
     expect(chatBody).toContainElement(composer as HTMLElement);
+    expect(chatBody).toHaveClass('group/chat-body');
     expect(composer).toHaveClass(
       'pl-4',
       'pr-[calc(1rem+var(--agent-side-panel-inset,0px))]',
+      'transition-[padding-right]',
+      'duration-300',
+      'ease-out',
+      'group-has-[[data-dragging]]/chat-body:transition-none',
     );
   });
 
