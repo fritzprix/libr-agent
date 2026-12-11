@@ -444,8 +444,6 @@ async fn preflight_executor_stream_error_fails_turn_without_hard_fallback() {
 
 #[tokio::test]
 async fn degraded_tools_budget_error_still_stores_hard_fallback() {
-    init_runtime_primitives();
-
     let session_id = "compact-error-degraded-hard-fallback";
     let metadata = build_session_metadata(session_id, SessionStatus::Busy);
     let repo = Arc::new(InMemorySessionRepository::new());
@@ -482,6 +480,13 @@ async fn degraded_tools_budget_error_still_stores_hard_fallback() {
     tauri_mcp_agent_lib::set_compact_context_repository(
         tauri_mcp_agent_lib::repositories::SqliteCompactContextRepository::new(db),
     );
+
+    // `setup_test_db_with_migrations()` runs `reset_state()`, which also wipes
+    // SESSION_BUS and CONCURRENCY_GATE, so the runtime primitives must be
+    // initialized only after it: the hard-fallback resume path reads the
+    // concurrency gate (`spawn_resume_completion` -> `get_concurrency_gate()`),
+    // which panics when unset.
+    init_runtime_primitives();
 
     let error = AgentRuntimeError::new(
         AgentRuntimeErrorType::ContextLimitError,
