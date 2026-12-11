@@ -233,7 +233,16 @@ jobs:
       github.event_name != 'pull_request'
       || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
     runs-on: ubuntu-latest
+    outputs:
+      ubuntu-version: ${{ steps.osinfo.outputs.version }}
     steps:
+      - name: Capture runner Ubuntu version
+        id: osinfo
+        # Single source of truth for the container base: the liblet-container
+        # job builds FROM ubuntu:<this value> so the runtime glibc always
+        # matches the builder's (#3424 round-1 G1.1).
+        run: echo "version=$(. /etc/os-release && echo "$VERSION_ID")" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@v7
 
@@ -274,6 +283,66 @@ jobs:
             exit 1
           fi
           echo "liblet links no GUI libraries"
+
+      - name: Upload liblet binary
+        # #3349: the container job runs this exact binary with no display
+        # and no network.
+        uses: actions/upload-artifact@v4
+        with:
+          name: liblet-binary
+          path: src-tauri/target/release/liblet
+
+  liblet-container:
+    name: Liblet container (no display, no network)
+    # Same gate as the Test job: on PRs, run only for the
+    # gatekeeper:review-clean labeled event (see header comment).
+    if: >
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
+    needs: liblet-headless
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download liblet binary
+        uses: actions/download-artifact@v4
+        with:
+          name: liblet-binary
+          path: src-tauri/target/release
+
+      - name: Build container image
+        # The Dockerfile COPYs the binary from the build context; stage the
+        # context in a temp dir so neither the repo nor target/ goes to the
+        # docker daemon.
+        run: |
+          mkdir -p liblet-container-build
+          cp scripts/liblet-container/Dockerfile \
+             scripts/liblet-container/run.sh \
+             scripts/liblet-container/mock_openai.py \
+             liblet-container-build/
+          cp src-tauri/target/release/liblet liblet-container-build/
+          docker build \
+            --build-arg BASE_IMAGE="ubuntu:${{ needs.liblet-headless.outputs.ubuntu-version }}" \
+            -t liblet-container liblet-container-build
+
+      - name: Run acceptance cases
+        # --network none: only loopback exists in the container, so the mock
+        # endpoint on 127.0.0.1 is reachable and nothing else is. The mounted
+        # directory collects liblet stderr for the failure upload below.
+        run: |
+          mkdir -p liblet-container-out
+          docker run --rm --network none \
+            -e DISPLAY= -e WAYLAND_DISPLAY= \
+            -v "$PWD/liblet-container-out:/out" \
+            liblet-container
+
+      - name: Upload liblet stderr on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: liblet-container-stderr
+          path: liblet-container-out
 
   build:
     name: Build
