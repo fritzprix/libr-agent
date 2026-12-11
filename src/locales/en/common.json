@@ -1621,6 +1621,10 @@
     },
     "toolCalling": "Tool calling...",
     "toolExecuting": "Tool executing...",
+    "compact": {
+      "failed": "Could not compact the conversation",
+      "succeeded": "Context compacted"
+    },
     "compactDivider": {
       "label": "Context compressed above",
       "ariaLabel": "Context compressed at this point"

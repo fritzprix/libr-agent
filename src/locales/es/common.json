@@ -1621,6 +1621,10 @@
     },
     "toolCalling": "Llamando a la herramienta...",
     "toolExecuting": "Ejecutando herramienta...",
+    "compact": {
+      "failed": "No se pudo comprimir la conversación",
+      "succeeded": "Contexto comprimido"
+    },
     "compactDivider": {
       "label": "Contexto comprimido arriba",
       "ariaLabel": "Contexto comprimido en este punto"

@@ -317,6 +317,7 @@ pub trait AgentEventDispatcher: Send + Sync {
             awaiting_compact,
             phase: CompactStatePhase::Started,
             error: None,
+            recovering: false,
         })
     }
 
@@ -336,6 +337,9 @@ pub trait AgentEventDispatcher: Send + Sync {
             awaiting_compact: false,
             phase,
             error,
+            // Trait helpers never advance a recovery step (#3400); the ladder
+            // emits its own event with `recovering: true`.
+            recovering: false,
         })
     }
 }
