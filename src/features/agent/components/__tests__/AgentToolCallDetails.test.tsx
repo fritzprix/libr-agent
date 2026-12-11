@@ -288,7 +288,7 @@ describe('AgentToolCallDetails', () => {
 
         expect(getByText('✗ Failed to read file')).toBeInTheDocument();
 
-        const details = getByTestId('tool-error-details');
+        const details = getByTestId('tool-error-details') as HTMLDetailsElement;
         expect(details.open).toBe(false);
         const toggle = details.querySelector('summary');
         expect(toggle).not.toBeNull();
