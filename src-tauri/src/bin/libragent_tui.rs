@@ -13,7 +13,7 @@
 
 fn main() {
     tauri_mcp_agent_lib::server::api_key::capture_env_key();
-    if !tauri_mcp_agent_lib::tui::dev_tui_enabled() {
+    if !tauri_mcp_agent_lib::headless::cli::dev_tui_enabled() {
         std::process::exit(tauri_mcp_agent_lib::tui::refuse_hidden_tui(
             "`libragent-tui`",
         ));

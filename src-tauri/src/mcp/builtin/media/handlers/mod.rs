@@ -5,6 +5,7 @@
 //! `assist_plugin`.
 
 mod assist_plugin;
+#[cfg(feature = "gui")]
 mod capture_screen;
 mod fetch;
 mod listen_content;
@@ -14,6 +15,7 @@ mod source;
 mod temp_persist;
 
 pub use assist_plugin::{handle_assist_plugin_status, handle_deploy_assist_plugin};
+#[cfg(feature = "gui")]
 pub use capture_screen::{encode_png_base64, encode_rgba_png, handle_capture_screen};
 pub use listen_content::handle_listen_content;
 pub use see_content::{handle_see_content, MAX_SEE_CONTENT_SUCCESSES_PER_SESSION};

@@ -198,5 +198,6 @@ fn main() {
 
     embed_windows_comctl_v6_manifest_dependency();
     add_private_onnxruntime_rpath();
-    tauri_build::build()
+    #[cfg(feature = "gui")]
+    tauri_build::build();
 }

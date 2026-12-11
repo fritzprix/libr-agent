@@ -225,6 +225,56 @@ jobs:
         run: cd src-tauri && cargo audit
         continue-on-error: true
 
+  liblet-headless:
+    name: Liblet headless (no GUI)
+    # Same gate as the Test job: on PRs, run only for the
+    # gatekeeper:review-clean labeled event (see header comment).
+    if: >
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          shared-key: libragent-rust
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/dev/') }}
+
+      - name: Build liblet without GUI features
+        # #3348: the headless `liblet` binary must compile with no Tauri,
+        # GTK, or WebKit in the graph. No system webkit/gtk packages are
+        # installed here on purpose — that absence is part of the test.
+        run: |
+          cd src-tauri
+          cargo build --release --bin liblet --no-default-features --features workspace-str-replace
+
+      - name: Verify no GUI crates in the dependency tree
+        run: |
+          cd src-tauri
+          # Strip path-dependency locations first: this repo's directory is
+          # itself named "src-tauri", so an unstripped grep would match every
+          # path line and false-positive.
+          tree=$(cargo tree -p libragent --no-default-features --features workspace-str-replace -e normal | sed -E 's/\([^)]*\)//g')
+          if echo "$tree" | grep -E 'tauri|wry|tao|webkit2gtk|gtk|webview'; then
+            echo "::error::GUI crates leaked into the no-default-features dependency tree"
+            exit 1
+          fi
+
+      - name: Verify liblet links no GUI libraries
+        run: |
+          if ldd src-tauri/target/release/liblet | grep -iE 'webkit2gtk|gtk-3|libX11|wayland'; then
+            echo "::error::liblet binary links GUI libraries"
+            exit 1
+          fi
+          echo "liblet links no GUI libraries"
+
   build:
     name: Build
     needs: test

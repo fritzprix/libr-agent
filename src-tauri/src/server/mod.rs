@@ -2,6 +2,7 @@ pub mod access_guard;
 pub mod api_key;
 pub mod backend_descriptor;
 #[cfg(debug_assertions)]
+#[cfg(feature = "gui")]
 pub mod e2e_control;
 pub mod handlers;
 pub mod mcp_handler;
@@ -234,7 +235,7 @@ pub async fn init(
         }
     }
 
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, feature = "gui"))]
     crate::server::e2e_control::init_capability_token();
 
     // Start the cross-process session ownership guard (#2856). Only

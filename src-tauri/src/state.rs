@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
+#[cfg(feature = "gui")]
 use tauri::AppHandle;
 use tokio::sync::{Notify, RwLock as TokioRwLock};
 
@@ -74,6 +75,7 @@ static SCHEDULED_TASK_REPOSITORY: OnceLock<SqliteScheduledTaskRepository> = Once
 static COMPACT_CONTEXT_REPOSITORY: OnceLock<SqliteCompactContextRepository> = OnceLock::new();
 
 /// A global, thread-safe, once-initialized Tauri AppHandle for event emission.
+#[cfg(feature = "gui")]
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 /// A global, thread-safe, once-initialized event dispatcher (#3345).
 /// Filled by the host at startup so runtime code can emit events without
@@ -126,6 +128,7 @@ fn managed_skills_sync_state() -> &'static ManagedSkillsSyncState {
 
 /// Initialize the global AppHandle
 /// Should be called once during application setup
+#[cfg(feature = "gui")]
 pub fn init_app_handle(handle: AppHandle) {
     if APP_HANDLE.set(handle).is_err() {
         log::warn!("AppHandle already initialized");
@@ -134,6 +137,7 @@ pub fn init_app_handle(handle: AppHandle) {
 
 /// Get the global AppHandle for event emission
 /// Returns None if not initialized yet
+#[cfg(feature = "gui")]
 pub fn get_app_handle() -> Option<&'static AppHandle> {
     APP_HANDLE.get()
 }
@@ -730,6 +734,7 @@ pub fn reset_state() {
         reset_lock(&PLANNING_REPOSITORY);
         reset_lock(&SCHEDULED_TASK_REPOSITORY);
         reset_lock(&COMPACT_CONTEXT_REPOSITORY);
+        #[cfg(feature = "gui")]
         reset_lock(&APP_HANDLE);
         reset_lock(&EVENT_DISPATCHER);
         reset_lock(&RESOURCE_DIR);

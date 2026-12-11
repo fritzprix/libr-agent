@@ -1,6 +1,9 @@
+#[cfg(feature = "gui")]
 use log::{error, info, warn};
+#[cfg(feature = "gui")]
 use tauri::Manager;
 
+#[cfg(feature = "gui")]
 use crate::services::InteractiveBrowserServer;
 
 pub mod agent; // pub for integration tests (cancel_logic.rs)
@@ -8,10 +11,12 @@ pub mod bootstrap; // shared entry-point bootstrap (dotenv, profile, dirs, descr
 pub mod browser_extension_bridge;
 pub mod browser_sidecar;
 pub mod build_provenance;
-pub mod commands; // Make public for integration tests
+pub mod commands; // Make public for integration tests. Submodule gating lives in commands/mod.rs: only the pure-contract modules stay compiled without the `gui` feature.
 mod config;
 mod db_schema_validator; // Schema validation for database integrity
+#[cfg(feature = "gui")]
 pub mod e2e_picker; // File-dialog test hook armed by the debug E2E control plane (#2903)
+#[cfg(feature = "gui")]
 pub mod e2e_ui_bridge; // Frontend↔control-plane bridge for UI automation (#2902)
 pub mod entity; // SeaORM entity definitions
 pub mod execution_mode;
@@ -31,6 +36,7 @@ pub mod session;
 pub mod session_export;
 pub mod session_isolation;
 mod state;
+#[cfg(feature = "gui")]
 pub mod tui; // `libragent --tui` entry and terminal set-up/restore (#2761)
 pub mod utils;
 
@@ -40,6 +46,7 @@ pub use migration;
 // Re-export SecureFileManager for integration tests
 pub use services::SecureFileManager;
 
+#[cfg(feature = "gui")]
 use commands::agent_commands::{
     agent_add_attachment, agent_append_tool_messages, agent_call_builtin_tool,
     agent_cancel_pending_prompt, agent_cancel_user_prompt, agent_cancel_workflow,
@@ -60,30 +67,40 @@ use commands::agent_commands::{
     agent_set_execution_mode, agent_submit_user_prompt, agent_terminate_workflow,
     agent_toggle_session_bookmark, agent_update_session_config, agent_update_session_name,
 };
+#[cfg(feature = "gui")]
 use commands::assistant_crud_commands::{
     batch_upsert_assistants, create_assistant, delete_assistant, get_assistant,
     list_assistant_summaries, list_assistants, search_assistants, update_assistant,
 };
+#[cfg(feature = "gui")]
 use commands::attachments_commands::delete_attachments;
+#[cfg(feature = "gui")]
 use commands::browser_commands::*;
+#[cfg(feature = "gui")]
 use commands::dataset_commands::export_dataset;
+#[cfg(feature = "gui")]
 use commands::download_commands::{
     download_binary_file, download_media_file, download_text_file, download_text_pdf,
     download_workspace_file, export_and_download_zip,
 };
+#[cfg(feature = "gui")]
 use commands::file_commands::{
     check_dropped_path_type, read_dropped_file, register_dropped_files, workspace_write_file,
     write_file,
 };
+#[cfg(feature = "gui")]
 use commands::knowledge_commands::{
     delete_global_knowledge, get_global_knowledge_detail, get_global_knowledge_graph,
     list_global_knowledge,
 };
+#[cfg(feature = "gui")]
 use commands::llm_commands::list_llm_models;
+#[cfg(feature = "gui")]
 use commands::log_commands::{
     backup_current_log, clear_current_log, get_launch_log_level, list_log_files, log_batch,
     log_debug, log_error_from_frontend, log_info, log_trace, log_warn,
 };
+#[cfg(feature = "gui")]
 use commands::mcp_commands::{
     cancel_oauth_flow, get_oauth_token, has_oauth_token, is_oauth_flow_active,
     list_available_builtin_server_definitions, list_builtin_servers,
@@ -91,42 +108,54 @@ use commands::mcp_commands::{
     retry_session_mcp_server, revoke_oauth_token, start_oauth_flow, take_oauth_flow_last_outcome,
     validate_tool_schema,
 };
+#[cfg(feature = "gui")]
 use commands::mcp_server_config_commands::{
     create_mcp_server_config, delete_mcp_server_config, list_mcp_server_configs,
     list_mcp_server_presets, update_mcp_server_config,
 };
+#[cfg(feature = "gui")]
 use commands::media_assist_commands::{media_assist_plugin_status, media_assist_run_plugin};
+#[cfg(feature = "gui")]
 use commands::messages_commands::{
     messages_delete, messages_delete_all_for_session, messages_get_messages_before,
     messages_get_page, messages_search, messages_upsert, messages_upsert_many,
 };
+#[cfg(feature = "gui")]
 use commands::migration_commands::{
     export_migration, export_org_bundle, import_migration, import_org_bundle, inspect_migration,
     inspect_org_bundle, reverify_mcp_servers,
 };
+#[cfg(feature = "gui")]
 use commands::playbook_commands::{
     create_playbook, delete_playbook, get_playbook, list_playbooks, toggle_playbook_bookmark,
     update_playbook,
 };
+#[cfg(feature = "gui")]
 use commands::scheduled_task_commands::{
     cancel_session_scheduled_task, create_scheduled_task, delete_scheduled_task,
     get_scheduled_task, list_scheduled_tasks, list_session_scheduled_tasks, toggle_scheduled_task,
     toggle_session_scheduled_task, update_scheduled_task,
 };
+#[cfg(feature = "gui")]
 use commands::session_api_key_commands::{
     approve_session_api_pairing, get_pending_session_api_pairing, list_session_api_keys,
     reject_session_api_pairing, revoke_session_api_key,
 };
+#[cfg(feature = "gui")]
 use commands::session_commands::remove_session;
+#[cfg(feature = "gui")]
 use commands::session_export_commands::export_session_file;
+#[cfg(feature = "gui")]
 use commands::settings_commands::{
     delete_setting, get_advanced_settings, get_display_settings, get_experimental_settings,
     get_setting, get_system_settings, list_settings, set_setting, update_settings,
 };
+#[cfg(feature = "gui")]
 use commands::skill_commands::{
     get_aggregated_skills, get_default_skills_directory, get_managed_skills_overview,
     get_skill_content, open_skills_directory_in_explorer, scan_skills_directory,
 };
+#[cfg(feature = "gui")]
 use commands::skill_management::{
     check_plugin_source_updates, copy_global_to_assistant, delete_assistant_skill,
     delete_plugin_source, delete_user_skill, import_assistant_skills, import_user_skills,
@@ -134,7 +163,9 @@ use commands::skill_management::{
     preview_github_skill_install, preview_session_plugin_install, preview_user_skill_import,
     reset_assistant_skills, reset_user_skills, resolve_plugin_target, set_plugin_source_enabled,
 };
+#[cfg(feature = "gui")]
 use commands::url_commands::{open_external_url, open_path_with_default_app};
+#[cfg(feature = "gui")]
 use commands::workspace_commands::{
     cancel_workspace_override, check_docker_health, docker_desktop_launch_supported,
     get_app_data_dir, get_app_logs_dir, get_update_install_capability, get_workspace_dir,
@@ -169,6 +200,7 @@ pub use state::{
 ///
 /// # Arguments
 /// * `db_url` - The connection URL for the SQLite database.
+#[cfg(feature = "gui")]
 pub fn run_with_sqlite_sync(db_url: String) {
     lifecycle::run_with_sqlite_sync(db_url);
 }
@@ -178,6 +210,7 @@ pub fn run_with_sqlite_sync(db_url: String) {
 /// On Windows WebView2, F5 is handled as a browser accelerator before page JS
 /// can `preventDefault`, so we also turn off accelerator keys via the plugin's
 /// platform options.
+#[cfg(feature = "gui")]
 fn prevent_browser_reload_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use tauri_plugin_prevent_default::Flags;
 
@@ -193,11 +226,13 @@ fn prevent_browser_reload_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// Generate the Tauri application context once in the library crate so macOS
 /// `embed_info_plist_bytes` does not emit duplicate `_EMBED_INFO_PLIST` symbols.
+#[cfg(feature = "gui")]
 pub(crate) fn create_tauri_context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
 /// Attach shared plugins and invoke handlers to a Tauri builder.
+#[cfg(feature = "gui")]
 pub(crate) fn configure_tauri_builder(
     builder: tauri::Builder<tauri::Wry>,
 ) -> tauri::Builder<tauri::Wry> {
@@ -447,6 +482,7 @@ pub(crate) fn configure_tauri_builder(
 ///   (e.g. the NVIDIA DMA-BUF renderer workaround, #2964, applied before the
 ///   WebView exists and reported once the logger is up).
 /// - Graceful error handling for panics that may occur during application startup.
+#[cfg(feature = "gui")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     run_with_visibility(true);
@@ -456,6 +492,7 @@ pub fn run() {
 /// invisible. That is the `libragent --tui` form (#2761): no GUI window is
 /// presented, while the hidden WebView keeps answering LLM calls (the
 /// phase-1 allowance) exactly like the GUI and `liblet` paths do.
+#[cfg(feature = "gui")]
 fn run_with_visibility(show_windows: bool) {
     // Set up custom panic handler for better error reporting. It chains the
     // previous hook, which in TUI mode restores the terminal.

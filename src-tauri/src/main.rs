@@ -42,7 +42,7 @@ fn main() {
     // `tauri_mcp_agent_lib::tui`); other platforms run the TUI in this
     // process, where console semantics are native.
     if tauri_mcp_agent_lib::tui::wants_tui() {
-        if !tauri_mcp_agent_lib::tui::dev_tui_enabled() {
+        if !tauri_mcp_agent_lib::headless::cli::dev_tui_enabled() {
             std::process::exit(tauri_mcp_agent_lib::tui::refuse_hidden_tui(
                 "`libragent --tui`",
             ));

@@ -20,6 +20,7 @@ pub mod runtime_state;
 pub mod session_bus;
 pub mod session_manager;
 pub mod state;
+#[cfg(feature = "gui")]
 pub mod tauri_events;
 pub mod tool_approvals;
 pub mod tools;

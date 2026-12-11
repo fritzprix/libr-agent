@@ -27,6 +27,7 @@ test = false
 name = "libragent"
 path = "src/main.rs"
 test = false
+required-features = ["gui"]
 
 [[bin]]
 name = "liblet"
@@ -46,15 +47,16 @@ test = false
 name = "libragent-tui"
 path = "src/bin/libragent_tui.rs"
 test = false
+required-features = ["gui"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", features = [], optional = true }
 
 [dependencies]
 agent-response-guards = { path = "agent-response-guards" }
 llm-client = { path = "llm-client" }
-tauri = { version = "2", features = ["protocol-asset", "test"] }
-tauri-plugin-opener = "2"
+tauri = { version = "2", features = ["protocol-asset", "test"], optional = true }
+tauri-plugin-opener = { version = "2", optional = true }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -70,20 +72,20 @@ rmcp = { version = "0.10.0", features = ["client", "transport-child-process", "t
 oauth2 = "4.4"
 keyring = "4.1"
 reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"], default-features = false }
-tauri-plugin-log = "2"
-tauri-plugin-http = { version = "2", features = ["unsafe-headers", "stream", "tracing"] }
+tauri-plugin-log = { version = "2", optional = true }
+tauri-plugin-http = { version = "2", features = ["unsafe-headers", "stream", "tracing"], optional = true }
 log = "0.4.30"
 fern = "0.7"
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = { version = "2", optional = true }
 # Native message boxes for fatal startup errors (GUI launches have no stderr).
 # Version pinned to the rfd already in the graph via tauri-plugin-dialog; no
 # default features because rfd rejects `gtk3` (tauri-plugin-dialog's choice)
 # together with its default `xdg-portal`.
-rfd = { version = "0.16", default-features = false }
-tauri-plugin-updater = "2"
+rfd = { version = "0.16", default-features = false, optional = true }
+tauri-plugin-updater = { version = "2", optional = true }
 # Block WebView browser shortcuts (F5 / Ctrl+R reload). platform-windows disables
 # WebView2 accelerator keys so F5 cannot bypass JS preventDefault on Windows.
-tauri-plugin-prevent-default = { version = "5", features = ["platform-windows"] }
+tauri-plugin-prevent-default = { version = "5", features = ["platform-windows"], optional = true }
 path-clean = "1.0"
 tempfile = "3.27"
 # Terminal raw mode, alternate screen, and key events for `libragent --tui` (#2761).
@@ -113,9 +115,9 @@ dirs = "6.0"
 chromiumoxide = { version = "0.9.1", features = ["fetcher", "rustls", "zip8"] }
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 handlebars = "6.4"
-xcap = "0.9"
+xcap = { version = "0.9", optional = true }
 image = { version = "0.25", default-features = false, features = ["png"] }
-enigo = "0.6.1"
+enigo = { version = "0.6.1", optional = true }
 jsonschema = "0.49"
 
 # Windows-only: ANSI code-page decode for stdio; ExpandEnvironmentStrings for registry PATH;
@@ -157,7 +159,7 @@ migration = { path = "migration" }
 libsqlite3-sys = { version = "0.30", features = ["bundled"] }
 # Sync Firefox cookies.sqlite reads during Settings profile import.
 rusqlite = { version = "0.32", default-features = false, features = ["bundled"] }
-tauri-plugin-mcp-bridge = "0.13.0"
+tauri-plugin-mcp-bridge = { version = "0.13.0", optional = true }
 sqlite-vec = "0.1.9"
 fastembed = "5.15.0"
 
@@ -173,42 +175,70 @@ libc = "0.2"
 # `gtk` is a direct dependency because `webkit2gtk` 2.0 re-exports only
 # `ffi`/`gio`/`glib`, while the e2e window repair (#3163) needs widget and
 # window traits.
-gtk = "0.18"
-webkit2gtk = "2.0"
-cairo = { package = "cairo-rs", version = "0.18", features = ["png"] }
+gtk = { version = "0.18", optional = true }
+webkit2gtk = { version = "2.0", optional = true }
+cairo = { package = "cairo-rs", version = "0.18", features = ["png"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # Read HKCU/HKLM Path so GUI-launched isolation recovers user tool dirs (cargo, uv, npm, …)
 winreg = "0.56"
 # WebView2 CapturePreview (#3124). `windows` matches webview2-com-sys 0.38's
 # dependency (0.61) so IStream and the COM interfaces unify into one crate.
-webview2-com = "0.38"
+webview2-com = { version = "0.38", optional = true }
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
-] }
+], optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 # WKWebView takeSnapshotWithConfiguration (#3124). Versions match tauri/wry's
 # resolution in Cargo.lock.
-objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSImage", "NSBitmapImageRep"] }
+objc2 = { version = "0.6", optional = true }
+objc2-app-kit = { version = "0.3", features = ["NSImage", "NSBitmapImageRep"], optional = true }
 objc2-foundation = { version = "0.3", features = [
   "NSData",
   "NSDictionary",
   "NSError",
   "NSString",
-] }
+], optional = true }
 objc2-web-kit = { version = "0.3", features = [
   "WKWebView",
   "WKSnapshotConfiguration",
   "block2",
-] }
-block2 = "0.6"
+], optional = true }
+block2 = { version = "0.6", optional = true }
 
 [features]
-default = ["workspace-str-replace"]
+# `gui` pulls in Tauri, the Tauri plugins, native dialogs, screen capture,
+# input simulation, and the per-OS WebView/GTK crates. Without it the lib and
+# `liblet` build headless: no Tauri, GTK, WebKit, X11, or Wayland (#3348,
+# epic #3333 step 6). The default build (the GUI app) is unchanged.
+default = ["gui", "workspace-str-replace"]
+gui = [
+  "dep:tauri",
+  "dep:tauri-build",
+  "dep:tauri-plugin-opener",
+  "dep:tauri-plugin-log",
+  "dep:tauri-plugin-http",
+  "dep:tauri-plugin-dialog",
+  "dep:tauri-plugin-updater",
+  "dep:tauri-plugin-prevent-default",
+  "dep:tauri-plugin-mcp-bridge",
+  "dep:rfd",
+  "dep:xcap",
+  "dep:enigo",
+  "dep:gtk",
+  "dep:webkit2gtk",
+  "dep:cairo",
+  "dep:webview2-com",
+  "dep:windows",
+  "dep:objc2",
+  "dep:objc2-app-kit",
+  "dep:objc2-foundation",
+  "dep:objc2-web-kit",
+  "dep:block2",
+]
 workspace-edit-file = []
 workspace-str-replace = []
 

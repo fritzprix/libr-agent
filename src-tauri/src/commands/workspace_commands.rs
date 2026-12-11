@@ -1,3 +1,4 @@
+#[cfg(feature = "gui")]
 use crate::services::{
     WorkspaceFileContentResponse, WorkspaceFileItem, WorkspaceRuntimeManager, WorkspaceService,
 };
@@ -11,12 +12,14 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// A simple command to test the frontend-backend connection.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub fn greet(name: &str) -> String {
     format!("Hello, {name}! You've been greeted from Rust!")
 }
 
 /// Restarts the application process.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub fn restart_app(app: tauri::AppHandle) -> Result<(), String> {
     if cfg!(debug_assertions) {
@@ -39,6 +42,7 @@ pub fn restart_app(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 /// Lists files and directories in the current session's workspace.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn list_workspace_files(
     path: Option<String>,
@@ -48,13 +52,14 @@ pub async fn list_workspace_files(
 }
 
 /// Gets the application's base data directory.
-#[tauri::command]
+#[cfg_attr(feature = "gui", tauri::command)]
 pub async fn get_app_data_dir() -> Result<String, String> {
     let path = get_session_manager()?.get_base_data_dir();
     Ok(path.to_string_lossy().to_string())
 }
 
 /// Gets the application's log directory path.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn get_app_logs_dir() -> Result<String, String> {
     let path = get_session_manager()?.get_logs_dir();
@@ -75,6 +80,7 @@ pub struct UpdateInstallCapability {
 /// On Linux, Tauri's updater is only practical for writable AppImage installs.
 /// System package installs (`.deb`/`.rpm`) typically live under root-owned paths
 /// and cannot be replaced by an unprivileged desktop process.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn get_update_install_capability() -> Result<UpdateInstallCapability, String> {
     let current_executable = std::env::current_exe()
@@ -117,6 +123,7 @@ pub async fn get_update_install_capability() -> Result<UpdateInstallCapability, 
 }
 
 /// Opens a workspace file with the system's default application.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn open_workspace_file_with_default_app(
     file_path: String,
@@ -126,6 +133,7 @@ pub async fn open_workspace_file_with_default_app(
 }
 
 /// Reads a workspace file's content for in-app preview.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn read_workspace_file_content(
     file_path: String,
@@ -134,6 +142,7 @@ pub async fn read_workspace_file_content(
     WorkspaceService::read_file_content(file_path, session_id).await
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn open_workspace_in_explorer(session_id: String) -> Result<(), String> {
     let session_manager = get_session_manager().map_err(|e| e.to_string())?;
@@ -143,6 +152,7 @@ pub async fn open_workspace_in_explorer(session_id: String) -> Result<(), String
     crate::utils::fs::open_in_file_manager(&workspace_path)
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn open_workspace_in_terminal(session_id: String) -> Result<(), String> {
     let session_manager = get_session_manager().map_err(|e| e.to_string())?;
@@ -152,11 +162,13 @@ pub async fn open_workspace_in_terminal(session_id: String) -> Result<(), String
     crate::utils::terminal::open_in_terminal(&workspace_path)
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn get_workspace_override(session_id: String) -> Result<Option<String>, String> {
     WorkspaceService::get_override(&session_id).await
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn set_workspace_override(
     session_id: String,
@@ -165,6 +177,7 @@ pub async fn set_workspace_override(
     WorkspaceService::set_override(&session_id, override_path).await
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn cancel_workspace_override(session_id: String) -> Result<(), String> {
     WorkspaceService::cancel_override(&session_id).await
@@ -172,6 +185,7 @@ pub async fn cancel_workspace_override(session_id: String) -> Result<(), String>
 
 /// Returns the absolute workspace directory path for the given session.
 /// Used by the frontend to construct file:// URLs for binary file indexing.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn get_workspace_dir(session_id: String) -> Result<String, String> {
     let session_manager = get_session_manager().map_err(|e| e.to_string())?;
@@ -210,6 +224,7 @@ pub(crate) async fn read_workspace_file_url_as_base64(
 ///
 /// This exists for frontend multimodal request preparation because webview
 /// `fetch(file://...)` is not reliable across platforms/runtime policies.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn read_local_file_as_base64(
     session_id: String,
@@ -265,6 +280,7 @@ pub(crate) async fn read_file_bounded(
     Ok(buffer)
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn list_workspace_file_paths(
     session_id: String,
@@ -273,6 +289,7 @@ pub async fn list_workspace_file_paths(
     crate::agent::references::list_workspace_relative_paths(&session_id, max_depth).await
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn list_workspace_file_paths_for_path(
     workspace_path: String,
@@ -310,6 +327,7 @@ pub async fn resolve_workspace_scoped_file_path(
     Ok(canonical_file)
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn start_docker_desktop() -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -360,12 +378,14 @@ pub async fn start_docker_desktop() -> Result<(), String> {
     }
 }
 
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub fn docker_desktop_launch_supported() -> bool {
     cfg!(any(target_os = "windows", target_os = "macos"))
 }
 
 /// Verifies that the Docker CLI is available and the daemon is reachable.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub async fn check_docker_health() -> Result<(), String> {
     WorkspaceRuntimeManager::healthcheck()
@@ -387,6 +407,7 @@ pub struct RuntimeProbeResult {
 ///
 /// Used by Chat hub onboarding and recipe walkthroughs before installing
 /// stdio MCP servers that depend on `npx` / `uv`.
+#[cfg(feature = "gui")]
 #[tauri::command]
 pub fn probe_runtime_binaries() -> RuntimeProbeResult {
     use crate::utils::platform::command_exists;
