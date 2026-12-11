@@ -171,16 +171,14 @@ export function StatusBarTokenMetrics({
     [latestAssistantUsage, metrics, sessionPersistedUsage],
   );
 
-  if (!displayMetrics) {
-    return null;
-  }
-
   return (
     <TokenMetricsBadge
       usage={displayMetrics}
       preflight={badgePreflightMetrics}
       className="shrink-0"
       compact={compact}
+      pending={awaitingCompact || compacting}
+      compacting={compacting}
     />
   );
 }

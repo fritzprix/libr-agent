@@ -1508,6 +1508,22 @@
       "submitNotReady": "La sesión aún no estaba lista. Vuelva a enviar en un momento.",
       "duplicateSubmit": "Su respuesta ya se está enviando."
     },
+    "contextGauge": {
+      "cache": "Caché {{value}}",
+      "compactingShort": "Resumiendo…",
+      "tooltip": {
+        "title": "Contexto {{percent}}%",
+        "compacting": "Resumiendo la conversación anterior…",
+        "noData": "Se mostrará después del próximo mensaje.",
+        "input": "Entrada: {{value}}",
+        "reserve": "Reserva de salida: {{value}}",
+        "window": "Ventana de contexto: {{value}}",
+        "cached": "Tokens en caché: {{value}}",
+        "lastReply": "Última respuesta: {{value}}",
+        "summaryAtFull": "Al 100 %, la conversación anterior se resume.",
+        "nearFull": "El resumen comenzará pronto. Su trabajo continúa."
+      }
+    },
     "statusBar": {
       "retryError": "Error al reintentar el mensaje",
       "resumeError": "Error al reanudar la sesión",

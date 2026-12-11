@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TokenUsage } from '@/lib/ai-service/types';
@@ -23,70 +23,322 @@ vi.mock('@/context/SettingsContext', () => ({
   }),
 }));
 
+vi.mock('@/components/ui/LoadingSpinner', () => ({
+  default: () => <div data-testid="compacting-spinner" />,
+}));
+
+// Radix tooltip content observes its anchor size; jsdom has no ResizeObserver.
+global.ResizeObserver = class ResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
+
+function makePreflight(
+  overrides: Partial<PreflightTokenMetrics> = {},
+): PreflightTokenMetrics {
+  return {
+    conservativePromptTokens: 1104,
+    promptAnchoredTotalTokens: 0,
+    safeInputTokenLimit: 262144,
+    measuredOutputTokensReserve: 65536,
+    effectiveInputBudget: 0,
+    totalBudgetTokens: 66640,
+    systemPromptTokens: 0,
+    toolsTokens: 0,
+    selectedMessageCount: 0,
+    compactSummaryInjected: false,
+    ...overrides,
+  };
+}
+
+const usageWithCache: TokenUsage = {
+  promptTokens: 228639,
+  completionTokens: 120,
+  totalTokens: 228759,
+  cachedPromptTokens: 224218,
+  details: {},
+};
+
+function headerText(): string {
+  return screen.getByTestId('metrics-badge').textContent ?? '';
+}
+
+function openTooltip(): void {
+  fireEvent.click(screen.getByTestId('metrics-badge'));
+}
+
+// Radix renders the tooltip text twice: once in the visible popper and once
+// in the hidden accessibility clone. Assert on "at least one" instead.
+function expectTooltipHas(text: string | RegExp): void {
+  expect(screen.queryAllByText(text).length).toBeGreaterThan(0);
+}
+
+function expectTooltipLacks(text: string | RegExp): void {
+  expect(screen.queryAllByText(text)).toHaveLength(0);
+}
+
 describe('TokenMetricsBadge', () => {
   beforeEach(() => {
     settingsMock.prefillDisplayFormat = 'time';
   });
-  it('shows cache hit percent and cached token count when cache is used', () => {
-    const usage: TokenUsage = {
-      promptTokens: 1200,
-      completionTokens: 120,
-      totalTokens: 1320,
-      cachedPromptTokens: 900,
-      details: {},
-    };
 
-    render(<TokenMetricsBadge usage={usage} />);
+  it('shows the gauge percent computed from preflight metrics', () => {
+    render(
+      <TokenMetricsBadge
+        usage={null}
+        preflight={makePreflight({
+          conservativePromptTokens: 120000,
+          totalBudgetTokens: 185536,
+        })}
+      />,
+    );
 
-    expect(screen.getByTestId('cache-hit-indicator')).toHaveTextContent(
-      '75% · 900',
+    expect(screen.getByTestId('context-gauge-percent')).toHaveTextContent(
+      '71%',
     );
   });
 
-  it('shows a cache activity label even before cached tokens are reported', () => {
-    const usage: TokenUsage = {
-      promptTokens: 1200,
-      completionTokens: 120,
-      totalTokens: 1320,
-      details: {
-        cachedContentTokenCount: 0,
-      },
-    };
+  it('moves the exact input number into the tooltip', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
 
-    render(<TokenMetricsBadge usage={usage} />);
-
-    expect(screen.getByTestId('cache-hit-indicator')).toHaveTextContent('cache');
+    expect(headerText()).not.toContain('1,104');
+    openTooltip();
+    expectTooltipHas('Input: 1,104');
   });
 
-  it('prefers backend preflight estimate as the displayed input metric', () => {
-    const usage: TokenUsage = {
-      promptTokens: 1200,
-      completionTokens: 120,
-      totalTokens: 1320,
-      details: {},
-    };
-    const preflight: PreflightTokenMetrics = {
-      conservativePromptTokens: 2450,
-      promptAnchoredTotalTokens: 2334,
-      safeInputTokenLimit: 65536,
-      measuredOutputTokensReserve: 1200,
-      effectiveInputBudget: 64336,
-      totalBudgetTokens: 3650,
-      systemPromptTokens: 2048,
-      toolsTokens: 1024,
-      selectedMessageCount: 12,
-      compactSummaryInjected: true,
-      preservedCalibrationRatio: 0.92,
-    };
+  it('formats the reserve and window with the settings K notation', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
 
-    render(<TokenMetricsBadge usage={usage} preflight={preflight} />);
+    expect(headerText()).not.toContain('65,536');
+    expect(headerText()).not.toContain('262,144');
 
-    expect(screen.getByText('2,450')).toBeInTheDocument();
-    expect(screen.getByText('/65,536')).toBeInTheDocument();
-    expect(screen.queryByText('1,200')).not.toBeInTheDocument();
+    openTooltip();
+    expectTooltipHas('Output reserve: 64K');
+    expectTooltipHas('Context window: 256K');
+    expectTooltipLacks(/65k|262k/);
   });
 
-  it('hides decode speed when evalDuration is missing, zero, or non-finite', () => {
+  it('shows only the cache hit rate in the header', () => {
+    render(
+      <TokenMetricsBadge usage={usageWithCache} preflight={makePreflight()} />,
+    );
+
+    expect(screen.getByTestId('context-gauge-cache')).toHaveTextContent(
+      'Cache 98%',
+    );
+    expect(headerText()).not.toContain('↑');
+    expect(headerText()).not.toContain('↓');
+    expect(headerText()).not.toContain('224,218');
+    expect(headerText()).not.toContain('·');
+
+    openTooltip();
+    expectTooltipHas('Cached tokens: 224,218 (98%)');
+  });
+
+  it('shows an em dash cache badge when no cached count is known', () => {
+    render(
+      <TokenMetricsBadge
+        usage={{
+          promptTokens: 1200,
+          completionTokens: 120,
+          totalTokens: 1320,
+          details: {},
+        }}
+        preflight={makePreflight()}
+      />,
+    );
+
+    expect(screen.getByTestId('context-gauge-cache')).toHaveTextContent(
+      'Cache —',
+    );
+  });
+
+  it('never shows provider prompt tokens as the gauge value', () => {
+    render(
+      <TokenMetricsBadge
+        usage={{
+          promptTokens: 228639,
+          completionTokens: 120,
+          totalTokens: 228759,
+          details: {},
+        }}
+        preflight={null}
+      />,
+    );
+
+    expect(screen.getByTestId('context-gauge-percent')).toHaveTextContent(
+      '—',
+    );
+    expect(headerText()).not.toContain('228,639');
+    expect(headerText()).not.toContain('/');
+    expect(screen.getByTestId('context-gauge-bar')).toBeInTheDocument();
+  });
+
+  it('renders every slot with placeholders when there is no usage and no preflight', () => {
+    render(<TokenMetricsBadge usage={null} preflight={null} />);
+
+    expect(screen.getByTestId('context-gauge-bar')).toBeInTheDocument();
+    expect(screen.getByTestId('context-gauge-percent')).toHaveTextContent(
+      '—',
+    );
+    expect(screen.getByTestId('context-gauge-cache')).toHaveTextContent(
+      'Cache —',
+    );
+    expect(screen.getByTestId('context-gauge-speed')).toHaveTextContent('—');
+  });
+
+  it('turns the bar amber at 90 percent and not below', () => {
+    const { unmount } = render(
+      <TokenMetricsBadge
+        usage={null}
+        preflight={makePreflight({
+          safeInputTokenLimit: 1000,
+          measuredOutputTokensReserve: 0,
+          conservativePromptTokens: 900,
+          totalBudgetTokens: 900,
+        })}
+      />,
+    );
+    expect(screen.getByTestId('context-gauge-input')).toHaveClass(
+      'bg-amber-500',
+    );
+    unmount();
+
+    render(
+      <TokenMetricsBadge
+        usage={null}
+        preflight={makePreflight({
+          safeInputTokenLimit: 1000,
+          measuredOutputTokensReserve: 0,
+          conservativePromptTokens: 890,
+          totalBudgetTokens: 890,
+        })}
+      />,
+    );
+    expect(screen.getByTestId('context-gauge-input')).not.toHaveClass(
+      'bg-amber-500',
+    );
+    expect(screen.getByTestId('context-gauge-input')).toHaveClass(
+      'bg-blue-500',
+    );
+  });
+
+  it('keeps the last stable value dimmed with a spinner while compaction is pending', () => {
+    render(
+      <TokenMetricsBadge
+        usage={usageWithCache}
+        preflight={makePreflight({
+          conservativePromptTokens: 188726,
+          totalBudgetTokens: 254262,
+        })}
+        pending
+        compacting
+      />,
+    );
+
+    expect(screen.getByTestId('context-gauge-percent')).toHaveTextContent(
+      'Summarizing…',
+    );
+    expect(screen.getByTestId('compacting-spinner')).toBeInTheDocument();
+    // The bar keeps the stable value but is not amber and is dimmed.
+    expect(screen.getByTestId('context-gauge-input')).toHaveClass(
+      'bg-blue-500',
+    );
+    expect(screen.getByTestId('context-gauge-input')).not.toHaveClass(
+      'bg-amber-500',
+    );
+    expect(screen.getByTestId('context-gauge-bar')).toHaveClass('opacity-50');
+    expect(screen.getByTestId('context-gauge-cache')).toHaveClass(
+      'opacity-50',
+    );
+    expect(screen.getByTestId('context-gauge-speed')).toHaveClass(
+      'opacity-50',
+    );
+    // The spinner text itself is not dimmed.
+    expect(screen.getByTestId('context-gauge-percent')).not.toHaveClass(
+      'opacity-50',
+    );
+
+    openTooltip();
+    expectTooltipHas('Compacting earlier conversation…');
+    expectTooltipLacks('Context 97%');
+  });
+
+  it('shows the near-full note at 90 percent and above only', () => {
+    const { unmount } = render(
+      <TokenMetricsBadge
+        usage={null}
+        preflight={makePreflight({
+          conservativePromptTokens: 188726,
+          totalBudgetTokens: 254262,
+        })}
+      />,
+    );
+
+    openTooltip();
+    expectTooltipHas('Summarizing starts soon. Your work continues.');
+    expectTooltipHas('At 100%, the earlier conversation is summarized.');
+    // Neither note lives in the header itself.
+    expect(headerText()).not.toContain('summarized');
+    expect(headerText()).not.toContain('Summarizing starts');
+    unmount();
+
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
+    openTooltip();
+    expectTooltipLacks('Summarizing starts soon. Your work continues.');
+    expectTooltipHas('At 100%, the earlier conversation is summarized.');
+  });
+
+  it('opens the tooltip on click', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
+
+    expectTooltipLacks('Context 25%');
+    fireEvent.click(screen.getByTestId('metrics-badge'));
+    expectTooltipHas('Context 25%');
+  });
+
+  it('keeps slot ids and width classes stable across states', () => {
+    const { unmount } = render(
+      <TokenMetricsBadge usage={usageWithCache} preflight={makePreflight()} />,
+    );
+    const fullClasses = {
+      bar: screen.getByTestId('context-gauge-bar').className,
+      cache: screen.getByTestId('context-gauge-cache').className,
+      speed: screen.getByTestId('context-gauge-speed').className,
+    };
+    unmount();
+
+    render(<TokenMetricsBadge usage={null} preflight={null} />);
+
+    expect(screen.getByTestId('context-gauge-bar').className).toBe(
+      fullClasses.bar,
+    );
+    expect(screen.getByTestId('context-gauge-cache').className).toBe(
+      fullClasses.cache,
+    );
+    expect(screen.getByTestId('context-gauge-speed').className).toBe(
+      fullClasses.speed,
+    );
+  });
+
+  it('shows tokens per second when evalDuration is valid and a dash otherwise', () => {
+    const { unmount } = render(
+      <TokenMetricsBadge
+        usage={{
+          promptTokens: 500,
+          completionTokens: 100,
+          totalTokens: 600,
+          details: { evalDuration: 2000 },
+        }}
+        preflight={null}
+      />,
+    );
+    expect(screen.getByTestId('context-gauge-speed')).toHaveTextContent(
+      '50.0 t/s',
+    );
+    unmount();
+
     const cases: Array<number | undefined> = [
       undefined,
       0,
@@ -95,7 +347,7 @@ describe('TokenMetricsBadge', () => {
       Number.POSITIVE_INFINITY,
     ];
     for (const evalDuration of cases) {
-      const { unmount } = render(
+      const { unmount: unmountCase } = render(
         <TokenMetricsBadge
           usage={{
             promptTokens: 500,
@@ -103,14 +355,17 @@ describe('TokenMetricsBadge', () => {
             totalTokens: 596,
             details: evalDuration !== undefined ? { evalDuration } : {},
           }}
+          preflight={null}
         />,
       );
-      expect(screen.queryByTitle('Tokens per second')).not.toBeInTheDocument();
-      unmount();
+      expect(screen.getByTestId('context-gauge-speed')).toHaveTextContent(
+        '—',
+      );
+      unmountCase();
     }
   });
 
-  it('prioritizes provider promptEvalDuration over timeToFirstToken in prefill tooltip', () => {
+  it('prioritizes provider promptEvalDuration over timeToFirstToken in the tooltip', () => {
     render(
       <TokenMetricsBadge
         usage={{
@@ -123,12 +378,13 @@ describe('TokenMetricsBadge', () => {
             timeToFirstToken: 900,
           },
         }}
+        preflight={makePreflight()}
       />,
     );
 
-    expect(screen.getByTitle('Tokens per second')).toHaveTextContent('50.0');
-    const promptEl = screen.getByText('1,000').closest('span');
-    expect(promptEl?.getAttribute('title')).toContain('Prefill: 250ms');
+    openTooltip();
+    expectTooltipHas('Prefill: 250ms');
+    expectTooltipLacks(/TTFT/);
   });
 
   it('computes prefill tok/s from provider promptEvalDuration, not timeToFirstToken', () => {
@@ -145,13 +401,14 @@ describe('TokenMetricsBadge', () => {
             timeToFirstToken: 900,
           },
         }}
+        preflight={makePreflight()}
       />,
     );
 
+    openTooltip();
     // Provider duration wins: 1000 / 0.250 s = 4000.0 tok/s
     // (a TTFT-based computation would show 1111.1).
-    const promptEl = screen.getByText('1,000').closest('span');
-    expect(promptEl?.getAttribute('title')).toContain('Prefill: 4000.0 tok/s');
+    expectTooltipHas('Prefill: 4000.0 tok/s');
   });
 
   it('falls back to timeToFirstToken for tok/s when provider duration is invalid', () => {
@@ -168,20 +425,24 @@ describe('TokenMetricsBadge', () => {
             timeToFirstToken: 500,
           },
         }}
+        preflight={makePreflight()}
       />,
     );
 
+    openTooltip();
     // Zero provider duration is rejected; TTFT 500 ms gives 1000 / 0.5 s.
-    const promptEl = screen.getByText('1,000').closest('span');
-    expect(promptEl?.getAttribute('title')).toContain('Prefill: 2000.0 tok/s');
+    expectTooltipHas('Prefill: 2000.0 tok/s');
   });
 
-  it('shows no prefill section when both prefill durations are missing, zero, or non-finite', () => {
-    const cases: Array<Record<string, number> | Record<string, never>> = [
+  it('shows no prefill line when both prefill durations are missing or invalid', () => {
+    const cases: Array<Record<string, number>> = [
       {},
       { promptEvalDuration: 0, timeToFirstToken: 0 },
       { promptEvalDuration: -50, timeToFirstToken: -900 },
-      { promptEvalDuration: Number.NaN, timeToFirstToken: Number.NaN },
+      {
+        promptEvalDuration: Number.NaN,
+        timeToFirstToken: Number.NaN,
+      },
       {
         promptEvalDuration: Number.POSITIVE_INFINITY,
         timeToFirstToken: Number.POSITIVE_INFINITY,
@@ -196,13 +457,28 @@ describe('TokenMetricsBadge', () => {
             totalTokens: 1100,
             details,
           }}
+          preflight={makePreflight()}
         />,
       );
-      const promptEl = screen.getByText('1,000').closest('span');
-      const title = promptEl?.getAttribute('title') ?? '';
-      expect(title).not.toContain('Prefill');
-      expect(title).not.toContain('TTFT');
+      openTooltip();
+      expectTooltipLacks(/Prefill|TTFT/);
       unmount();
     }
+  });
+
+  it('shows no prefill section when both prefill durations are missing in time mode', () => {
+    render(
+      <TokenMetricsBadge
+        usage={{
+          promptTokens: 1000,
+          completionTokens: 100,
+          totalTokens: 1100,
+          details: {},
+        }}
+        preflight={makePreflight()}
+      />,
+    );
+    openTooltip();
+    expectTooltipLacks(/Prefill|TTFT/);
   });
 });

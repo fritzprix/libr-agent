@@ -1,4 +1,5 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { TokenUsage } from '@/lib/ai-service/types';
 import type { PreflightTokenMetrics } from '@/models/agent-ipc';
 import {
@@ -6,16 +7,33 @@ import {
   isPositiveFiniteDuration,
 } from '@/lib/ai-service/utils';
 import { useSettings } from '@/context/SettingsContext';
-import { ArrowDown, ArrowUp, Zap, Gauge } from 'lucide-react';
-import { calculateCacheHitPercent } from './token-metrics';
-import { formatNumber } from '@/lib/utils';
+import { Zap, Gauge as GaugeIcon } from 'lucide-react';
+import LoadingSpinner from '@/components/ui/LoadingSpinner';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import { cn, formatNumber } from '@/lib/utils';
+import { formatTokenValue } from '@/features/settings/tabs/tokenSlider';
+import {
+  calculateCacheHitPercent,
+  calculateContextGauge,
+} from './token-metrics';
+
+/** Placeholder shown in a slot when its value is not known yet. */
+const EMPTY_LABEL = '—';
 
 interface TokenMetricsBadgeProps {
-  usage: TokenUsage;
+  usage: TokenUsage | null;
   preflight?: PreflightTokenMetrics | null;
   showSpeed?: boolean;
   className?: string;
   compact?: boolean;
+  /** Awaiting compaction or compacting: dim the slots, show the spinner. */
+  pending?: boolean;
+  /** Compaction is actively running. */
+  compacting?: boolean;
 }
 
 export const TokenMetricsBadge = memo(function TokenMetricsBadge({
@@ -24,7 +42,12 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
   showSpeed: showSpeedProp,
   className = '',
   compact: compactProp,
+  pending = false,
+  compacting = false,
 }: TokenMetricsBadgeProps) {
+  const { t } = useTranslation();
+  const [tooltipOpen, setTooltipOpen] = useState(false);
+
   // Get display preferences from settings
   const { value: settings } = useSettings();
   const displaySettings = settings.display || {
@@ -38,146 +61,219 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
   const compact = compactProp ?? displaySettings.compactMetrics;
   const showInlineSpeed = compact ? showSpeedProp === true : showSpeed;
 
+  const gauge = calculateContextGauge(preflight);
+  // While compaction is pending the gauge keeps the last stable value and
+  // must not turn amber (issue #3407, states table).
+  const showWarning = Boolean(gauge?.isWarning) && !pending;
+
   // Calculate speed only from positive backend/provider evalDuration
-  const evalDuration = usage.details?.evalDuration;
+  const evalDuration = usage?.details?.evalDuration;
   const tokensPerSec =
-    isPositiveFiniteDuration(evalDuration) && usage.completionTokens > 0
+    usage &&
+    isPositiveFiniteDuration(evalDuration) &&
+    usage.completionTokens > 0
       ? calculateTokensPerSecond(usage, evalDuration)
       : null;
 
   const tpsFormatted = tokensPerSec ? tokensPerSec.toFixed(1) : null;
-  const inputTokens =
-    preflight?.conservativePromptTokens ?? usage.promptTokens ?? 0;
-  const inputLimit = preflight?.safeInputTokenLimit;
-  const inputLimitLabel = inputLimit ? formatNumber(inputLimit) : null;
-  const promptDisplayLabel = formatNumber(inputTokens);
-  const providerPromptLabel = formatNumber(usage.promptTokens ?? 0);
 
-  const cachedTokens =
-    usage.cachedPromptTokens ??
-    usage.details?.cacheReadInputTokens ??
-    usage.details?.cachedContentTokenCount ??
-    usage.details?.prompt_cache_hit_tokens ??
-    0;
-
-  // Show indicator if we have explicit cache metadata (even if 0 during pre-calculation)
-  // or if cached tokens are > 0
-  const isCacheActive =
-    usage.cachedPromptTokens !== undefined ||
-    usage.details?.cacheReadInputTokens !== undefined ||
-    usage.details?.cachedContentTokenCount !== undefined ||
-    usage.details?.prompt_cache_hit_tokens !== undefined;
-
-  const hasCacheHit = cachedTokens > 0 || isCacheActive;
-  const cacheHitPercent = hasCacheHit
-    ? calculateCacheHitPercent(cachedTokens, usage.promptTokens)
+  const cachedTokens = usage
+    ? (usage.cachedPromptTokens ??
+      usage.details?.cacheReadInputTokens ??
+      usage.details?.cachedContentTokenCount ??
+      usage.details?.prompt_cache_hit_tokens ??
+      0)
     : 0;
-  const cacheIndicatorText =
-    cachedTokens > 0
-      ? `${cacheHitPercent}% · ${formatNumber(cachedTokens)}`
-      : 'cache';
+
+  // Show the cache slot value only when we have explicit cache metadata
+  // (even if 0 during pre-calculation), otherwise the count is unknown.
+  const isCacheActive = usage
+    ? (usage.cachedPromptTokens !== undefined ||
+      usage.details?.cacheReadInputTokens !== undefined ||
+      usage.details?.cachedContentTokenCount !== undefined ||
+      usage.details?.prompt_cache_hit_tokens !== undefined)
+    : false;
+  const cacheHitPercent = isCacheActive
+    ? calculateCacheHitPercent(cachedTokens, usage?.promptTokens ?? 0)
+    : 0;
 
   // Calculate prefill tokens per second prioritizing provider promptEvalDuration over TTFT
-  const ttft = usage.details?.timeToFirstToken;
-  const promptEvalDuration = usage.details?.promptEvalDuration;
+  const ttft = usage?.details?.timeToFirstToken;
+  const promptEvalDuration = usage?.details?.promptEvalDuration;
   const prefillDurationMs = isPositiveFiniteDuration(promptEvalDuration)
     ? promptEvalDuration
     : isPositiveFiniteDuration(ttft)
       ? ttft
       : null;
   const prefillTPS =
-    prefillDurationMs !== null && usage.promptTokens > 0
-      ? (usage.promptTokens / (prefillDurationMs / 1000)).toFixed(1)
+    prefillDurationMs !== null && (usage?.promptTokens ?? 0) > 0
+      ? ((usage?.promptTokens ?? 0) / (prefillDurationMs / 1000)).toFixed(1)
       : null;
 
-  // Build prefill timing info based on user preference
-  let prefillInfo = '';
+  // Prefill timing text lives in the tooltip now (was the title of the
+  // removed input number).
+  let prefillText = '';
   if (
     displaySettings.prefillDisplayFormat === 'tokensPerSecond' &&
     prefillTPS
   ) {
-    prefillInfo = ` • Prefill: ${prefillTPS} tok/s`;
+    prefillText = `Prefill: ${prefillTPS} tok/s`;
   } else if (isPositiveFiniteDuration(promptEvalDuration)) {
-    prefillInfo = ` • Prefill: ${promptEvalDuration.toFixed(0)}ms`;
+    prefillText = `Prefill: ${promptEvalDuration.toFixed(0)}ms`;
   } else if (isPositiveFiniteDuration(ttft)) {
-    prefillInfo = ` • TTFT: ${ttft.toFixed(0)}ms`;
+    prefillText = `TTFT: ${ttft.toFixed(0)}ms`;
   }
 
+  const gaugeTitle = pending
+    ? t('agent.contextGauge.tooltip.compacting')
+    : gauge && preflight
+      ? t('agent.contextGauge.tooltip.title', { percent: gauge.percent })
+      : t('agent.contextGauge.tooltip.noData');
+
+  const inputWidthPercent = (gauge?.inputRatio ?? 0) * 100;
+
   return (
-    <div
-      className={`flex flex-col text-xs font-mono tabular-nums ${className}`}
-      data-testid="metrics-badge"
-    >
-      <div
-        className={
-          compact ? 'flex items-center gap-1.5' : 'flex items-center gap-2'
-        }
-      >
-        {/* Input Tokens */}
-        <span
-          className="flex items-center gap-0.5 text-primary"
-          title={
-            preflight
-              ? `Backend preflight context estimate: ${promptDisplayLabel}${inputLimitLabel ? ` / ${inputLimitLabel}` : ''} tokens. Reserved output: ${formatNumber(preflight.measuredOutputTokensReserve)}. Total budget: ${formatNumber(preflight.totalBudgetTokens)}. Effective input budget: ${formatNumber(preflight.effectiveInputBudget)}. Provider prompt tokens: ${providerPromptLabel}. System prompt: ${formatNumber(preflight.systemPromptTokens)}. Tools: ${formatNumber(preflight.toolsTokens)}. Selected messages: ${formatNumber(preflight.selectedMessageCount)}.${prefillInfo}`
-              : (hasCacheHit
-                  ? `Prompt Tokens (Read from Cache: ${formatNumber(cachedTokens)}, Created: ${formatNumber(usage.details?.cacheCreationInputTokens || 0)})`
-                  : 'Prompt Tokens') + prefillInfo
-          }
-        >
-          <ArrowUp size={10} className="stroke-[3]" />
-          {promptDisplayLabel}
-          {inputLimitLabel && (
-            <span className="text-[10px] text-muted-foreground">
-              /{inputLimitLabel}
-            </span>
+    <Tooltip open={tooltipOpen} onOpenChange={setTooltipOpen}>
+      <TooltipTrigger asChild>
+        <div
+          data-testid="metrics-badge"
+          aria-busy={compacting || undefined}
+          onClick={() => setTooltipOpen((open) => !open)}
+          className={cn(
+            'flex cursor-pointer flex-col text-xs font-mono tabular-nums',
+            className,
           )}
-        </span>
-
-        {/* Output Tokens */}
-        <span
-          className="flex items-center gap-0.5 text-success"
-          title="Completion Tokens"
         >
-          <ArrowDown size={10} className="stroke-[3]" />
-          {formatNumber(usage.completionTokens ?? 0)}
-        </span>
-
-        {/* ✅ Cache Hit Indicator (Independent Placement) */}
-        {isCacheActive && (
-          <span
-            data-testid="cache-hit-indicator"
-            className="flex items-center gap-0.5 text-[10px] font-bold text-cyan-400 bg-cyan-400/10 px-1 rounded border border-cyan-400/20 shrink-0"
-            title={`Cache Hit: ${formatNumber(cachedTokens)} tokens (${cacheHitPercent}%)`}
+          <div
+            className={
+              compact ? 'flex items-center gap-1.5' : 'flex items-center gap-2'
+            }
           >
-            <Zap size={10} className="fill-current" />
-            {cacheIndicatorText}
-          </span>
-        )}
-
-        {/* Speed (if available) - Compact mode only shows it when explicitly requested. */}
-        {showInlineSpeed && tpsFormatted && (
-          <>
-            <span className="text-muted-foreground mx-0.5">•</span>
+            {/* Context gauge bar: solid input plus hatched output reserve. */}
             <span
-              className="flex items-center gap-0.5 text-warning"
-              title="Tokens per second"
+              data-testid="context-gauge-bar"
+              className={cn(
+                'relative h-1.5 w-24 shrink-0 overflow-hidden rounded-full bg-muted',
+                pending && 'opacity-50',
+              )}
             >
-              <Gauge size={10} className="stroke-[3]" />
-              {tpsFormatted}{' '}
-              <span className="text-xs text-muted-foreground hidden sm:inline">
-                t/s
-              </span>
+              <span
+                data-testid="context-gauge-input"
+                className={cn(
+                  'absolute inset-y-0 left-0',
+                  showWarning ? 'bg-amber-500' : 'bg-blue-500',
+                )}
+                style={{ width: `${inputWidthPercent}%` }}
+              />
+              <span
+                data-testid="context-gauge-reserve"
+                className="absolute inset-y-0 text-blue-400"
+                style={{
+                  left: `${inputWidthPercent}%`,
+                  width: `${(gauge?.reserveRatio ?? 0) * 100}%`,
+                  backgroundImage:
+                    'repeating-linear-gradient(45deg, currentColor 0, currentColor 2px, transparent 2px, transparent 5px)',
+                }}
+              />
             </span>
-          </>
-        )}
 
-        {/* Load Duration (Ollama only, for debug) - Optional, maybe hide in production UI */}
-        {!compact && usage.details?.loadDuration && (
-          <span className="hidden lg:flex items-center gap-0.5 text-muted-foreground text-xs ml-1">
-            (Load: {(usage.details.loadDuration / 1000).toFixed(1)}s)
-          </span>
-        )}
-      </div>
-    </div>
+            {/* Percent, or the compacting spinner while a value is pending. */}
+            <span
+              data-testid="context-gauge-percent"
+              className="min-w-10 shrink-0 whitespace-nowrap text-right"
+            >
+              {pending ? (
+                <span className="inline-flex items-center gap-1">
+                  <LoadingSpinner size="sm" />
+                  {t('agent.contextGauge.compactingShort')}
+                </span>
+              ) : gauge ? (
+                `${gauge.percent}%`
+              ) : (
+                EMPTY_LABEL
+              )}
+            </span>
+
+            {/* Cache badge: hit rate only, exact count lives in the tooltip. */}
+            <span
+              data-testid="context-gauge-cache"
+              className={cn(
+                'flex w-24 shrink-0 items-center gap-0.5 text-[10px] font-bold text-cyan-400',
+                pending && 'opacity-50',
+              )}
+            >
+              <Zap size={10} className="fill-current" />
+              {t('agent.contextGauge.cache', {
+                value: isCacheActive ? `${cacheHitPercent}%` : EMPTY_LABEL,
+              })}
+            </span>
+
+            {/* Speed. Compact mode shows it only when explicitly requested. */}
+            {showInlineSpeed && (
+              <span
+                data-testid="context-gauge-speed"
+                className={cn(
+                  'flex w-16 shrink-0 items-center gap-0.5 text-warning',
+                  pending && 'opacity-50',
+                )}
+              >
+                <GaugeIcon size={10} className="stroke-[3]" />
+                {tpsFormatted ? `${tpsFormatted} t/s` : EMPTY_LABEL}
+              </span>
+            )}
+          </div>
+        </div>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" align="end">
+        <div className="flex flex-col gap-0.5">
+          <div className="font-semibold">{gaugeTitle}</div>
+          {gauge && preflight && (
+            <>
+              <div>
+                {t('agent.contextGauge.tooltip.input', {
+                  value: formatNumber(preflight.conservativePromptTokens),
+                })}
+              </div>
+              <div>
+                {t('agent.contextGauge.tooltip.reserve', {
+                  value: formatTokenValue(
+                    preflight.measuredOutputTokensReserve,
+                  ),
+                })}
+              </div>
+              <div>
+                {t('agent.contextGauge.tooltip.window', {
+                  value: formatTokenValue(preflight.safeInputTokenLimit),
+                })}
+              </div>
+              <div>
+                {t('agent.contextGauge.tooltip.cached', {
+                  value: isCacheActive
+                    ? `${formatNumber(cachedTokens)} (${cacheHitPercent}%)`
+                    : EMPTY_LABEL,
+                })}
+              </div>
+              <div>
+                {t('agent.contextGauge.tooltip.lastReply', {
+                  value:
+                    usage && usage.completionTokens > 0
+                      ? formatNumber(usage.completionTokens)
+                      : EMPTY_LABEL,
+                })}
+              </div>
+              {prefillText && <div>{prefillText}</div>}
+              <div className="text-primary-foreground/70">
+                {t('agent.contextGauge.tooltip.summaryAtFull')}
+              </div>
+              {gauge.isWarning && (
+                <div className="text-primary-foreground/70">
+                  {t('agent.contextGauge.tooltip.nearFull')}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </TooltipContent>
+    </Tooltip>
   );
 });
