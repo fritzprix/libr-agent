@@ -1062,8 +1062,7 @@ async fn compact_failure_event_json_marks_recovering_ladder_step_and_final_failu
 
     let final_states = recorder.compact_states();
     assert_eq!(final_states.len(), 1);
-    let final_json =
-        serde_json::to_string(&final_states[0]).expect("final event should serialize");
+    let final_json = serde_json::to_string(&final_states[0]).expect("final event should serialize");
     assert!(
         final_json.contains("\"recovering\":false"),
         "final failure event JSON must mark recovering: {final_json}"
