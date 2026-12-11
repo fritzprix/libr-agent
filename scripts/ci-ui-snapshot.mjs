@@ -20,6 +20,7 @@ const STEP_KINDS = new Set([
   'reveal',
   'window',
   'session',
+  'schedule',
   'panel',
   'input',
 ]);
@@ -290,9 +291,9 @@ try {
     'Content-Type': 'application/json',
   };
 
-  async function control(route, body) {
+  async function control(route, body, method) {
     const reply = await request(`${base}/api/e2e-control/${route}`, {
-      method: body ? 'POST' : 'GET',
+      method: method || (body ? 'POST' : 'GET'),
       headers,
       body: body && JSON.stringify(body),
     });
@@ -357,6 +358,29 @@ try {
       });
       screenSessions.push(created.id);
       await control('ui/navigate', { sessionId: created.id });
+    },
+    // #3372: bind a GLOBAL scheduled task to this screen's last session so the
+    // History card shows its scheduled-session marker. The task's cron is
+    // next January 1, so it never runs during the capture; the screen's
+    // finally block deletes it again.
+    schedule: async (name, screenSessions, screenTasks) => {
+      const sessionId = screenSessions[screenSessions.length - 1];
+      if (!sessionId) {
+        throw new Error(
+          'schedule step requires a session step before it on the same screen',
+        );
+      }
+      const { assistants } = await api('GET', 'assistants');
+      const assistantId = assistants?.[0]?.id;
+      if (!assistantId) {
+        throw new Error('no assistant returned by GET /api/assistants');
+      }
+      const created = await control('scheduled-tasks', {
+        sessionId,
+        assistantId,
+        name: String(name),
+      });
+      screenTasks.push(created.id);
     },
     panel: (name) => control('ui/navigate', { panel: name }),
     input: (spec) => {
@@ -451,6 +475,7 @@ try {
   const failed = [];
   for (const { name, steps } of SCREENS) {
     const screenSessions = [];
+    const screenTasks = [];
     try {
       // Keep settleOnScreen's viewport reference in sync with the window
       // this screen starts from: a stale width left by a previous screen's
@@ -465,7 +490,7 @@ try {
       );
       for (const step of steps) {
         const [[kind, value]] = Object.entries(step);
-        await runStep[kind](value, screenSessions);
+        await runStep[kind](value, screenSessions, screenTasks);
       }
       await settleOnScreen(lastWaitForSelector(steps));
       await sleep(1500);
@@ -487,6 +512,19 @@ try {
           await runStep.goto('/agent');
         } catch (error) {
           summary(`${name}: cleanup goto /agent failed: ${error.message}`);
+        }
+        for (const taskId of screenTasks) {
+          try {
+            await control(
+              `scheduled-tasks/${encodeURIComponent(taskId)}`,
+              undefined,
+              'DELETE',
+            );
+          } catch (error) {
+            summary(
+              `${name}: cleanup delete scheduled task ${taskId} failed: ${error.message}`,
+            );
+          }
         }
         for (const sessionId of screenSessions) {
           try {
