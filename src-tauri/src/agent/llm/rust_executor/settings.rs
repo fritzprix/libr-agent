@@ -122,6 +122,9 @@ pub(super) fn runtime_error(error: LlmError) -> Box<AgentRuntimeError> {
         ErrorKind::Authentication => AgentRuntimeErrorType::AuthenticationError,
         ErrorKind::RateLimit => AgentRuntimeErrorType::RateLimitError,
         ErrorKind::Service => AgentRuntimeErrorType::AiServiceError,
+        // A provider context overflow steps the compaction ladder, the same
+        // way the local preflight limit does (#3377).
+        ErrorKind::ContextOverflow => AgentRuntimeErrorType::ContextLimitError,
     };
     let http_status = error.status;
     let mut error = AgentRuntimeError::new(error_type, error.message).with_code(error.code);
