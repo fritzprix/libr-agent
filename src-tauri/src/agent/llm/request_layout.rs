@@ -22,7 +22,7 @@ pub struct RequestLayout {
 
 /// One frozen synthetic session-context block (#3384).
 ///
-/// Blocks are inserted just before their anchor message and never change, so
+/// Blocks are re-inserted around their anchor message and never change, so
 /// the request prefix before the newest block stays byte-identical between
 /// requests and the provider prompt cache keeps hitting. Ephemeral: lives in
 /// the agent session's memory, never persisted to the DB.
@@ -30,8 +30,11 @@ pub struct RequestLayout {
 pub struct SessionContextBlock {
     /// Unique message id: provider prefix + anchor id + block index.
     pub id: String,
-    /// Id of the message this block sits just before.
+    /// Id of the message this block is placed relative to.
     pub anchor_message_id: String,
+    /// True when the block belongs after the anchor message (Phase 2 rule 4
+    /// tail placement); false places it just before its anchor.
+    pub after_anchor: bool,
     /// Fully wrapped block text; re-inserted byte-identically.
     pub text: String,
 }
@@ -262,6 +265,50 @@ fn session_context_block_message(session_id: &str, block_id: &str, text: &str) -
     }
 }
 
+/// Re-insert the epoch-frozen session-context blocks (#3384) around their
+/// anchor messages, byte-identical to the last request: a block with
+/// `after_anchor == false` lands just before its anchor, one with
+/// `after_anchor == true` just after it (Phase 2 rule 4 tail placement).
+/// Blocks sharing an anchor keep their stored order; blocks whose anchor is
+/// not in `messages` are dropped — the anchor and its block leave the prefix
+/// together. An empty message list leads with the blocks (epoch-start
+/// "system" anchor case).
+///
+/// Shared by [`build_request_layout_with_epoch_state`] and the compaction
+/// preparation so both reproduce the same cached block placement.
+pub fn reinsert_frozen_session_context_blocks(
+    session_id: &str,
+    blocks: &[SessionContextBlock],
+    messages: Vec<Message>,
+) -> Vec<Message> {
+    if blocks.is_empty() {
+        return messages;
+    }
+    let block_messages: Vec<Message> = blocks
+        .iter()
+        .map(|block| frozen_session_context_block_message(session_id, block))
+        .collect();
+    if messages.is_empty() {
+        return block_messages;
+    }
+    let mut out: Vec<Message> = Vec::with_capacity(messages.len() + block_messages.len());
+    for message in messages {
+        for (index, block) in blocks.iter().enumerate() {
+            if !block.after_anchor && block.anchor_message_id == message.id {
+                out.push(block_messages[index].clone());
+            }
+        }
+        let message_id = message.id.clone();
+        out.push(message);
+        for (index, block) in blocks.iter().enumerate() {
+            if block.after_anchor && block.anchor_message_id == message_id {
+                out.push(block_messages[index].clone());
+            }
+        }
+    }
+    out
+}
+
 /// Build the provider request layout. Stateless: inserts one full SC block
 /// (synthetic providers) or merges the full current SC into the last user
 /// message (other providers). Prefer
@@ -331,7 +378,7 @@ pub fn build_request_layout_with_epoch_state(
                     messages,
                 },
                 SessionContextLayoutOutcome {
-                    next_state: epoch.unwrap_or_default(),
+                    next_state: SessionContextEpochState::default(),
                     new_epoch: false,
                     block_count: 0,
                     sc_tokens_total: 0,
@@ -373,7 +420,7 @@ pub fn build_request_layout_with_epoch_state(
                 messages,
             },
             SessionContextLayoutOutcome {
-                next_state: epoch.unwrap_or_default(),
+                next_state: SessionContextEpochState::default(),
                 new_epoch: false,
                 block_count: 0,
                 sc_tokens_total: 0,
@@ -416,7 +463,7 @@ pub fn build_request_layout_with_epoch_state(
         state.blocks.push(block);
     }
 
-    // Re-insert every frozen block just before its anchor message. Epoch
+    // Re-insert every frozen block around its anchor message. Epoch
     // validation above guarantees each anchor exists in `messages` (or the
     // message list is empty, where blocks simply lead).
     let block_messages: Vec<Message> = state
@@ -437,21 +484,7 @@ pub fn build_request_layout_with_epoch_state(
         0
     };
     let block_count = state.blocks.len();
-    let mut out_messages: Vec<Message> = Vec::with_capacity(messages.len() + block_messages.len());
-    for message in messages {
-        for (index, _) in state
-            .blocks
-            .iter()
-            .enumerate()
-            .filter(|(_, block)| block.anchor_message_id == message.id)
-        {
-            out_messages.push(block_messages[index].clone());
-        }
-        out_messages.push(message);
-    }
-    if out_messages.is_empty() {
-        out_messages.extend(block_messages);
-    }
+    let out_messages = reinsert_frozen_session_context_blocks(session_id, &state.blocks, messages);
 
     (
         RequestLayout {
@@ -468,8 +501,9 @@ pub fn build_request_layout_with_epoch_state(
     )
 }
 
-/// Create the block for `body`, anchored just before the message the Phase 2
-/// placement rule picks, with a unique id (prefix + anchor id + block index).
+/// Create the block for `body`, anchored where the Phase 2 placement rule
+/// picks (just before that message, or after it for the rule 4 tail case),
+/// with a unique id (prefix + anchor id + block index).
 fn make_session_context_block(
     provider: &str,
     messages: &[Message],
@@ -477,12 +511,13 @@ fn make_session_context_block(
     state: &SessionContextEpochState,
 ) -> SessionContextBlock {
     let insert_idx = synthetic_session_context_insert_index(messages);
-    let anchor_id = if insert_idx < messages.len() {
-        messages[insert_idx].id.clone()
+    let (anchor_id, after_anchor) = if insert_idx < messages.len() {
+        (messages[insert_idx].id.clone(), false)
     } else if insert_idx > 0 {
-        messages[insert_idx - 1].id.clone()
+        // Rule 4 tail placement: the block belongs after the last message.
+        (messages[insert_idx - 1].id.clone(), true)
     } else {
-        "system".to_string()
+        ("system".to_string(), false)
     };
     let block_index = state
         .blocks
@@ -497,6 +532,7 @@ fn make_session_context_block(
             block_index
         ),
         anchor_message_id: anchor_id,
+        after_anchor,
         text: format_session_context_text(provider, body),
     }
 }

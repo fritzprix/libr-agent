@@ -721,6 +721,7 @@ mod tests {
             blocks: vec![crate::agent::llm::SessionContextBlock {
                 id: "openai-session-context-user-n-0".to_string(),
                 anchor_message_id: "user-n".to_string(),
+                after_anchor: false,
                 text: "<session-context>CACHED-BLOCK</session-context>".to_string(),
             }],
         }

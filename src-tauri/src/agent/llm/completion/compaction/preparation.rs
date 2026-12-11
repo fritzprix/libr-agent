@@ -180,11 +180,12 @@ async fn resolve_parent_request(
 }
 
 /// Re-inserts the epoch-frozen `<session-context>` blocks (#3384) of the
-/// stored epoch state into the compacted payload, each right before its
-/// anchor message and in stored order, byte-identical to the last normal
-/// request. Blocks whose anchor message the payload dropped are skipped —
-/// the anchor and its block leave the prefix together, and the next normal
-/// request's epoch validation replaces the block anyway.
+/// stored epoch state into the compacted payload, byte-identical to the
+/// last normal request and placed around each anchor exactly as the
+/// request layout places them (before the anchor, or after it for the
+/// rule 4 tail placement). Blocks whose anchor message the payload dropped
+/// are skipped — the anchor and its block leave the prefix together, and
+/// the next normal request's epoch validation replaces the block anyway.
 async fn restore_frozen_session_context_blocks(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
@@ -206,20 +207,7 @@ async fn restore_frozen_session_context_blocks(
     if blocks.is_empty() {
         return compact_messages;
     }
-    let block_messages: Vec<Message> = blocks
-        .iter()
-        .map(|block| crate::agent::llm::frozen_session_context_block_message(session_id, block))
-        .collect();
-    let mut out: Vec<Message> = Vec::with_capacity(compact_messages.len() + block_messages.len());
-    for message in compact_messages {
-        for (block_index, block) in blocks.iter().enumerate() {
-            if block.anchor_message_id == message.id {
-                out.push(block_messages[block_index].clone());
-            }
-        }
-        out.push(message);
-    }
-    out
+    crate::agent::llm::reinsert_frozen_session_context_blocks(session_id, &blocks, compact_messages)
 }
 
 async fn prepare_compaction_request(
@@ -905,6 +893,7 @@ mod tests {
             let block = SessionContextBlock {
                 id: format!("{provider}-session-context-a1-0"),
                 anchor_message_id: "a1".to_string(),
+                after_anchor: false,
                 text: "<session-context>FROZEN-BLOCK-TEXT</session-context>".to_string(),
             };
             let session = build_test_session("cache-aligned-session");
