@@ -96,5 +96,5 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - input: {action: type, selector: 'form textarea', text: 'hello'}
       - click: 'form button[type="submit"]'
-      - reveal: '[data-testid="agent-chat-body"] div[class*="border-l-4"] button[aria-expanded]'
+      - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
