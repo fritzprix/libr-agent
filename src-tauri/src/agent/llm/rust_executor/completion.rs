@@ -363,9 +363,10 @@ pub(super) async fn run_compaction(
         max_recent_media_messages,
         preserve_reasoning_during_compaction,
     } = generation_settings().await;
-    // Compaction summaries must not spend a thinking budget (#2760), unless
-    // the user opted in to keeping it on so the provider's prompt-cache
-    // prefix stays valid across compaction (#3314).
+    // Compaction summaries keep the thinking budget by default (#3381), so
+    // the provider's prompt-cache prefix stays valid across compaction.
+    // Turning the setting off restores the #2760 behavior of omitting the
+    // effort to save summary tokens.
     if !preserve_reasoning_during_compaction {
         options.thinking_effort = ThinkingEffort::Off;
     }

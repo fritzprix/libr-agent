@@ -584,7 +584,7 @@
       "performance": "Leistung und Parallelität",
       "performanceDescription": "Diese Laufzeitlimits steuern, wie viele Agenten und Arbeitsbereichsprozesse gleichzeitig laufen können.",
       "preserveReasoningDuringCompaction": "Denken bei automatischer Zusammenfassung beibehalten",
-      "preserveReasoningDuringCompactionDescription": "Bei automatischen Zusammenfassungen schaltet das Modell das Denken normalerweise aus, um Tokens zu sparen. Aktivieren Sie diese Option, um das Denken bei Zusammenfassungen aktiv zu lassen. Der Anbieter kann dann den zwischengespeicherten Kontext wiederverwenden und in langen Konversationen schneller antworten. Zusammenfassungen verbrauchen dadurch mehr Tokens und können nahe dem Ausgabelimit abgebrochen werden.",
+      "preserveReasoningDuringCompactionDescription": "Bei automatischen Zusammenfassungen bleibt das Denken standardmäßig aktiv. Der Anbieter kann dann den zwischengespeicherten Kontext wiederverwenden und in langen Konversationen schneller antworten. Zusammenfassungen verbrauchen dadurch mehr Tokens und können nahe dem Ausgabelimit abgebrochen werden. Deaktivieren Sie diese Option, um bei Zusammenfassungen Tokens zu sparen. Der Anbieter muss dann allerdings den gesamten Kontext von neuem aufbauen, was die Antworten verlangsamt.",
       "title": "Erweiterte Laufzeitsteuerung",
       "summary": "Diese Einstellungen ändern Laufzeitschutz, Multi-Agent-Limits und die Shell-Isolation. Die meisten Nutzer sollten sie unverändert lassen.",
       "loopPreventionThreshold": "Schwelle zur Schleifenvermeidung",

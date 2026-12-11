@@ -584,7 +584,7 @@
       "performance": "Rendimiento y concurrencia",
       "performanceDescription": "Estos límites de ejecución controlan cuántos agentes y procesos del espacio de trabajo pueden ejecutarse al mismo tiempo.",
       "preserveReasoningDuringCompaction": "Mantener el razonamiento durante el resumen automático",
-      "preserveReasoningDuringCompactionDescription": "El resumen automático normalmente desactiva el razonamiento del modelo para ahorrar tokens. Active esta opción para mantener el razonamiento durante los resúmenes. El proveedor puede entonces reutilizar el contexto en caché y responder más rápido en conversaciones largas. Los resúmenes consumen más tokens y pueden cortarse al acercarse al límite de salida.",
+      "preserveReasoningDuringCompactionDescription": "El resumen automático mantiene el razonamiento del modelo activado de forma predeterminada. El proveedor puede entonces reutilizar el contexto en caché y responder más rápido en conversaciones largas. Los resúmenes consumen más tokens y pueden cortarse al acercarse al límite de salida. Desactive esta opción para ahorrar tokens en los resúmenes, pero el proveedor reconstruirá todo el contexto desde cero, lo que ralentiza las respuestas.",
       "title": "Controles avanzados de ejecución",
       "summary": "Esta configuración cambia las barreras de seguridad en tiempo de ejecución, los límites multiagente y el aislamiento del shell. La mayoría de los usuarios debería dejarla como está.",
       "loopPreventionThreshold": "Umbral de prevención de bucles",

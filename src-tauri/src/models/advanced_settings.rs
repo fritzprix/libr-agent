@@ -87,7 +87,7 @@ impl Default for AdvancedSettings {
             thinking_loop_min_repetitions: 4,
             max_recent_media_messages: 1,
             thinking_effort: ThinkingEffort::Off,
-            preserve_reasoning_during_compaction: false,
+            preserve_reasoning_during_compaction: true,
         }
     }
 }
@@ -289,16 +289,16 @@ mod tests {
     }
 
     #[test]
-    fn preserve_reasoning_during_compaction_is_an_opt_in_bool() {
-        assert!(!AdvancedSettings::default().preserve_reasoning_during_compaction);
-        let settings = AdvancedSettings::from_stored(Some(
-            r#"{"thinkingEffort":"medium","preserveReasoningDuringCompaction":true}"#,
+    fn preserve_reasoning_during_compaction_defaults_on_and_honors_stored_false() {
+        assert!(AdvancedSettings::default().preserve_reasoning_during_compaction);
+        let stored_false = AdvancedSettings::from_stored(Some(
+            r#"{"thinkingEffort":"medium","preserveReasoningDuringCompaction":false}"#,
         ));
-        assert!(settings.preserve_reasoning_during_compaction);
-        assert_eq!(settings.thinking_effort, ThinkingEffort::Medium);
+        assert!(!stored_false.preserve_reasoning_during_compaction);
+        assert_eq!(stored_false.thinking_effort, ThinkingEffort::Medium);
         let wrong_typed =
             AdvancedSettings::from_stored(Some(r#"{"preserveReasoningDuringCompaction":"yes"}"#));
-        assert!(!wrong_typed.preserve_reasoning_during_compaction);
+        assert!(wrong_typed.preserve_reasoning_during_compaction);
     }
 
     #[test]
