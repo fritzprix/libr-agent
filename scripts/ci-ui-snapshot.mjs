@@ -439,7 +439,10 @@ try {
     // before the `send:` step that triggers the turn.
     llm: (spec) => mock.queue(spec),
     // #3426: post a user message to this screen's last session, which starts
-    // an agent turn against the mock server.
+    // an agent turn against the mock server. The POST resolves once the
+    // backend has accepted the message; the screen's following `waitFor:`
+    // then polls the DOM for the turn's first stable element, which also
+    // covers an early turn failure — the timeout names the missing element.
     send: async (value, screenSessions) => {
       const sessionId = screenSessions[screenSessions.length - 1];
       if (!sessionId) {

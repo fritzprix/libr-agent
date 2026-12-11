@@ -130,8 +130,11 @@ screens:
   # API key, no network. `llm:` queues the response, `send:` starts the turn.
   # The 503 fails the turn (the executor does not retry loopback providers)
   # and renders the error bubble; the readFile tool call with an empty
-  # arguments object fails required-parameter validation and renders the
-  # collapsed tool-error bubble.
+  # arguments object fails required-parameter validation and renders as the
+  # collapsed failed-tool-call item inside the turn's tool group
+  # (`tool-call-error`). The orphan-only `tool_error_group` toggle is not
+  # reachable from a scripted in-turn failure (useMessageGrouping.ts
+  # consumes the result into the assistant's tool_group first).
   - name: chat-session-llm-error-503
     steps:
       - session: llm-error-demo
@@ -145,4 +148,4 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { toolCall: { name: workspace__readFile, arguments: {} } }
       - send: Show the tool-error bubble.
-      - waitFor: '[data-testid="tool-error-toggle"]'
+      - waitFor: '[data-testid="tool-call-error"]'

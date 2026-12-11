@@ -169,7 +169,6 @@ function AgentMessageBubbleImpl({
             <button
               type="button"
               aria-expanded={isToolErrorExpanded}
-              data-testid="tool-error-toggle"
               onClick={() =>
                 setUserToggledError((prev) => !(prev ?? !isSimpleMode))
               }

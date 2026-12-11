@@ -307,4 +307,24 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
     expect(container.innerHTML).not.toContain('destructive');
     expect(container.querySelector('[class*="bg-muted/50"]')).not.toBeNull();
   });
+
+  it('exposes data-testid="tool-call-error" on the collapsed failed item (#3428)', () => {
+    mockDetailLevel = 'simple';
+    const toolCall = makeToolCall('call-14', 'workspace__readFile');
+    // The backend marks a failed tool result with metadata.toolError (SSOT).
+    const toolResultWithError = makeToolResult('call-14', false, {
+      metadata: { toolError: true },
+    });
+
+    const { getByTestId, queryByTestId } = render(
+      <ToolCallCompactItem
+        toolCall={toolCall}
+        toolResult={toolResultWithError}
+      />,
+    );
+
+    // The UI snapshot screen waits on this hook; the item stays collapsed.
+    expect(getByTestId('tool-call-error')).toBeInTheDocument();
+    expect(queryByTestId('tool-details')).not.toBeInTheDocument();
+  });
 });
