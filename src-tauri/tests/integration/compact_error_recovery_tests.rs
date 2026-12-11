@@ -304,7 +304,24 @@ async fn assert_blocking_non_budget_error_skips_hard_fallback(
         .expect("session upsert should succeed");
     let session_repo: Arc<dyn SessionRepository> = repo.clone();
 
-    let mut session = build_agent_session(metadata.clone(), true);
+    let session = build_agent_session(metadata.clone(), true);
+    // S1.1: pre-store a sentinel compact context so the assertions below prove
+    // the stored context survives the error unchanged — a hard-fallback summary
+    // stored over it would replace this record.
+    let sentinel_id = "pre-existing-compact-context";
+    {
+        let mut stored = session.compact_context.write().await;
+        *stored = Some(
+            tauri_mcp_agent_lib::repositories::compact_context_repository::CompactContextRecord {
+                id: sentinel_id.to_string(),
+                session_id: session_id.to_string(),
+                to_id: "tail-pre-existing".to_string(),
+                condensed_count: Some(3),
+                summary: "pre-existing compact summary sentinel".to_string(),
+                created_at: 1234,
+            },
+        );
+    }
     // The stored request is what the hard-fallback branch consumes; keeping it
     // proves the budget gate — not a missing request — skipped the fallback.
     session
@@ -349,8 +366,11 @@ async fn assert_blocking_non_budget_error_skips_hard_fallback(
     };
     assert_eq!(status, SessionStatus::Error);
     assert!(matches!(snapshot.phase, CompactionPhase::Idle));
-    // No hard-fallback summary was stored and the compact context is unchanged.
-    assert!(compact_context.is_none());
+    // The pre-existing compact context survived unchanged: no hard-fallback
+    // summary was stored over it.
+    let stored_record =
+        compact_context.expect("pre-existing compact context should survive the error");
+    assert_eq!(stored_record.id, sentinel_id);
     let telemetry = compaction.telemetry_events().await;
     assert!(
         telemetry.iter().all(|event| !matches!(
@@ -441,7 +461,7 @@ async fn degraded_tools_budget_error_still_stores_hard_fallback() {
         tauri_mcp_agent_lib::repositories::SqliteCompactContextRepository::new(db),
     );
 
-    let mut session = build_agent_session(metadata.clone(), true);
+    let session = build_agent_session(metadata.clone(), true);
     session
         .compaction
         .set_recovery_progress(CompactionRecoveryPhase::DegradedTools, 0)
@@ -527,7 +547,7 @@ async fn cache_aligned_budget_error_advances_retry_ladder() {
         .expect("session upsert should succeed");
     let session_repo: Arc<dyn SessionRepository> = repo.clone();
 
-    let mut session = build_agent_session(metadata.clone(), true);
+    let session = build_agent_session(metadata.clone(), true);
     session
         .compaction
         .set_current_request(build_compact_request(session_id))
@@ -614,7 +634,7 @@ async fn manual_compaction_network_error_keeps_workflow_alive() {
     let session_repo: Arc<dyn SessionRepository> = repo.clone();
 
     // build_agent_session(.., false) yields a Manual (non-blocking) compaction.
-    let mut session = build_agent_session(metadata.clone(), false);
+    let session = build_agent_session(metadata.clone(), false);
     session
         .compaction
         .set_current_request(build_compact_request(session_id))
