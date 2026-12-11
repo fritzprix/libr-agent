@@ -1617,7 +1617,9 @@
       "errorDetails": "错误详情",
       "result": "结果",
       "executing": "正在执行工具...",
-      "calling": "正在调用工具..."
+      "calling": "正在调用工具...",
+      "moreDetails": "详细信息",
+      "copyDetails": "复制详细信息"
     },
     "toolCalling": "正在调用工具...",
     "toolExecuting": "正在执行工具...",

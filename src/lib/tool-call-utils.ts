@@ -30,6 +30,40 @@ export function hasToolCallError(toolResult?: Message): boolean {
 }
 
 /**
+ * Splits tool error text into the first paragraph and the remainder.
+ *
+ * Producers (`error_guidance/guidance.rs`, `llm/tool_execution/results.rs`,
+ * `mcp/error_normalization.rs`, shell I/O) write a short human-readable
+ * first paragraph, a blank line, then model-facing guidance. `summary` is
+ * the text before the first blank line; `rest` is the remainder, trimmed
+ * (empty string when the text has no blank line). A blank line is two line
+ * breaks with only spaces or tabs between them.
+ */
+export function splitToolErrorText(text: string): {
+  summary: string;
+  rest: string;
+} {
+  const match = /\r?\n[ \t]*\r?\n/.exec(text);
+  if (!match) {
+    return { summary: text, rest: '' };
+  }
+  return {
+    summary: text.slice(0, match.index),
+    rest: text.slice(match.index + match[0].length).trim(),
+  };
+}
+
+/**
+ * Joins the text items of a tool result message (error text lives in them).
+ * Non-text content items are ignored; returns '' when there is no text.
+ */
+export function getToolErrorText(toolResult?: Message): string {
+  return (toolResult?.content ?? [])
+    .flatMap((item) => (item.type === 'text' ? [item.text] : []))
+    .join('');
+}
+
+/**
  * Checks if a tool result message contains a UI resource.
  * UI resources are content items with type 'resource' and a mimeType,
  * or multimedia content like 'image', 'audio', and 'video'.

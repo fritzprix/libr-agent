@@ -1617,7 +1617,9 @@
       "errorDetails": "Error Details",
       "result": "Result",
       "executing": "Executing tool...",
-      "calling": "Calling tool..."
+      "calling": "Calling tool...",
+      "moreDetails": "Details",
+      "copyDetails": "Copy details"
     },
     "toolCalling": "Tool calling...",
     "toolExecuting": "Tool executing...",

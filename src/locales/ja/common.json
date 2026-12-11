@@ -1617,7 +1617,9 @@
       "errorDetails": "エラー詳細",
       "result": "結果",
       "executing": "ツールを実行中...",
-      "calling": "ツールを呼び出しています..."
+      "calling": "ツールを呼び出しています...",
+      "moreDetails": "詳細",
+      "copyDetails": "詳細をコピー"
     },
     "toolCalling": "ツールを呼び出しています...",
     "toolExecuting": "ツールを実行しています...",
