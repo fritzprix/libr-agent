@@ -224,4 +224,25 @@ describe('AgentToolCallDetails', () => {
         expect(queryByTestId('tool-structured-write-file')).not.toBeInTheDocument();
         expect(getByText('plain fallback text')).toBeInTheDocument();
     });
+
+    it('styles the error box neutrally without destructive colors (#3401)', () => {
+        const { container, getByText } = render(
+            <AgentToolCallDetails
+                toolCall={makeToolCall()}
+                toolResult={makeToolResult('Something failed')}
+                hasError={true}
+                showDetails={true}
+            />,
+        );
+
+        const errorBox = getByText('Error Details').parentElement?.querySelector(
+            'div[class*="bg-muted/50"]',
+        );
+        expect(errorBox).not.toBeNull();
+        expect(errorBox?.className).not.toContain('destructive');
+        expect(
+            errorBox?.querySelector('svg')?.getAttribute('class'),
+        ).not.toContain('destructive');
+        expect(container.querySelector('[class*="destructive"]')).toBeNull();
+    });
 });

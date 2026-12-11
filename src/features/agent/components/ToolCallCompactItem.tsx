@@ -63,7 +63,7 @@ export const ToolStatusIcon: React.FC<ToolStatusIconProps> = ({
   }
 
   if (hasError) {
-    return <XCircle className="w-3.5 h-3.5 text-destructive flex-shrink-0" />;
+    return <XCircle className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />;
   }
 
   return <CheckCircle className="w-3.5 h-3.5 text-success flex-shrink-0" />;
@@ -210,7 +210,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
         <div
           className={cn(
             'rounded px-3 py-2 text-sm transition-colors',
-            'bg-destructive/10 hover:bg-destructive/20',
+            'bg-muted/50 hover:bg-muted',
           )}
           style={{ overflowAnchor: 'none' }}
         >
@@ -265,7 +265,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
         className={cn(
           'rounded px-3 py-2 text-sm transition-colors',
           hasError
-            ? 'bg-destructive/10 hover:bg-destructive/20'
+            ? 'bg-muted/50 hover:bg-muted'
             : 'bg-background hover:bg-muted/50',
         )}
         style={{ overflowAnchor: 'none' }}
@@ -291,7 +291,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
       className={cn(
         'rounded px-3 py-2 text-sm transition-colors',
         hasError
-          ? 'bg-destructive/10 hover:bg-destructive/20'
+          ? 'bg-muted/50 hover:bg-muted'
           : 'bg-background hover:bg-muted/50',
       )}
       style={{ overflowAnchor: 'none' }}

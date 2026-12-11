@@ -53,7 +53,7 @@ describe('AgentMessageBubble - Collapsible Tool Error Group', () => {
       const header = screen.getByRole('button');
       expect(header).toBeInTheDocument();
       expect(header).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.getByText('Tool Execution Error')).toBeInTheDocument();
+      expect(screen.getByText('Tool call did not finish')).toBeInTheDocument();
       expect(screen.queryByTestId('agent-message-renderer')).not.toBeInTheDocument();
     });
 
@@ -199,8 +199,50 @@ describe('AgentMessageBubble - Collapsible Tool Error Group', () => {
         />,
       );
 
-      expect(screen.queryByText('Tool Execution Error')).not.toBeInTheDocument();
+      expect(screen.queryByText('Tool call did not finish')).not.toBeInTheDocument();
       expect(screen.getByTestId('agent-message-renderer')).toBeInTheDocument();
+    });
+  });
+
+  describe('Neutral styling for tool failures (#3401)', () => {
+    it('renders the tool-error group without destructive colors', () => {
+      const msg = createMessage();
+
+      const { container } = render(
+        <AgentMessageBubble
+          message={msg}
+          toolErrorGroup={true}
+          messageLayout="document"
+          toolDetailLevel="simple"
+        />,
+      );
+
+      expect(screen.getByText('Tool call did not finish')).toBeInTheDocument();
+      expect(container.innerHTML).not.toContain('destructive');
+    });
+
+    it('renders cancelled tool calls with the same neutral styling', () => {
+      const cancelled = createMessage({
+        id: 'msg-cancelled',
+        metadata: {
+          toolError: true,
+          structuredContent: {
+            isError: true,
+            cancellation: { cancelledBy: 'user' },
+          },
+        },
+      });
+
+      const { container } = render(
+        <AgentMessageBubble
+          message={cancelled}
+          toolErrorGroup={true}
+          messageLayout="document"
+          toolDetailLevel="simple"
+        />,
+      );
+
+      expect(container.innerHTML).not.toContain('destructive');
     });
   });
 });

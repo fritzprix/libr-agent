@@ -1732,7 +1732,7 @@
       "more": "+{{count}} de plus"
     },
     "bubble": {
-      "toolError": "Erreur d'exécution de l'outil",
+      "toolError": "L'appel d'outil n'est pas terminé",
       "fallbackNoticeLabel": "Repli de modèle",
       "fallbackNotice": "Le serveur a rejeté la requête (HTTP {{status}}). Nouvelle tentative avec le modèle de repli {{model}}.",
       "fallbackNoticeNoStatus": "Le modèle principal a échoué. Nouvelle tentative avec le modèle de repli {{model}}.",

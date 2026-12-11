@@ -228,4 +228,34 @@ describe('AgentToolCallGroup Rendering', () => {
       expect(item).toHaveAttribute('data-streaming', 'false');
     });
   });
+
+  it('styles the error count badge and container neutrally (#3401)', () => {
+    const calls = [makeToolCall('call-err-1')];
+    const erroredResult: Message = {
+      ...makeToolResult('result-err-1', 'call-err-1'),
+      metadata: { toolError: true },
+    };
+
+    const { container } = render(
+      <AgentToolCallGroup
+        message={mockMessage}
+        toolGroup={{ calls }}
+        toolResults={[erroredResult]}
+        visibleCount={1}
+      />,
+    );
+
+    // Badge base classes carry conditional `aria-invalid:*destructive` utilities
+    // from the shared Badge component; strip them before the neutrality check.
+    const badge = container.querySelector('[data-slot="badge"]');
+    expect(badge).not.toBeNull();
+    const badgeClass = (badge?.className ?? '')
+      .split(/\s+/)
+      .filter((cls) => !cls.includes('aria-invalid'))
+      .join(' ');
+    expect(badgeClass).not.toContain('destructive');
+    expect(badgeClass).toContain('bg-muted/50');
+    expect(container.firstElementChild?.className).not.toContain('destructive');
+    expect(container.querySelector('[class*="bg-muted/50"]')).not.toBeNull();
+  });
 });

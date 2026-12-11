@@ -111,7 +111,10 @@ const StatusBadges: React.FC<StatusBadgesProps & { isSimpleMode: boolean }> = ({
         </Badge>
       )}
       {errorCount > 0 && (
-        <Badge variant="destructive" className="gap-1">
+        <Badge
+          variant="outline"
+          className="gap-1 border-muted-foreground/30 text-muted-foreground bg-muted/50"
+        >
           <XCircle className="w-3 h-3" />
           {errorCount}
         </Badge>
@@ -139,7 +142,7 @@ const GradientOverlay: React.FC<GradientOverlayProps> = ({
           isRunning && 'bg-gradient-to-b from-primary/10 to-transparent',
           !isRunning &&
             hasError &&
-            'bg-gradient-to-b from-destructive/10 to-transparent',
+            'bg-gradient-to-b from-muted-foreground/10 to-transparent',
           !isRunning &&
             !hasError &&
             'bg-gradient-to-b from-success/10 to-transparent',
@@ -263,7 +266,7 @@ const AgentToolCallGroupImpl: React.FC<AgentToolCallGroupProps> = ({
           isAnyRunning && 'border-l-4 border-primary bg-primary/10',
           !isAnyRunning &&
             hasAnyError &&
-            'border-l-4 border-destructive bg-destructive/10',
+            'border-l-4 border-muted-foreground/30 bg-muted/50',
           !isAnyRunning &&
             !hasAnyError &&
             'border-l-4 border-success bg-success/10',
