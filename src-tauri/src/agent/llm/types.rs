@@ -18,6 +18,20 @@ pub enum AgentRuntimeErrorType {
     EmptySelectionError,
 }
 
+/// What kind of fix an LLM error needs (#3394). The UI groups errors by this
+/// class instead of by provider detail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentRuntimeErrorClass {
+    /// The user can fix it: credentials, a used-up spending cap, or a prompt
+    /// that does not fit.
+    UserFixable,
+    /// Waiting and sending again may help: a rate limit or a network failure.
+    Transient,
+    /// The server failed: a 5xx answer, a timeout, or no answer at all.
+    ServerFault,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRuntimeErrorDetails {
@@ -34,6 +48,10 @@ pub struct AgentRuntimeError {
     pub error_type: AgentRuntimeErrorType,
     pub display_message: String,
     pub recoverable: bool,
+    /// What kind of fix the error needs (#3394). `None` for errors that are
+    /// not LLM errors, and for messages persisted before the class existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_class: Option<AgentRuntimeErrorClass>,
     pub details: Option<AgentRuntimeErrorDetails>,
 }
 
@@ -54,6 +72,7 @@ impl AgentRuntimeError {
             error_type,
             display_message: display_message.into(),
             recoverable: true,
+            error_class: None,
             details: None,
         }
     }
@@ -61,6 +80,16 @@ impl AgentRuntimeError {
     pub fn with_code(mut self, error_code: impl Into<String>) -> Self {
         let details = self.ensure_details();
         details.error_code = Some(error_code.into());
+        self
+    }
+
+    pub fn with_class(mut self, error_class: AgentRuntimeErrorClass) -> Self {
+        self.error_class = Some(error_class);
+        self
+    }
+
+    pub fn with_recoverable(mut self, recoverable: bool) -> Self {
+        self.recoverable = recoverable;
         self
     }
 
@@ -222,4 +251,30 @@ pub struct CompactStateEvent {
     pub awaiting_compact: bool,
     pub phase: CompactStatePhase,
     pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #3394: `errorClass` is camelCase in the JSON and absent when `None`,
+    /// so non-LLM errors and messages persisted before the class existed keep
+    /// their shape.
+    #[test]
+    fn the_error_class_is_camel_case_and_absent_when_none() {
+        let error = AgentRuntimeError::new(AgentRuntimeErrorType::NetworkError, "boom");
+        let json = serde_json::to_value(&error).expect("serializes");
+        assert!(json.get("errorClass").is_none());
+
+        for (class, expected) in [
+            (AgentRuntimeErrorClass::UserFixable, "userFixable"),
+            (AgentRuntimeErrorClass::Transient, "transient"),
+            (AgentRuntimeErrorClass::ServerFault, "serverFault"),
+        ] {
+            let error = AgentRuntimeError::new(AgentRuntimeErrorType::NetworkError, "boom")
+                .with_class(class);
+            let json = serde_json::to_value(&error).expect("serializes");
+            assert_eq!(json["errorClass"], json!(expected));
+        }
+    }
 }

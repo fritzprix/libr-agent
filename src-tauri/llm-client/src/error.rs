@@ -19,6 +19,8 @@ pub enum ErrorKind {
     /// The provider rejected the request because the prompt does not fit the
     /// context window. The same request cannot fit later (#3377).
     ContextOverflow,
+    /// The provider did not answer in time.
+    Timeout,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -116,6 +118,8 @@ impl LlmError {
             ErrorKind::Authentication => false,
             // The request will not fit a smaller context later either.
             ErrorKind::ContextOverflow => false,
+            // The provider may answer in time for the next request.
+            ErrorKind::Timeout => true,
         }
     }
 }
@@ -167,6 +171,14 @@ mod tests {
         assert!(!LlmError::from_http_status(401, "").is_retryable());
         // A stream that broke after it started is not retried.
         assert!(!LlmError::new(ErrorKind::Service, "X", "malformed").is_retryable());
+    }
+
+    /// #3394: a request timeout is its own kind; the provider may answer in
+    /// time for the next request, so it is retryable.
+    #[test]
+    fn a_timeout_is_retryable() {
+        let error = LlmError::new(ErrorKind::Timeout, "RUST_EXECUTOR_TIMEOUT", "no answer");
+        assert!(error.is_retryable());
     }
 
     #[test]

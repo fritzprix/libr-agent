@@ -1,6 +1,6 @@
 use super::config::ExecutorConfig;
 use super::convert::{self, GenerationOptions};
-use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
+use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorClass, AgentRuntimeErrorType};
 use crate::models::advanced_settings::AdvancedSettings;
 use crate::repositories::settings_repository::SettingsRepository;
 use llm_client::{ChatProvider, CompletedChat, ErrorKind, LlmError, RetryPolicy};
@@ -128,9 +128,31 @@ pub(super) fn runtime_error(error: LlmError) -> Box<AgentRuntimeError> {
         // A provider context overflow steps the compaction ladder, the same
         // way the local preflight limit does (#3377).
         ErrorKind::ContextOverflow => AgentRuntimeErrorType::ContextLimitError,
+        // A timeout is a transport failure, like a broken connection.
+        ErrorKind::Timeout => AgentRuntimeErrorType::NetworkError,
     };
+    // The class tells the UI what kind of fix the error needs (#3394).
+    let error_class = match error.kind {
+        ErrorKind::Authentication | ErrorKind::SpendingCap | ErrorKind::ContextOverflow => {
+            AgentRuntimeErrorClass::UserFixable
+        }
+        ErrorKind::RateLimit | ErrorKind::Network => AgentRuntimeErrorClass::Transient,
+        ErrorKind::Timeout => AgentRuntimeErrorClass::ServerFault,
+        ErrorKind::Service => match error.status {
+            // The provider answered with a client error: the request, not
+            // the server, is at fault.
+            Some(status) if status < 500 => AgentRuntimeErrorClass::UserFixable,
+            // A 5xx, or a failure with no status at all, is the server's.
+            _ => AgentRuntimeErrorClass::ServerFault,
+        },
+    };
+    // The same rule that drives the retry loop decides `recoverable` (#3394).
+    let recoverable = error.is_retryable();
     let http_status = error.status;
-    let mut error = AgentRuntimeError::new(error_type, error.message).with_code(error.code);
+    let mut error = AgentRuntimeError::new(error_type, error.message)
+        .with_code(error.code)
+        .with_class(error_class)
+        .with_recoverable(recoverable);
     if let Some(status) = http_status {
         // The fallback notice (#2961) reads the HTTP status back from here.
         let mut context = serde_json::Map::new();

@@ -98,8 +98,22 @@ fn is_self_hosted(base_url: &str) -> bool {
     ip.is_private()
 }
 
-fn network_error(message: String) -> LlmError {
-    LlmError::new(ErrorKind::Network, "RUST_EXECUTOR_NETWORK", message)
+/// The kind and code of a transport failure. A request timeout is its own
+/// kind (#3394), so the UI can tell "the provider did not answer in time"
+/// apart from "the connection broke".
+fn transport_error_kind(is_timeout: bool) -> (ErrorKind, &'static str) {
+    if is_timeout {
+        (ErrorKind::Timeout, "RUST_EXECUTOR_TIMEOUT")
+    } else {
+        (ErrorKind::Network, "RUST_EXECUTOR_NETWORK")
+    }
+}
+
+/// The transport error for a `reqwest::Error`, keeping `prefix` on the
+/// message. `without_url`: a base URL can carry credentials in its query.
+fn transport_error(error: reqwest::Error, prefix: &str) -> LlmError {
+    let (kind, code) = transport_error_kind(error.is_timeout());
+    LlmError::new(kind, code, format!("{prefix}{}", error.without_url()))
 }
 
 /// Sends `body` to `url` once and returns the response if it is a success.
@@ -126,13 +140,10 @@ async fn send(
         request = request.header(name, value);
     }
 
-    let response = request.send().await.map_err(|e| {
-        // `without_url`: a base URL can carry credentials in its query.
-        network_error(format!(
-            "Could not reach the LLM provider: {}",
-            e.without_url()
-        ))
-    })?;
+    let response = request
+        .send()
+        .await
+        .map_err(|e| transport_error(e, "Could not reach the LLM provider: "))?;
     let status = response.status();
     if status.is_success() {
         return Ok(response);
@@ -311,12 +322,7 @@ pub async fn complete_with_deltas(
         on_delta(delta);
     };
     'read: while let Some(chunk) = bytes.next().await {
-        let chunk = chunk.map_err(|e| {
-            network_error(format!(
-                "The LLM stream was interrupted: {}",
-                e.without_url()
-            ))
-        })?;
+        let chunk = chunk.map_err(|e| transport_error(e, "The LLM stream was interrupted: "))?;
         for line in lines.push(&chunk) {
             let step = parser.push_line(&line).map_err(stream_error)?;
             step.deltas.into_iter().for_each(&mut observe_and_emit);
@@ -1051,6 +1057,20 @@ mod tests {
         assert_eq!(policy.delay_before_retry(3), Duration::from_secs(8));
         // No overflow, however many retries.
         assert!(policy.delay_before_retry(40) >= Duration::from_secs(1 << 20));
+    }
+
+    /// #3394: a request timeout is its own kind and code; every other
+    /// transport failure stays a network error.
+    #[test]
+    fn transport_errors_split_on_timeout() {
+        assert_eq!(
+            transport_error_kind(true),
+            (ErrorKind::Timeout, "RUST_EXECUTOR_TIMEOUT")
+        );
+        assert_eq!(
+            transport_error_kind(false),
+            (ErrorKind::Network, "RUST_EXECUTOR_NETWORK")
+        );
     }
 
     #[test]
