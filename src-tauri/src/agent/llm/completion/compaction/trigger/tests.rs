@@ -1,8 +1,8 @@
 use super::super::preparation::{PreparedCompactionAttempt, PreparedCompactionRequest};
 use super::{
-    apply_pre_compact_hook_outcome, build_pre_compact_params, load_merged_compaction_messages,
-    pre_compact_trigger_label, search_split_candidates, CompactionRecoveryPhase,
-    RecoveryLadderScope,
+    apply_pre_compact_hook_outcome, build_pre_compact_params, estimate_post_compact_resume_tokens,
+    load_merged_compaction_messages, pre_compact_trigger_label, search_split_candidates,
+    CompactionRecoveryPhase, RecoveryLadderScope, COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
 };
 use crate::agent::llm::types::CompactRequest;
 use crate::models::chat::Message;
@@ -170,6 +170,113 @@ async fn escalated_recovery_phase_skips_the_cache_aligned_pass() {
 
     assert_eq!(result.map(|(split_idx, _)| split_idx), Some(10));
     assert_eq!(*calls.borrow(), vec![(10, RecoveryLadderScope::Full)]);
+}
+
+// #3374: when the summary request `[msg0..msgN, instruction]` plus the
+// output reserve M cannot fit maxInputContext, the search moves to the
+// next shallower candidate — the compacted range shrinks from its tail
+// and the retained tail survives into the next epoch.
+#[tokio::test]
+async fn tail_shrinks_when_summary_request_plus_output_reserve_does_not_fit() {
+    // Six ~20k-token messages; M = 32k. Sizes are measured with the same
+    // estimator the production gates use, so the boundary arithmetic below
+    // is exact regardless of BPE details.
+    let messages: Vec<Message> = (0..6)
+        .map(|idx| {
+            let mut message =
+                Message::new_user_message("s".to_string(), "word ".repeat(20_000), None, None);
+            message.id = format!("m{idx}");
+            message
+        })
+        .collect();
+    let mut cumulative = vec![0usize; messages.len() + 1];
+    for (idx, message) in messages.iter().enumerate() {
+        cumulative[idx + 1] =
+            cumulative[idx] + crate::agent::llm::token_utils::estimate_tokens_bpe(message);
+    }
+    // Scenario sanity: each message must outweigh the 1500-token
+    // placeholder floor so the resume gate passes for the deep splits.
+    assert!(cumulative[1] > 12_000);
+
+    let output_reserve = 32_000usize;
+    let instruction_tokens = 500usize;
+    // Pin maxInputContext so the split-5 summary request lands exactly on
+    // the boundary (fails, `>=`) while split 4 keeps a full message of
+    // headroom (passes).
+    let max_input_context = cumulative[5] + instruction_tokens + output_reserve;
+    let effective_input_budget = crate::agent::llm::token_utils::calculate_effective_input_budget(
+        max_input_context,
+        output_reserve,
+    );
+
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let recorded = calls.clone();
+    let result = search_split_candidates(
+        "s",
+        &[6, 5, 4, 3, 2, 1],
+        effective_input_budget,
+        CompactionRecoveryPhase::CacheAligned,
+        |split_idx| {
+            estimate_post_compact_resume_tokens(
+                &messages,
+                split_idx,
+                0,
+                0,
+                COMPACT_SUMMARY_PLACEHOLDER_TOKENS.max(output_reserve),
+            )
+        },
+        |split_idx, scope| {
+            let recorded = recorded.clone();
+            // Mirrors the production prepare gate: preparation.rs applies
+            // the output reserve to the effective input limit, so a
+            // candidate fails when its summary request input + M cannot
+            // fit maxInputContext.
+            let exceeds_input_limit =
+                cumulative[split_idx] + instruction_tokens + output_reserve >= max_input_context;
+            async move {
+                recorded.borrow_mut().push((split_idx, scope));
+                if exceeds_input_limit {
+                    return Err("compaction input + output reserve does not fit".to_string());
+                }
+                Ok(Some(fake_attempt(split_idx)))
+            }
+        },
+    )
+    .await;
+
+    // Splits 6 (compact everything) and 5 fail the request gate with M
+    // reserved; the search settles on the shallower split 4.
+    assert_eq!(result.map(|(split_idx, _)| split_idx), Some(4));
+    assert_eq!(
+        *calls.borrow(),
+        vec![
+            (6, RecoveryLadderScope::CacheAlignedOnly),
+            (5, RecoveryLadderScope::CacheAlignedOnly),
+            (4, RecoveryLadderScope::CacheAlignedOnly),
+        ]
+    );
+
+    // The summary request keeps the same first message as the deepest
+    // candidate...
+    let summary_request_ids: Vec<&str> = messages[..4]
+        .iter()
+        .map(|message| message.id.as_str())
+        .collect();
+    assert_eq!(summary_request_ids, vec!["m0", "m1", "m2", "m3"]);
+    // ...and the retained tail msg(N-K+1)..msgN = m4..m5 survives into
+    // the next epoch after the summary.
+    let next_epoch_tail_ids: Vec<&str> = messages[4..]
+        .iter()
+        .map(|message| message.id.as_str())
+        .collect();
+    assert_eq!(next_epoch_tail_ids, vec!["m4", "m5"]);
+
+    // The projected next first request — [M-token summary, retained
+    // tail] — plus M still fits maxInputContext.
+    let projected_next_request =
+        estimate_post_compact_resume_tokens(&messages, 4, 0, 0, output_reserve);
+    assert!(projected_next_request < effective_input_budget);
+    assert!(projected_next_request + output_reserve < max_input_context);
 }
 
 #[test]

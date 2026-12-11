@@ -738,6 +738,7 @@ fn test_preflight_compactable_end_uses_resume_fit_over_shallow_checkpoint_window
         0,
         30_000 + 1_500,
         Some(30_000),
+        0,
     )
     .expect("resume-fit selection");
     assert_eq!(selection.checkpoint_seed_split_idx, Some(1));
@@ -774,6 +775,70 @@ fn test_preflight_compactable_end_resume_fit_prefers_deep_split_under_budget() {
     // Small bodies fit at the deepest split for both budgets.
     assert_eq!(full_budget_end, messages.len());
     assert_eq!(tighter_budget_end, messages.len());
+}
+
+// #3374: the next epoch starts with [summary, retained tail], and its summary
+// can be as large as M (the request's max output tokens). The resume
+// projection must reserve `max(1500, M)`, not the flat 1500-token placeholder,
+// or the chosen split projects a next first request that overflows
+// maxInputContext.
+#[test]
+fn test_resume_fit_projection_reserves_full_output_tokens_for_next_epoch() {
+    let messages = vec![
+        TestMessageBuilder::new("m0", "user")
+            .text("history 0")
+            .build(),
+        TestMessageBuilder::new("m1", "assistant")
+            .text("history 1")
+            .build(),
+        TestMessageBuilder::new("m2", "user")
+            .text("history 2")
+            .build(),
+    ];
+    let output_reserve = 32_000usize;
+    let max_input_context = 100_000usize;
+    let budget = calculate_effective_input_budget(max_input_context, output_reserve);
+    // Mirrors trigger.rs: the compaction limit subtracts max(placeholder, M).
+    let compaction_limit = budget.saturating_sub(1_500.max(output_reserve));
+
+    let selection = select_resume_fit_compaction_split_for_testing(
+        &messages,
+        None,
+        0,
+        0,
+        budget,
+        Some(compaction_limit),
+        output_reserve,
+    )
+    .expect("resume-fit selection");
+
+    // The whole history compacts; the retained tail is empty.
+    assert_eq!(selection.chosen_split_idx, messages.len());
+    // The projection uses M as the summary reserve, not the flat 1500
+    // placeholder.
+    assert_eq!(
+        selection.projected_resume_tokens,
+        estimate_post_compact_resume_tokens_for_testing(
+            &messages,
+            selection.chosen_split_idx,
+            0,
+            0,
+            output_reserve
+        )
+    );
+    assert!(
+        selection.projected_resume_tokens
+            > estimate_post_compact_resume_tokens_for_testing(
+                &messages,
+                selection.chosen_split_idx,
+                0,
+                0,
+                1_500
+            )
+    );
+    // Invariant: the projected next first request with an M-token summary,
+    // plus M, fits maxInputContext.
+    assert!(selection.projected_resume_tokens + output_reserve < max_input_context);
 }
 
 #[test]
@@ -984,6 +1049,7 @@ fn test_resume_fit_prefers_deep_split_when_shallow_checkpoint_would_leave_oversi
         5_000,
         40_000,
         Some(30_000),
+        0,
     )
     .expect("resume-fit selection");
 
@@ -1107,59 +1173,75 @@ fn test_estimate_post_compact_resume_tokens_grows_with_retained_tail() {
     assert!(shallow > deep, "shallower split must retain a larger tail");
 }
 
-#[test]
-fn test_derive_measured_output_tokens_reserve_prefers_observed_completion_tokens() {
-    let messages = vec![
-        TestMessageBuilder::new("m0", "assistant")
-            .text("Earlier output")
-            .completion_tokens(320)
-            .build(),
-        TestMessageBuilder::new("m1", "assistant")
-            .text("Latest output")
-            .completion_tokens(2048)
-            .build(),
-    ];
-
+// #3374: the reserve is the max output tokens M the request will send — the
+// configured override verbatim, with no 8192 fallback cap. The
+// completion-measured path (reserve = latest observed completion) is gone:
+// measured completions under-reserve whenever the model answers below the cap.
+#[tokio::test]
+async fn test_derive_measured_output_tokens_reserve_returns_configured_tokens_uncapped() {
     assert_eq!(
-        derive_measured_output_tokens_reserve(&messages, Some(4096)),
-        2048
+        derive_measured_output_tokens_reserve(Some(4096)).await,
+        4096
     );
     assert_eq!(
-        derive_measured_output_tokens_reserve(&[], Some(16_384)),
-        8192
+        derive_measured_output_tokens_reserve(Some(16_384)).await,
+        16_384
     );
-    assert_eq!(derive_measured_output_tokens_reserve(&[], None), 0);
+    assert_eq!(
+        derive_measured_output_tokens_reserve(Some(32_000)).await,
+        32_000
+    );
 }
 
-#[test]
-fn test_derive_measured_output_tokens_reserve_prefers_latest_external_cycle_max() {
-    let messages = vec![
-        TestMessageBuilder::new("m0", "user")
-            .text("older request")
-            .source(MessageSource::Ui)
-            .build(),
-        TestMessageBuilder::new("m1", "assistant")
-            .text("older answer")
-            .completion_tokens(4096)
-            .build(),
-        TestMessageBuilder::new("m2", "user")
-            .text("latest request")
-            .source(MessageSource::Ui)
-            .build(),
-        TestMessageBuilder::new("m3", "assistant")
-            .text("main answer in latest cycle")
-            .completion_tokens(1800)
-            .build(),
-        TestMessageBuilder::new("m4", "assistant")
-            .text("small follow-up in latest cycle")
-            .completion_tokens(120)
-            .build(),
-    ];
+// #3374 acceptance: for M = 8192 and M = 32000, a normal request and a
+// summary request are allowed only when input + M < maxInputContext. Both
+// request types send the `defaultMaxOutputTokens` settings row when no
+// override is configured, so the reserve falls back to that row.
+#[tokio::test]
+async fn test_output_reserve_budget_invariant_with_configured_max_output_tokens() {
+    use tauri_mcp_agent_lib::repositories::{SettingsRepository as _, SqliteSettingsRepository};
+    use tauri_mcp_agent_lib::set_settings_repository;
 
-    assert_eq!(
-        derive_measured_output_tokens_reserve(&messages, Some(4096)),
-        1800
-    );
+    // Isolated test environment with a settings row, as the existing tests use.
+    let db = crate::common::setup_test_db_with_migrations().await;
+    let repo = SqliteSettingsRepository::new(db);
+    set_settings_repository(repo.clone());
+    let max_input_context = 100_000usize;
+
+    for m in [8_192u32, 32_000u32] {
+        let m_usize = m as usize;
+        repo.set("advancedSettings", json!({ "defaultMaxOutputTokens": m }))
+            .await
+            .expect("set advancedSettings row");
+
+        // A normal request without an assistant/session override and the
+        // summary request both send `defaultMaxOutputTokens`; a configured
+        // override wins when set.
+        assert_eq!(derive_measured_output_tokens_reserve(None).await, m_usize);
+        assert_eq!(
+            derive_measured_output_tokens_reserve(Some(m)).await,
+            m_usize
+        );
+        assert_eq!(
+            derive_measured_output_tokens_reserve(Some(4_096)).await,
+            4_096
+        );
+
+        // Budget invariant: allowed only when input + M < maxInputContext.
+        let budget = calculate_effective_input_budget(max_input_context, m_usize);
+        assert_eq!(budget, max_input_context - m_usize);
+        for input in [budget - 1, budget, budget + 1] {
+            let allowed = input < budget; // the runtime gate is strict
+            let fits_input_limit = input + m_usize < max_input_context;
+            assert_eq!(allowed, fits_input_limit);
+        }
+    }
+
+    // Restore the default row so parallel tests reading the global settings
+    // repository see the same values as with no row present.
+    repo.set("advancedSettings", json!({}))
+        .await
+        .expect("reset advancedSettings row");
 }
 
 #[test]
