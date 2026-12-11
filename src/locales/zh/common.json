@@ -1732,7 +1732,7 @@
       "more": "还有 +{{count}} 个"
     },
     "bubble": {
-      "toolError": "工具执行错误",
+      "toolError": "工具调用未完成",
       "fallbackNoticeLabel": "模型回退",
       "fallbackNotice": "服务器拒绝了请求（HTTP {{status}}）。正在使用回退模型 {{model}} 重试。",
       "fallbackNoticeNoStatus": "主模型失败。正在使用回退模型 {{model}} 重试。",

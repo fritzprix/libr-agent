@@ -86,12 +86,12 @@ export const AgentToolCallDetails: React.FC<AgentToolCallDetailsProps> = ({
           {hasError ? (
             <div
               className={cn(
-                'bg-destructive/10 border border-destructive/20 rounded p-3',
+                'bg-muted/50 border border-muted-foreground/30 rounded p-3',
                 !containsUIResource && 'max-h-96 overflow-y-auto no-scrollbar',
               )}
             >
               <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-destructive flex-shrink-0 mt-0.5" />
+                <AlertCircle className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
                   <AgentMessageRenderer
                     message={toolResult}

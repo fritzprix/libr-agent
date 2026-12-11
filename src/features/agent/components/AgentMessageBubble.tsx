@@ -137,7 +137,7 @@ function AgentMessageBubbleImpl({
                     : isStandardUserMessage
                       ? 'border-l-2 border-primary bg-muted/15 px-4 py-2.5 text-foreground'
                       : toolErrorGroup
-                        ? 'border-l-4 border-l-destructive bg-destructive/5 px-4 py-2.5 text-secondary-foreground'
+                        ? 'border-l-4 border-l-muted-foreground/30 bg-muted/50 px-4 py-2.5 text-secondary-foreground'
                         : 'bg-transparent px-0 py-1 text-secondary-foreground',
                   // Tighter code chrome: avoid bubble padding stacking on pre blocks.
                   '[&_pre]:my-2 [&_pre]:p-2',
@@ -156,7 +156,7 @@ function AgentMessageBubbleImpl({
                     : msg.role === 'user'
                       ? 'bg-primary text-primary-foreground'
                       : toolErrorGroup
-                        ? 'border border-destructive/20 border-l-4 border-l-destructive bg-destructive/5 text-secondary-foreground'
+                        ? 'border border-muted-foreground/30 border-l-4 border-l-muted-foreground/30 bg-muted/50 text-secondary-foreground'
                         : 'bg-secondary text-secondary-foreground',
                 ),
             // Add custom utility to ensure links inside are visible
@@ -173,14 +173,14 @@ function AgentMessageBubbleImpl({
                 setUserToggledError((prev) => !(prev ?? !isSimpleMode))
               }
               className={cn(
-                'w-full flex items-center justify-between gap-2 text-left select-none text-xs font-semibold text-destructive dark:text-destructive/90 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded',
+                'w-full flex items-center justify-between gap-2 text-left select-none text-xs font-semibold text-muted-foreground transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded',
                 isToolErrorExpanded ? 'mb-2' : '',
               )}
             >
               <div className="flex items-center gap-1.5 min-w-0">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-destructive" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">
-                  {t('agent.bubble.toolError', 'Tool Execution Error')}
+                  {t('agent.bubble.toolError', 'Tool call did not finish')}
                 </span>
                 {groupedMessages && groupedMessages.length > 1 ? (
                   <span className="opacity-80 font-normal">
@@ -277,10 +277,10 @@ function AgentMessageBubbleImpl({
               {fallbackNotice ? (
                 <div
                   data-testid="llm-fallback-notice"
-                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-secondary-foreground"
+                  className="rounded-md border border-muted-foreground/30 bg-muted/50 px-3 py-2 text-sm text-secondary-foreground"
                 >
                   <div className="flex items-start gap-1.5">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-muted-foreground" />
                     <span>
                       {typeof fallbackNotice.statusCode === 'number'
                         ? t('agent.bubble.fallbackNotice', {

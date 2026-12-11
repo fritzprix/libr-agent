@@ -1732,7 +1732,7 @@
       "more": "+{{count}} mais"
     },
     "bubble": {
-      "toolError": "Erro de execução da ferramenta",
+      "toolError": "A chamada de ferramenta não foi concluída",
       "fallbackNoticeLabel": "Modelo alternativo",
       "fallbackNotice": "O servidor rejeitou a solicitação (HTTP {{status}}). Tentando novamente com o modelo alternativo {{model}}.",
       "fallbackNoticeNoStatus": "O modelo principal falhou. Tentando novamente com o modelo alternativo {{model}}.",

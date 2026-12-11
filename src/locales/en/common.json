@@ -1732,7 +1732,7 @@
       "more": "+{{count}} more"
     },
     "bubble": {
-      "toolError": "Tool Execution Error",
+      "toolError": "Tool call did not finish",
       "fallbackNoticeLabel": "Model fallback",
       "fallbackNotice": "The server rejected the request (HTTP {{status}}). Retrying with fallback model {{model}}.",
       "fallbackNoticeNoStatus": "The primary model failed. Retrying with fallback model {{model}}.",

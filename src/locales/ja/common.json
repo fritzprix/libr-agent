@@ -1732,7 +1732,7 @@
       "more": "他 {{count}} 件"
     },
     "bubble": {
-      "toolError": "ツール実行エラー",
+      "toolError": "ツール呼び出しが完了しませんでした",
       "fallbackNoticeLabel": "モデルフォールバック",
       "fallbackNotice": "サーバーがリクエストを拒否しました (HTTP {{status}})。フォールバックモデル {{model}} で再試行しています。",
       "fallbackNoticeNoStatus": "プライマリモデルが失敗しました。フォールバックモデル {{model}} で再試行しています。",
