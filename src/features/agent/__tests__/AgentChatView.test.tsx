@@ -444,13 +444,13 @@ describe('AgentChatView', () => {
     render(<AgentChatView />);
 
     expect(screen.getByText('mock-messages')).toBeInTheDocument();
-    expect(
-      screen.queryByText('Some MCP servers failed or timed out'),
-    ).not.toBeInTheDocument();
     expect(toast.warning).toHaveBeenCalledWith(
-      'Some MCP servers failed or timed out',
-      expect.objectContaining({ duration: 5000 }),
+      '1 tool server did not start',
+      expect.objectContaining({ duration: 8000 }),
     );
+    expect(
+      screen.queryByText('1 tool server did not start'),
+    ).not.toBeInTheDocument();
   });
 
   it('shows success discovery toast when MCP is ready', () => {

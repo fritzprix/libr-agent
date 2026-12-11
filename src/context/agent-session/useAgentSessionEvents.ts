@@ -25,7 +25,6 @@ import type {
   AgentOpenSessionResponse,
   SessionRuntimeState,
 } from '@/models/agent-ipc';
-import { notifyRuntimeStateErrors } from './notifyRuntimeStateErrors';
 import { hookStoppedTurnNotice } from './workflowStopNotice';
 import {
   getOpenSessionView,
@@ -87,7 +86,6 @@ function applyOpenSessionPayload(
   options: {
     assistant?: Assistant;
     clearStreamingOnInactive: () => void;
-    sessionIdForErrors: string;
     /** When true, preserve event-arrived rows that the open snapshot missed. */
     mergeWithLiveState?: boolean;
   },
@@ -137,23 +135,12 @@ function applyOpenSessionPayload(
   const nextRuntimeState = response.runtimeState ?? HYDRATING_RUNTIME_STATE;
   // useState updaters run synchronously — capture the reconciled value for the
   // open-view cache so remounts paint Ready when events already advanced past open().
-  let previousRuntimeState: SessionRuntimeState | null = null;
   let appliedRuntimeState = nextRuntimeState;
   setters.setRuntimeState((currentState) => {
     const picked = pickRuntimeState(currentState, nextRuntimeState);
-    if (picked === nextRuntimeState) {
-      previousRuntimeState = currentState;
-    }
     appliedRuntimeState = picked;
     return picked;
   });
-  if (previousRuntimeState) {
-    notifyRuntimeStateErrors(
-      previousRuntimeState,
-      nextRuntimeState,
-      options.sessionIdForErrors,
-    );
-  }
   return appliedRuntimeState;
 }
 
@@ -204,7 +191,6 @@ export function useAgentSessionEvents(
         // Paint last-known ready UI immediately; openAgentSession reconciles below.
         applyOpenSessionPayload(cachedView, setters, {
           clearStreamingOnInactive,
-          sessionIdForErrors: sessionId,
         });
       } else {
         setters.setRuntimeState(HYDRATING_RUNTIME_STATE);
@@ -229,17 +215,9 @@ export function useAgentSessionEvents(
             switch (payload.type) {
               case 'sessionRuntimeStateUpdated': {
                 const nextState = payload.runtimeState;
-                let previousState: SessionRuntimeState | null = null;
-                setters.setRuntimeState((currentState) => {
-                  const picked = pickRuntimeState(currentState, nextState);
-                  if (picked === nextState && currentState !== nextState) {
-                    previousState = currentState;
-                  }
-                  return picked;
-                });
-                if (previousState) {
-                  notifyRuntimeStateErrors(previousState, nextState, sessionId);
-                }
+                setters.setRuntimeState((currentState) =>
+                  pickRuntimeState(currentState, nextState),
+                );
                 break;
               }
 
@@ -591,7 +569,6 @@ export function useAgentSessionEvents(
         const appliedRuntimeState = applyOpenSessionPayload(response, setters, {
           assistant,
           clearStreamingOnInactive,
-          sessionIdForErrors: sessionId,
           // Only merge when agent:event mutated transcript/approvals during open;
           // otherwise replace so warm-cache paint can be fully reconciled from DB.
           mergeWithLiveState: liveMutationEpoch !== mutationEpochAtOpen,
