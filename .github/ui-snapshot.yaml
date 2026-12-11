@@ -41,6 +41,12 @@ screens:
       - waitFor: '[role="tabpanel"][data-state="active"] button[aria-controls][aria-expanded]:not([role])[aria-expanded="true"]'
       - reveal: '[role="tabpanel"][data-state="active"] div.mt-8.border-t button'
       - waitFor: '[role="tabpanel"][data-state="active"] ol'
+  - name: settings-advanced-preserve-reasoning
+    steps:
+      - goto: /settings?tab=advanced
+      - waitFor: '[role="tabpanel"][data-state="active"]'
+      - reveal: '#preserve-reasoning-during-compaction'
+      - waitFor: '#preserve-reasoning-during-compaction'
   - name: chat-session
     steps:
       - session: demo
