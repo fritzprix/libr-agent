@@ -45,7 +45,10 @@ screens:
     steps:
       - goto: /settings?tab=advanced
       - waitFor: '[role="tabpanel"][data-state="active"]'
-      - reveal: '#preserve-reasoning-during-compaction'
+      # Reveal the description paragraph, not the 18px switch: block:'nearest'
+      # stops scrolling at the revealed element's edge, so revealing the switch
+      # left the paragraph below it clipped out of the capture (#3391 round 3).
+      - reveal: 'label[for="preserve-reasoning-during-compaction"] + p'
       - waitFor: '#preserve-reasoning-during-compaction'
   - name: chat-session
     steps:
