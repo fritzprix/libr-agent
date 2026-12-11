@@ -86,7 +86,7 @@ pub(super) async fn apply_tool_loop_token_fence(
         try_derive_bpe_calibration_ratio(&projection_history, system_prompt_tokens, tools_tokens);
 
     let output_reserve_tokens =
-        derive_measured_output_tokens_reserve(&projection_history, configured_max_output_tokens);
+        derive_measured_output_tokens_reserve(configured_max_output_tokens).await;
     let safe_input_token_limit = context_settings.max_input_context();
     let effective_input_budget =
         calculate_effective_input_budget(safe_input_token_limit, output_reserve_tokens);

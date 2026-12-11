@@ -186,7 +186,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
     let compaction_limit = effective_input_budget
         .saturating_sub(system_prompt_tokens)
         .saturating_sub(tools_tokens)
-        .saturating_sub(COMPACT_SUMMARY_PLACEHOLDER_TOKENS);
+        .saturating_sub(COMPACT_SUMMARY_PLACEHOLDER_TOKENS.max(measured_output_tokens_reserve));
 
     let resume_fit_selection = select_resume_fit_compaction_split(
         messages,
@@ -195,6 +195,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
         tools_tokens,
         effective_input_budget,
         Some(compaction_limit),
+        measured_output_tokens_reserve,
     );
     let Some(resume_fit_selection) = resume_fit_selection else {
         log_preflight_split_boundary(session_id, messages, 0, "split_idx_zero");
@@ -303,7 +304,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
                 split_idx,
                 system_prompt_tokens,
                 tools_tokens,
-                COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
+                COMPACT_SUMMARY_PLACEHOLDER_TOKENS.max(measured_output_tokens_reserve),
             )
         },
         |split_idx, scope| {
@@ -359,7 +360,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
                 recovery_plan.fallback_split_idx,
                 system_prompt_tokens,
                 tools_tokens,
-                COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
+                COMPACT_SUMMARY_PLACEHOLDER_TOKENS.max(measured_output_tokens_reserve),
             );
             if fallback_projected < effective_input_budget {
                 log::warn!(
@@ -439,7 +440,7 @@ pub(crate) async fn try_trigger_preflight_compaction(
             chosen_split_idx,
             system_prompt_tokens,
             tools_tokens,
-            COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
+            COMPACT_SUMMARY_PLACEHOLDER_TOKENS.max(measured_output_tokens_reserve),
         ),
         effective_input_budget,
         tail: current_tail_id.as_deref(),
@@ -459,11 +460,11 @@ async fn trigger_compaction_for_session(
 ) -> Result<bool, String> {
     let (session_name, merged_messages) =
         load_merged_compaction_messages(active_sessions, session_id).await?;
+    // The summary request always sends `defaultMaxOutputTokens` as its max
+    // output tokens (rust_executor/completion.rs), so that value is the
+    // reserve for the budget and the resume-fit projection (#3374).
     let measured_output_tokens_reserve =
-        crate::agent::llm::token_utils::derive_measured_output_tokens_reserve(
-            &merged_messages,
-            None,
-        );
+        crate::agent::llm::token_utils::configured_default_max_output_tokens().await as usize;
     try_trigger_preflight_compaction(
         active_sessions,
         dispatcher,

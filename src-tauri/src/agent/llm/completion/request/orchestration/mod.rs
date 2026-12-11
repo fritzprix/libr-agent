@@ -103,9 +103,9 @@ pub async fn request_llm_completion(
     let raw_messages = normalized_messages.clone();
     let measured_output_tokens_reserve =
         crate::agent::llm::token_utils::derive_measured_output_tokens_reserve(
-            &normalized_messages,
             snapshot.agent_config.max_tokens,
-        );
+        )
+        .await;
 
     // 8. Inject Compact Summary
     let (messages_with_summary, compact_summary_injected) = inject_compact_summary(
