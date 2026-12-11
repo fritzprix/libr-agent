@@ -15,7 +15,7 @@ use crate::agent::llm::completion::context::{
     load_context_management_settings_for_session, uses_compaction_strategy,
     ContextManagementSettings,
 };
-use crate::agent::llm::prompt::build_session_system_prompt_split;
+use crate::agent::llm::prompt::{build_session_system_prompt_split, SessionContextSections};
 use crate::agent::llm::types::{
     AgentRuntimeError, AgentRuntimeErrorType, CompactionParentRequest, CompletionRequest,
 };
@@ -77,8 +77,11 @@ pub async fn request_llm_completion(
     let snapshot = snapshot_session(active_sessions, &session_id).await?;
 
     // 4. Build system prompt
-    let (system_prompt, session_context, has_turn_hook_context) =
+    let (system_prompt, session_context_sections, has_turn_hook_context) =
         build_system_prompt(active_sessions, proxy_manager, &session_id).await?;
+    // The container renders to the same string the pre-container
+    // `Option<String>` held; an empty render stays `None` (#3383).
+    let session_context = session_context_sections.render_or_none();
 
     // 5. Collect tools
     let available_tools = crate::agent::tools::collect_available_tools(&session_id, proxy_manager)
@@ -459,7 +462,7 @@ async fn build_system_prompt(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
     session_id: &str,
-) -> Result<(Option<String>, Option<String>, bool), AgentRuntimeError> {
+) -> Result<(Option<String>, SessionContextSections, bool), AgentRuntimeError> {
     let split =
         build_session_system_prompt_split(active_sessions, proxy_manager, session_id).await?;
     Ok((

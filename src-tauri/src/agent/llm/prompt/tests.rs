@@ -46,14 +46,18 @@ async fn turn_hook_context_is_injected_once_into_volatile_prompt() {
         build_volatile_sections_split(None, None, None, Some(sid)).await;
     assert!(has_turn_hook_context_1);
     assert!(!cacheable_1.contains("user-prompt-submit extra context"));
-    assert!(volatile_1.contains("## Plugin Hook Turn Context"));
-    assert!(volatile_1.contains("user-prompt-submit extra context"));
+    assert!(volatile_1.render().contains("## Plugin Hook Turn Context"));
+    assert!(volatile_1
+        .render()
+        .contains("user-prompt-submit extra context"));
 
     let (_cacheable_2, volatile_2, has_turn_hook_context_2) =
         build_volatile_sections_split(None, None, None, Some(sid)).await;
     assert!(!has_turn_hook_context_2);
     assert!(
-        !volatile_2.contains("user-prompt-submit extra context"),
+        !volatile_2
+            .render()
+            .contains("user-prompt-submit extra context"),
         "turn hook context must be consumed on the first LLM request of the turn"
     );
     clear_hook_context(sid);
@@ -88,7 +92,7 @@ async fn turn_hook_context_reaches_next_request_even_with_previous_snapshot() {
         ),
     ];
     let state = SessionContextInjectState {
-        current: Some(volatile),
+        current: Some(volatile.render()),
         previous: Some("stale-previous-sc".to_string()),
         turns_since_force_fresh: 1,
         has_turn_hook_context,
@@ -377,14 +381,174 @@ fn test_split_service_context_prompts_deterministic_order() {
         },
     );
 
-    let (cacheable_parts, volatile_parts) = split_service_context_prompts(contexts);
+    let (cacheable_parts, volatile_sections) = split_service_context_prompts(contexts);
 
     assert_eq!(cacheable_parts, vec!["Context for tool A.".to_string()]);
-    assert_eq!(
-        volatile_parts,
-        vec![
-            "Context for tool B.".to_string(),
-            "Context for tool C.".to_string()
-        ]
+    // Medium before Volatile; the tool id is the section key (#3383).
+    let keys: Vec<&str> = volatile_sections.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(keys, vec!["tool_b", "tool_c"]);
+    let texts: Vec<&str> = volatile_sections.iter().map(|s| s.text.as_str()).collect();
+    assert_eq!(texts, vec!["Context for tool B.", "Context for tool C."]);
+}
+
+/// A copy of the volatile-side join logic before the container existed
+/// (#3383): `build_volatile_sections_split` pushed the turn-hook header and
+/// text, the provider block, then the service header and prompts, and joined
+/// the parts with `"\n"`. The fixtures below assert the container renders
+/// byte-identically to this.
+fn reference_volatile_string(
+    hook_turn_text: Option<&str>,
+    context_provider_text: Option<&str>,
+    volatile_service_prompts: &[String],
+) -> String {
+    let mut volatile_parts: Vec<String> = Vec::new();
+    if let Some(text) = hook_turn_text {
+        volatile_parts.push("\n\n## Plugin Hook Turn Context\n".to_string());
+        volatile_parts.push(text.to_string());
+    }
+    if let Some(context) = context_provider_text {
+        volatile_parts.push(context.to_string());
+    }
+    if !volatile_service_prompts.is_empty() {
+        volatile_parts.push("\n\n## Available Tools & Current State\n".to_string());
+        for prompt in volatile_service_prompts {
+            volatile_parts.push(prompt.clone());
+        }
+    }
+    volatile_parts.join("\n")
+}
+
+#[test]
+fn volatile_sections_render_is_byte_identical_to_the_pre_container_join() {
+    let service = |prompt: &str, volatility: crate::mcp::types::ContextVolatility| {
+        crate::mcp::types::ServiceContext::<serde_json::Value> {
+            context_prompt: prompt.to_string(),
+            structured_state: None,
+            volatility,
+        }
+    };
+    let section = |key: &str, text: &str| SessionContextSection {
+        key: key.to_string(),
+        text: text.to_string(),
+    };
+
+    // 1. Hook turn text, provider text, one Medium and one Volatile service.
+    let mut contexts = std::collections::HashMap::new();
+    contexts.insert(
+        "tool_c".to_string(),
+        service(
+            "Context for tool C.",
+            crate::mcp::types::ContextVolatility::Volatile,
+        ),
     );
+    contexts.insert(
+        "tool_b".to_string(),
+        service(
+            "Context for tool B.",
+            crate::mcp::types::ContextVolatility::Medium,
+        ),
+    );
+    let (stable, services) = split_service_context_prompts(contexts);
+    assert!(stable.is_empty());
+    let container = SessionContextSections {
+        hook_turn: Some(section("hook_turn", "turn hook text")),
+        context_providers: Some(section("context_providers", "provider block")),
+        services,
+    };
+    assert_eq!(container.hook_turn.as_ref().unwrap().key, "hook_turn");
+    assert_eq!(
+        container.context_providers.as_ref().unwrap().key,
+        "context_providers"
+    );
+    let keys: Vec<&str> = container.services.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(keys, vec!["tool_b", "tool_c"]);
+    let prompts: Vec<String> = container.services.iter().map(|s| s.text.clone()).collect();
+    assert_eq!(
+        container.render(),
+        reference_volatile_string(Some("turn hook text"), Some("provider block"), &prompts)
+    );
+
+    // 2. No hook turn text.
+    let container = SessionContextSections {
+        hook_turn: None,
+        context_providers: Some(section("context_providers", "provider block")),
+        services: Vec::new(),
+    };
+    assert_eq!(
+        container.render(),
+        reference_volatile_string(None, Some("provider block"), &[])
+    );
+
+    // 3. Empty context-provider text: the builder's trim guard leaves the
+    // section unset, exactly where the old code skipped the push.
+    let container = SessionContextSections {
+        hook_turn: Some(section("hook_turn", "turn hook text")),
+        context_providers: None,
+        services: Vec::new(),
+    };
+    assert_eq!(
+        container.render(),
+        reference_volatile_string(Some("turn hook text"), None, &[])
+    );
+
+    // 4. Only Stable services: the volatile side renders empty.
+    let mut contexts = std::collections::HashMap::new();
+    contexts.insert(
+        "tool_a".to_string(),
+        service(
+            "Stable context.",
+            crate::mcp::types::ContextVolatility::Stable,
+        ),
+    );
+    let (stable, services) = split_service_context_prompts(contexts);
+    assert_eq!(stable, vec!["Stable context.".to_string()]);
+    assert!(services.is_empty());
+    let container = SessionContextSections {
+        hook_turn: None,
+        context_providers: None,
+        services,
+    };
+    assert_eq!(
+        container.render(),
+        reference_volatile_string(None, None, &[])
+    );
+    assert!(container.render().is_empty());
+    assert_eq!(container.render_or_none(), None);
+
+    // 5. A whitespace-only service prompt is skipped by the split.
+    let mut contexts = std::collections::HashMap::new();
+    contexts.insert(
+        "tool_a".to_string(),
+        service(
+            "Context for tool A.",
+            crate::mcp::types::ContextVolatility::Medium,
+        ),
+    );
+    contexts.insert(
+        "tool_ws".to_string(),
+        service("   ", crate::mcp::types::ContextVolatility::Volatile),
+    );
+    let (_, services) = split_service_context_prompts(contexts);
+    let keys: Vec<&str> = services.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(keys, vec!["tool_a"]);
+    let container = SessionContextSections {
+        hook_turn: None,
+        context_providers: None,
+        services,
+    };
+    let prompts: Vec<String> = container.services.iter().map(|s| s.text.clone()).collect();
+    assert_eq!(
+        container.render(),
+        reference_volatile_string(None, None, &prompts)
+    );
+
+    // 6. Everything empty: the render is empty and the orchestration value
+    // stays `None`, as the pre-container `Option<String>` did.
+    let container = SessionContextSections::default();
+    assert_eq!(
+        container.render(),
+        reference_volatile_string(None, None, &[])
+    );
+    assert!(container.render().is_empty());
+    assert_eq!(container.render_or_none(), None);
 }
