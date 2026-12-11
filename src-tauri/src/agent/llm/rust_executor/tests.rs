@@ -62,6 +62,10 @@ fn client_errors_keep_their_kind_and_code() {
             AgentRuntimeErrorType::AuthenticationError,
         ),
         (ErrorKind::RateLimit, AgentRuntimeErrorType::RateLimitError),
+        (
+            ErrorKind::SpendingCap,
+            AgentRuntimeErrorType::RateLimitError,
+        ),
         (ErrorKind::Service, AgentRuntimeErrorType::AiServiceError),
         (
             ErrorKind::ContextOverflow,

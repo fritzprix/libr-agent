@@ -121,6 +121,9 @@ pub(super) fn runtime_error(error: LlmError) -> Box<AgentRuntimeError> {
         ErrorKind::Network => AgentRuntimeErrorType::NetworkError,
         ErrorKind::Authentication => AgentRuntimeErrorType::AuthenticationError,
         ErrorKind::RateLimit => AgentRuntimeErrorType::RateLimitError,
+        // A used-up spending cap is the rate limit the user waits out; the
+        // user-visible error type does not change (#3380).
+        ErrorKind::SpendingCap => AgentRuntimeErrorType::RateLimitError,
         ErrorKind::Service => AgentRuntimeErrorType::AiServiceError,
         // A provider context overflow steps the compaction ladder, the same
         // way the local preflight limit does (#3377).

@@ -11,6 +11,9 @@ pub enum ErrorKind {
     Authentication,
     /// The provider limited the request rate (HTTP 429).
     RateLimit,
+    /// The account's spending cap is used up (HTTP 429). It stays used up for
+    /// the rest of the period, so no retry can help (#3380).
+    SpendingCap,
     /// The provider answered with an error, or a stream that could not be read.
     Service,
     /// The provider rejected the request because the prompt does not fit the
@@ -101,23 +104,19 @@ impl LlmError {
     }
 
     /// True when the same request may succeed later: network failures, server
-    /// errors, and rate limits that are not a spending cap. Same rule as the
-    /// GUI's retry policy.
+    /// errors, and rate limits. Same rule as the GUI's retry policy.
     pub fn is_retryable(&self) -> bool {
         match self.kind {
             ErrorKind::Network => true,
-            ErrorKind::RateLimit => !self.is_spending_cap(),
+            ErrorKind::RateLimit => true,
+            // A used-up cap stays used up for the rest of the period, so
+            // retrying cannot help (#3380).
+            ErrorKind::SpendingCap => false,
             ErrorKind::Service => self.status.is_some_and(|status| status >= 500),
             ErrorKind::Authentication => false,
             // The request will not fit a smaller context later either.
             ErrorKind::ContextOverflow => false,
         }
-    }
-
-    fn is_spending_cap(&self) -> bool {
-        let lower = self.message.to_lowercase();
-        lower.contains("spending cap")
-            || (self.message.contains("RESOURCE_EXHAUSTED") && lower.contains("spending"))
     }
 }
 
@@ -161,7 +160,9 @@ mod tests {
         assert!(LlmError::new(ErrorKind::Network, "X", "down").is_retryable());
         assert!(LlmError::from_http_status(503, "").is_retryable());
         assert!(LlmError::from_http_status(429, "slow down").is_retryable());
-        assert!(!LlmError::from_http_status(429, "You exceeded your spending cap").is_retryable());
+        // The spending cap is its own kind now (#3380), classified in
+        // `http_error`; a plain 429 stays retryable whatever the body says.
+        assert!(!LlmError::new(ErrorKind::SpendingCap, "X", "cap used").is_retryable());
         assert!(!LlmError::from_http_status(400, "bad request").is_retryable());
         assert!(!LlmError::from_http_status(401, "").is_retryable());
         // A stream that broke after it started is not retried.
@@ -268,5 +269,29 @@ mod tests {
             r#"{"error":{"message":"maximum context length exceeded"}}"#,
         );
         assert_eq!(rate.kind, ErrorKind::RateLimit);
+    }
+
+    /// #3380: the default `http_error` classifies a spending-cap 429 by kind,
+    /// so no caller has to read the message text again. A plain 429 keeps the
+    /// retryable `RateLimit` kind.
+    #[test]
+    fn a_spending_cap_429_is_classified_and_not_retryable() {
+        let error =
+            default_provider().http_error(429, "You exceeded your spending cap for this period.");
+        assert_eq!(error.kind, ErrorKind::SpendingCap);
+        assert!(!error.is_retryable());
+        let rate = default_provider().http_error(429, "slow down");
+        assert_eq!(rate.kind, ErrorKind::RateLimit);
+        assert!(rate.is_retryable());
+    }
+
+    /// #3380: the Gemini shape — `RESOURCE_EXHAUSTED` in the raw body with the
+    /// spending wording split from `cap` — is caught by the same rule.
+    #[test]
+    fn a_gemini_resource_exhausted_spending_429_is_classified() {
+        let body = r#"{"error":{"code":429,"message":"Your spending limit has been reached.","status":"RESOURCE_EXHAUSTED"}}"#;
+        let error = default_provider().http_error(429, body);
+        assert_eq!(error.kind, ErrorKind::SpendingCap);
+        assert!(!error.is_retryable());
     }
 }

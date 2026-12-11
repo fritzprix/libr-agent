@@ -91,6 +91,12 @@ pub trait ChatProvider: Send + Sync {
             // compaction ladder instead of retrying (#3377).
             error.kind = ErrorKind::ContextOverflow;
         }
+        if is_spending_cap(&error, body) {
+            // A used-up cap stays used up for the rest of the period: the
+            // kind says it, so no caller retries on the message text
+            // (#3380).
+            error.kind = ErrorKind::SpendingCap;
+        }
         error
     }
 
@@ -179,6 +185,21 @@ pub fn is_context_overflow(error: &LlmError, body: &str) -> bool {
     text.contains("exceeds the available context size")
         || text.contains("maximum context length")
         || text.contains("prompt is too long")
+}
+
+/// True when the provider refused the request because the account's spending
+/// cap is used up (#3380). Same detection contract as [`is_context_overflow`]:
+/// HTTP 429, matched on the raw body, never on the wrapped client message.
+///
+/// Shape: the body contains `spending cap`, or `RESOURCE_EXHAUSTED` (Gemini)
+/// together with `spending`.
+pub fn is_spending_cap(error: &LlmError, body: &str) -> bool {
+    if error.status != Some(429) {
+        return false;
+    }
+    let lower = body.to_lowercase();
+    lower.contains("spending cap")
+        || (body.contains("RESOURCE_EXHAUSTED") && lower.contains("spending"))
 }
 
 /// The built-in `openai` provider: OpenAI or a server at its Base URL setting.
