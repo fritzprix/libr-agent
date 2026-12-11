@@ -1617,7 +1617,9 @@
       "errorDetails": "Détails de l'erreur",
       "result": "Résultat",
       "executing": "Exécution de l'outil...",
-      "calling": "Appel de l'outil..."
+      "calling": "Appel de l'outil...",
+      "moreDetails": "Détails",
+      "copyDetails": "Copier les détails"
     },
     "toolCalling": "Appel de l'outil...",
     "toolExecuting": "Exécution de l'outil...",

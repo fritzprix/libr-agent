@@ -1,12 +1,15 @@
 import React, { useMemo } from 'react';
 import type { ToolCall, Message } from '@/models/chat';
 import { AgentMessageRenderer } from './AgentMessageRenderer';
-import { AlertCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, Check, Copy, Loader2 } from 'lucide-react';
 import {
+  getToolErrorText,
   getToolStructuredContent,
   hasUIResource,
   parseToolArguments,
+  splitToolErrorText,
 } from '@/lib/tool-call-utils';
+import { useClipboard } from '@/hooks/useClipboard';
 import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import {
@@ -44,6 +47,7 @@ export const AgentToolCallDetails: React.FC<AgentToolCallDetailsProps> = ({
   hideParameters = false,
 }) => {
   const { t } = useTranslation('common');
+  const { copied: detailsCopied, copyToClipboard } = useClipboard();
   const params = useMemo(
     () => parsedArgs || parseToolArguments(toolCall.function.arguments),
     [parsedArgs, toolCall.function.arguments],
@@ -54,6 +58,14 @@ export const AgentToolCallDetails: React.FC<AgentToolCallDetailsProps> = ({
     !hasError &&
     structuredContent !== undefined &&
     canRenderStructuredToolResult(toolCall.function.name, structuredContent);
+  // Failed tool-call text is written for the model: first paragraph plus
+  // blank line plus guidance (#3402). Show the first paragraph and fold the
+  // rest; keep the full renderer when a UI resource is present or there is
+  // no text at all.
+  const errorText = hasError ? getToolErrorText(toolResult) : '';
+  const { summary: errorSummary, rest: errorRest } =
+    splitToolErrorText(errorText);
+  const showFullErrorRenderer = containsUIResource || errorText === '';
 
   if (!showDetails) return null;
 
@@ -93,10 +105,51 @@ export const AgentToolCallDetails: React.FC<AgentToolCallDetailsProps> = ({
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-muted-foreground flex-shrink-0 mt-0.5" />
                 <div className="flex-1 min-w-0">
-                  <AgentMessageRenderer
-                    message={toolResult}
-                    className="text-sm text-foreground"
-                  />
+                  {showFullErrorRenderer ? (
+                    <AgentMessageRenderer
+                      message={toolResult}
+                      className="text-sm text-foreground"
+                    />
+                  ) : (
+                    <>
+                      <div className="text-sm text-foreground whitespace-pre-wrap break-words">
+                        {errorSummary}
+                      </div>
+                      {errorRest && (
+                        <details
+                          data-testid="tool-error-details"
+                          className="mt-2"
+                        >
+                          <summary className="text-xs text-muted-foreground cursor-pointer select-none rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                            {t('agent.toolDetails.moreDetails', 'Details')}
+                          </summary>
+                          <div className="mt-2 flex items-start gap-2">
+                            <pre className="text-xs font-mono whitespace-pre-wrap break-words flex-1 min-w-0">
+                              {errorRest}
+                            </pre>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(errorRest)}
+                              aria-label={t(
+                                'agent.toolDetails.copyDetails',
+                                'Copy details',
+                              )}
+                              className="flex-shrink-0 flex items-center gap-1 rounded px-2 py-1 text-xs text-secondary-foreground transition-colors bg-secondary hover:bg-secondary/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              {detailsCopied ? (
+                                <Check size={12} />
+                              ) : (
+                                <Copy size={12} />
+                              )}
+                              {detailsCopied
+                                ? t('common.copied', 'Copied!')
+                                : t('agent.toolDetails.copyDetails', 'Copy details')}
+                            </button>
+                          </div>
+                        </details>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             </div>

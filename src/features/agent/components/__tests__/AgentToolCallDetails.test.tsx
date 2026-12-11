@@ -1,9 +1,30 @@
-import { render } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { render, fireEvent, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { AgentToolCallDetails } from '../AgentToolCallDetails';
 import type { ToolCall, Message } from '@/models/chat';
 import * as toolCallUtils from '@/lib/tool-call-utils';
+
+// #3402: stable clipboard spy so render tests can assert copy payloads.
+const { mockCopyToClipboard } = vi.hoisted(() => ({
+    mockCopyToClipboard: vi.fn(),
+}));
+
+// #3402: stub the markdown renderer so tests can tell the folded error
+// summary apart from the full renderer path.
+vi.mock('../AgentMessageRenderer', () => ({
+    AgentMessageRenderer: ({
+        message,
+    }: {
+        message?: { content?: Array<{ type: string; text?: string }> };
+    }) => (
+        <div data-testid="message-renderer">
+            {(message?.content ?? [])
+                .map((c) => (c.type === 'text' ? c.text ?? '' : ''))
+                .join('')}
+        </div>
+    ),
+}));
 
 // Mock dependencies that AgentToolCallDetails pulls in via AgentMessageRenderer
 vi.mock('@/hooks/use-rust-backend', () => ({
@@ -34,7 +55,7 @@ vi.mock('next-themes', () => ({
 }));
 
 vi.mock('@/hooks/useClipboard', () => ({
-    useClipboard: () => ({ copied: false, copyToClipboard: vi.fn() }),
+    useClipboard: () => ({ copied: false, copyToClipboard: mockCopyToClipboard }),
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -91,6 +112,10 @@ const makeUIResourceResult = (): Message =>
     }) as Message;
 
 describe('AgentToolCallDetails', () => {
+    beforeEach(() => {
+        mockCopyToClipboard.mockClear();
+    });
+
     it('renders nothing when showDetails is false', () => {
         const { container } = render(
             <AgentToolCallDetails
@@ -244,5 +269,68 @@ describe('AgentToolCallDetails', () => {
             errorBox?.querySelector('svg')?.getAttribute('class'),
         ).not.toContain('destructive');
         expect(container.querySelector('[class*="destructive"]')).toBeNull();
+    });
+
+    // #3402: failed tool-call text = first paragraph + blank line + guidance.
+    const ERROR_TEXT =
+        '✗ Failed to read file\n\n💡 Suggested Recovery:\n1. Check the path';
+    const ERROR_REST = '💡 Suggested Recovery:\n1. Check the path';
+
+    it('shows the error summary and folds the rest under a closed Details element (#3402)', () => {
+        const { getByText, getByTestId, queryByTestId } = render(
+            <AgentToolCallDetails
+                toolCall={makeToolCall()}
+                toolResult={makeToolResult(ERROR_TEXT)}
+                hasError={true}
+                showDetails={true}
+            />,
+        );
+
+        expect(getByText('✗ Failed to read file')).toBeInTheDocument();
+
+        const details = getByTestId('tool-error-details');
+        expect(details.open).toBe(false);
+        const toggle = details.querySelector('summary');
+        expect(toggle).not.toBeNull();
+        expect(
+            within(details).getByText(/Suggested Recovery/),
+        ).toBeInTheDocument();
+
+        fireEvent.click(toggle as Element);
+        expect(details.open).toBe(true);
+
+        expect(queryByTestId('message-renderer')).toBeNull();
+    });
+
+    it('copies the folded rest, not the summary (#3402)', () => {
+        const { getByRole } = render(
+            <AgentToolCallDetails
+                toolCall={makeToolCall()}
+                toolResult={makeToolResult(ERROR_TEXT)}
+                hasError={true}
+                showDetails={true}
+            />,
+        );
+
+        fireEvent.click(getByRole('button', { name: 'Copy details' }));
+
+        expect(mockCopyToClipboard).toHaveBeenCalledWith(ERROR_REST);
+        expect(mockCopyToClipboard).not.toHaveBeenCalledWith(
+            '✗ Failed to read file',
+        );
+    });
+
+    it('keeps AgentMessageRenderer for error results containing a UI resource (#3402)', () => {
+        const { getByTestId, queryByTestId } = render(
+            <AgentToolCallDetails
+                toolCall={makeToolCall()}
+                toolResult={makeUIResourceResult()}
+                hasError={true}
+                showDetails={true}
+            />,
+        );
+
+        expect(getByTestId('message-renderer')).toBeInTheDocument();
+        expect(queryByTestId('tool-error-details')).toBeNull();
     });
 });

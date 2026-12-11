@@ -1617,7 +1617,9 @@
       "errorDetails": "Fehlerdetails",
       "result": "Ergebnis",
       "executing": "Werkzeug wird ausgeführt...",
-      "calling": "Tool wird aufgerufen..."
+      "calling": "Tool wird aufgerufen...",
+      "moreDetails": "Details",
+      "copyDetails": "Details kopieren"
     },
     "toolCalling": "Werkzeug wird aufgerufen...",
     "toolExecuting": "Werkzeug wird ausgeführt...",

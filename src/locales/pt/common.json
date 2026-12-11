@@ -1617,7 +1617,9 @@
       "errorDetails": "Detalhes do Erro",
       "result": "Resultado",
       "executing": "Executando ferramenta...",
-      "calling": "Chamando ferramenta..."
+      "calling": "Chamando ferramenta...",
+      "moreDetails": "Detalhes",
+      "copyDetails": "Copiar detalhes"
     },
     "toolCalling": "Chamando ferramenta...",
     "toolExecuting": "Executando ferramenta...",
