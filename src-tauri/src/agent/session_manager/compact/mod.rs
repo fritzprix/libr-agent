@@ -84,6 +84,13 @@ impl CompactStreamMeta {
     }
 }
 
+/// Validation error marking a summary the provider cut at its output cap (#3375).
+/// A cut summary can pass text validation while missing its tail, so it is never
+/// stored; the exact text is the marker `retry_invalid_compact_summary_if_possible`
+/// matches to skip re-sending the same deterministic request.
+const OUTPUT_CAP_SUMMARY_ERROR: &str =
+    "Compaction summary was cut by the provider output cap; it is not stored and the request is not repeated.";
+
 pub struct CompactResponseParams<'a> {
     pub active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
     pub event_dispatcher: &'a Arc<dyn AgentEventDispatcher>,
@@ -418,8 +425,17 @@ pub async fn handle_compact_response(
             clamped_summary.estimated_tokens
         );
     }
-    let validation_result =
-        validate_compact_summary(&clamped_summary.summary, compacted_delta_count);
+    // A summary the provider cut at its output cap can pass text validation
+    // while missing its tail; never store it. The error text also marks the
+    // retry ladder to skip the same request (#3375).
+    let validation_result = if stream_meta
+        .as_ref()
+        .is_some_and(CompactStreamMeta::hit_output_cap)
+    {
+        Err(OUTPUT_CAP_SUMMARY_ERROR.to_string())
+    } else {
+        validate_compact_summary(&clamped_summary.summary, compacted_delta_count)
+    };
     let retry_count = match &compaction {
         Some(compaction) => compaction.summary_retry_count().await,
         None => 0,

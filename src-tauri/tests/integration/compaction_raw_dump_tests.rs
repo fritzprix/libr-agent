@@ -2,20 +2,36 @@ use crate::common;
 
 use migration::MigratorTrait;
 use sea_orm::sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use std::collections::HashMap;
 use std::str::FromStr;
+use std::sync::Arc;
+use tauri_mcp_agent_lib::agent::concurrency::{
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
+    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+};
+use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
+use tauri_mcp_agent_lib::agent::events::{AgentEvent, AgentEventDispatcher};
+use tauri_mcp_agent_lib::agent::llm::types::{CompactRequest, CompactStateEvent};
+use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 use tauri_mcp_agent_lib::agent::session_manager::{
-    dump_partial_compaction_output_if_any, dump_raw_compaction_output_if_needed, CompactStreamMeta,
+    dump_partial_compaction_output_if_any, dump_raw_compaction_output_if_needed,
+    get_compact_context, handle_compact_response, CompactResponseParams, CompactStreamMeta,
     CompactSummaryClampResult,
 };
+use tauri_mcp_agent_lib::agent::state::{AgentSession, CompactionKind};
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::repositories::{
-    SessionMetadata, SessionRepository, SessionStatus, SqliteSessionRepository,
+    SessionMetadata, SessionRepository, SessionStatus, SqliteCompactContextRepository,
+    SqliteSessionRepository, SqliteSettingsRepository,
 };
 use tauri_mcp_agent_lib::services::workspace_service::WorkspaceService;
-use tauri_mcp_agent_lib::set_session_repository;
 use tauri_mcp_agent_lib::utils::sqlite::format_sqlite_url;
+use tauri_mcp_agent_lib::{
+    init_concurrency_gate, init_session_bus, set_compact_context_repository,
+    set_session_repository, set_settings_repository,
+};
 use tempfile::TempDir;
-use tokio::sync::{Mutex, MutexGuard, OnceCell};
+use tokio::sync::{Mutex, MutexGuard, OnceCell, RwLock};
 
 struct TestContext {
     _temp_dir: TempDir,
@@ -283,4 +299,156 @@ async fn provider_output_cap_writes_raw_output_with_stream_meta() {
     assert!(content.contains("provider output cap reached"));
     assert!(content.contains("- finish_reason: length"));
     assert!(content.contains("- usage: prompt=1200, completion=4096, total=5296"));
+}
+
+struct NoopDispatcher;
+
+impl AgentEventDispatcher for NoopDispatcher {
+    fn emit_agent_event(&self, _event: AgentEvent) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_compact_state(&self, _event: CompactStateEvent) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_completion_cancel(
+        &self,
+        _request: tauri_mcp_agent_lib::agent::llm::types::CompletionCancelRequest,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// #3375: a non-empty summary cut at the provider output cap is never stored
+/// and the same request is not re-sent; the deterministic hard fallback is
+/// stored instead and the session continues via resume.
+#[tokio::test]
+async fn output_cap_summary_is_rejected_and_hard_fallback_is_stored() {
+    let _guard = test_guard().await;
+    init_session_bus(SessionBus::new());
+    init_concurrency_gate(ConcurrencyGate::new(
+        DEFAULT_MAX_ACTIVE_AGENTS,
+        DEFAULT_MAX_SUSPENDED_AGENTS,
+        DEFAULT_MAX_ACTIVE_PROCESSES,
+        DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ));
+    let session_id = "compact-output-cap-reject";
+    let workspace = session_with_workspace(session_id).await;
+    let db = test_db().await;
+    set_compact_context_repository(SqliteCompactContextRepository::new(db.clone()));
+    set_settings_repository(SqliteSettingsRepository::new(db.clone()));
+
+    let agent_session = AgentSession::new(
+        make_session(session_id, None),
+        Arc::new(ContextRegistry::new()),
+        None,
+    );
+    agent_session
+        .compaction
+        .try_begin(
+            CompactionKind::Preflight,
+            Some("tail-cap-3375".to_string()),
+            1_000,
+        )
+        .await;
+    let to_id = "boundary-cap-3375";
+    agent_session
+        .compaction
+        .set_current_request(CompactRequest {
+            session_id: session_id.to_string(),
+            session_name: "Test Session".to_string(),
+            messages: Vec::new(),
+            to_id: to_id.to_string(),
+            compacted_delta_count: 5,
+            parent_request: None,
+            resume_completion_after_compact: true,
+        })
+        .await;
+    let active_sessions = Arc::new(RwLock::new(HashMap::from([(
+        session_id.to_string(),
+        agent_session,
+    )])));
+
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
+    let session_repo: Arc<dyn SessionRepository> =
+        Arc::new(SqliteSessionRepository::new(db.clone()));
+    let temp_dir = tempfile::TempDir::new().expect("temp dir");
+    let session_workspace_manager = Arc::new(
+        tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
+            temp_dir.path().join("session-root"),
+        )
+        .expect("session manager"),
+    );
+    let proxy_manager = Arc::new(tauri_mcp_agent_lib::mcp::MCPServiceProxyManager::new(
+        Arc::new(db),
+        session_workspace_manager,
+    ));
+
+    // A plausible-looking summary the provider cut mid-sentence at its cap.
+    let cut_summary = "This summary was produced by the provider and was cut mid-sentence when the output cap was reached (CUT-MARKER-3375). It looks like a real summary, but its tail is missing and it must never be stored as the session's compact context.".to_string();
+    let outcome = handle_compact_response(CompactResponseParams {
+        active_sessions: &active_sessions,
+        event_dispatcher: &dispatcher,
+        session_repo: &session_repo,
+        proxy_manager: &proxy_manager,
+        session_id,
+        to_id: to_id.to_string(),
+        compacted_delta_count: 5,
+        summary: cut_summary,
+        stream_meta: Some(CompactStreamMeta {
+            finish_reason: Some("length".to_string()),
+            prompt_tokens: Some(255738),
+            completion_tokens: Some(6405),
+            total_tokens: Some(262143),
+            cached_prompt_tokens: None,
+        }),
+    })
+    .await
+    .expect("output-cap compaction must end with a stored hard fallback, not an error");
+    assert!(!outcome.retried, "the same request must not be re-sent");
+
+    // The cut summary is never stored; the hard fallback is stored instead.
+    let record = get_compact_context(&active_sessions, session_id)
+        .await
+        .expect("compact context lookup should succeed")
+        .expect("the hard fallback must store a compact context");
+    assert!(
+        !record.summary.contains("CUT-MARKER-3375"),
+        "the cut summary must not be stored"
+    );
+    assert!(
+        record.summary.contains("output cap"),
+        "the fallback should report the output-cap reason, got: {}",
+        record.summary
+    );
+    assert_eq!(record.to_id, to_id);
+    assert_eq!(
+        active_sessions
+            .read()
+            .await
+            .get(session_id)
+            .expect("session should exist")
+            .compaction
+            .summary_retry_count()
+            .await,
+        0,
+        "the retry ladder must not be touched for an output-cap error"
+    );
+
+    // The hard fallback artifact and the raw dump land in the session workspace.
+    let compaction_dir = workspace.path().join(".libragent/tool-results/compaction");
+    let names: Vec<String> = std::fs::read_dir(&compaction_dir)
+        .expect("compaction artifact directory should exist")
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        names.iter().any(|name| name.starts_with("fallback-")),
+        "expected a hard fallback artifact, found: {names:?}"
+    );
+    assert!(
+        names.iter().any(|name| name.starts_with("raw-")),
+        "expected a raw output dump, found: {names:?}"
+    );
 }

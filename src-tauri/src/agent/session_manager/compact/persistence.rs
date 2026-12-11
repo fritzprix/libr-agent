@@ -1,5 +1,5 @@
 use super::context::save_compact_context;
-use super::CompactResponseOutcome;
+use super::{CompactResponseOutcome, OUTPUT_CAP_SUMMARY_ERROR};
 use crate::agent::compaction_telemetry::{CompactionTelemetryEventDraft, CompactionTelemetryPhase};
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::types::CompactStatePhase;
@@ -213,6 +213,16 @@ pub(super) async fn retry_invalid_compact_summary_if_possible(
     session_id: &str,
     validation_error: &str,
 ) -> Result<Option<CompactResponseOutcome>, String> {
+    // Re-sending the same request would be cut at the output cap again: a
+    // deterministic repeat, so the ladder is skipped and the caller runs the
+    // hard fallback instead (#3375).
+    if validation_error == OUTPUT_CAP_SUMMARY_ERROR {
+        log::warn!(
+            "Skipping compaction summary retry: the provider cut the summary at the output cap; session={}",
+            session_id
+        );
+        return Ok(None);
+    }
     let compaction = {
         let active = active_sessions.read().await;
         active
@@ -505,6 +515,7 @@ mod tests {
     use super::*;
     use crate::agent::context::registry::ContextRegistry;
     use crate::agent::lifecycle::creation::test_support::init_isolated_test_env;
+    use crate::agent::llm::types::CompactRequest;
     use crate::agent::state::CompactionKind;
     use crate::repositories::{SessionMetadata, SqliteSessionRepository};
     use crate::services::hooks::execute::RecordingHookDispatcher;
@@ -624,5 +635,104 @@ mod tests {
     async fn persist_compact_summary_and_resume_dispatches_post_compact_for_auto_and_manual() {
         run_compaction_with_kind(CompactionKind::Preflight, "auto", true).await;
         run_compaction_with_kind(CompactionKind::Manual, "manual", false).await;
+    }
+
+    /// #3375: a summary cut at the provider output cap must not be re-sent.
+    /// The retry ladder skips it, and the hard fallback still persists and
+    /// resumes the session.
+    #[tokio::test]
+    async fn output_cap_error_skips_retry_and_hard_fallback_resumes() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let env = init_isolated_test_env().await;
+        let session_repo: Arc<dyn SessionRepository> =
+            Arc::new(SqliteSessionRepository::new(env.db.as_ref().clone()));
+
+        let sid = "compact-output-cap-3375";
+        let session = SessionMetadata::test_fixture(sid);
+        session_repo
+            .upsert_session(&session)
+            .await
+            .expect("insert test session");
+        let agent_session = AgentSession::new(session, Arc::new(ContextRegistry::new()), None);
+        agent_session
+            .compaction
+            .try_begin(
+                CompactionKind::Preflight,
+                Some("tail-cap".to_string()),
+                1_000,
+            )
+            .await;
+        // Make the state retryable so the skip below proves the cap gate
+        // itself, not an empty ladder: preflight blocks the workflow and a
+        // current request exists.
+        agent_session
+            .compaction
+            .set_current_request(CompactRequest {
+                session_id: sid.to_string(),
+                session_name: "compact-test".to_string(),
+                messages: Vec::new(),
+                to_id: "boundary-cap".to_string(),
+                compacted_delta_count: 1,
+                parent_request: None,
+                resume_completion_after_compact: true,
+            })
+            .await;
+        let active_sessions = Arc::new(RwLock::new(HashMap::from([(
+            sid.to_string(),
+            agent_session,
+        )])));
+
+        let outcome = retry_invalid_compact_summary_if_possible(
+            &active_sessions,
+            sid,
+            OUTPUT_CAP_SUMMARY_ERROR,
+        )
+        .await
+        .expect("the cap skip must not error");
+        assert!(outcome.is_none(), "a cut summary must not be retried");
+        assert_eq!(
+            active_sessions
+                .read()
+                .await
+                .get(sid)
+                .expect("session should exist")
+                .compaction
+                .summary_retry_count()
+                .await,
+            0,
+            "the retry ladder must not be touched for an output-cap error"
+        );
+
+        // The hard fallback that follows the skip still persists and resumes:
+        // a preflight compaction continues the blocked turn (#3375).
+        let runtime = RecordingCompactRuntime::default();
+        let hooks = RecordingHookDispatcher::new();
+        persist_compact_summary_and_resume_with_runtime(
+            CompactSummaryPersistenceData {
+                active_sessions: &active_sessions,
+                session_id: &sid,
+                session_name: Some("compact-test".to_string()),
+                to_id: "boundary-cap".to_string(),
+                compacted_delta_count: 1,
+                telemetry_phase: CompactionTelemetryPhase::HardFallback,
+                epoch_path: None,
+                fallback_path: None,
+                raw_output_path: None,
+            },
+            &runtime,
+            &hooks,
+            "deterministic hard-fallback summary".to_string(),
+        )
+        .await
+        .expect("hard-fallback persistence should succeed");
+        let resumed = runtime
+            .resumed_sessions
+            .lock()
+            .expect("resumed_sessions")
+            .clone();
+        assert!(
+            resumed.iter().any(|id| id == sid),
+            "preflight hard fallback must resume the session, resumed: {resumed:?}"
+        );
     }
 }
