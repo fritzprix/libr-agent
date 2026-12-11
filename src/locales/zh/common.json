@@ -1515,12 +1515,12 @@
         "title": "上下文 {{percent}}%",
         "compacting": "正在摘要之前的对话…",
         "noData": "将在下一条消息后显示。",
-        "input": "输入:{{value}}",
-        "reserve": "输出预留:{{value}}",
-        "window": "上下文窗口:{{value}}",
-        "cached": "缓存 token:{{value}}",
-        "lastReply": "上次回复:{{value}}",
-        "summaryAtFull": "达到 100% 时,将摘要之前的对话。",
+        "input": "输入：{{value}}",
+        "reserve": "输出预留：{{value}}",
+        "window": "上下文窗口：{{value}}",
+        "cached": "缓存 token：{{value}}",
+        "lastReply": "上次回复：{{value}}",
+        "summaryAtFull": "达到 100% 时，将摘要之前的对话。",
         "nearFull": "摘要即将开始。您的工作将继续进行。"
       }
     },
