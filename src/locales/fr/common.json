@@ -584,7 +584,7 @@
       "performance": "Performance et concurrence",
       "performanceDescription": "Ces limites d'exécution contrôlent combien d'agents et de processus d'espace de travail peuvent tourner en même temps.",
       "preserveReasoningDuringCompaction": "Conserver la réflexion pendant le résumé automatique",
-      "preserveReasoningDuringCompactionDescription": "Le résumé automatique désactive normalement la réflexion du modèle pour économiser des tokens. Activez cette option pour conserver la réflexion pendant les résumés. Le fournisseur peut alors réutiliser le contexte mis en cache et répondre plus vite dans les longues conversations. Les résumés consomment plus de tokens et peuvent être interrompus à l'approche de la limite de sortie.",
+      "preserveReasoningDuringCompactionDescription": "Le résumé automatique garde la réflexion du modèle activée par défaut. Le fournisseur peut alors réutiliser le contexte mis en cache et répondre plus vite dans les longues conversations. Les résumés consomment plus de tokens et peuvent être interrompus à l'approche de la limite de sortie. Désactivez cette option pour économiser des tokens sur les résumés, mais le fournisseur reconstruit alors tout le contexte, ce qui ralentit les réponses.",
       "title": "Contrôles d'exécution avancés",
       "summary": "Ces paramètres modifient les garde-fous d'exécution, les limites multi-agents et l'isolation du shell. La plupart des utilisateurs devraient les laisser tels quels.",
       "loopPreventionThreshold": "Seuil de prévention des boucles",

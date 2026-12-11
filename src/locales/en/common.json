@@ -584,7 +584,7 @@
       "performance": "Performance & Concurrency",
       "performanceDescription": "These runtime limits control how many agents and workspace processes can run at once.",
       "preserveReasoningDuringCompaction": "Keep thinking during auto-summarize",
-      "preserveReasoningDuringCompactionDescription": "Auto-summarize normally turns the thinking step off to save tokens. Turn this on to keep thinking on during summaries. Long conversations can then reuse cached context and respond faster. Summaries may use more tokens and can be cut short by the output limit.",
+      "preserveReasoningDuringCompactionDescription": "Auto-summarize keeps the thinking step on by default. Long conversations can then reuse cached context and respond faster. Summaries may use more tokens and can be cut short by the output limit. Turn this off to save tokens on summaries, but the app then rebuilds the full context from scratch, so replies become slower.",
       "title": "Advanced Runtime Controls",
       "summary": "These settings change runtime safety rails, multi-agent limits, and shell isolation. Most users should leave them alone.",
       "loopPreventionThreshold": "Loop Prevention Threshold",

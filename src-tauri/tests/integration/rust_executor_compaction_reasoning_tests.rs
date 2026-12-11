@@ -1,7 +1,9 @@
-//! Compaction reasoning-effort tests for #3314: the opt-in
+//! Compaction reasoning-effort tests for #3314 and #3381: the
 //! `preserveReasoningDuringCompaction` Advanced setting decides whether the
-//! compaction turn keeps the configured `reasoning_effort` or omits it, as
-//! the #2760 default does.
+//! compaction turn keeps the configured `reasoning_effort` or omits it. It
+//! defaults to on (#3381) so the provider's prompt-cache prefix stays valid
+//! across compaction; turning it off restores the #2760 behavior of
+//! omitting the effort to save summary tokens.
 //!
 //! Kept in its own file so `rust_executor_session_tests.rs` stays within the
 //! changed-file size limit; the loopback-provider and delivery helpers are
@@ -43,10 +45,11 @@ fn compaction_request(session_id: &str) -> CompactRequest {
     }
 }
 
-/// #3314: compaction turns the thinking off by default (#2760), so the
-/// provider sees no `reasoning_effort` on the compaction turn.
+/// #3381: compaction keeps the thinking budget by default, so the provider
+/// sees the configured `reasoning_effort` on the compaction turn and its
+/// prompt-cache prefix stays valid across compaction.
 #[tokio::test]
-async fn a_compaction_omits_reasoning_effort_by_default() {
+async fn a_compaction_preserves_reasoning_effort_by_default() {
     let _guard = TEST_GUARD.lock().await;
     let _settings =
         install_settings(&[("advancedSettings", json!({ "thinkingEffort": "medium" }))]).await;
@@ -65,9 +68,40 @@ async fn a_compaction_omits_reasoning_effort_by_default() {
 
     let requests = provider.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["reasoning_effort"], json!("medium"));
+}
+
+/// #3381: turning the setting off restores the #2760 behavior — the
+/// compaction turn omits `reasoning_effort` to save summary tokens.
+#[tokio::test]
+async fn a_compaction_omits_reasoning_effort_when_opted_out() {
+    let _guard = TEST_GUARD.lock().await;
+    let _settings = install_settings(&[(
+        "advancedSettings",
+        json!({
+            "thinkingEffort": "medium",
+            "preserveReasoningDuringCompaction": false,
+        }),
+    )])
+    .await;
+    let session_id = "rust-executor-compaction-reasoning-opted-out";
+    let provider = mock_provider(vec![text_reply("A tidy summary.")]).await;
+    let sink = Arc::new(RecordingSink::default());
+    let _config = configure(config(provider.endpoint.clone()));
+
+    dispatch_compaction(&compaction_request(session_id), deliver_to(&sink))
+        .await
+        .unwrap();
+    wait_for("the compaction summary", || {
+        !sink.compactions.lock().unwrap().is_empty()
+    })
+    .await;
+
+    let requests = provider.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
     assert!(
         requests[0].get("reasoning_effort").is_none(),
-        "compaction must omit reasoning_effort by default: {:#}",
+        "compaction must omit reasoning_effort when opted out: {:#}",
         requests[0]
     );
 }

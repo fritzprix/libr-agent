@@ -224,14 +224,14 @@ function AdvancedPerformanceSectionComponent({
             <p className="mt-1 text-xs text-muted-foreground">
               {t(
                 'settings.advanced.preserveReasoningDuringCompactionDescription',
-                'Auto-summarize normally turns the thinking step off to save tokens. Turn this on to keep thinking on during summaries. Long conversations can then reuse cached context and respond faster. Summaries may use more tokens and can be cut short by the output limit.',
+                'Auto-summarize keeps the thinking step on by default. Long conversations can then reuse cached context and respond faster. Summaries may use more tokens and can be cut short by the output limit. Turn this off to save tokens on summaries, but the app then rebuilds the full context from scratch, so replies become slower.',
               )}
             </p>
           </div>
           <Switch
             id="preserve-reasoning-during-compaction"
             checked={
-              localAdvancedSettings.preserveReasoningDuringCompaction ?? false
+              localAdvancedSettings.preserveReasoningDuringCompaction ?? true
             }
             onCheckedChange={(checked) =>
               onChange('preserveReasoningDuringCompaction', checked)
