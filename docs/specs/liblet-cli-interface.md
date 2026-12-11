@@ -104,6 +104,7 @@ No tool documents an exit code for "waiting on approval", because none of them w
 ### 3.1 Shape
 
 - `liblet` is its own binary. The build produces two artifacts: the GUI app, and `liblet`, a TUI that also supports headless runs. There are no subcommands.
+- **Building without the GUI (#3348).** Everything the desktop app needs lives behind the default `gui` cargo feature. `cd src-tauri && cargo build --release --bin liblet --no-default-features --features workspace-str-replace` produces the headless binary with no Tauri, GTK, or WebKit anywhere in the dependency graph. The `liblet-headless` CI job (.github/workflows/ci.yml) enforces this — including an `ldd` check on the produced binary — on every run that CI executes.
 - Each `libragent` GUI window hosts **its own** Session API backend (#2855). Several backends may run on one profile; they share the profile database file but bind distinct loopback ports. The `liblet` TUI is hidden (#2861); when it is wired back in (#2702) it is a frontend of the backend it hosts — not a second executor hidden inside the GUI.
 - The Session API (`docs/api/http_api.md`) is the local HTTP contract for **that** backend. It is not a remote control plane for another app's window.
 - A **headless** run (`-p` / `--prompt`, or a piped prompt per §3.2) is self-contained: it never attaches to a GUI backend and never lists its session in the profile's shared session store.
@@ -245,6 +246,13 @@ These are inputs to #2702, not a layout.
 - An approval request is shown inline with the tool name, reason, and command preview from `pendingApprovals`, and offers allow, deny, and raising the execution mode. Raising the mode is an explicit action, never a default.
 - A user question or secret request is answered inline.
 - The first Ctrl+C interrupts the running turn; exiting the TUI does not terminate the session unless the user asks.
+
+### 3.8 Tools that are not available in liblet
+
+The `gui` cargo feature gates the tools that need a desktop session (#3348). In a `--no-default-features` `liblet` build:
+
+- **Not registered at all:** the `app_control` and `desktop` builtin servers (GUI and desktop automation) and the media server's `captureScreen` tool (screen capture). They are absent from the tool list an agent sees.
+- **Still registered:** the rest of the `ui` builtin server. `ui__askUser` remains callable, but with nobody able to answer, a headless run stops with `reason: "question"` and exit code `4` (§3.5), and a secret request stops the same way.
 
 ## 4. What is still missing
 

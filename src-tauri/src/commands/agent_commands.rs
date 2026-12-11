@@ -1,14 +1,21 @@
+#[cfg(feature = "gui")]
 mod channel_commands;
+#[cfg(feature = "gui")]
 mod compaction_commands;
 mod contracts;
+#[cfg(feature = "gui")]
 mod session_commands;
+#[cfg(feature = "gui")]
 mod ui_actions;
+#[cfg(feature = "gui")]
 mod workflow_commands;
 
+#[cfg(feature = "gui")]
 pub use channel_commands::{
     agent_inject_channel_message, agent_inject_channel_message_auto,
     agent_respond_channel_permission,
 };
+#[cfg(feature = "gui")]
 pub use compaction_commands::{
     agent_get_compact_context, agent_handle_compact_error, agent_handle_compact_response,
 };
@@ -20,6 +27,7 @@ pub use contracts::{
     RespondChannelPermissionRequest, SendUserMessageRequest, SessionListCursorDto,
     ToolCancellation, ToolExecutionResult, UpdateAgentConfigRequest,
 };
+#[cfg(feature = "gui")]
 pub use session_commands::{
     agent_add_attachment, agent_call_builtin_tool, agent_cancel_user_prompt,
     agent_clear_all_sessions, agent_count_sessions, agent_create_session,
@@ -33,7 +41,9 @@ pub use session_commands::{
     agent_submit_user_prompt, agent_toggle_session_bookmark, agent_update_session_config,
     agent_update_session_name,
 };
+#[cfg(feature = "gui")]
 pub use ui_actions::agent_execute_ui_tauri_action;
+#[cfg(feature = "gui")]
 pub use workflow_commands::{
     agent_append_tool_messages, agent_cancel_pending_prompt, agent_cancel_workflow,
     agent_get_pending_approval_counts, agent_get_pending_queue, agent_handle_llm_error,

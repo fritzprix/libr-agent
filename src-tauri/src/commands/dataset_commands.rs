@@ -4,6 +4,7 @@ use crate::state::{get_message_repository, get_session_repository};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::Write;
+#[cfg(feature = "gui")]
 use tauri::command;
 
 const ALPACA_DEFAULT_INSTRUCTION: &str = "Respond to the following user message.";
@@ -65,7 +66,7 @@ struct OpenAIJSONLMessage {
     content: String,
 }
 
-#[command]
+#[cfg_attr(feature = "gui", command)]
 pub async fn export_dataset(
     session_ids: Option<Vec<String>>,
     format: ExportFormat,

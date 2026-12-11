@@ -1,3 +1,4 @@
+#[cfg(feature = "gui")]
 use crate::mcp::builtin::app_control::AppControlServer;
 use crate::mcp::types::{
     MCPError, MCPResponse, MCPResponseResult, MCPResult, ServerCapabilities, ServerInfo,
@@ -128,6 +129,7 @@ async fn handle_tools_call(
     }
 }
 
+#[cfg(feature = "gui")]
 fn handle_control_initialize(id: Option<serde_json::Value>) -> MCPResponse {
     ok_response(
         id,
@@ -150,11 +152,13 @@ fn handle_control_initialize(id: Option<serde_json::Value>) -> MCPResponse {
     )
 }
 
+#[cfg(feature = "gui")]
 fn handle_control_tools_list(id: Option<serde_json::Value>) -> MCPResponse {
     let tools = AppControlServer::new().tools();
     ok_response(id, MCPResponseResult::ToolsList { tools })
 }
 
+#[cfg(feature = "gui")]
 async fn handle_control_tools_call(
     id: Option<serde_json::Value>,
     params: Option<serde_json::Value>,
@@ -189,7 +193,34 @@ async fn handle_control_tools_call(
 ///
 /// Requires both MCP HTTP (`--mcp` / `LIBRAGENT_MCP_ENABLE`) and
 /// `LIBRAGENT_APP_CONTROL=1` (or `--app-control`). Not bound to an agent session.
+///
+/// App chrome control is a GUI feature: without the `gui` feature the
+/// AppControlServer is not compiled, and this endpoint always answers disabled (#3348).
 pub async fn mcp_control_rpc(
+    mcp_enabled: bool,
+    app_control_enabled: bool,
+    body: serde_json::Value,
+) -> Result<warp::reply::WithStatus<warp::reply::Json>, Rejection> {
+    #[cfg(feature = "gui")]
+    return mcp_control_rpc_gui(mcp_enabled, app_control_enabled, body).await;
+    #[cfg(not(feature = "gui"))]
+    {
+        let _ = (mcp_enabled, app_control_enabled, body);
+        let response = error_response(
+            None,
+            -32601,
+            "App Control MCP is disabled. It needs a build with the `gui` feature.".to_string(),
+        );
+        Ok(warp::reply::with_status(
+            warp::reply::json(&response),
+            StatusCode::NOT_FOUND,
+        ))
+    }
+}
+
+/// The `gui`-feature implementation of [`mcp_control_rpc`].
+#[cfg(feature = "gui")]
+async fn mcp_control_rpc_gui(
     mcp_enabled: bool,
     app_control_enabled: bool,
     body: serde_json::Value,

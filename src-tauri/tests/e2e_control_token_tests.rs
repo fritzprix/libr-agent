@@ -1296,12 +1296,18 @@ mod tests {
 /// E-2 (#2672): release builds must never serve `/api/e2e-control/*`.
 ///
 /// The guarantee is compile-time: the module declaration, the capability
-/// token init, and both route-merge sites are gated behind
-/// `#[cfg(debug_assertions)]`, so release binaries cannot compile the
-/// routes in at all. Integration tests always run against a debug build
-/// and cannot link a release binary, so this test pins the source-level
-/// invariant directly: if any gate is removed and release could serve
-/// the control plane, this test fails.
+/// token init, and both route-merge sites are gated behind a strictly
+/// conjunctive debug-only `#[cfg(...)]` attribute — either
+/// `#[cfg(debug_assertions)]` or `#[cfg(all(debug_assertions, feature =
+/// "gui"))]` in either argument order — so release binaries cannot compile
+/// the routes in at all. The headless liblet build may stack the extra
+/// `feature = "gui"` gate, which can only further restrict what compiles.
+/// Disjunctive (`any(...)`) or negated (`not(...)`) gates would expose
+/// `/api/e2e-control/*` in release builds, so the pin accepts only the
+/// canonical conjunctive forms. Integration tests always run against a
+/// debug build and cannot link a release binary, so this test pins the
+/// source-level invariant directly: if the debug gate is removed from any
+/// site and release could serve the control plane, this test fails.
 #[test]
 fn e2e_control_stays_compile_time_gated() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1320,12 +1326,21 @@ fn e2e_control_stays_compile_time_gated() {
         let gated = source
             .lines()
             .zip(source.lines().skip(1))
-            .any(|(prev, line)| line.contains(needle) && prev.trim() == "#[cfg(debug_assertions)]");
+            .any(|(prev, line)| {
+                let prev = prev.trim();
+                line.contains(needle)
+                    && matches!(
+                        prev,
+                        "#[cfg(debug_assertions)]"
+                            | "#[cfg(all(debug_assertions, feature = \"gui\"))]"
+                            | "#[cfg(all(feature = \"gui\", debug_assertions))]"
+                    )
+            });
         assert!(
             gated,
             "{file}: `{needle}` is no longer immediately preceded by \
-             #[cfg(debug_assertions)] — release builds could serve \
-             /api/e2e-control/* (2672 E-2)"
+             a strictly conjunctive debug-only #[cfg(...)] gate — \
+             release builds could serve /api/e2e-control/* (2672 E-2)"
         );
     }
 }

@@ -1,15 +1,23 @@
+#[cfg(feature = "gui")]
 use crate::agent::session_manager::AgentSessionManager;
 use crate::models::chat::Message;
 use crate::repositories::message_repository::{
     MessagePaginationCursor as RepositoryMessageCursor, MessageSlicePage as RepositoryMessageSlice,
 };
+#[cfg(feature = "gui")]
 use crate::repositories::MessageRepository;
+#[cfg(feature = "gui")]
 use crate::search::message_index::SearchResult;
+#[cfg(feature = "gui")]
 use crate::services::MessageService;
+#[cfg(feature = "gui")]
 use crate::state::get_message_repository;
+#[cfg(feature = "gui")]
 use crate::utils::pagination::Page;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "gui")]
 use tauri::command;
+#[cfg(feature = "gui")]
 use tauri::State;
 
 // The database layer has been migrated to repositories/message_repository.rs
@@ -54,6 +62,7 @@ impl From<RepositoryMessageSlice> for MessageSlice {
 }
 
 /// Get a paginated list of messages for a session.
+#[cfg(feature = "gui")]
 #[command]
 pub async fn messages_get_page(
     session_id: String,
@@ -67,6 +76,7 @@ pub async fn messages_get_page(
 }
 
 /// Get messages older than a row-id cursor for a session in ascending causal order.
+#[cfg(feature = "gui")]
 #[command]
 pub async fn messages_get_messages_before(
     session_id: String,
@@ -83,6 +93,7 @@ pub async fn messages_get_messages_before(
 }
 
 /// Insert or update multiple messages at once.
+#[cfg(feature = "gui")]
 #[command]
 pub async fn messages_upsert_many(messages: Vec<Message>) -> Result<(), String> {
     let repo = get_message_repository();
@@ -90,6 +101,7 @@ pub async fn messages_upsert_many(messages: Vec<Message>) -> Result<(), String> 
 }
 
 /// Insert or update a single message.
+#[cfg(feature = "gui")]
 #[command]
 pub async fn messages_upsert(message: Message) -> Result<(), String> {
     let repo = get_message_repository();
@@ -98,6 +110,7 @@ pub async fn messages_upsert(message: Message) -> Result<(), String> {
 
 /// Delete a single message by ID.
 /// Also removes the message from the in-memory cache of active sessions to maintain consistency.
+#[cfg(feature = "gui")]
 #[command]
 pub async fn messages_delete(
     message_id: String,
@@ -107,6 +120,7 @@ pub async fn messages_delete(
 }
 
 /// Delete all messages for a specific session.
+#[cfg(feature = "gui")]
 #[command]
 pub async fn messages_delete_all_for_session(session_id: String) -> Result<(), String> {
     let repo = get_message_repository();
@@ -129,6 +143,7 @@ pub async fn messages_delete_all_for_session(session_id: String) -> Result<(), S
 ///
 /// # Returns
 /// Paginated search results with relevance scores
+#[cfg(feature = "gui")]
 #[command]
 pub async fn messages_search(
     query: String,

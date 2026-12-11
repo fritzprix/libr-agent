@@ -4,6 +4,7 @@ mod tools;
 // Re-export for browser screenshot, E2E window capture, and other modules
 // without reaching into the private `handlers` module.
 pub(crate) use handlers::persist_media_to_temp_file;
+#[cfg(feature = "gui")]
 pub use handlers::{encode_png_base64, encode_rgba_png};
 
 use crate::mcp::builtin::BuiltinMCPServer;
@@ -106,6 +107,7 @@ impl BuiltinMCPServer for MediaServer {
             "listenContent" => {
                 handlers::handle_listen_content(args, workspace_dir, session_id).await
             }
+            #[cfg(feature = "gui")]
             "captureScreen" => {
                 handlers::handle_capture_screen(args, workspace_dir, session_id).await
             }

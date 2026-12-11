@@ -128,7 +128,12 @@ pub fn parse_cli(
     tty: TtyState,
     piped_stdin: Option<&str>,
 ) -> Result<LibletCommand, CliUsageError> {
-    parse_cli_with_tui_gate(args, tty, piped_stdin, crate::tui::dev_tui_enabled())
+    parse_cli_with_tui_gate(
+        args,
+        tty,
+        piped_stdin,
+        crate::headless::cli::dev_tui_enabled(),
+    )
 }
 
 /// [`parse_cli`] with the developer TUI gate passed in, so tests never touch

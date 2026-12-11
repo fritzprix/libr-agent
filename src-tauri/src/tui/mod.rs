@@ -55,13 +55,9 @@ pub const TUI_FLAG: &str = "--tui";
 ///
 /// The terminal TUI is a developer-only mode: no user-facing help advertises
 /// it and the liblet CLI no longer selects it from an interactive TTY. Setting
-/// this variable to `1` keeps the whole TUI reachable for debugging.
-pub const DEV_TUI_ENV: &str = "LIBRAGENT_ENABLE_TUI";
-
-/// True when the hidden developer flag opens the TUI (#2861).
-pub fn dev_tui_enabled() -> bool {
-    std::env::var(DEV_TUI_ENV).ok().as_deref() == Some("1")
-}
+/// this variable to `1` keeps the whole TUI reachable for debugging. The flag
+/// lives in [`crate::headless::cli`] so the non-GUI parser can read it (#3348).
+pub use crate::headless::cli::DEV_TUI_ENV;
 
 /// Explains that the TUI needs the developer flag and returns the usage error
 /// code, so an unadvertised entry fails loudly instead of opening a UI nobody

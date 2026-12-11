@@ -6,6 +6,7 @@ pub fn all_tools() -> Vec<MCPTool> {
     vec![
         see_tool(),
         listen_tool(),
+        #[cfg(feature = "gui")]
         capture_screen_tool(),
         assist_plugin_status_tool(),
         deploy_assist_plugin_tool(),
@@ -86,6 +87,7 @@ fn listen_tool() -> MCPTool {
     }
 }
 
+#[cfg(feature = "gui")]
 fn capture_screen_tool() -> MCPTool {
     MCPTool {
         name: "captureScreen".to_string(),

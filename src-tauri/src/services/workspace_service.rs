@@ -175,6 +175,7 @@ impl WorkspaceService {
     }
 
     /// Opens a workspace file with the system's default application.
+    #[cfg(feature = "gui")]
     pub async fn open_file_with_default_app(
         file_path: String,
         session_id: Option<String>,

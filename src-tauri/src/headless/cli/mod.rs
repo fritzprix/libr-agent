@@ -18,6 +18,7 @@
 //! re-exports the same paths, so `crate::headless::cli::*` callers and the
 //! public API are unchanged.
 
+mod dev_tui;
 mod help;
 mod parser;
 mod types;
@@ -25,6 +26,7 @@ mod types;
 #[cfg(test)]
 mod tests;
 
+pub use dev_tui::{dev_tui_enabled, DEV_TUI_ENV};
 pub use help::{help_text, version_text};
 pub use parser::{parse_cli, parse_cli_with_tui_gate};
 pub use types::{
