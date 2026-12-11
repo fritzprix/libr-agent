@@ -166,11 +166,71 @@ async fn load_soul_instruction(session_id: &str) -> Option<(String, String)> {
     load_first_instruction_file(&workspace, SOUL_INSTRUCTION_FILES).await
 }
 
-/// Split session system prompt output: cacheable stable prompt, optional volatile
-/// session context, and whether turn-level hook context was consumed for this request.
+/// One labeled piece of the volatile per-turn session context: a stable key
+/// and the text. A later issue uses the keys to send only the changed
+/// sections (#3383).
+#[derive(Debug, Clone)]
+pub(crate) struct SessionContextSection {
+    // No reader yet: the delta-send follow-up to #3383 consumes the keys.
+    #[allow(dead_code)]
+    pub key: String,
+    pub text: String,
+}
+
+/// The volatile per-turn session context as keyed sections in render order:
+/// the turn hook context, the merged context-provider block, then the Medium
+/// and Volatile service contexts sorted by volatility and tool id.
+///
+/// [`SessionContextSections::render`] reproduces the pre-container joined
+/// string byte for byte; the change adds no behavior (#3383).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SessionContextSections {
+    pub hook_turn: Option<SessionContextSection>,
+    pub context_providers: Option<SessionContextSection>,
+    pub services: Vec<SessionContextSection>,
+}
+
+impl SessionContextSections {
+    /// The rendered string: the same headers, the same order, the same `"\n"`
+    /// join, and the same skip rules for empty text as the pre-container
+    /// join. Sections are only present when their text passed the builder's
+    /// trim guards, exactly where the old code pushed.
+    pub(crate) fn render(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(section) = &self.hook_turn {
+            parts.push("\n\n## Plugin Hook Turn Context\n".to_string());
+            parts.push(section.text.clone());
+        }
+        if let Some(section) = &self.context_providers {
+            parts.push(section.text.clone());
+        }
+        if !self.services.is_empty() {
+            parts.push("\n\n## Available Tools & Current State\n".to_string());
+            for section in &self.services {
+                parts.push(section.text.clone());
+            }
+        }
+        parts.join("\n")
+    }
+
+    /// [`Self::render`], or `None` when the render is empty — the trim check
+    /// the `Option<String>` callers made before.
+    pub(crate) fn render_or_none(&self) -> Option<String> {
+        let rendered = self.render();
+        if rendered.trim().is_empty() {
+            None
+        } else {
+            Some(rendered)
+        }
+    }
+}
+
+/// Split session system prompt output: cacheable stable prompt, the volatile
+/// session context as keyed sections, and whether turn-level hook context was
+/// consumed for this request.
 pub(crate) struct SessionSystemPromptSplit {
     pub stable_prompt: String,
-    pub session_context: Option<String>,
+    pub session_context: SessionContextSections,
     pub has_turn_hook_context: bool,
 }
 
@@ -179,8 +239,9 @@ pub(crate) struct SessionSystemPromptSplit {
 /// Returns a [`SessionSystemPromptSplit`] where:
 /// - `stable_prompt` — sections 1–4 plus service-context blocks explicitly marked
 ///   `ContextVolatility::Stable`. This forms the most reusable per-turn prefix.
-/// - `session_context` — rebuilt fresh on every LLM call: context providers plus
-///   non-stable service tool state.
+/// - `session_context` — the volatile per-turn sections as keyed
+///   [`SessionContextSections`], rebuilt fresh on every LLM call: turn hook
+///   context, context providers, plus non-stable service tool state.
 /// - `has_turn_hook_context` — `true` when `take_turn_hook_context` consumed
 ///   non-empty queued hook `additionalContext` for this request.
 ///
@@ -261,24 +322,19 @@ pub(crate) async fn build_session_system_prompt_split(
 
     // --- Build per-turn sections fresh each call ---
     let proxy = proxy_manager.get_proxy(session_id).await;
-    let (cacheable_context, volatile, has_turn_hook_context) = build_volatile_sections_split(
-        Some(context_registry),
-        proxy,
-        agent_config.id.as_deref(),
-        Some(session_id),
-    )
-    .await;
+    let (cacheable_context, session_context, has_turn_hook_context) =
+        build_volatile_sections_split(
+            Some(context_registry),
+            proxy,
+            agent_config.id.as_deref(),
+            Some(session_id),
+        )
+        .await;
 
     let stable_prompt = if cacheable_context.trim().is_empty() {
         stable_prefix
     } else {
         format!("{}\n{}", stable_prefix, cacheable_context)
-    };
-
-    let session_context = if volatile.trim().is_empty() {
-        None
-    } else {
-        Some(volatile)
     };
 
     Ok(SessionSystemPromptSplit {
@@ -350,10 +406,9 @@ pub async fn build_session_system_prompt(
         ..
     } = build_session_system_prompt_split(active_sessions, proxy_manager, session_id).await?;
 
-    if let Some(volatile) = session_context {
-        Ok(format!("{}\n{}", stable_prompt, volatile))
-    } else {
-        Ok(stable_prompt)
+    match session_context.render_or_none() {
+        Some(rendered) => Ok(format!("{}\n{}", stable_prompt, rendered)),
+        None => Ok(stable_prompt),
     }
 }
 
@@ -381,7 +436,7 @@ pub async fn build_system_prompt(
     );
     // Safe to ignore `has_turn_hook_context`: `session_id` is `None`, so this
     // pure helper never reads or consumes the per-session turn hook queue.
-    let (cacheable_context, volatile, _has_turn_hook_context) =
+    let (cacheable_context, session_context, _has_turn_hook_context) =
         build_volatile_sections_split(context_registry, proxy, agent_config.id.as_deref(), None)
             .await;
 
@@ -391,10 +446,9 @@ pub async fn build_system_prompt(
         format!("{}\n{}", stable, cacheable_context)
     };
 
-    if volatile.trim().is_empty() {
-        Ok(stable)
-    } else {
-        Ok(format!("{}\n{}", stable, volatile))
+    match session_context.render_or_none() {
+        Some(rendered) => Ok(format!("{}\n{}", stable, rendered)),
+        None => Ok(stable),
     }
 }
 
@@ -502,7 +556,7 @@ fn build_stable_prefix(
 
 fn split_service_context_prompts(
     contexts: std::collections::HashMap<String, crate::mcp::types::ServiceContext>,
-) -> (Vec<String>, Vec<String>) {
+) -> (Vec<String>, Vec<SessionContextSection>) {
     let mut sorted_contexts: Vec<(String, _)> = contexts.into_iter().collect();
     sorted_contexts.sort_by(|(left_id, left), (right_id, right)| {
         left.volatility
@@ -511,9 +565,9 @@ fn split_service_context_prompts(
     });
 
     let mut cacheable_parts = Vec::new();
-    let mut volatile_parts = Vec::new();
+    let mut volatile_sections = Vec::new();
 
-    for (_tool_id, service_context) in sorted_contexts {
+    for (tool_id, service_context) in sorted_contexts {
         if service_context.context_prompt.trim().is_empty() {
             continue;
         }
@@ -524,24 +578,28 @@ fn split_service_context_prompts(
             }
             crate::mcp::types::ContextVolatility::Medium
             | crate::mcp::types::ContextVolatility::Volatile => {
-                volatile_parts.push(service_context.context_prompt)
+                volatile_sections.push(SessionContextSection {
+                    key: tool_id,
+                    text: service_context.context_prompt,
+                })
             }
         }
     }
 
-    (cacheable_parts, volatile_parts)
+    (cacheable_parts, volatile_sections)
 }
 
 /// Build the per-turn prompt sections, split into a cacheable stable-service
-/// fragment, a volatile fragment, and whether turn-level hook context was consumed.
+/// fragment, the volatile session context as keyed sections, and whether
+/// turn-level hook context was consumed.
 async fn build_volatile_sections_split(
     context_registry: Option<Arc<crate::agent::context::registry::ContextRegistry>>,
     proxy: Option<Arc<MCPServiceProxy>>,
     assistant_id: Option<&str>,
     session_id: Option<&str>,
-) -> (String, String, bool) {
+) -> (String, SessionContextSections, bool) {
     let mut cacheable_parts: Vec<String> = Vec::new();
-    let mut volatile_parts: Vec<String> = Vec::new();
+    let mut volatile = SessionContextSections::default();
     let mut has_turn_hook_context = false;
 
     if let Some(session_id) = session_id {
@@ -560,8 +618,10 @@ async fn build_volatile_sections_split(
             let trimmed = turn_context.trim();
             if !trimmed.is_empty() {
                 has_turn_hook_context = true;
-                volatile_parts.push("\n\n## Plugin Hook Turn Context\n".to_string());
-                volatile_parts.push(trimmed.to_string());
+                volatile.hook_turn = Some(SessionContextSection {
+                    key: "hook_turn".to_string(),
+                    text: trimmed.to_string(),
+                });
             }
         }
     }
@@ -572,7 +632,10 @@ async fn build_volatile_sections_split(
     if let Some(registry) = context_registry {
         let context = registry.build_context(assistant_id).await;
         if !context.trim().is_empty() {
-            volatile_parts.push(context);
+            volatile.context_providers = Some(SessionContextSection {
+                key: "context_providers".to_string(),
+                text: context,
+            });
         }
     }
 
@@ -581,7 +644,7 @@ async fn build_volatile_sections_split(
         let contexts = p.get_service_contexts(assistant_id).await;
 
         if !contexts.is_empty() {
-            let (stable_service_parts, volatile_service_parts) =
+            let (stable_service_parts, volatile_service_sections) =
                 split_service_context_prompts(contexts);
 
             if !stable_service_parts.is_empty() {
@@ -589,18 +652,11 @@ async fn build_volatile_sections_split(
                 cacheable_parts.extend(stable_service_parts);
             }
 
-            if !volatile_service_parts.is_empty() {
-                volatile_parts.push("\n\n## Available Tools & Current State\n".to_string());
-                volatile_parts.extend(volatile_service_parts);
-            }
+            volatile.services = volatile_service_sections;
         }
     }
 
-    (
-        cacheable_parts.join("\n"),
-        volatile_parts.join("\n"),
-        has_turn_hook_context,
-    )
+    (cacheable_parts.join("\n"), volatile, has_turn_hook_context)
 }
 
 #[cfg(test)]
