@@ -1606,6 +1606,10 @@
     },
     "toolCalling": "Werkzeug wird aufgerufen...",
     "toolExecuting": "Werkzeug wird ausgeführt...",
+    "compact": {
+      "failed": "Der Konversationskontext konnte nicht komprimiert werden",
+      "succeeded": "Kontext komprimiert"
+    },
     "compactDivider": {
       "label": "Kontext oben komprimiert",
       "ariaLabel": "Kontext an dieser Stelle komprimiert"

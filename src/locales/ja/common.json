@@ -1606,6 +1606,10 @@
     },
     "toolCalling": "ツールを呼び出しています...",
     "toolExecuting": "ツールを実行しています...",
+    "compact": {
+      "failed": "会話のコンテキストを圧縮できませんでした",
+      "succeeded": "会話のコンテキストを圧縮しました"
+    },
     "compactDivider": {
       "label": "コンテキストは上記で圧縮されました",
       "ariaLabel": "コンテキストはこの時点で圧縮されました"

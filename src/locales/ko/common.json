@@ -1596,6 +1596,10 @@
     },
     "toolCalling": "도구 호출 중...",
     "toolExecuting": "도구 실행 중...",
+    "compact": {
+      "failed": "대화 컨텍스트를 압축하지 못했습니다",
+      "succeeded": "대화 컨텍스트를 압축했습니다"
+    },
     "compactDivider": {
       "label": "컨텍스트가 위에서 압축됨",
       "ariaLabel": "이 지점에서 컨텍스트가 압축됨"

@@ -251,6 +251,10 @@ pub struct CompactStateEvent {
     pub awaiting_compact: bool,
     pub phase: CompactStatePhase,
     pub error: Option<String>,
+    /// `true` means the app goes on with the next recovery step after this
+    /// failure (#3400): the UI stays quiet for the step. `false` marks a
+    /// final failure, which the UI reports once.
+    pub recovering: bool,
 }
 
 #[cfg(test)]

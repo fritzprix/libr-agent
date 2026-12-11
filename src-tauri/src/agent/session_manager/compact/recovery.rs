@@ -154,6 +154,9 @@ pub async fn handle_compact_error_with_dispatcher(
                 awaiting_compact: false,
                 phase: CompactStatePhase::Failed,
                 error: Some(error.display_message.clone()),
+                // The ladder advances to the next recovery step, so the UI
+                // must not toast this failure (#3400).
+                recovering: true,
             })?;
             log::warn!(
                 "🔁 Advancing compaction overflow recovery after budget-related failure: session={}, next_step={}",
