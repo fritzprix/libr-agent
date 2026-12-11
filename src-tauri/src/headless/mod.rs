@@ -8,7 +8,8 @@
 //! - `launch`: headless dispatch detection (`--headless` / `--session`), console attach, piped stdin (#2887).
 //! - `runtime`: ephemeral database, fork base, write-back, and cleanup lifecycle (#2887).
 //! - `inspect`: `--list-sessions` / `--inspect-session` queries and previews (#2887).
-//! - `webview`: hidden-WebView driver for one headless turn (#2887).
+//! - `turn`: one headless turn on a plain Tokio runtime — no Tauri app, no
+//!   WebView (#3347).
 
 pub mod cli;
 pub mod ephemeral_db;
@@ -19,10 +20,10 @@ pub mod writeback;
 mod inspect;
 mod launch;
 mod runtime;
-mod webview;
+mod turn;
 
 use self::launch::should_read_piped_stdin;
-use self::webview::run_headless_with_hidden_webview;
+use self::turn::run_headless_turn;
 use crate::headless::cli::{
     exit_codes, parse_cli, CliUsageError, HeadlessArgs, LibletCommand, TtyState,
 };
@@ -82,7 +83,7 @@ pub fn run_liblet_main() -> i32 {
                 eprintln!("{usage_err}");
                 usage_err.exit_code()
             } else {
-                run_headless_with_hidden_webview(headless_args)
+                run_headless_turn(headless_args)
             }
         }
         Ok(LibletCommand::Tui(_tui_args)) => run_liblet_tui_entry(),
