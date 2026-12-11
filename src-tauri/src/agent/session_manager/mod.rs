@@ -34,10 +34,13 @@ pub use compact::clear_message_prompt_token_checkpoint_for_testing;
 pub use compact::compaction_fallback_artifact_relative_path_for_testing;
 pub use compact::dump_partial_compaction_output_if_any;
 pub use compact::dump_raw_compaction_output_if_needed;
+pub use compact::get_compact_context;
 pub use compact::handle_compact_error_with_dispatcher;
+pub use compact::handle_compact_response;
 pub use compact::should_retry_budget_related_blocking_compaction;
 pub use compact::validate_compact_summary_for_testing;
 pub use compact::CompactContextView;
+pub use compact::CompactResponseParams;
 pub use compact::CompactStreamMeta;
 pub use compact::CompactSummaryClampResult;
 
