@@ -11,7 +11,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
-const MAX_COMPACTION_SUMMARY_RETRY_ATTEMPTS: u32 = 3;
+/// One content-invalid summary is re-sent at most once, then the hard
+/// fallback takes over (#3379).
+const MAX_COMPACTION_SUMMARY_RETRY_ATTEMPTS: u32 = 1;
 
 pub(super) struct CompactSummaryPersistenceContext<'a> {
     /// The fields the testable path needs; declared once, in the data type.
@@ -733,6 +735,129 @@ mod tests {
         assert!(
             resumed.iter().any(|id| id == sid),
             "preflight hard fallback must resume the session, resumed: {resumed:?}"
+        );
+    }
+
+    /// Builds an in-flight compaction with a stored request for
+    /// `retry_invalid_compact_summary_if_possible`. The stored request has no
+    /// parent, so a re-dispatch fails fast without network
+    /// (`RUST_EXECUTOR_NO_COMPACTION_PARENT`): the retry counter, incremented
+    /// before the re-dispatch, is the observable proof a retry was made
+    /// (#3379 acceptance).
+    async fn in_flight_compaction_with_stored_request(
+        sid: &str,
+        kind: CompactionKind,
+    ) -> Arc<RwLock<HashMap<String, AgentSession>>> {
+        let session = SessionMetadata::test_fixture(sid);
+        let agent_session = AgentSession::new(session, Arc::new(ContextRegistry::new()), None);
+        agent_session
+            .compaction
+            .try_begin(kind, Some(format!("tail-{sid}")), 1_000)
+            .await;
+        agent_session
+            .compaction
+            .set_current_request(CompactRequest {
+                session_id: sid.to_string(),
+                session_name: "compact-test".to_string(),
+                messages: Vec::new(),
+                to_id: format!("boundary-{sid}"),
+                compacted_delta_count: 1,
+                parent_request: None,
+                resume_completion_after_compact: true,
+            })
+            .await;
+        Arc::new(RwLock::new(HashMap::from([(
+            sid.to_string(),
+            agent_session,
+        )])))
+    }
+
+    async fn summary_retry_count_of(
+        active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        sid: &str,
+    ) -> u32 {
+        active_sessions
+            .read()
+            .await
+            .get(sid)
+            .expect("session should exist")
+            .compaction
+            .summary_retry_count()
+            .await
+    }
+
+    /// #3379: a content-invalid summary is re-sent at most one time. The
+    /// first invalid summary consumes the single retry; the second one finds
+    /// the ladder exhausted, so the caller runs the hard fallback instead.
+    #[tokio::test]
+    async fn content_invalid_summary_retries_once_then_ladder_is_exhausted() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let _env = init_isolated_test_env().await;
+        let sid = "compact-retry-once-3379";
+        let active_sessions =
+            in_flight_compaction_with_stored_request(sid, CompactionKind::Preflight).await;
+
+        // First invalid summary: exactly one re-send is allowed. The
+        // parentless re-dispatch fails without a provider, and the counter —
+        // incremented before the re-dispatch — proves the retry happened.
+        let first = retry_invalid_compact_summary_if_possible(
+            &active_sessions,
+            sid,
+            "Compaction summary was too short: got 4 chars, expected at least 32.",
+        )
+        .await;
+        let first_error = first.expect_err("the parentless re-dispatch must surface its error");
+        assert!(
+            first_error.contains("no parent request"),
+            "the retry must fail inside the re-dispatch, got: {first_error}"
+        );
+        assert_eq!(
+            summary_retry_count_of(&active_sessions, sid).await,
+            1,
+            "the first invalid summary must trigger exactly one retry"
+        );
+
+        // Second invalid summary: the ladder is exhausted, so the caller gets
+        // `Ok(None)` and runs the hard fallback.
+        let second = retry_invalid_compact_summary_if_possible(
+            &active_sessions,
+            sid,
+            "Compaction summary was empty.",
+        )
+        .await;
+        assert!(
+            matches!(second, Ok(None)),
+            "an exhausted ladder must not retry again, got {second:?}"
+        );
+        assert_eq!(
+            summary_retry_count_of(&active_sessions, sid).await,
+            1,
+            "no further retry may be counted past the limit"
+        );
+    }
+
+    /// #3379 regression: a manual compaction never blocks the workflow, so an
+    /// invalid summary is not re-sent and the counter stays at 0.
+    #[tokio::test]
+    async fn manual_compaction_never_retries_invalid_summary() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let _env = init_isolated_test_env().await;
+        let sid = "compact-retry-manual-3379";
+        let active_sessions =
+            in_flight_compaction_with_stored_request(sid, CompactionKind::Manual).await;
+
+        let outcome = retry_invalid_compact_summary_if_possible(
+            &active_sessions,
+            sid,
+            "Compaction summary contained tool-call markup or execution payload.",
+        )
+        .await
+        .expect("a manual compaction must not attempt a re-dispatch");
+        assert!(outcome.is_none(), "a manual compaction must not retry");
+        assert_eq!(
+            summary_retry_count_of(&active_sessions, sid).await,
+            0,
+            "the counter must stay untouched for a manual compaction"
         );
     }
 }
