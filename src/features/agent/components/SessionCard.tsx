@@ -14,7 +14,6 @@ import {
   Pause,
   XCircle,
   Bookmark,
-  BookmarkCheck,
   ChevronDown,
   ChevronRight,
   Loader2,
@@ -359,9 +358,13 @@ export const SessionCard = memo(function SessionCard({
             {session.isBookmarked && (
               <Badge
                 variant="secondary"
-                className="h-5 border-warning/20 bg-warning/10 px-1.5 text-[10px] text-warning-foreground"
+                data-testid="session-history-bookmarked-chip"
+                className="h-5 border-warning/20 bg-warning/10 px-1.5 text-[10px] text-warning"
               >
-                <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <Bookmark
+                  className="h-3.5 w-3.5 fill-current"
+                  aria-hidden="true"
+                />
                 {t('sessionHistory.card.bookmarkedBadge', 'Bookmarked')}
               </Badge>
             )}
@@ -599,11 +602,11 @@ export const SessionCard = memo(function SessionCard({
             className={cn(
               'h-8 shrink-0 px-2.5',
               session.isBookmarked &&
-                'border-warning/20 bg-warning/10 text-warning-foreground hover:bg-warning/20',
+                'border-warning/20 bg-warning/10 text-warning hover:bg-warning/20',
             )}
           >
             {session.isBookmarked ? (
-              <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
+              <Bookmark className="h-4 w-4 fill-current" aria-hidden="true" />
             ) : (
               <Bookmark className="h-4 w-4" aria-hidden="true" />
             )}
