@@ -22,7 +22,9 @@ pub mod knowledge_commands;
 pub mod llm_commands;
 #[cfg(feature = "gui")]
 pub mod log_commands;
-#[cfg(feature = "gui")]
+// Pure Rust (markdown2pdf + base64, both non-optional deps); its only
+// consumer `download_commands` stays gated, but the module itself must
+// remain headless so `markdown_pdf_export_tests` runs in headless profiles.
 pub mod markdown_pdf;
 #[cfg(feature = "gui")]
 pub mod mcp_commands;
