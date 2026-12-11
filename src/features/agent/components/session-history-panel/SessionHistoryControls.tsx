@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import {
   BookmarkCheck,
   CalendarClock,
+  Check,
   ChevronDown,
   ChevronUp,
   Search,
@@ -9,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import {
   Select,
   SelectContent,
@@ -34,6 +36,7 @@ interface SessionHistoryControlsProps {
   onToggleShowBookmarkedOnly: () => void;
   showScheduledOnly: boolean;
   onToggleShowScheduledOnly: () => void;
+  onShowAllSessions: () => void;
   activeSortKey: SessionSortKey;
   onActiveSortKeyChange: (value: SessionSortKey) => void;
   activeSortDirection: SessionSortDirection;
@@ -51,6 +54,7 @@ export function SessionHistoryControls({
   onToggleShowBookmarkedOnly,
   showScheduledOnly,
   onToggleShowScheduledOnly,
+  onShowAllSessions,
   activeSortKey,
   onActiveSortKeyChange,
   activeSortDirection,
@@ -79,6 +83,15 @@ export function SessionHistoryControls({
       ? t('sessionHistory.sort.descending', 'Sort descending')
       : t('sessionHistory.sort.ascending', 'Sort ascending');
 
+  const showAll = !showBookmarkedOnly && !showScheduledOnly;
+  const segmentClass = (on: boolean) =>
+    cn(
+      'inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+      on
+        ? 'border-primary bg-accent text-foreground'
+        : 'border-transparent text-muted-foreground hover:text-foreground',
+    );
+
   return (
     <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-center">
       <div className="relative min-w-[12rem] flex-1">
@@ -103,30 +116,45 @@ export function SessionHistoryControls({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 md:justify-end">
-        <Button
+      <div className="flex flex-wrap items-center gap-1 md:justify-end">
+        <button
           type="button"
-          size="sm"
-          variant={showBookmarkedOnly ? 'secondary' : 'outline'}
-          className="shrink-0"
-          aria-pressed={showBookmarkedOnly}
-          onClick={onToggleShowBookmarkedOnly}
+          onClick={onShowAllSessions}
+          aria-pressed={showAll}
+          className={segmentClass(showAll)}
         >
-          <BookmarkCheck className="mr-2 h-4 w-4" />
-          {t('sessionHistory.tabs.bookmarked', 'Bookmarked')}
-        </Button>
-        <Button
+          {showAll ? (
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : null}
+          {t('sessionHistory.tabs.all', 'All')}
+        </button>
+        <button
           type="button"
-          size="sm"
-          variant={showScheduledOnly ? 'secondary' : 'outline'}
-          className="shrink-0"
-          aria-pressed={showScheduledOnly}
+          onClick={onToggleShowBookmarkedOnly}
+          aria-pressed={showBookmarkedOnly}
+          className={segmentClass(showBookmarkedOnly)}
+        >
+          {showBookmarkedOnly ? (
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
+          )}
+          {t('sessionHistory.tabs.bookmarked', 'Bookmarked')}
+        </button>
+        <button
+          type="button"
           onClick={onToggleShowScheduledOnly}
+          aria-pressed={showScheduledOnly}
+          className={segmentClass(showScheduledOnly)}
           data-testid="session-history-scheduled-toggle"
         >
-          <CalendarClock className="mr-2 h-4 w-4" />
+          {showScheduledOnly ? (
+            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <CalendarClock className="h-4 w-4" aria-hidden="true" />
+          )}
           {t('sessionHistory.tabs.scheduled', 'Scheduled')}
-        </Button>
+        </button>
       </div>
 
       <div className="flex items-center gap-2 md:w-56 md:shrink-0">

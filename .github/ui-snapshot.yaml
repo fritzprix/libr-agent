@@ -79,6 +79,13 @@ screens:
       - waitFor: '[data-testid="session-history-scheduled-toggle"]'
       - click: '[data-testid="session-history-scheduled-toggle"]'
       - waitFor: '[data-testid="session-history-scheduled-empty"]'
+  - name: history-bookmarked-card
+    steps:
+      - session: demo
+      - goto: /history
+      - waitFor: '[aria-label="Bookmark session"]'
+      - click: '[aria-label="Bookmark session"]'
+      - waitFor: '[data-testid="session-history-bookmarked-chip"]'
   - name: history-scheduled-session-marker
     steps:
       - session: demo

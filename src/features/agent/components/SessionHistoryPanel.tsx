@@ -537,6 +537,10 @@ export function SessionHistoryPanel({
           onToggleShowScheduledOnly={() =>
             setShowScheduledOnly((previousState) => !previousState)
           }
+          onShowAllSessions={() => {
+            setShowBookmarkedOnly(false);
+            setShowScheduledOnly(false);
+          }}
           activeSortKey={activeSortKey}
           onActiveSortKeyChange={setActiveSortKey}
           activeSortDirection={activeSortDirection}

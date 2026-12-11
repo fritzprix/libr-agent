@@ -221,3 +221,25 @@ describe('SessionCard', () => {
     expect(screen.queryByText(/Schedule:/)).not.toBeInTheDocument();
   });
 });
+
+describe('SessionCard amber bookmark (#3408)', () => {
+  it('shows the amber chip and a filled amber bookmark button when bookmarked', () => {
+    render(
+      <SessionCard
+        session={{ ...mockSession, isBookmarked: true }}
+        onResume={vi.fn()}
+        onDelete={vi.fn()}
+        onToggleBookmark={vi.fn()}
+      />,
+    );
+
+    const chip = screen.getByTestId('session-history-bookmarked-chip');
+    expect(chip).toHaveClass('text-warning');
+    expect(chip.className).not.toContain('text-warning-foreground');
+
+    const button = screen.getByRole('button', { name: /Remove bookmark/i });
+    expect(button).toHaveClass('text-warning');
+    expect(button.className).not.toContain('text-warning-foreground');
+    expect(button.querySelector('svg')).toHaveClass('fill-current');
+  });
+});
