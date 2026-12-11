@@ -454,13 +454,6 @@ async fn degraded_tools_budget_error_still_stores_hard_fallback() {
         .expect("session upsert should succeed");
     let session_repo: Arc<dyn SessionRepository> = repo.clone();
 
-    // Hard-fallback persistence stores its summary through the global
-    // compact-context repository (save_compact_context).
-    let db = common::setup_test_db_with_migrations().await;
-    tauri_mcp_agent_lib::set_compact_context_repository(
-        tauri_mcp_agent_lib::repositories::SqliteCompactContextRepository::new(db),
-    );
-
     let session = build_agent_session(metadata.clone(), true);
     session
         .compaction
@@ -477,6 +470,18 @@ async fn degraded_tools_budget_error_still_stores_hard_fallback() {
     let recorder = Arc::new(RecordingDispatcher::default());
     let dispatcher: Arc<dyn AgentEventDispatcher> = recorder.clone();
     let (_temp_dir, proxy_manager) = build_compaction_handler_proxy_manager().await;
+
+    // Hard-fallback persistence stores its summary through the global
+    // compact-context repository (save_compact_context). Register it only
+    // after every test-DB helper: build_compaction_handler_proxy_manager()
+    // calls common::setup_test_db_with_migrations(), which runs reset_state()
+    // and wipes the global repositories — a set done earlier would be dropped
+    // and the hard-fallback save would panic with "Compact context repository
+    // not initialized".
+    let db = common::setup_test_db_with_migrations().await;
+    tauri_mcp_agent_lib::set_compact_context_repository(
+        tauri_mcp_agent_lib::repositories::SqliteCompactContextRepository::new(db),
+    );
 
     let error = AgentRuntimeError::new(
         AgentRuntimeErrorType::ContextLimitError,
