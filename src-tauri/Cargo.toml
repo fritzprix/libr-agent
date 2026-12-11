@@ -69,6 +69,25 @@ name = "e2e_window_resize_tests"
 path = "tests/e2e_window_resize_tests.rs"
 required-features = ["gui"]
 
+# The mock keychain backend (`mcp::keychain::e2e_mock`) compiles only under
+# `all(debug_assertions, feature = "gui")`, so in headless test profiles the
+# runtime tests would exercise real keychain semantics and fail (#3405).
+[[test]]
+name = "e2e_mock_keychain_tests"
+path = "tests/e2e_mock_keychain_tests.rs"
+required-features = ["gui"]
+
+# The consolidated integration binary covers the GUI application path —
+# `lifecycle::app_setup`, the migration/scheduled-task/skill-management
+# command modules, the desktop builtin server, and the `BuiltinServiceId::Desktop`
+# variant are all `#[cfg(feature = "gui")]` — so it cannot compile in headless
+# test profiles (#3405). It still runs in the default profile, which enables
+# `gui`.
+[[test]]
+name = "integration_tests"
+path = "tests/integration_tests.rs"
+required-features = ["gui"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
 
