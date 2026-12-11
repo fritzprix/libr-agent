@@ -17,6 +17,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY liblet /usr/local/bin/liblet
+# The binary reaches the build context through actions/download-artifact,
+# which drops the execute bit; restore it so run.sh can exec it.
+RUN chmod 755 /usr/local/bin/liblet
 COPY mock_openai.py /opt/liblet-container/mock_openai.py
 COPY run.sh /opt/liblet-container/run.sh
 
