@@ -1,6 +1,7 @@
 //! Loopback-only HTTP control plane for unattended Session API E2E.
 //!
-//! Compile-time gated behind `#[cfg(debug_assertions)]` by `server/mod.rs`, so
+//! Compile-time gated behind `#[cfg(all(debug_assertions, feature = "gui"))]` by
+//! `server/mod.rs` (the Tauri window types need `gui`), so
 //! release binaries cannot serve these routes at all. At runtime (debug builds)
 //! the control plane additionally requires `LIBRAGENT_E2E_CONTROL=1` and an
 //! explicit `LIBRAGENT_DATA_DIR`, and every request must carry the per-process

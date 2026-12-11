@@ -49,6 +49,26 @@ path = "src/bin/libragent_tui.rs"
 test = false
 required-features = ["gui"]
 
+# The e2e control plane module (`server::e2e_control`) is gated behind
+# `feature = "gui"` because it uses Tauri window/webview types, so its
+# integration tests cannot compile in the headless test profiles such as
+# `pnpm rust:test:edit-file` (#3405). Gate the targets with the same feature
+# instead of letting auto-discovery compile them everywhere.
+[[test]]
+name = "e2e_control_loopback_serve_tests"
+path = "tests/e2e_control_loopback_serve_tests.rs"
+required-features = ["gui"]
+
+[[test]]
+name = "e2e_control_token_tests"
+path = "tests/e2e_control_token_tests.rs"
+required-features = ["gui"]
+
+[[test]]
+name = "e2e_window_resize_tests"
+path = "tests/e2e_window_resize_tests.rs"
+required-features = ["gui"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }
 
