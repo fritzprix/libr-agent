@@ -2565,3 +2565,165 @@ async fn inspect_session_errors_exit_one() {
     assert!(out.is_empty());
     assert!(String::from_utf8_lossy(&err).contains("no profile database yet"));
 }
+
+/// #3347: a headless turn runs on a plain Tokio runtime — no Tauri app, no
+/// hidden WebView. These tests start the real `liblet` binary with the
+/// display variables removed, so a Linux run without `DISPLAY` and
+/// `WAYLAND_DISPLAY` must not panic in GTK init and must complete the turn
+/// against a loopback OpenAI-compatible server. Linux only: the GTK-init
+/// failure mode is Linux-specific.
+#[cfg(target_os = "linux")]
+mod no_webview_turn {
+    use super::*;
+    use std::sync::Arc;
+    use warp::Filter;
+
+    /// SSE body for one scripted reply (pattern: `sse` in
+    /// `integration/rust_executor_session_tests.rs`).
+    fn sse_response(chunks: &[Value]) -> warp::http::Response<String> {
+        let mut body: String = chunks
+            .iter()
+            .map(|chunk| format!("data: {chunk}\n\n"))
+            .collect();
+        body.push_str("data: [DONE]\n\n");
+        warp::http::Response::builder()
+            .header("content-type", "text/event-stream")
+            .body(body)
+            .unwrap()
+    }
+
+    /// A loopback OpenAI-compatible server that answers every
+    /// `POST /v1/chat/completions` with the given SSE chunks.
+    async fn start_mock_provider(reply_chunks: Vec<Value>) -> String {
+        let chunks = Arc::new(reply_chunks);
+        let served = chunks.clone();
+        let route = warp::post()
+            .and(warp::path!("v1" / "chat" / "completions"))
+            .and(warp::body::json())
+            .map(move |_body: Value| sse_response(&served));
+        let (addr, server) = warp::serve(route).bind_ephemeral(([127, 0, 0, 1], 0));
+        tokio::spawn(server);
+        format!("http://{addr}/v1")
+    }
+
+    /// One SSE chunk pair for a plain text reply (pattern: `text_reply` in
+    /// `integration/rust_executor_session_tests.rs`).
+    fn text_reply_chunks(text: &str) -> Vec<Value> {
+        vec![
+            json!({"choices":[{"delta":{"content":text},"finish_reason":"stop"}]}),
+            json!({"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}),
+        ]
+    }
+
+    /// One SSE chunk pair where the model calls `ui__askUser` with valid
+    /// arguments (schema: `mcp/builtin/ui/ask_user.rs`).
+    fn ask_user_tool_call_chunks() -> Vec<Value> {
+        vec![
+            json!({"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_ask_1","function":{"name":"ui__askUser","arguments":"{\"questions\":[{\"id\":\"q1\",\"question\":\"Proceed?\"}]}"}}]},"finish_reason":"tool_calls"}]}),
+            json!({"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":8,"total_tokens":20}}),
+        ]
+    }
+
+    /// The acceptance invocation of #3347: display variables removed, a
+    /// fresh hermetic `HOME`, and the LLM env pointing at the loopback mock.
+    ///
+    /// `tokio::process::Command`: the mock server is a task on the test's
+    /// single-threaded runtime, so the child must be awaited — a blocking
+    /// `.output()` would starve the server until `--timeout` fires.
+    fn liblet_command(base_url: &str, home: &TempDir) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_liblet"));
+        command
+            .args([
+                "-p",
+                "hi",
+                "--execution-mode",
+                "yolo",
+                "--timeout",
+                "30",
+                "--output-format",
+                "json",
+            ])
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .env_remove("LIBRAGENT_DATA_DIR")
+            .env_remove("LIBRAGENT_DB_PATH")
+            .env_remove("XDG_DATA_HOME")
+            .env("HOME", home.path())
+            .env("LIBRAGENT_LLM_PROVIDER", "openai")
+            .env("LIBRAGENT_LLM_MODEL", "m")
+            .env("LIBRAGENT_LLM_API_KEY", "k")
+            .env("LIBRAGENT_LLM_BASE_URL", base_url);
+        command
+    }
+
+    /// The turn completes against the mock and prints its reply; no GTK
+    /// init may happen without a display server.
+    #[tokio::test]
+    async fn headless_turn_completes_without_display_or_webview() {
+        let base_url = start_mock_provider(text_reply_chunks("mock reply from the loopback")).await;
+        let home = TempDir::new().unwrap();
+
+        let output = liblet_command(&base_url, &home)
+            .output()
+            .await
+            .expect("start liblet");
+
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        assert!(
+            output.status.success(),
+            "liblet must exit 0; stdout: {stdout}; stderr: {stderr}"
+        );
+        assert!(
+            !stdout.contains("Failed to initialize gtk backend")
+                && !stderr.contains("Failed to initialize gtk backend"),
+            "no GTK init may happen without a display server; stderr: {stderr}"
+        );
+        // #2885: stdout carries only the `--output-format` document.
+        let json_start = stdout
+            .find('{')
+            .unwrap_or_else(|| panic!("expected one JSON result on stdout; got {stdout:?}"));
+        let value: Value = serde_json::from_str(stdout[json_start..].trim())
+            .unwrap_or_else(|e| panic!("stdout must hold one JSON value ({e}); got {stdout:?}"));
+        assert_eq!(value["status"], "completed");
+        assert_eq!(value["exitCode"], 0);
+        assert_eq!(
+            value["result"].as_str().unwrap_or_default().trim(),
+            "mock reply from the loopback"
+        );
+    }
+
+    /// A real `ui__askUser` tool call from the model stops the run with
+    /// exit 4 through the real tool path: the executor dispatches the
+    /// builtin tool, which admits the user prompt and blocks; the monitor
+    /// sees the pending prompt and stops. The in-process test
+    /// `headless_stops_with_exit_code_4_on_user_question_or_secret` only
+    /// proves the `admit_user_prompt` seam, not this path (#3347).
+    #[tokio::test]
+    async fn headless_turn_exits_4_on_real_ui_askUser_tool_call() {
+        let base_url = start_mock_provider(ask_user_tool_call_chunks()).await;
+        let home = TempDir::new().unwrap();
+
+        let output = liblet_command(&base_url, &home)
+            .output()
+            .await
+            .expect("start liblet");
+
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        assert_eq!(
+            output.status.code(),
+            Some(exit_codes::QUESTION_REQUIRED),
+            "a ui__askUser tool call must stop with exit 4; stdout: {stdout}; stderr: {stderr}"
+        );
+        // The exit code alone could come from any failure: the JSON result
+        // must carry the blocked-on-a-question payload itself.
+        let json_start = stdout
+            .find('{')
+            .unwrap_or_else(|| panic!("expected one JSON result on stdout; got {stdout:?}"));
+        let value: Value = serde_json::from_str(stdout[json_start..].trim())
+            .unwrap_or_else(|e| panic!("stdout must hold one JSON value ({e}); got {stdout:?}"));
+        assert_eq!(value["status"], "blocked");
+        assert_eq!(value["reason"], "question");
+    }
+}
