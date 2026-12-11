@@ -1473,6 +1473,8 @@
       "openInDefaultApp": "기본 앱으로 열기",
       "copyContent": "내용 복사",
       "contentCopied": "내용이 클립보드에 복사되었습니다",
+      "contentCopyFailed": "내용을 클립보드에 복사하지 못했습니다",
+      "pathCopyFailed": "파일 경로를 클립보드에 복사하지 못했습니다",
       "unsupportedEncoding": "바이너리 파일이거나 지원되지 않는 인코딩입니다. 기본 앱으로 열어주세요.",
       "fileTooLarge": "파일이 너무 커서 인라인 미리보기를 지원하지 않습니다.",
       "syntaxHighlightDisabled": "대용량 파일 (>200KB) - 성능을 위해 구문 강조가 비활성화되었습니다"
@@ -1813,7 +1815,11 @@
       "effortOmittedNotice": "이 서버는 {{effort}}을(를) 지원하지 않습니다. 기본값이 적용됩니다.",
       "sessionNotFoundOrFailed": "세션을 찾을 수 없거나 불러오지 못했습니다.",
       "yoloModeActive": "YOLO 모드 활성화됨",
-      "fullAutoModeActive": "Full Auto 활성화됨"
+      "fullAutoModeActive": "Full Auto 활성화됨",
+      "firstInputTooLarge": "첫 입력이 너무 커서 이 세션을 시작할 수 없습니다. 입력을 나누거나 설정에서 Max Input Context를 높이세요.",
+      "fileUploadFailed": "파일을 업로드하지 못했습니다. 다시 시도해 주세요.",
+      "commandFailed": "명령어 실행 실패",
+      "commandExecutionFailed": "명령어 실행에 실패했습니다"
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",

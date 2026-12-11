@@ -1483,6 +1483,8 @@
       "openInDefaultApp": "In Standard-App öffnen",
       "copyContent": "Inhalt kopieren",
       "contentCopied": "Inhalt in die Zwischenablage kopiert",
+      "contentCopyFailed": "Inhalt konnte nicht in die Zwischenablage kopiert werden",
+      "pathCopyFailed": "Dateipfad konnte nicht in die Zwischenablage kopiert werden",
       "unsupportedEncoding": "Binärdatei oder nicht unterstützte Kodierung. Bitte mit Standardanwendung öffnen.",
       "fileTooLarge": "Datei ist zu groß für eine Inline-Vorschau.",
       "syntaxHighlightDisabled": "Große Datei (>200 KB) – Syntaxhervorhebung zur Leistungsoptimierung deaktiviert"
@@ -1823,7 +1825,11 @@
       "effortOmittedNotice": "Dieser Server unterstützt {{effort}} nicht. Der Standardwert wird angewendet.",
       "sessionNotFoundOrFailed": "Sitzung nicht gefunden oder Laden fehlgeschlagen.",
       "yoloModeActive": "YOLO-Modus aktiv",
-      "fullAutoModeActive": "Full-Auto-Modus aktiv"
+      "fullAutoModeActive": "Full-Auto-Modus aktiv",
+      "firstInputTooLarge": "Die erste Eingabe ist zu groß, um diese Sitzung zu starten. Teile sie auf oder erhöhe Max Input Context in den Einstellungen.",
+      "fileUploadFailed": "Dateien konnten nicht hochgeladen werden. Bitte versuche es erneut.",
+      "commandFailed": "Befehl fehlgeschlagen",
+      "commandExecutionFailed": "Befehlsausführung fehlgeschlagen"
     },
     "mediaRenderer": {
       "failedToLoadImage": "Bild konnte nicht geladen werden",

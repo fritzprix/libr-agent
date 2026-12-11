@@ -1,6 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import enCommon from '@/locales/en/common.json';
+import koCommon from '@/locales/ko/common.json';
 import { useChatSubmit } from '../useChatSubmit';
 
 const mockState = vi.hoisted(() => ({
@@ -13,6 +15,7 @@ const mockState = vi.hoisted(() => ({
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
   safeInvoke: vi.fn(),
+  lang: 'en' as 'en' | 'ko',
 }));
 
 vi.mock('@paralleldrive/cuid2', () => ({
@@ -34,11 +37,27 @@ vi.mock('sonner', () => ({
   },
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
+vi.mock('react-i18next', async () => {
+  const { default: en } = await import('@/locales/en/common.json');
+  const { default: ko } = await import('@/locales/ko/common.json');
+  return {
+    useTranslation: () => ({
+      // Resolves keys against the real locale files (#3404) so tests can
+      // assert the exact toast text users see in each language.
+      t: (key: string, fallback?: string) => {
+        const dict = mockState.lang === 'ko' ? ko : en;
+        const value = key.split('.').reduce<unknown>(
+          (acc, part) =>
+            acc && typeof acc === 'object'
+              ? (acc as Record<string, unknown>)[part]
+              : undefined,
+          dict,
+        );
+        return typeof value === 'string' ? value : (fallback ?? key);
+      },
+    }),
+  };
+});
 
 vi.mock('@/lib/logger', () => ({
   getLogger: () => ({
@@ -56,6 +75,7 @@ vi.mock('@/lib/backend/core', () => ({
 describe('useChatSubmit', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockState.lang = 'en';
     mockState.commitPendingFiles.mockResolvedValue([]);
     mockState.submit.mockResolvedValue(undefined);
     mockState.safeInvoke.mockResolvedValue({
@@ -87,7 +107,7 @@ describe('useChatSubmit', () => {
     });
 
     expect(mockState.toastError).toHaveBeenCalledWith(
-      'First input is too large to start this session. Split it up or raise Max Input Context in Settings.',
+      enCommon.agent.chat.firstInputTooLarge,
     );
     expect(mockState.submit).not.toHaveBeenCalled();
     expect(mockState.commitPendingFiles).not.toHaveBeenCalled();
@@ -142,7 +162,7 @@ describe('useChatSubmit', () => {
     });
 
     expect(mockState.toastError).toHaveBeenCalledWith(
-      'agent.input.proxyNotReadyToast',
+      enCommon.agent.input.proxyNotReadyToast,
     );
     expect(mockState.submit).not.toHaveBeenCalled();
     expect(result.current.input).toBe('hello');
@@ -430,7 +450,7 @@ describe('useChatSubmit', () => {
     });
 
     expect(mockState.toastError).toHaveBeenCalledWith(
-      'agent.input.proxyNotReadyToast',
+      enCommon.agent.input.proxyNotReadyToast,
     );
     expect(mockState.submit).not.toHaveBeenCalled();
     expect(result.current.input).toBe('/demo a b');
@@ -468,5 +488,95 @@ describe('useChatSubmit', () => {
     });
 
     expect(onPluginCommandsChanged).not.toHaveBeenCalled();
+  });
+
+  it('toasts the localized upload failure when committing pending files fails (#3404)', async () => {
+    mockState.commitPendingFiles.mockRejectedValueOnce(
+      new Error('upload failed'),
+    );
+    const { result } = renderHook(() =>
+      useChatSubmit({
+        ...baseProps(),
+        pendingFiles: [
+          { filename: 'a.txt' },
+        ] as unknown as Parameters<typeof useChatSubmit>[0]['pendingFiles'],
+      }),
+    );
+
+    act(() => {
+      result.current.setInput('hello');
+    });
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(mockState.toastError).toHaveBeenCalledWith(
+      enCommon.agent.chat.fileUploadFailed,
+    );
+    expect(mockState.submit).not.toHaveBeenCalled();
+  });
+
+  it('toasts the localized command failure fallback when a command fails (#3404)', async () => {
+    mockState.safeInvoke.mockResolvedValueOnce({
+      success: false,
+      message: '',
+    });
+    const { result } = renderHook(() => useChatSubmit(baseProps()));
+
+    act(() => {
+      result.current.setInput('/do-thing');
+    });
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(mockState.toastError).toHaveBeenCalledWith(
+      enCommon.agent.chat.commandFailed,
+    );
+    expect(result.current.input).toBe('/do-thing');
+  });
+
+  it('toasts the localized command execution failure for non-string errors (#3404)', async () => {
+    mockState.safeInvoke.mockRejectedValueOnce(new Error('invoke boom'));
+    const { result } = renderHook(() => useChatSubmit(baseProps()));
+
+    act(() => {
+      result.current.setInput('/do-thing');
+    });
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(mockState.toastError).toHaveBeenCalledWith(
+      enCommon.agent.chat.commandExecutionFailed,
+    );
+    expect(result.current.input).toBe('/do-thing');
+  });
+
+  it('toasts the Korean oversize text when the ko locale is loaded (#3404)', async () => {
+    mockState.lang = 'ko';
+    const { result } = renderHook(() =>
+      useChatSubmit({
+        session: { id: 'session-1' },
+        submit: mockState.submit,
+        pendingFiles: [],
+        commitPendingFiles: mockState.commitPendingFiles,
+        clearPendingFiles: mockState.clearPendingFiles,
+        refetchSessionFiles: mockState.refetchSessionFiles,
+        hasPersistedMessages: false,
+        onSubmitted: mockState.onSubmitted,
+      }),
+    );
+
+    act(() => {
+      result.current.setInput('x'.repeat(21));
+    });
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(mockState.toastError).toHaveBeenCalledWith(
+      koCommon.agent.chat.firstInputTooLarge,
+    );
   });
 });

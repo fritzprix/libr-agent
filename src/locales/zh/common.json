@@ -1483,6 +1483,8 @@
       "openInDefaultApp": "在默认应用中打开",
       "copyContent": "复制内容",
       "contentCopied": "内容已复制到剪贴板",
+      "contentCopyFailed": "复制内容到剪贴板失败",
+      "pathCopyFailed": "复制文件路径到剪贴板失败",
       "unsupportedEncoding": "二进制或不受支持的编码。请使用默认应用打开。",
       "fileTooLarge": "文件过大，无法在内联预览中显示。",
       "syntaxHighlightDisabled": "大文件 (>200KB) - 为保证性能已禁用语法高亮"
@@ -1823,7 +1825,11 @@
       "effortOmittedNotice": "此服务器不支持 {{effort}}。将应用默认值。",
       "sessionNotFoundOrFailed": "未找到会话或加载失败。",
       "yoloModeActive": "YOLO 模式已激活",
-      "fullAutoModeActive": "Full Auto 已激活"
+      "fullAutoModeActive": "Full Auto 已激活",
+      "firstInputTooLarge": "首次输入过大，无法启动此会话。请拆分输入，或在设置中提高 Max Input Context。",
+      "fileUploadFailed": "文件上传失败。请重试。",
+      "commandFailed": "命令失败",
+      "commandExecutionFailed": "命令执行失败"
     },
     "mediaRenderer": {
       "failedToLoadImage": "无法加载图像",

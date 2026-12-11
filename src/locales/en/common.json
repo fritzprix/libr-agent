@@ -1483,6 +1483,8 @@
       "openInDefaultApp": "Open in Default App",
       "copyContent": "Copy Content",
       "contentCopied": "Content copied to clipboard",
+      "contentCopyFailed": "Failed to copy content to clipboard",
+      "pathCopyFailed": "Failed to copy file path to clipboard",
       "unsupportedEncoding": "Binary or unsupported encoding. Please open with default application.",
       "fileTooLarge": "File is too large for inline preview.",
       "syntaxHighlightDisabled": "Large file (>200KB) - syntax highlighting disabled for performance"
@@ -1823,7 +1825,11 @@
       "effortOmittedNotice": "This server does not support {{effort}}. The default is applied.",
       "sessionNotFoundOrFailed": "Session not found or failed to load.",
       "yoloModeActive": "YOLO Mode Active",
-      "fullAutoModeActive": "Full Auto Active"
+      "fullAutoModeActive": "Full Auto Active",
+      "firstInputTooLarge": "First input is too large to start this session. Split it up or raise Max Input Context in Settings.",
+      "fileUploadFailed": "Failed to upload files. Please try again.",
+      "commandFailed": "Command failed",
+      "commandExecutionFailed": "Command execution failed"
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",

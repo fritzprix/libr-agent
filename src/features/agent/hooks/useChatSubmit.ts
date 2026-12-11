@@ -125,7 +125,10 @@ export function useChatSubmit({
             settings.maxInputContext * OBVIOUS_OVERSIZE_CHAR_MULTIPLIER,
         });
         toast.error(
-          'First input is too large to start this session. Split it up or raise Max Input Context in Settings.',
+          t(
+            'agent.chat.firstInputTooLarge',
+            'First input is too large to start this session. Split it up or raise Max Input Context in Settings.',
+          ),
         );
         return false;
       }
@@ -144,7 +147,12 @@ export function useChatSubmit({
           });
         } catch (err) {
           logger.error('Error uploading pending files:', err);
-          toast.error('Failed to upload files. Please try again.');
+          toast.error(
+            t(
+              'agent.chat.fileUploadFailed',
+              'Failed to upload files. Please try again.',
+            ),
+          );
           return false;
         }
       }
@@ -344,13 +352,21 @@ export function useChatSubmit({
             }
             toast.success(result.message);
           } else {
-            toast.error(result.message || 'Command failed');
+            toast.error(
+              result.message ||
+                t('agent.chat.commandFailed', 'Command failed'),
+            );
             setInput(currentInput); // Restore input on error
           }
         } catch (err) {
           logger.error('Failed to execute command:', err);
           toast.error(
-            typeof err === 'string' ? err : 'Command execution failed',
+            typeof err === 'string'
+              ? err
+              : t(
+                  'agent.chat.commandExecutionFailed',
+                  'Command execution failed',
+                ),
           );
           setInput(currentInput); // Restore input on error
         } finally {
@@ -373,6 +389,7 @@ export function useChatSubmit({
       onPluginUpdate,
       onPluginCommandsChanged,
       sendChatText,
+      t,
     ],
   );
 
