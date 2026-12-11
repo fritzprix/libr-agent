@@ -112,15 +112,19 @@ screens:
       - schedule: nightly
       - goto: /history
       - waitFor: '[data-testid="scheduled-session-marker"]'
-  # #3395: a send with no provider key set on CI fails; the error bubble shows
-  # the guide text with the Details section closed. The macOS runner clamps the
-  # window to 1000x684, which leaves the message column too short to fit the
-  # bubble without scrolling, so reveal the bubble header first: the title and
-  # body then stay in the capture on every OS.
+  # #3395: the error bubble shows the guide text with the Details section
+  # closed. #3426 seeds the CI mock LLM provider into the app, so the original
+  # "no provider key" trigger can no longer fail a send; instead the mock
+  # scripts a 401, which the executor classifies as an authentication error
+  # (userFixable, not retried) and renders the same "API key problem" guide.
+  # The macOS runner clamps the window to 1000x684, which leaves the message
+  # column too short to fit the bubble without scrolling, so reveal the bubble
+  # header first: the title and body then stay in the capture on every OS.
   - name: chat-error-bubble
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { status: 401 }
       - input: { action: type, selector: 'form textarea', text: 'hello' }
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
