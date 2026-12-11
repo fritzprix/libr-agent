@@ -1826,7 +1826,7 @@
       "sessionNotFoundOrFailed": "Session introuvable ou chargement impossible.",
       "yoloModeActive": "Mode YOLO actif",
       "fullAutoModeActive": "Mode Full Auto actif",
-      "firstInputTooLarge": "La première saisie est trop volumineuse pour démarrer cette session. Divise-la ou augmente Max Input Context dans les paramètres.",
+      "firstInputTooLarge": "La première saisie est trop volumineuse pour démarrer cette session. Divisez-la ou augmentez Max Input Context dans les paramètres.",
       "fileUploadFailed": "Échec du téléversement des fichiers. Veuillez réessayer.",
       "commandFailed": "La commande a échoué",
       "commandExecutionFailed": "L'exécution de la commande a échoué"
