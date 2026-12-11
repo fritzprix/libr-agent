@@ -86,6 +86,8 @@ screens:
       - waitFor: '[aria-label="Bookmark session"]'
       - click: '[aria-label="Bookmark session"]'
       - waitFor: '[data-testid="session-history-bookmarked-chip"]'
+      - reveal: '[aria-label="Remove bookmark"]'
+      - waitFor: '[aria-label="Remove bookmark"]'
   - name: history-scheduled-session-marker
     steps:
       - session: demo
