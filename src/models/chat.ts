@@ -175,6 +175,8 @@ export interface Message {
     type: MessageErrorType;
     // Whether the error can be retried
     recoverable: boolean;
+    // What kind of fix the error needs (#3394)
+    errorClass?: 'userFixable' | 'transient' | 'serverFault';
     // Detailed logging information (not shown to user)
     details?: {
       originalError: unknown;
@@ -266,6 +268,8 @@ export interface RustMessage {
     displayMessage: string;
     type: MessageErrorType;
     recoverable: boolean;
+    /** What kind of fix the error needs (#3394) */
+    errorClass?: 'userFixable' | 'transient' | 'serverFault';
     details?: {
       originalError: unknown;
       errorCode?: string;
