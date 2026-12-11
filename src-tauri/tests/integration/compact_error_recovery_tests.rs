@@ -477,6 +477,15 @@ async fn degraded_tools_budget_error_still_stores_hard_fallback() {
     // and the hard-fallback save would panic with "Compact context repository
     // not initialized".
     let db = common::setup_test_db_with_migrations().await;
+    // The hard-fallback summary lands in `compact_contexts`, whose
+    // `session_id` carries a foreign key to `sessions` (migration
+    // m20260307_000015) and the test DB enforces FKs. Production always has
+    // the session row before compaction runs, so seed it here — the
+    // in-memory repository above does not satisfy the foreign key.
+    tauri_mcp_agent_lib::repositories::SqliteSessionRepository::new(db.clone())
+        .upsert_session(&metadata)
+        .await
+        .expect("seeding the session row should succeed");
     tauri_mcp_agent_lib::set_compact_context_repository(
         tauri_mcp_agent_lib::repositories::SqliteCompactContextRepository::new(db),
     );
