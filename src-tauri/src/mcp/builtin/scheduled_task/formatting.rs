@@ -120,3 +120,73 @@ pub fn format_timestamp(timestamp_ms: Option<i64>) -> String {
 fn execution_mode_label(task: &ScheduledTaskModel) -> &'static str {
     task.execution_mode().as_str()
 }
+
+/// Header for `listScheduledTasks` results.
+///
+/// The list mixes GLOBAL tasks with the calling session's SESSION callbacks,
+/// so the header always states the breakdown: the agent can see that session
+/// callbacks are in scope even when this session has zero of them (#3417).
+pub fn format_list_header(
+    total: usize,
+    session_count: usize,
+    global_count: usize,
+    assistant_id: Option<&str>,
+    enabled: Option<bool>,
+) -> String {
+    let breakdown = format!(
+        "{} for this session, {} global",
+        session_count, global_count
+    );
+    match (assistant_id, enabled) {
+        (Some(assistant_id), Some(enabled)) => format!(
+            "Found {} scheduled task(s) for assistant '{}' with enabled={} ({}):",
+            total, assistant_id, enabled, breakdown
+        ),
+        (Some(assistant_id), None) => format!(
+            "Found {} scheduled task(s) for assistant '{}' ({}):",
+            total, assistant_id, breakdown
+        ),
+        (None, Some(enabled)) => format!(
+            "Found {} scheduled task(s) with enabled={} ({}):",
+            total, enabled, breakdown
+        ),
+        (None, None) => format!("Found {} scheduled task(s) ({}):", total, breakdown),
+    }
+}
+
+#[cfg(test)]
+mod list_header_tests {
+    use super::format_list_header;
+
+    #[test]
+    fn header_states_zero_session_callbacks_explicitly() {
+        assert_eq!(
+            format_list_header(3, 0, 3, None, None),
+            "Found 3 scheduled task(s) (0 for this session, 3 global):"
+        );
+    }
+
+    #[test]
+    fn header_states_session_and_global_breakdown() {
+        assert_eq!(
+            format_list_header(4, 1, 3, None, None),
+            "Found 4 scheduled task(s) (1 for this session, 3 global):"
+        );
+    }
+
+    #[test]
+    fn header_keeps_filter_context_with_breakdown() {
+        assert_eq!(
+            format_list_header(2, 1, 1, Some("asst-1"), Some(true)),
+            "Found 2 scheduled task(s) for assistant 'asst-1' with enabled=true (1 for this session, 1 global):"
+        );
+        assert_eq!(
+            format_list_header(1, 0, 1, Some("asst-1"), None),
+            "Found 1 scheduled task(s) for assistant 'asst-1' (0 for this session, 1 global):"
+        );
+        assert_eq!(
+            format_list_header(2, 2, 0, None, Some(false)),
+            "Found 2 scheduled task(s) with enabled=false (2 for this session, 0 global):"
+        );
+    }
+}

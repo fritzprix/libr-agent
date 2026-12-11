@@ -189,7 +189,7 @@ fn list_scheduled_tasks_tool() -> MCPTool {
         name: "listScheduledTasks".to_string(),
         title: Some("List Scheduled Tasks".to_string()),
         description: tool_description(
-            "List scheduled tasks, optionally filtered by assistant or enabled state.",
+            "List GLOBAL scheduled tasks and the current session's SESSION callbacks, optionally filtered by assistant or enabled state.",
             &[],
             &[
                 "Apply assistant or enabled filters when needed.",
@@ -466,5 +466,20 @@ mod schedule_callback_schema_tests {
                 "{token} missing: {description}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod list_scheduled_tasks_description_tests {
+    #[test]
+    fn description_states_global_and_session_scope() {
+        let tool = super::list_scheduled_tasks_tool();
+        // #3417: agents could not tell that the list also covers this
+        // session's SESSION callbacks, so the scope must be explicit.
+        assert!(tool.description.contains("GLOBAL"));
+        assert!(tool.description.contains("SESSION"));
+        assert!(tool
+            .description
+            .contains("current session's SESSION callbacks"));
     }
 }

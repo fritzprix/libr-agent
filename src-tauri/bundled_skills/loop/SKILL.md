@@ -109,6 +109,7 @@ Requirements:
 
 ### 3. Manage existing session schedules
 
+- `scheduled_task__listScheduledTasks()` — lists GLOBAL tasks and this session's SESSION callbacks; the header states both counts, e.g. `Found 3 scheduled task(s) (1 for this session, 2 global):`. When no SESSION task is listed, this session has no callbacks yet — create one with `scheduled_task__scheduleCallback(...)`.
 - `scheduled_task__getScheduledTask(taskId)`
 - `scheduled_task__toggleScheduledTask(taskId, enabled=false)`
 - `scheduled_task__deleteScheduledTask(taskId)`
