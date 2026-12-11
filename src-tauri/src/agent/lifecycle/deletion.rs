@@ -1,11 +1,9 @@
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Delete an agent session and all its data
@@ -13,25 +11,8 @@ use tokio::sync::RwLock;
 /// **Cascade Philosophy:** "When a parent is deleted, its children are also deleted"
 /// - DB-level CASCADE automatically deletes child session records
 /// - We must manually delete workspace directories for all descendants before DB deletion
-pub async fn delete_session(
-    session_repo: &Arc<dyn SessionRepository>,
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    session_id: String,
-) -> Result<Vec<String>, String> {
-    let dispatcher = TauriEventDispatcher::new(app_handle);
-    delete_session_with_dispatcher(
-        session_repo,
-        active_sessions,
-        proxy_manager,
-        &dispatcher,
-        session_id,
-    )
-    .await
-}
-
-/// Like [`delete_session`], with events sent through `dispatcher`.
+///
+/// Events are sent through `dispatcher`.
 pub async fn delete_session_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -129,25 +110,8 @@ pub async fn delete_session_with_dispatcher(
 /// - Direct children have their `parent_session_id` set to NULL (become top-level)
 /// - Only this session's workspace and search index are removed
 /// - No cascade to descendants
-pub async fn delete_session_only(
-    session_repo: &Arc<dyn SessionRepository>,
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    session_id: String,
-) -> Result<(String, Vec<String>), String> {
-    let dispatcher = TauriEventDispatcher::new(app_handle);
-    delete_session_only_with_dispatcher(
-        session_repo,
-        active_sessions,
-        proxy_manager,
-        &dispatcher,
-        session_id,
-    )
-    .await
-}
-
-/// Like [`delete_session_only`], with events sent through `dispatcher`.
+///
+/// Events are sent through `dispatcher`.
 pub async fn delete_session_only_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,

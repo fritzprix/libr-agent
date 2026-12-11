@@ -1,53 +1,11 @@
 use crate::agent::concurrency::ActiveAgentPermit;
 use crate::agent::events::{AgentEvent, AgentEventDispatcher};
 use crate::agent::state::{AgentSession, SessionStatusTransition};
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
-
-/// Update session status in database and emit event
-pub async fn update_session_status<R: tauri::Runtime>(
-    session_repo: &Arc<dyn SessionRepository>,
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle<R>,
-    session_id: &str,
-    status: SessionStatus,
-) -> Result<(), String> {
-    let dispatcher = TauriEventDispatcher::new(app_handle);
-    update_session_status_with_dispatcher(
-        session_repo,
-        active_sessions,
-        &dispatcher,
-        session_id,
-        status,
-    )
-    .await
-}
-
-/// Like [`update_session_status`], and stores why the session has the new status.
-pub async fn update_session_status_with_reason<R: tauri::Runtime>(
-    session_repo: &Arc<dyn SessionRepository>,
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle<R>,
-    session_id: &str,
-    status: SessionStatus,
-    reason: &str,
-) -> Result<(), String> {
-    let dispatcher = TauriEventDispatcher::new(app_handle);
-    update_session_status_with_reason_and_dispatcher(
-        session_repo,
-        active_sessions,
-        &dispatcher,
-        session_id,
-        status,
-        reason,
-    )
-    .await
-}
 
 pub async fn update_session_status_with_reason_and_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
@@ -154,22 +112,6 @@ pub async fn update_session_status_with_dispatcher(
 /// Moves a `Queued` session to `Busy` for the task that holds its active agent permit. Returns
 /// `Ok(false)` and drops that permit when the session is no longer `Queued` (for example a failed
 /// resume set `Error` meanwhile); its status and reason stay, and the work must not start.
-pub async fn promote_queued_session_to_busy(
-    session_repo: &Arc<dyn SessionRepository>,
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
-    session_id: &str,
-) -> Result<bool, String> {
-    let dispatcher = TauriEventDispatcher::new(app_handle);
-    promote_queued_session_to_busy_with_dispatcher(
-        session_repo,
-        active_sessions,
-        &dispatcher,
-        session_id,
-    )
-    .await
-}
-
 pub async fn promote_queued_session_to_busy_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,

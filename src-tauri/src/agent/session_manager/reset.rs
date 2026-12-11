@@ -1,7 +1,5 @@
 use super::AgentSessionManager;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::repositories::planning_repository::PlanningRepository;
-use tauri::Manager;
 
 /// `/clear`: return quickly with Idle + empty history/pending queue.
 ///
@@ -26,10 +24,10 @@ pub(crate) async fn reset_session(
         is_active: bool,
     ) -> Result<(), String> {
         if is_active {
-            crate::agent::lifecycle::update_session_status(
+            crate::agent::lifecycle::update_session_status_with_dispatcher(
                 &manager.session_repo,
                 &manager.active_sessions,
-                &manager.app_handle,
+                manager.events.as_ref(),
                 session_id,
                 crate::repositories::SessionStatus::Idle,
             )
@@ -95,7 +93,7 @@ pub(crate) async fn reset_session(
     // 5. Drop durable + in-memory pending waiters (clear is a hard reset)
     if let Err(e) = crate::agent::pending_queue::discard_all_pending_messages(
         &manager.active_sessions,
-        Some(&TauriEventDispatcher::from_handle(&manager.app_handle)),
+        Some(manager.events.as_ref()),
         session_id,
     )
     .await
@@ -124,13 +122,10 @@ pub(crate) async fn reset_session(
     crate::agent::events::emit_resource_updated("session", "clear", Some(session_id.to_string()));
 
     // 8. Browser dispose can hang for seconds — never block `/clear` on it
-    let app_handle = manager.app_handle.clone();
     let browser_session_id = session_id.to_string();
-    tauri::async_runtime::spawn(async move {
-        let browser_server = app_handle.try_state::<crate::services::InteractiveBrowserServer>();
-        if let Some(browser_svc) = browser_server {
+    tokio::spawn(async move {
+        if let Some(browser_svc) = crate::state::try_get_interactive_browser_server() {
             if let Err(e) = browser_svc
-                .inner()
                 .close_agent_browser_sessions(&browser_session_id)
                 .await
             {

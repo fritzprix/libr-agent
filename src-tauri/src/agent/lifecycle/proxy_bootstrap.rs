@@ -1,8 +1,7 @@
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::runtime_state::SessionRuntimeState;
-use crate::agent::tauri_events::shared_event_dispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use std::sync::Arc;
-use tauri::AppHandle;
 
 /// Kick off MCP proxy creation without blocking session open/create.
 ///
@@ -10,7 +9,7 @@ use tauri::AppHandle;
 /// work continues in the background; workflows soft-wait via `ensure_proxy_ready`.
 pub async fn spawn_create_proxy_for_session(
     proxy_manager: Arc<MCPServiceProxyManager>,
-    app_handle: AppHandle,
+    events: Arc<dyn AgentEventDispatcher>,
     session_id: String,
     tool_ids: Vec<String>,
     mcp_server_ids: Vec<String>,
@@ -23,12 +22,11 @@ pub async fn spawn_create_proxy_for_session(
             current.phase,
             crate::agent::runtime_state::SessionRuntimePhase::NotStarted
         ) {
-            let dispatcher = shared_event_dispatcher(&app_handle);
             let _ = proxy_manager
                 .set_runtime_state(
                     &session_id,
                     SessionRuntimeState::hydrating(),
-                    Some(dispatcher.as_ref()),
+                    Some(events.as_ref()),
                 )
                 .await;
         }
@@ -40,7 +38,7 @@ pub async fn spawn_create_proxy_for_session(
                 session_id.clone(),
                 tool_ids,
                 mcp_server_ids,
-                Some(shared_event_dispatcher(&app_handle)),
+                Some(Arc::clone(&events)),
             )
             .await
         {
@@ -56,12 +54,11 @@ pub async fn spawn_create_proxy_for_session(
                     session_id,
                     error
                 );
-                let dispatcher = shared_event_dispatcher(&app_handle);
                 let _ = proxy_manager
                     .set_runtime_state(
                         &session_id,
                         SessionRuntimeState::failed(error),
-                        Some(dispatcher.as_ref()),
+                        Some(events.as_ref()),
                     )
                     .await;
             }

@@ -309,8 +309,9 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .with_pending_queue(pending_queue_repo_arc)
         .with_compact_context(compact_context_repo_arc);
 
+    let app_event_dispatcher = agent::tauri_events::shared_event_dispatcher(app.handle());
     let agent_session_manager = agent::AgentSessionManager::new_with_repositories(
-        app.handle().clone(),
+        Arc::clone(&app_event_dispatcher),
         proxy_manager_arc,
         repositories,
         Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
@@ -347,9 +348,7 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
     // Initialize global AppHandle and event dispatcher for event emission from builtin tools
     crate::state::init_app_handle(app.handle().clone());
-    crate::state::init_event_dispatcher(crate::agent::tauri_events::shared_event_dispatcher(
-        app.handle(),
-    ));
+    crate::state::init_event_dispatcher(app_event_dispatcher);
     info!("✅ Global AppHandle initialized for event emission");
 
     // Each GUI hosts its own backend (#2853). A new window starts its own

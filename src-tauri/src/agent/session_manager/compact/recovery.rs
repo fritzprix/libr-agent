@@ -12,7 +12,6 @@ use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 const MAX_COMPACTION_RETRY_ATTEMPTS: u32 = 3;
@@ -64,12 +63,12 @@ pub async fn handle_compact_error_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    dispatcher: &dyn AgentEventDispatcher,
+    event_dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: String,
     error: AgentRuntimeError,
     partial_output: Option<String>,
 ) -> Result<(), String> {
+    let dispatcher = event_dispatcher.as_ref();
     let (compaction, snapshot, session_name, model) = {
         let active = active_sessions.read().await;
         if let Some(session) = active.get(&session_id) {
@@ -148,7 +147,7 @@ pub async fn handle_compact_error_with_dispatcher(
                 session_repo,
                 active_sessions,
                 proxy_manager,
-                app_handle,
+                event_dispatcher,
                 &session_id,
                 "LLM completion after compaction overflow",
             );
@@ -170,7 +169,7 @@ pub async fn handle_compact_error_with_dispatcher(
                             fallback_path: None,
                             raw_output_path: raw_output_path.clone(),
                         },
-                        app_handle,
+                        event_dispatcher,
                         session_repo,
                         proxy_manager,
                     },

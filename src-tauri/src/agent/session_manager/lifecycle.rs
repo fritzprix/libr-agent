@@ -1,5 +1,4 @@
 use super::AgentSessionManager;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::repositories::{SessionListCursor, SessionListPage, SessionMetadata};
 use std::sync::Arc;
 
@@ -53,7 +52,7 @@ impl AgentSessionManager {
                 docker_config,
             },
             proxy_manager: self.proxy_manager.clone(),
-            app_handle: self.app_handle.clone(),
+            event_dispatcher: self.event_dispatcher(),
         })
         .await
     }
@@ -71,7 +70,6 @@ impl AgentSessionManager {
         crate::agent::lifecycle::update_session_config(
             &self.session_repo,
             &self.active_sessions,
-            &self.app_handle,
             &session_id,
             model,
             provider,
@@ -88,7 +86,7 @@ impl AgentSessionManager {
             &self.session_repo,
             &self.active_sessions,
             &self.proxy_manager,
-            &self.app_handle,
+            self.event_dispatcher(),
             self.context_registry.clone(),
             session_id,
         )
@@ -153,23 +151,22 @@ impl AgentSessionManager {
 
     /// Recover sessions stuck in BUSY state after app crash/restart
     pub async fn recover_sessions(&self) -> Result<(), String> {
-        let dispatcher = TauriEventDispatcher::new(&self.app_handle);
         let message_repo = self.message_repo();
         crate::agent::lifecycle::recover_sessions_with_dispatcher_and_message_repo(
             &self.session_repo,
             &self.active_sessions,
-            &dispatcher,
+            self.events.as_ref(),
             self.context_registry.clone(),
             message_repo.as_ref(),
         )
         .await?;
 
         crate::services::docker_provisioning::recover_provisioning_sessions(
-            &crate::services::docker_provisioning::DockerProvisioningDeps::tauri(
+            &crate::services::docker_provisioning::DockerProvisioningDeps::production(
                 Arc::clone(&self.session_repo),
                 Arc::clone(&self.active_sessions),
                 Arc::clone(&self.proxy_manager),
-                self.app_handle.clone(),
+                self.event_dispatcher(),
             ),
         )
         .await
@@ -223,11 +220,11 @@ impl AgentSessionManager {
     /// Use `delete_session_only` when descendants should remain as top-level
     /// sessions instead of being deleted.
     pub async fn delete_session(&self, session_id: String) -> Result<Vec<String>, String> {
-        let deleted_ids = crate::agent::lifecycle::delete_session(
+        let deleted_ids = crate::agent::lifecycle::delete_session_with_dispatcher(
             &self.session_repo,
             &self.active_sessions,
             &self.proxy_manager,
-            &self.app_handle,
+            self.events.as_ref(),
             session_id,
         )
         .await?;
@@ -239,11 +236,11 @@ impl AgentSessionManager {
         &self,
         session_id: String,
     ) -> Result<(String, Vec<String>), String> {
-        crate::agent::lifecycle::delete_session_only(
+        crate::agent::lifecycle::delete_session_only_with_dispatcher(
             &self.session_repo,
             &self.active_sessions,
             &self.proxy_manager,
-            &self.app_handle,
+            self.events.as_ref(),
             session_id,
         )
         .await

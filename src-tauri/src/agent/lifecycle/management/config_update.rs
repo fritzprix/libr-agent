@@ -5,7 +5,6 @@ use crate::services::hooks::lifecycle::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Update model/provider (and optionally assistant binding) for an existing session
@@ -13,7 +12,6 @@ use tokio::sync::RwLock;
 pub async fn update_session_config(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    _app_handle: &AppHandle,
     session_id: &str,
     model: Option<String>,
     provider: Option<String>,

@@ -131,3 +131,103 @@ impl BuiltinMCPServer for UiServer {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::events::AgentEvent;
+    use crate::agent::lifecycle::creation::test_support::{
+        init_isolated_test_env, RecordingEventDispatcher,
+    };
+    use crate::agent::session_manager::pending_user_prompt_in;
+    use crate::agent::state::{build_test_session, UserPromptAnswer, UserPromptPayload};
+    use crate::agent::AgentSessionManager;
+    use crate::repositories::{InMemorySessionRepository, SessionRepository};
+
+    /// #3346: a `ui__askUser` call reaches `request_user_prompt` and leaves a
+    /// pending prompt. The "is a host running" signal is the channel dispatch
+    /// agent slot; no global Tauri app handle is registered here at all.
+    #[tokio::test]
+    async fn ask_user_reaches_request_user_prompt_and_leaves_pending_prompt() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let env = init_isolated_test_env().await;
+
+        let session_repo: Arc<dyn SessionRepository> = Arc::new(InMemorySessionRepository::new());
+        let events = Arc::new(RecordingEventDispatcher::default());
+        let manager =
+            AgentSessionManager::new(events.clone(), env.proxy_manager.clone(), session_repo);
+
+        let session_id = "ask-user-pending-3346".to_string();
+        manager
+            .active_sessions()
+            .write()
+            .await
+            .insert(session_id.clone(), build_test_session(&session_id));
+        crate::state::init_channel_dispatch_agent(manager.clone());
+
+        let server = UiServer::new();
+        let tool_session_id = session_id.clone();
+        let tool = tokio::spawn(async move {
+            server
+                .call_tool(
+                    "askUser",
+                    serde_json::json!({
+                        "questions": [{ "id": "q1", "question": "Proceed?" }]
+                    }),
+                    Some(tool_session_id),
+                )
+                .await
+        });
+
+        // The prompt must show up as pending while the tool call waits.
+        let summary = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if let Some(summary) = pending_user_prompt_in(&manager, &session_id).await {
+                    break summary;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("a pending user prompt must appear while ui__askUser waits");
+        assert!(!summary.request_id.is_empty());
+        assert!(matches!(
+            summary.payload,
+            UserPromptPayload::Question { questions } if questions.len() == 1
+        ));
+
+        // Answering unblocks the waiting tool call. The frontend sends a JSON
+        // object keyed by question id (#2543).
+        manager
+            .answer_user_prompt(
+                &session_id,
+                &summary.request_id,
+                UserPromptAnswer::Question(r#"{"q1": "yes"}"#.to_string()),
+            )
+            .await
+            .expect("answer must be delivered");
+
+        let result = tool
+            .await
+            .expect("tool task must finish")
+            .expect("call_tool must succeed");
+        assert_ne!(
+            result.is_error,
+            Some(true),
+            "answered prompt must not be a tool error"
+        );
+
+        // The slot is cleared and the request event went through the dispatcher.
+        assert!(pending_user_prompt_in(&manager, &session_id)
+            .await
+            .is_none());
+        assert!(events
+            .agent_events
+            .lock()
+            .expect("agent_events lock")
+            .iter()
+            .any(|event| matches!(event, AgentEvent::UserPromptRequested { .. })));
+
+        crate::state::reset_state();
+    }
+}
