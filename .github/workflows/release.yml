@@ -269,9 +269,19 @@ jobs:
 
       - name: Assemble archive
         id: archive
+        env:
+          # G1.1 (#3427 round 1): the tag can be typed by a workflow_dispatch
+          # operator, so it reaches this job as an environment value, never as
+          # interpolated script text (a tag may contain ", $, `, and ;).
+          TAG: ${{ needs.create-release.outputs.tag }}
         run: |
           set -euo pipefail
-          TAG="${{ needs.create-release.outputs.tag }}"
+          # S1.1: a tag with "/" or other characters outside the release-tag
+          # alphabet would turn BASE into a path; require v<version> shape.
+          if [[ ! "$TAG" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::release tag must look like v<version>, got '$TAG'" >&2
+            exit 1
+          fi
           VERSION_NUM="${TAG#v}"
           BASE="liblet-${TAG}-x86_64-unknown-linux-gnu"
           DIST="dist-liblet"
