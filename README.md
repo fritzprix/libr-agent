@@ -197,6 +197,23 @@ pnpm install
 pnpm tauri dev
 ```
 
+### Linux CLI (liblet) — pinned install
+
+For servers and containers that only need the headless `liblet` CLI, every release also ships a pinned Linux x86_64 archive with a SHA-256 file — no account or key required. Replace `v0.9.35` with the release tag you want:
+
+```bash
+TAG=v0.9.35
+BASE="liblet-${TAG}-x86_64-unknown-linux-gnu"
+URL="https://github.com/fritzprix/libr-agent/releases/download/${TAG}"
+curl -LO "${URL}/${BASE}.tar.gz"
+curl -LO "${URL}/${BASE}.tar.gz.sha256"
+sha256sum -c "${BASE}.tar.gz.sha256"
+tar xzf "${BASE}.tar.gz"
+"./${BASE}/bin/liblet" --version
+```
+
+Requires glibc 2.35 or newer (Ubuntu 22.04+). Keep `bin/` and `lib/` together after extracting — the binary resolves its bundled ONNX Runtime through a relative rpath.
+
 ---
 
 ## Design Philosophy
