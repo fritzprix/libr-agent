@@ -17,6 +17,7 @@
 //! See `docs/specs/message-compaction.md` §5.2 step 6.
 
 use crate::agent::llm::types::{CompactRequest, CompactionParentRequest};
+use crate::agent::llm::{provider_uses_synthetic_session_context, SessionContextBlock};
 use crate::agent::state::{AgentSession, CompactionRecoveryPhase};
 use crate::mcp::types::MCPTool;
 use crate::models::chat::Message;
@@ -178,6 +179,49 @@ async fn resolve_parent_request(
     })
 }
 
+/// Re-inserts the epoch-frozen `<session-context>` blocks (#3384) of the
+/// stored epoch state into the compacted payload, each right before its
+/// anchor message and in stored order, byte-identical to the last normal
+/// request. Blocks whose anchor message the payload dropped are skipped —
+/// the anchor and its block leave the prefix together, and the next normal
+/// request's epoch validation replaces the block anyway.
+async fn restore_frozen_session_context_blocks(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    session_id: &str,
+    compact_messages: Vec<Message>,
+) -> Vec<Message> {
+    let blocks: Vec<SessionContextBlock> = {
+        let active = active_sessions.read().await;
+        match active.get(session_id) {
+            Some(session) => session
+                .session_context_epoch
+                .read()
+                .await
+                .as_ref()
+                .map(|state| state.blocks.clone())
+                .unwrap_or_default(),
+            None => Vec::new(),
+        }
+    };
+    if blocks.is_empty() {
+        return compact_messages;
+    }
+    let block_messages: Vec<Message> = blocks
+        .iter()
+        .map(|block| crate::agent::llm::frozen_session_context_block_message(session_id, block))
+        .collect();
+    let mut out: Vec<Message> = Vec::with_capacity(compact_messages.len() + block_messages.len());
+    for message in compact_messages {
+        for (block_index, block) in blocks.iter().enumerate() {
+            if block.anchor_message_id == message.id {
+                out.push(block_messages[block_index].clone());
+            }
+        }
+        out.push(message);
+    }
+    out
+}
+
 async fn prepare_compaction_request(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     input: PrepareCompactionRequestInput<'_>,
@@ -248,7 +292,7 @@ async fn prepare_compaction_request(
         apply_compaction_retry_budget(base_effective_input_budget, retry_attempt);
     let resolved_parent_request =
         resolve_parent_request(active_sessions, session_id, parent_request).await;
-    // Cache alignment (#3300): the compaction request must reuse the
+    // Cache alignment (#3300, #3384): the compaction request must reuse the
     // provider-cached prefix from the previous completion turn byte-for-byte.
     // Re-running the request layout here would inject a fresh volatile
     // `<session-context>` into the middle of the compacted prefix (synthetic
@@ -256,7 +300,9 @@ async fn prepare_compaction_request(
     // (Groq/Cerebras), breaking the cached prefix at that point. The
     // compaction instruction never references session context, so the
     // summarizer does not need it: keep the parent's system prompt and the
-    // compacted messages exactly as the payload builder produced them.
+    // compacted messages as the payload builder produced them, and restore
+    // only the epoch-frozen session-context blocks below so the prefix that
+    // the provider cached on the previous turn survives untouched.
     let final_compact_messages = base_compact_messages.clone();
     let final_parent_request = resolved_parent_request;
     let final_parent_request = match (recovery_phase, final_parent_request) {
@@ -278,6 +324,19 @@ async fn prepare_compaction_request(
         .as_ref()
         .map(|request| request.provider.as_str())
         .unwrap_or("openai");
+    // Epoch-frozen session-context blocks (#3384): re-insert the frozen
+    // blocks whose anchors survived in the payload, byte-identical to the
+    // last normal request, so the provider's cached prefix does not break
+    // where a block used to sit. Blocks whose anchor message the payload
+    // dropped are skipped. Groq/Cerebras prepend the real session context
+    // into a user message instead of frozen blocks, so their payload stays
+    // untouched.
+    let final_compact_messages = if provider_uses_synthetic_session_context(provider_id) {
+        restore_frozen_session_context_blocks(active_sessions, session_id, final_compact_messages)
+            .await
+    } else {
+        final_compact_messages
+    };
     let compact_messages = match recovery_phase {
         CompactionRecoveryPhase::CacheAligned => fit_compaction_request_messages_to_limit(
             &final_compact_messages,
@@ -483,6 +542,10 @@ mod tests {
         MAX_COMPACTION_BUDGET_RETRY_ATTEMPTS,
     };
     use crate::agent::llm::types::CompactionParentRequest;
+    use crate::agent::llm::{
+        frozen_session_context_block_message, provider_uses_synthetic_session_context,
+        SessionContextBlock, SessionContextEpochState,
+    };
     use crate::agent::state::{build_test_session, AgentSession, CompactionRecoveryPhase};
     use crate::mcp::types::MCPContent;
     use crate::models::chat::{Message, MessageSource};
@@ -827,6 +890,108 @@ mod tests {
                 parent_out.system_prompt.as_deref(),
                 Some("stable system prompt")
             );
+        }
+    }
+
+    // #3384 acceptance 9: the epoch-frozen session-context blocks inside the
+    // compacted range stay in the payload at the same places, byte-identical
+    // to the last normal request, and no fresh SC is added. Non-synthetic
+    // providers (Groq/Cerebras) keep a block-free payload.
+    #[tokio::test]
+    async fn compaction_prepare_restores_frozen_session_context_blocks_in_place() {
+        let _guard = crate::state::lock_test_global_state().await;
+        init_settings_repository_for_test().await;
+        for provider in ["openai", "groq"] {
+            let block = SessionContextBlock {
+                id: format!("{provider}-session-context-a1-0"),
+                anchor_message_id: "a1".to_string(),
+                text: "<session-context>FROZEN-BLOCK-TEXT</session-context>".to_string(),
+            };
+            let session = build_test_session("cache-aligned-session");
+            *session.session_context_epoch.write().await = Some(SessionContextEpochState {
+                compact_record_id: None,
+                sections: std::collections::BTreeMap::new(),
+                blocks: vec![block.clone()],
+            });
+            let active = active_with(session);
+            let messages = vec![
+                prepare_test_message("u1", "user", "first request", MessageSource::Ui),
+                prepare_test_message("a1", "assistant", "first reply", MessageSource::Assistant),
+                prepare_test_message("u2", "user", "tail question", MessageSource::Ui),
+            ];
+            let parent = CompactionParentRequest {
+                model: "gpt-5.4".to_string(),
+                provider: provider.to_string(),
+                system_prompt: Some("stable system prompt".to_string()),
+                session_context: Some("VOLATILE-SC-MARKER".to_string()),
+                available_tools: None,
+            };
+
+            let prepared = prepare_compaction_request(
+                &active,
+                PrepareCompactionRequestInput {
+                    session_id: "cache-aligned-session",
+                    session_name: "cache aligned",
+                    messages: &messages,
+                    // Residual tail: messages[2..] survives the compaction.
+                    split_idx: 2,
+                    measured_output_tokens_reserve: 0,
+                    parent_request: Some(parent),
+                    compact_context_record: None,
+                    started_at_ms: 1,
+                    resume_completion_after_compact: true,
+                    recovery_phase: CompactionRecoveryPhase::CacheAligned,
+                    retry_attempt: 0,
+                },
+            )
+            .await
+            .expect("prepare should succeed")
+            .expect("payload should produce a prepared request");
+
+            let compact = &prepared.compact_event.messages;
+            assert!(
+                compact
+                    .iter()
+                    .all(|message| !prepare_test_text(message).contains("VOLATILE-SC-MARKER")),
+                "{provider}: no volatile session-context text may enter the payload"
+            );
+            let frozen_positions: Vec<usize> = compact
+                .iter()
+                .enumerate()
+                .filter(|(_, message)| prepare_test_text(message).contains("FROZEN-BLOCK-TEXT"))
+                .map(|(index, _)| index)
+                .collect();
+            if provider_uses_synthetic_session_context(provider) {
+                assert_eq!(
+                    frozen_positions.len(),
+                    1,
+                    "{provider}: exactly one frozen block in the payload"
+                );
+                let idx = frozen_positions[0];
+                assert_eq!(
+                    compact[idx + 1].id,
+                    "a1",
+                    "{provider}: the frozen block sits right before its anchor"
+                );
+                let expected =
+                    frozen_session_context_block_message("cache-aligned-session", &block);
+                assert_eq!(
+                    compact[idx].id, expected.id,
+                    "{provider}: the block keeps its frozen id"
+                );
+                assert_eq!(
+                    prepare_test_text(&compact[idx]),
+                    prepare_test_text(&expected),
+                    "{provider}: the block text is byte-identical to the normal request's"
+                );
+            } else {
+                assert!(
+                    frozen_positions.is_empty(),
+                    "{provider}: non-synthetic providers keep a block-free payload"
+                );
+            }
+            assert!(compact.last().unwrap().is_compaction_overlay_message());
+            assert_eq!(prepared.compact_event.to_id, "a1");
         }
     }
 }

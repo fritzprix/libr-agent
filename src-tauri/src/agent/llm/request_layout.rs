@@ -1,5 +1,8 @@
+use crate::agent::llm::prompt::{SessionContextSection, SessionContextSections};
+use crate::agent::llm::token_utils;
 use crate::mcp::types::MCPContent;
 use crate::models::chat::{Message, MessageSource};
+use std::collections::BTreeMap;
 
 /// XML tag wrapper to isolate volatile session context (planning, workspace state, etc.)
 /// within a synthetic user message for LLMs. This is cleaner than HTML comments for parsing,
@@ -11,37 +14,68 @@ const SESSION_CONTEXT_BACKGROUND_FOOTER: &str = "</session-context>";
 /// sermons cause per-turn re-anchoring without improving role separation).
 const SESSION_CONTEXT_DISCLAIMER: &str = "Session environment state (not a user request).";
 
-/// Re-inject current SC (instead of lagged tn−1 snapshot) at least this often.
-pub const SESSION_CONTEXT_HEARTBEAT_TURNS: u32 = 8;
-
 #[derive(Debug, Clone)]
 pub struct RequestLayout {
     pub system_prompt: Option<String>,
     pub messages: Vec<Message>,
 }
 
-/// Inputs for ephemeral synthetic-user session-context injection (Phase 2).
-#[derive(Debug, Clone, Default)]
-pub struct SessionContextInjectState {
-    /// Volatile SC built for this request (state @ tn).
-    pub current: Option<String>,
-    /// Snapshot stored after the previous request (state @ tn−1), when available.
-    pub previous: Option<String>,
-    /// Completions since the last force-fresh inject (heartbeat).
-    pub turns_since_force_fresh: u32,
-    /// True when this request consumed queued turn-level hook `additionalContext`.
-    pub has_turn_hook_context: bool,
+/// One frozen synthetic session-context block (#3384).
+///
+/// Blocks are inserted just before their anchor message and never change, so
+/// the request prefix before the newest block stays byte-identical between
+/// requests and the provider prompt cache keeps hitting. Ephemeral: lives in
+/// the agent session's memory, never persisted to the DB.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionContextBlock {
+    /// Unique message id: provider prefix + anchor id + block index.
+    pub id: String,
+    /// Id of the message this block sits just before.
+    pub anchor_message_id: String,
+    /// Fully wrapped block text; re-inserted byte-identically.
+    pub text: String,
 }
 
-/// Result of resolving what to inject and what to persist for the next turn.
-#[derive(Debug, Clone)]
-pub struct SessionContextInjectOutcome {
-    /// Text body to place in the synthetic user message (None → do not inject).
-    pub inject_text: Option<String>,
-    /// Snapshot to store as `previous` for the next request (usually `current`).
-    pub next_previous: Option<String>,
-    /// Reset heartbeat counter when true; otherwise increment.
-    pub force_fresh: bool,
+/// Epoch-scoped session-context state (#3384). Ephemeral — not persisted to DB.
+///
+/// An epoch starts on the first request when one of these is true: there is no
+/// stored state (new session, `AgentSession::clear`, or app restart), the
+/// compact record id differs from the stored one, or a frozen block's anchor
+/// message is not in the current message list (for example, after regenerate).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SessionContextEpochState {
+    /// Compact record id observed at epoch start; a different id starts a new epoch.
+    pub compact_record_id: Option<String>,
+    /// Baseline of builtin section key → text from the last committed request.
+    /// The `hook_turn` section is event data and never part of the baseline.
+    pub sections: BTreeMap<String, String>,
+    /// Frozen blocks in insertion order; blocks sharing an anchor keep that order.
+    pub blocks: Vec<SessionContextBlock>,
+}
+
+/// Inputs for the stateful session-context layout builder (#3384).
+pub struct SessionContextLayoutInput {
+    /// Volatile per-turn sections as keyed sections (#3383), not a rendered string.
+    pub sections: SessionContextSections,
+    /// Current compact record id (None when the session has none).
+    pub compact_record_id: Option<String>,
+    /// Stored epoch state; None starts a new epoch.
+    pub epoch: Option<SessionContextEpochState>,
+}
+
+/// Outputs of the stateful session-context layout builder (#3384).
+#[derive(Debug)]
+pub struct SessionContextLayoutOutcome {
+    /// State the orchestration commits after the dispatch gate passes.
+    pub next_state: SessionContextEpochState,
+    /// True when this request started a new epoch (one full block).
+    pub new_epoch: bool,
+    /// Number of SC blocks present in the built request.
+    pub block_count: usize,
+    /// Total tokens of all SC blocks in the request (`estimate_tokens_bpe`).
+    pub sc_tokens_total: usize,
+    /// Tokens of the block newly added by this request (0 when none).
+    pub sc_tokens_added: usize,
 }
 
 /// OpenAI-compatible custom providers use the `custom:<id>` session provider id.
@@ -128,94 +162,87 @@ pub fn synthetic_session_context_insert_index(messages: &[Message]) -> usize {
     end
 }
 
-/// Whether this request should inject current SC instead of the lagged snapshot.
-pub fn should_force_fresh_session_context(
-    messages: &[Message],
-    previous: Option<&str>,
-    turns_since_force_fresh: u32,
-    has_turn_hook_context: bool,
-) -> bool {
-    if has_turn_hook_context {
-        return true;
+/// Builtin sections (context providers + services) as a key → text map.
+///
+/// The `hook_turn` section is event data: it is never part of the diff
+/// baseline (#3384).
+fn builtin_section_map(sections: &SessionContextSections) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    if let Some(section) = &sections.context_providers {
+        map.insert(section.key.clone(), section.text.clone());
     }
-    if previous.is_none() {
-        return true;
+    for section in &sections.services {
+        map.insert(section.key.clone(), section.text.clone());
     }
-    if !messages.iter().any(|message| message.role == "assistant") {
-        return true;
-    }
-    if messages
-        .last()
-        .is_some_and(|message| message.is_compaction_overlay_message())
-    {
-        return true;
-    }
-    turns_since_force_fresh >= SESSION_CONTEXT_HEARTBEAT_TURNS
+    map
 }
 
-/// Resolve inject text + next snapshot from current/previous SC and message shape.
-pub fn resolve_session_context_inject(
-    messages: &[Message],
-    state: &SessionContextInjectState,
-) -> SessionContextInjectOutcome {
-    let Some(current) = state
-        .current
-        .as_ref()
-        .map(|text| text.trim())
-        .filter(|text| !text.is_empty())
-        .map(|text| text.to_string())
-    else {
-        return SessionContextInjectOutcome {
-            inject_text: None,
-            next_previous: None,
-            force_fresh: true,
-        };
+/// Delta block body for a non-epoch request: only the changed builtin
+/// sections, one `- <key>: none` line per removed section, and the turn hook
+/// context when present. `None` means there is nothing to add (#3384).
+fn delta_block_body(
+    sections: &SessionContextSections,
+    baseline: &BTreeMap<String, String>,
+) -> Option<String> {
+    let current = builtin_section_map(sections);
+    let has_changes = current
+        .iter()
+        .any(|(key, text)| baseline.get(key) != Some(text));
+    let removed_keys: Vec<&String> = baseline
+        .keys()
+        .filter(|key| !current.contains_key(*key))
+        .collect();
+    let hook_turn = sections.hook_turn.clone();
+    if !has_changes && removed_keys.is_empty() && hook_turn.is_none() {
+        return None;
+    }
+
+    let partial = SessionContextSections {
+        hook_turn,
+        context_providers: sections
+            .context_providers
+            .as_ref()
+            .filter(|section| baseline.get(&section.key) != Some(&section.text))
+            .cloned(),
+        services: sections
+            .services
+            .iter()
+            .filter(|section| baseline.get(&section.key) != Some(&section.text))
+            .cloned()
+            .collect(),
     };
-
-    let force_fresh = should_force_fresh_session_context(
-        messages,
-        state.previous.as_deref(),
-        state.turns_since_force_fresh,
-        state.has_turn_hook_context,
-    );
-
-    let inject_text = if force_fresh {
-        current.clone()
-    } else if let Some(previous) = state
-        .previous
-        .as_ref()
-        .map(|text| text.trim())
-        .filter(|text| !text.is_empty())
-    {
-        previous.to_string()
+    let mut body = partial.render();
+    for key in removed_keys {
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        body.push_str(&format!("- {key}: none"));
+    }
+    if body.trim().is_empty() {
+        None
     } else {
-        current.clone()
-    };
-
-    SessionContextInjectOutcome {
-        inject_text: Some(inject_text),
-        next_previous: Some(current),
-        force_fresh,
+        Some(body)
     }
 }
 
-fn build_synthetic_session_context_message(
-    provider: &str,
+/// Build the synthetic message for a frozen block whose id and wrapped text
+/// are already final. Used for re-insertion on normal requests and by the
+/// compaction preparation so both reproduce the cached block byte-identically.
+pub fn frozen_session_context_block_message(
     session_id: &str,
-    session_context: &str,
-    reference_message_id: &str,
+    block: &SessionContextBlock,
 ) -> Message {
+    session_context_block_message(session_id, &block.id, &block.text)
+}
+
+fn session_context_block_message(session_id: &str, block_id: &str, text: &str) -> Message {
     let now = chrono::Utc::now().timestamp_millis();
     Message {
-        id: format!(
-            "{}-{}",
-            synthetic_session_context_id_prefix(provider),
-            reference_message_id
-        ),
+        id: block_id.to_string(),
         session_id: session_id.to_string(),
         role: "user".to_string(),
         content: vec![MCPContent::Text {
-            text: format_session_context_text(provider, session_context),
+            text: text.to_string(),
         }],
         tool_calls: None,
         tool_call_id: None,
@@ -235,8 +262,10 @@ fn build_synthetic_session_context_message(
     }
 }
 
-/// Build the provider request layout. Uses **current** SC only (no lag cache).
-/// Prefer [`build_request_layout_with_inject_state`] from the live completion path.
+/// Build the provider request layout. Stateless: inserts one full SC block
+/// (synthetic providers) or merges the full current SC into the last user
+/// message (other providers). Prefer
+/// [`build_request_layout_with_epoch_state`] from the live completion path.
 pub fn build_request_layout(
     provider: &str,
     session_id: &str,
@@ -244,68 +273,72 @@ pub fn build_request_layout(
     session_context: Option<String>,
     messages: Vec<Message>,
 ) -> RequestLayout {
-    build_request_layout_with_inject_state(
+    let sections = SessionContextSections {
+        context_providers: session_context.map(|text| SessionContextSection {
+            key: "session-context".to_string(),
+            text,
+        }),
+        ..SessionContextSections::default()
+    };
+    build_request_layout_with_epoch_state(
         provider,
         session_id,
         system_prompt,
-        SessionContextInjectState {
-            current: session_context,
-            previous: None,
-            turns_since_force_fresh: 0,
-            has_turn_hook_context: false,
+        SessionContextLayoutInput {
+            sections,
+            compact_record_id: None,
+            epoch: None,
         },
         messages,
     )
     .0
 }
 
-/// Build request layout and return inject outcome for session persistence.
-pub fn build_request_layout_with_inject_state(
+/// Build request layout with epoch-frozen session-context blocks (#3384) and
+/// return the next epoch state plus per-request layout stats.
+///
+/// - New epoch (no state, changed compact record id, or a missing block
+///   anchor): clear the old blocks and insert one block with the full SC.
+/// - Later request: diff the builtin sections against the stored baseline;
+///   insert one delta block only when a section changed, a section was
+///   removed, or a hook turn context is present.
+/// - Every frozen block is re-inserted just before its anchor message, so the
+///   prefix before the newest block stays byte-identical between requests.
+/// - Non-synthetic providers keep the merge path with the full current SC
+///   (no lag) and never store blocks.
+pub fn build_request_layout_with_epoch_state(
     provider: &str,
     session_id: &str,
     system_prompt: Option<String>,
-    inject_state: SessionContextInjectState,
+    input: SessionContextLayoutInput,
     mut messages: Vec<Message>,
-) -> (RequestLayout, SessionContextInjectOutcome) {
-    let outcome = resolve_session_context_inject(&messages, &inject_state);
-    let Some(session_context) = outcome.inject_text.clone() else {
-        return (
-            RequestLayout {
-                system_prompt,
-                messages,
-            },
-            outcome,
-        );
-    };
+) -> (RequestLayout, SessionContextLayoutOutcome) {
+    let SessionContextLayoutInput {
+        sections,
+        compact_record_id,
+        epoch,
+    } = input;
+    let current_rendered = sections.render_or_none();
+    let builtin = builtin_section_map(&sections);
 
-    if provider_uses_synthetic_session_context(provider) {
-        let insert_idx = synthetic_session_context_insert_index(&messages);
-
-        let reference_message_id = if insert_idx < messages.len() {
-            messages[insert_idx].id.as_str()
-        } else if insert_idx > 0 {
-            messages[insert_idx - 1].id.as_str()
-        } else {
-            "system"
+    if !provider_uses_synthetic_session_context(provider) {
+        // Merge path: the full current SC joins the last real user message
+        // (or the system prompt when there is none). No lag, no frozen blocks.
+        let Some(session_context) = current_rendered else {
+            return (
+                RequestLayout {
+                    system_prompt,
+                    messages,
+                },
+                SessionContextLayoutOutcome {
+                    next_state: epoch.unwrap_or_default(),
+                    new_epoch: false,
+                    block_count: 0,
+                    sc_tokens_total: 0,
+                    sc_tokens_added: 0,
+                },
+            );
         };
-
-        let session_context_msg = build_synthetic_session_context_message(
-            provider,
-            session_id,
-            &session_context,
-            reference_message_id,
-        );
-
-        messages.insert(insert_idx, session_context_msg);
-
-        (
-            RequestLayout {
-                system_prompt,
-                messages,
-            },
-            outcome,
-        )
-    } else {
         let framed_context = format_session_context_text(provider, &session_context);
         let mut merged = false;
         for message in messages.iter_mut().rev() {
@@ -334,13 +367,137 @@ pub fn build_request_layout_with_inject_state(
             system_prompt
         };
 
-        (
+        return (
             RequestLayout {
                 system_prompt,
                 messages,
             },
-            outcome,
-        )
+            SessionContextLayoutOutcome {
+                next_state: epoch.unwrap_or_default(),
+                new_epoch: false,
+                block_count: 0,
+                sc_tokens_total: 0,
+                sc_tokens_added: 0,
+            },
+        );
+    }
+
+    let new_epoch = match &epoch {
+        None => true,
+        Some(state) => {
+            state.compact_record_id != compact_record_id
+                || state.blocks.iter().any(|block| {
+                    !messages
+                        .iter()
+                        .any(|message| message.id == block.anchor_message_id)
+                })
+        }
+    };
+    let mut state = epoch.unwrap_or_default();
+
+    let mut new_block: Option<SessionContextBlock> = None;
+    if new_epoch {
+        // First request of an epoch: one full block, old blocks cleared.
+        state.blocks.clear();
+        if let Some(text) = current_rendered {
+            new_block = Some(make_session_context_block(
+                provider, &messages, &text, &state,
+            ));
+        }
+    } else if let Some(body) = delta_block_body(&sections, &state.sections) {
+        new_block = Some(make_session_context_block(
+            provider, &messages, &body, &state,
+        ));
+    }
+    state.compact_record_id = compact_record_id;
+    state.sections = builtin;
+    let had_new_block = new_block.is_some();
+    if let Some(block) = new_block {
+        state.blocks.push(block);
+    }
+
+    // Re-insert every frozen block just before its anchor message. Epoch
+    // validation above guarantees each anchor exists in `messages` (or the
+    // message list is empty, where blocks simply lead).
+    let block_messages: Vec<Message> = state
+        .blocks
+        .iter()
+        .map(|block| frozen_session_context_block_message(session_id, block))
+        .collect();
+    let sc_tokens_total: usize = block_messages
+        .iter()
+        .map(token_utils::estimate_tokens_bpe)
+        .sum();
+    let sc_tokens_added = if had_new_block {
+        block_messages
+            .last()
+            .map(token_utils::estimate_tokens_bpe)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let block_count = state.blocks.len();
+    let mut out_messages: Vec<Message> = Vec::with_capacity(messages.len() + block_messages.len());
+    for message in messages {
+        for (index, _) in state
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, block)| block.anchor_message_id == message.id)
+        {
+            out_messages.push(block_messages[index].clone());
+        }
+        out_messages.push(message);
+    }
+    if out_messages.is_empty() {
+        out_messages.extend(block_messages);
+    }
+
+    (
+        RequestLayout {
+            system_prompt,
+            messages: out_messages,
+        },
+        SessionContextLayoutOutcome {
+            next_state: state,
+            new_epoch,
+            block_count,
+            sc_tokens_total,
+            sc_tokens_added,
+        },
+    )
+}
+
+/// Create the block for `body`, anchored just before the message the Phase 2
+/// placement rule picks, with a unique id (prefix + anchor id + block index).
+fn make_session_context_block(
+    provider: &str,
+    messages: &[Message],
+    body: &str,
+    state: &SessionContextEpochState,
+) -> SessionContextBlock {
+    let insert_idx = synthetic_session_context_insert_index(messages);
+    let anchor_id = if insert_idx < messages.len() {
+        messages[insert_idx].id.clone()
+    } else if insert_idx > 0 {
+        messages[insert_idx - 1].id.clone()
+    } else {
+        "system".to_string()
+    };
+    let block_index = state
+        .blocks
+        .iter()
+        .filter(|block| block.anchor_message_id == anchor_id)
+        .count();
+    SessionContextBlock {
+        id: format!(
+            "{}-{}-{}",
+            synthetic_session_context_id_prefix(provider),
+            anchor_id,
+            block_index
+        ),
+        anchor_message_id: anchor_id,
+        text: format_session_context_text(provider, body),
     }
 }
 

@@ -4,6 +4,7 @@ use super::{
 };
 use crate::agent::concurrency::ActiveAgentPermit;
 use crate::agent::context::registry::ContextRegistry;
+use crate::agent::llm::request_layout::SessionContextEpochState;
 use crate::agent::llm::types::CompactionParentRequest;
 use crate::agent::poll_tracker::PollTracker;
 use crate::models::chat::Message;
@@ -122,12 +123,9 @@ pub struct AgentSession {
     /// Used to persist provider-reported prompt tokens onto the correct checkpoint message.
     pub last_submitted_input_message_id: Arc<RwLock<Option<String>>>,
 
-    /// Previous-turn volatile session-context snapshot for Phase 2 lagged inject
-    /// (`SC(state @ tn−1)` before `response(tn−1)`). Ephemeral — not persisted to DB.
-    pub last_session_context_snapshot: Arc<RwLock<Option<String>>>,
-
-    /// Completions since the last force-fresh SC inject (heartbeat).
-    pub session_context_turns_since_force_fresh: Arc<RwLock<u32>>,
+    /// Epoch-scoped session-context state for frozen-block injection (#3384).
+    /// Ephemeral — not persisted to DB; None starts a new epoch.
+    pub session_context_epoch: Arc<RwLock<Option<SessionContextEpochState>>>,
 
     /// Session-scoped resample attempt counter keyed by loop fingerprint
     /// (single-tool signature or batch fingerprint). Independent of DB history
@@ -193,8 +191,7 @@ impl AgentSession {
             cached_stable_prompt: Arc::new(RwLock::new(None)),
             last_completion_request: Arc::new(RwLock::new(None)),
             last_submitted_input_message_id: Arc::new(RwLock::new(None)),
-            last_session_context_snapshot: Arc::new(RwLock::new(None)),
-            session_context_turns_since_force_fresh: Arc::new(RwLock::new(0)),
+            session_context_epoch: Arc::new(RwLock::new(None)),
             tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
             tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
             max_input_context_override: None,
@@ -217,8 +214,7 @@ impl AgentSession {
         *self.expected_response_id.write().await = None;
         *self.last_completion_request.write().await = None;
         *self.last_submitted_input_message_id.write().await = None;
-        *self.last_session_context_snapshot.write().await = None;
-        *self.session_context_turns_since_force_fresh.write().await = 0;
+        *self.session_context_epoch.write().await = None;
         self.tool_loop_resample_attempts.write().await.clear();
         self.tool_poll_trackers.write().await.clear();
     }
@@ -291,8 +287,7 @@ pub(crate) fn build_test_session(session_id: &str) -> AgentSession {
         cached_stable_prompt: Arc::new(RwLock::new(None)),
         last_completion_request: Arc::new(RwLock::new(None)),
         last_submitted_input_message_id: Arc::new(RwLock::new(None)),
-        last_session_context_snapshot: Arc::new(RwLock::new(None)),
-        session_context_turns_since_force_fresh: Arc::new(RwLock::new(0)),
+        session_context_epoch: Arc::new(RwLock::new(None)),
         tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
