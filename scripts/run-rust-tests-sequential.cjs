@@ -88,7 +88,8 @@ function featureGatedTargets(passthrough, cargoTestTargets, featureMap) {
   return cargoTestTargets
     .map((target) => ({
       name: target.name,
-      required: target.required_features ?? [],
+      // cargo metadata spells this key with a hyphen.
+      required: target['required-features'] ?? target.required_features ?? [],
     }))
     .filter(
       (target) =>
@@ -101,7 +102,8 @@ function loadCargoPackageMetadata() {
   const result = spawnSync(
     'cargo',
     ['metadata', '--no-deps', '--format-version', '1'],
-    { cwd: ROOT, encoding: 'utf8' },
+    // The Rust workspace lives in src-tauri/, not at the repo root.
+    { cwd: path.join(ROOT, 'src-tauri'), encoding: 'utf8' },
   );
   if (result.status !== 0 || !result.stdout) {
     return null;
@@ -114,10 +116,11 @@ function loadCargoPackageMetadata() {
     }
     return {
       features: pkg.features ?? {},
+      // cargo metadata reports absolute src_path values.
       testTargets: (pkg.targets ?? []).filter(
         (target) =>
           (target.kind ?? []).includes('test') &&
-          (target.src_path ?? '').startsWith('tests/'),
+          (target.src_path ?? '').startsWith(TESTS_DIR + path.sep),
       ),
     };
   } catch {
