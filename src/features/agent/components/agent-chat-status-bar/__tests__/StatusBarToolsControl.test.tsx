@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionRuntimeServerState } from '@/models/agent-ipc';
@@ -15,6 +16,15 @@ const mocks = vi.hoisted(() => ({
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
 
 vi.mock('@/lib/backend/core', () => ({ safeInvoke: mocks.safeInvoke }));
+
+// Render tooltip content inline so tests can assert on it without hover.
+vi.mock('@/components/ui', () => ({
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TooltipContent: ({ children }: { children: ReactNode }) => (
+    <div role="tooltip">{children}</div>
+  ),
+}));
 
 vi.mock('@/context/AgentSessionContext', () => ({
   useAgentSessionState: () => ({
@@ -40,11 +50,13 @@ vi.mock('react-i18next', () => ({
 const server = (
   name: string,
   status: SessionRuntimeServerState['status'],
+  error?: string,
 ): SessionRuntimeServerState => ({
   name,
   transport: 'stdio',
   status,
   toolCount: 0,
+  ...(error !== undefined ? { error } : {}),
 });
 
 describe('StatusBarToolsControl retry', () => {
@@ -96,5 +108,39 @@ describe('StatusBarToolsControl retry', () => {
     });
 
     expect(mocks.toastError).toHaveBeenCalledWith('no proxy for session');
+  });
+
+  it('lists each failed server and its error in the retry tooltip', () => {
+    mocks.servers = [
+      server('a', 'failed', 'connection refused'),
+      server('b', 'failed', 'HTTP 503'),
+      server('slow', 'timed_out', 'still starting'),
+    ];
+    render(<StatusBarToolsControl />);
+
+    const tooltips = screen.getAllByRole('tooltip');
+    expect(
+      tooltips.some(
+        (tooltip) =>
+          tooltip.textContent?.includes('a: connection refused') &&
+          tooltip.textContent?.includes('b: HTTP 503') &&
+          !tooltip.textContent?.includes('slow'),
+      ),
+    ).toBe(true);
+  });
+
+  it('cuts a long error at 200 characters in the retry tooltip', () => {
+    mocks.servers = [server('a', 'failed', 'x'.repeat(250))];
+    render(<StatusBarToolsControl />);
+
+    const tooltips = screen.getAllByRole('tooltip');
+    expect(
+      tooltips.some((tooltip) =>
+        tooltip.textContent?.includes(`${'x'.repeat(200)}…`),
+      ),
+    ).toBe(true);
+    expect(
+      tooltips.some((tooltip) => tooltip.textContent?.includes('x'.repeat(250))),
+    ).toBe(false);
   });
 });

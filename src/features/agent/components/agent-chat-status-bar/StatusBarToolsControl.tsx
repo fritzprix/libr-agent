@@ -1,8 +1,8 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import { useAgentSessionState } from '@/context/AgentSessionContext';
+import { retryFailedMcpServers } from '@/context/agent-session/mcpServerFailureFeedback';
 import { useSessionAgentTools } from '@/features/agent/hooks/useSessionAgentTools';
-import { safeInvoke } from '@/lib/backend/core';
 import { isBuiltinTool } from '@/lib/tool-call-utils';
 import { cn } from '@/lib/utils';
 import { AlertTriangle, RotateCcw, Wrench } from 'lucide-react';
@@ -10,6 +10,10 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import AgentToolsModal from '../AgentToolsModal';
+
+// Each failed-server error line in the Retry tooltip is cut at this length so
+// one verbose backend error cannot push the rest out of the tooltip.
+const TOOLTIP_ERROR_MAX_CHARS = 200;
 
 export function StatusBarToolsControl() {
   const { t } = useTranslation();
@@ -20,23 +24,21 @@ export function StatusBarToolsControl() {
 
   // Failed MCP servers stay retryable for as long as the session is open, not only while the
   // loading overlay or a toast is on screen.
-  const failedServerNames = useMemo(
+  const failedServers = useMemo(
     () =>
-      runtimeState.servers
-        .filter((server) => server.status === 'failed')
-        .map((server) => server.name),
+      runtimeState.servers.filter((server) => server.status === 'failed'),
     [runtimeState.servers],
+  );
+  const failedServerNames = useMemo(
+    () => failedServers.map((server) => server.name),
+    [failedServers],
   );
 
   const retryFailedServers = async () => {
     if (!sessionId || retrying) return;
     setRetrying(true);
     try {
-      await Promise.all(
-        failedServerNames.map((serverName) =>
-          safeInvoke('retry_session_mcp_server', { sessionId, serverName }),
-        ),
-      );
+      await retryFailedMcpServers(sessionId, failedServerNames);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -131,7 +133,23 @@ export function StatusBarToolsControl() {
                 {t('common.retry', 'Retry')} ({failedServerNames.length})
               </button>
             </TooltipTrigger>
-            <TooltipContent>{failedServerNames.join(', ')}</TooltipContent>
+            <TooltipContent>
+              <div className="flex flex-col">
+                {failedServers.map((server) => {
+                  const error = server.error?.trim() ?? '';
+                  const detail =
+                    error.length > TOOLTIP_ERROR_MAX_CHARS
+                      ? `${error.slice(0, TOOLTIP_ERROR_MAX_CHARS)}…`
+                      : error;
+                  return (
+                    <span key={server.name}>
+                      {server.name}
+                      {detail ? `: ${detail}` : ''}
+                    </span>
+                  );
+                })}
+              </div>
+            </TooltipContent>
           </Tooltip>
         ) : null}
       </div>
