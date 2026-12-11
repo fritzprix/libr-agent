@@ -7,8 +7,8 @@
 //!   `set()` returns an error (2565 M-7 / 2672 M-4).
 //! - `LIBRAGENT_E2E_MOCK_KEYCHAIN=unavailable`: `available()` returns false so
 //!   `LayeredSecretStore` falls back to `FileSecretStore` (2672 M-5).
-//! - Compile-time `#[cfg(debug_assertions)]` gating pin so release builds never
-//!   compile the mock keychain in.
+//! - Compile-time strictly conjunctive debug-only gating pin so release
+//!   builds never compile the mock keychain in.
 
 use std::sync::Mutex;
 use tauri_mcp_agent_lib::mcp::keychain::KeychainSecretStore;
@@ -131,12 +131,36 @@ async fn mock_keychain_unavailable_reports_false_and_errors_on_access() {
     assert!(store.get("srv-1", "API_KEY").await.is_err());
 }
 
+/// The mock keychain must never compile into release builds. The guarantee
+/// is compile-time: the `e2e_mock` module declaration is gated behind a
+/// strictly conjunctive debug-only `#[cfg(...)]` attribute — either
+/// `#[cfg(debug_assertions)]` or `#[cfg(all(debug_assertions, feature =
+/// "gui"))]` in either argument order — so the headless liblet build may
+/// stack the extra `feature = "gui"` gate, which can only further restrict
+/// what compiles. Disjunctive (`any(...)`) or negated (`not(...)`) gates
+/// would compile the mock into release builds, so the pin accepts only the
+/// canonical conjunctive forms. Integration tests always run against a
+/// debug build, so this test pins the source-level invariant directly: if
+/// the debug gate is removed from the declaration, this test fails.
 #[test]
 fn mock_keychain_module_stays_compile_time_gated_to_debug_assertions() {
     let source = include_str!("../src/mcp/keychain.rs");
+    let lines: Vec<&str> = source.lines().collect();
+    let gated = lines.iter().enumerate().any(|(i, line)| {
+        line.contains("mod e2e_mock")
+            && i > 0
+            && matches!(
+                lines[i - 1].trim(),
+                "#[cfg(debug_assertions)]"
+                    | "#[cfg(all(debug_assertions, feature = \"gui\"))]"
+                    | "#[cfg(all(feature = \"gui\", debug_assertions))]"
+            )
+    });
     assert!(
-        source.contains("#[cfg(debug_assertions)]\nmod e2e_mock"),
-        "e2e_mock must stay gated behind #[cfg(debug_assertions)]"
+        gated,
+        "e2e_mock must stay gated behind a strictly conjunctive \
+         debug-only #[cfg(...)] gate — release builds could compile \
+         the mock keychain in"
     );
 }
 
