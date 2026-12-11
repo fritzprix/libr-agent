@@ -2,7 +2,8 @@
 //!
 //! The wire format itself lives in the `llm-client` crate. What stays here is
 //! what only LibrAgent knows: compact summaries ride in the system prompt, and
-//! a UI-sourced message counts as the user's.
+//! a UI-sourced message counts as the user's, and a scheduled-task message
+//! carries a visible tag so the model can tell it from a human prompt.
 
 use crate::mcp::types::{MCPContent, MCPTool};
 use crate::models::chat::{Message, MessageSource};
@@ -112,6 +113,23 @@ fn sendable_tool_call(message_id: &str, tool_call: &ToolCall) -> ToolCall {
     sendable
 }
 
+/// Prompt-only tag for scheduled-task injections (like `[wake callback]` in
+/// `server/wake.rs`). Stored text and UI display stay unchanged.
+const SCHEDULED_CALLBACK_TAG: &str = "[scheduled callback]";
+
+fn message_content(message: &Message) -> Vec<ContentPart> {
+    let mut parts: Vec<ContentPart> = message.content.iter().map(content_part).collect();
+    if matches!(message.source, Some(MessageSource::ScheduledTask)) {
+        match parts.first_mut() {
+            Some(ContentPart::Text(text)) => {
+                *text = format!("{SCHEDULED_CALLBACK_TAG} {text}");
+            }
+            _ => parts.insert(0, ContentPart::Text(SCHEDULED_CALLBACK_TAG.to_string())),
+        }
+    }
+    parts
+}
+
 fn chat_message(message: &Message) -> Option<ChatMessage> {
     let role = if matches!(message.source, Some(MessageSource::Ui)) {
         Role::User
@@ -131,7 +149,7 @@ fn chat_message(message: &Message) -> Option<ChatMessage> {
     };
     Some(ChatMessage {
         role,
-        content: message.content.iter().map(content_part).collect(),
+        content: message_content(message),
         tool_calls: message
             .tool_calls
             .iter()
@@ -230,6 +248,35 @@ mod tests {
             None,
             GenerationOptions::default(),
         )
+    }
+
+    #[test]
+    fn scheduled_task_message_is_tagged_unlike_ui_message() {
+        let messages = vec![
+            message(json!({
+                "id": "s1", "sessionId": "s", "role": "user",
+                "content": [{ "type": "text", "text": "run the loop" }],
+                "source": "scheduled_task",
+            })),
+            message(json!({
+                "id": "u1", "sessionId": "s", "role": "user",
+                "content": [{ "type": "text", "text": "run the loop" }],
+                "source": "ui",
+            })),
+        ];
+
+        let request = request(None, &messages);
+
+        assert_eq!(
+            request.messages[0].content,
+            vec![ContentPart::Text(
+                "[scheduled callback] run the loop".to_string()
+            )]
+        );
+        assert_eq!(
+            request.messages[1].content,
+            vec![ContentPart::Text("run the loop".to_string())]
+        );
     }
 
     #[test]
