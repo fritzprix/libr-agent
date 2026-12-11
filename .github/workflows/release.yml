@@ -216,8 +216,167 @@ jobs:
           releaseDraft: true
           prerelease: false
 
+  liblet-linux:
+    name: Liblet Linux archive (pinned CLI)
+    # #3350: every v* release also ships a standalone Linux x86_64 liblet
+    # archive + SHA-256 file, so a container can install a pinned version
+    # with curl + sha256sum -c and no account or key.
+    needs: create-release
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      # Same ONNX Runtime env block as
+      # .github/scripts/install-ubuntu-22-release-deps.sh (the ORT_* /
+      # LD_LIBRARY_PATH / LIBRAGENT_APPIMAGE_ORT exports). fastembed pulls
+      # ort into the headless liblet graph too, and ort's static build needs
+      # glibc 2.38 — jammy only has 2.35, so link the staged shared build.
+      ORT_LIB_PATH: ${{ github.workspace }}/src-tauri/onnxruntime-linux/lib
+      ORT_PREFER_DYNAMIC_LINK: '1'
+      LD_LIBRARY_PATH: ${{ github.workspace }}/src-tauri/onnxruntime-linux/lib
+      LIBRAGENT_APPIMAGE_ORT: '1'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Rust setup
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Sync node version
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      - name: Stage ONNX Runtime (shared build)
+        # --onnx-only skips the frontend build; --appimage-ort stages the
+        # Microsoft shared .so set into src-tauri/onnxruntime-linux/lib.
+        # tauri-action does this for the GUI via tauri.appimage-ort.conf.json;
+        # a plain cargo build needs it explicitly.
+        run: node scripts/prepare-tauri-build.cjs --onnx-only --appimage-ort
+
+      - name: Build liblet (headless)
+        # #3348 command. With ORT_PREFER_DYNAMIC_LINK=1, build.rs adds the
+        # rpath $ORIGIN/../lib/libragent (src-tauri/build.rs:95-103), so the
+        # binary finds the bundled .so files next to bin/ after extraction.
+        run: |
+          cd src-tauri
+          cargo build --release --bin liblet --no-default-features --features workspace-str-replace
+
+      - name: Assemble archive
+        id: archive
+        env:
+          # G1.1 (#3427 round 1): the tag can be typed by a workflow_dispatch
+          # operator, so it reaches this job as an environment value, never as
+          # interpolated script text (a tag may contain ", $, `, and ;).
+          TAG: ${{ needs.create-release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # S1.1: a tag with "/" or other characters outside the release-tag
+          # alphabet would turn BASE into a path; require v<version> shape.
+          if [[ ! "$TAG" =~ ^v[0-9][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::release tag must look like v<version>, got '$TAG'" >&2
+            exit 1
+          fi
+          VERSION_NUM="${TAG#v}"
+          BASE="liblet-${TAG}-x86_64-unknown-linux-gnu"
+          DIST="dist-liblet"
+          STAGE="${DIST}/${BASE}"
+          rm -rf "$DIST"
+          mkdir -p "$STAGE/bin" "$STAGE/lib/libragent"
+          cp src-tauri/target/release/liblet "$STAGE/bin/liblet"
+          # Copy the real files, not the staged symlinks: libonnxruntime.so.1
+          # is a symlink to the versioned .so (prepare-tauri-build.cjs), and
+          # tar would ship a dangling link.
+          cp -L src-tauri/onnxruntime-linux/lib/libonnxruntime.so.1 \
+            "$STAGE/lib/libragent/libonnxruntime.so.1"
+          cp -L src-tauri/onnxruntime-linux/lib/libonnxruntime_providers_shared.so \
+            "$STAGE/lib/libragent/libonnxruntime_providers_shared.so"
+          cp LICENSE "$STAGE/LICENSE"
+          cat > "$STAGE/README" <<EOF
+          liblet ${TAG} — LibrAgent headless agent CLI (Linux x86_64).
+
+          Install:
+            curl -LO https://github.com/fritzprix/libr-agent/releases/download/${TAG}/${BASE}.tar.gz
+            curl -LO https://github.com/fritzprix/libr-agent/releases/download/${TAG}/${BASE}.tar.gz.sha256
+            sha256sum -c ${BASE}.tar.gz.sha256
+            tar xzf ${BASE}.tar.gz
+            ./${BASE}/bin/liblet --version
+
+          Requires glibc 2.35 or newer (built on Ubuntu 22.04). Keep bin/ and
+          lib/ together after extraction: the binary resolves its bundled
+          ONNX Runtime through a relative rpath (bin/../lib/libragent).
+          License: MIT (see LICENSE).
+          EOF
+          tar czf "${DIST}/${BASE}.tar.gz" -C "$DIST" "$BASE"
+          (cd "$DIST" && sha256sum "${BASE}.tar.gz" > "${BASE}.tar.gz.sha256")
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION_NUM" >> "$GITHUB_OUTPUT"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+
+      - name: Verify archive on ubuntu:24.04 and debian:bookworm-slim
+        # Runs the documented install commands (sha256sum -c, tar xzf,
+        # liblet --version must print the tag version) plus #3349's container
+        # acceptance script (scripts/liblet-container/run.sh) against the
+        # extracted archive. Network stays ON because the slim images need
+        # apt for python3 (the mock server); the mock itself binds 127.0.0.1
+        # only. The #3349 CI job keeps the strict --network none variant for
+        # the dev binary.
+        env:
+          TAG: ${{ steps.archive.outputs.tag }}
+          VERSION_NUM: ${{ steps.archive.outputs.version }}
+          BASE: ${{ steps.archive.outputs.base }}
+        run: |
+          set -euo pipefail
+          for IMAGE in ubuntu:24.04 debian:bookworm-slim; do
+            echo "::group::archive check on $IMAGE"
+            export IMAGE
+            docker run --rm \
+              -e TAG -e VERSION_NUM -e BASE -e IMAGE \
+              -v "$PWD/dist-liblet:/dist:ro" \
+              -v "$PWD/scripts/liblet-container:/scripts:ro" \
+              "$IMAGE" bash -c '
+                set -euo pipefail
+                export DEBIAN_FRONTEND=noninteractive
+                apt-get update -qq
+                apt-get install -y -qq --no-install-recommends \
+                  python3-minimal libpython3-stdlib ca-certificates >/dev/null
+                cd /tmp
+                cp "/dist/${BASE}.tar.gz" "/dist/${BASE}.tar.gz.sha256" .
+                sha256sum -c "${BASE}.tar.gz.sha256"
+                tar xzf "${BASE}.tar.gz"
+                export PATH="/tmp/${BASE}/bin:$PATH"
+                version_out="$(liblet --version)"
+                echo "liblet --version: $version_out"
+                printf "%s" "$version_out" | grep -q "$VERSION_NUM" || {
+                  echo "FAIL: liblet --version does not print $VERSION_NUM on $IMAGE" >&2
+                  exit 1
+                }
+                mkdir -p /opt/liblet-container
+                cp /scripts/run.sh /scripts/mock_openai.py /opt/liblet-container/
+                /opt/liblet-container/run.sh
+                echo "PASS archive check on $IMAGE"
+              '
+            echo "::endgroup::"
+          done
+
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.archive.outputs.tag }}
+          BASE: ${{ steps.archive.outputs.base }}
+        run: |
+          gh release upload "$TAG" \
+            "dist-liblet/${BASE}.tar.gz" \
+            "dist-liblet/${BASE}.tar.gz.sha256" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
   publish:
-    needs: [create-release, release]
+    needs: [create-release, release, liblet-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
