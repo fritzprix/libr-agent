@@ -1483,6 +1483,8 @@
       "openInDefaultApp": "Abrir en aplicación predeterminada",
       "copyContent": "Copiar contenido",
       "contentCopied": "Contenido copiado al portapapeles",
+      "contentCopyFailed": "No se pudo copiar el contenido al portapapeles",
+      "pathCopyFailed": "No se pudo copiar la ruta del archivo al portapapeles",
       "unsupportedEncoding": "Archivo binario o codificación no admitida. Ábralo con la aplicación predeterminada.",
       "fileTooLarge": "El archivo es demasiado grande para la vista previa integrada.",
       "syntaxHighlightDisabled": "Archivo grande (>200 KB) - resaltado de sintaxis desactivado por rendimiento"
@@ -1823,7 +1825,11 @@
       "effortOmittedNotice": "Este servidor no admite {{effort}}. Se aplicará el valor predeterminado.",
       "sessionNotFoundOrFailed": "No se encontró la sesión o no se pudo cargar.",
       "yoloModeActive": "Modo YOLO activado",
-      "fullAutoModeActive": "Modo Full Auto activado"
+      "fullAutoModeActive": "Modo Full Auto activado",
+      "firstInputTooLarge": "La primera entrada es demasiado grande para iniciar esta sesión. Divídela o aumenta Max Input Context en Ajustes.",
+      "fileUploadFailed": "No se pudieron subir los archivos. Inténtalo de nuevo.",
+      "commandFailed": "El comando ha fallado",
+      "commandExecutionFailed": "La ejecución del comando ha fallado"
     },
     "mediaRenderer": {
       "failedToLoadImage": "No se pudo cargar la imagen",

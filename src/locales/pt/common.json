@@ -1483,6 +1483,8 @@
       "openInDefaultApp": "Abrir no aplicativo padrão",
       "copyContent": "Copiar conteúdo",
       "contentCopied": "Conteúdo copiado para a área de transferência",
+      "contentCopyFailed": "Não foi possível copiar o conteúdo para a área de transferência",
+      "pathCopyFailed": "Não foi possível copiar o caminho do arquivo para a área de transferência",
       "unsupportedEncoding": "Arquivo binário ou codificação não suportada. Abra com o aplicativo padrão.",
       "fileTooLarge": "O arquivo é muito grande para visualização em linha.",
       "syntaxHighlightDisabled": "Arquivo grande (>200 KB) - destaque de sintaxe desativado para melhor desempenho"
@@ -1823,7 +1825,11 @@
       "effortOmittedNotice": "Este servidor não suporta {{effort}}. O padrão será aplicado.",
       "sessionNotFoundOrFailed": "Sessão não encontrada ou falha ao carregar.",
       "yoloModeActive": "Modo YOLO ativo",
-      "fullAutoModeActive": "Modo Full Auto ativo"
+      "fullAutoModeActive": "Modo Full Auto ativo",
+      "firstInputTooLarge": "A primeira entrada é muito grande para iniciar esta sessão. Divida-a ou aumente Max Input Context nas Configurações.",
+      "fileUploadFailed": "Falha ao enviar os arquivos. Tente novamente.",
+      "commandFailed": "O comando falhou",
+      "commandExecutionFailed": "A execução do comando falhou"
     },
     "mediaRenderer": {
       "failedToLoadImage": "Falha ao carregar a imagem",

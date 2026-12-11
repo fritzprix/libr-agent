@@ -1483,6 +1483,8 @@
       "openInDefaultApp": "既定のアプリで開く",
       "copyContent": "内容をコピー",
       "contentCopied": "内容をクリップボードにコピーしました",
+      "contentCopyFailed": "内容をクリップボードにコピーできませんでした",
+      "pathCopyFailed": "ファイルパスをクリップボードにコピーできませんでした",
       "unsupportedEncoding": "バイナリまたはサポートされていないエンコーディングです。既定のアプリで開いてください。",
       "fileTooLarge": "ファイルが大きすぎるため、インラインプレビューを表示できません。",
       "syntaxHighlightDisabled": "大容量ファイル (>200KB) - パフォーマンスのため構文ハイライトが無効化されています"
@@ -1823,7 +1825,11 @@
       "effortOmittedNotice": "このサーバーは {{effort}} をサポートしていません。デフォルトが適用されます。",
       "sessionNotFoundOrFailed": "セッションが見つからないか、読み込みに失敗しました。",
       "yoloModeActive": "YOLO モードが有効です",
-      "fullAutoModeActive": "Full Auto モードが有効です"
+      "fullAutoModeActive": "Full Auto モードが有効です",
+      "firstInputTooLarge": "最初の入力が大きすぎて、このセッションを開始できません。分割するか、設定でMax Input Contextを大きくしてください。",
+      "fileUploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。",
+      "commandFailed": "コマンドが失敗しました",
+      "commandExecutionFailed": "コマンドの実行に失敗しました"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",

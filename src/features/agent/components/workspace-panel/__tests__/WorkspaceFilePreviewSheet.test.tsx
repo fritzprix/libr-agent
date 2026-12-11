@@ -1,11 +1,26 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
+import enCommon from '@/locales/en/common.json';
+import koCommon from '@/locales/ko/common.json';
 import { WorkspaceFilePreviewSheet } from '../WorkspaceFilePreviewSheet';
 import type { FileNode } from '../types';
 
 const mockReadWorkspaceFileContent = vi.fn();
 const mockOpenWorkspaceFileWithDefaultApp = vi.fn();
+
+const mockState = vi.hoisted(() => ({
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  lang: 'en' as 'en' | 'ko',
+}));
+
+vi.mock('sonner', () => ({
+  toast: {
+    error: mockState.toastError,
+    success: mockState.toastSuccess,
+  },
+}));
 
 vi.mock('@/hooks/use-rust-backend', () => ({
   useRustBackend: () => ({
@@ -19,11 +34,27 @@ vi.mock('@/hooks/use-is-dark-mode', () => ({
   useIsDarkMode: () => mockUseIsDarkMode(),
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultVal?: string) => defaultVal ?? key,
-  }),
-}));
+vi.mock('react-i18next', async () => {
+  const { default: en } = await import('@/locales/en/common.json');
+  const { default: ko } = await import('@/locales/ko/common.json');
+  return {
+    useTranslation: () => ({
+      // Resolves keys against the real locale files (#3404) so tests can
+      // assert the exact toast text users see in each language.
+      t: (key: string, fallback?: string) => {
+        const dict = mockState.lang === 'ko' ? ko : en;
+        const value = key.split('.').reduce<unknown>(
+          (acc, part) =>
+            acc && typeof acc === 'object'
+              ? (acc as Record<string, unknown>)[part]
+              : undefined,
+          dict,
+        );
+        return typeof value === 'string' ? value : (fallback ?? key);
+      },
+    }),
+  };
+});
 
 // Mock CodeBlock
 vi.mock('@/features/agent/components/AgentMessageRenderer/components/CodeBlock', () => ({
@@ -56,6 +87,7 @@ describe('WorkspaceFilePreviewSheet', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockState.lang = 'en';
     mockUseIsDarkMode.mockReturnValue(true);
     Object.assign(navigator, {
       clipboard: {
@@ -487,6 +519,124 @@ describe('WorkspaceFilePreviewSheet', () => {
       expect(within(breadcrumb).getByText('components')).toBeInTheDocument();
       expect(within(breadcrumb).getByText('ui')).toBeInTheDocument();
       expect(within(breadcrumb).getByText('button.tsx')).toBeInTheDocument();
+    });
+  });
+
+  it('toasts the localized content copy failure when the clipboard rejects (#3404)', async () => {
+    mockReadWorkspaceFileContent.mockResolvedValueOnce({
+      content: 'some content',
+      isBinary: false,
+      size: 12,
+      mimeType: 'text/plain',
+    });
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn().mockRejectedValue(new Error('denied')),
+      },
+    });
+
+    render(
+      <WorkspaceFilePreviewSheet
+        file={defaultFile}
+        sessionId="session-123"
+        isOpen={true}
+        onClose={vi.fn()}
+        onOpenInDefaultApp={mockOpenWorkspaceFileWithDefaultApp}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Copy Content/i }),
+      ).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy Content/i }));
+
+    await waitFor(() => {
+      expect(mockState.toastError).toHaveBeenCalledWith(
+        enCommon.agent.workspace.contentCopyFailed,
+      );
+    });
+  });
+
+  it('toasts the localized path copy failure when the clipboard rejects (#3404)', async () => {
+    const nestedFile: FileNode = {
+      id: 'src/utils/math.ts',
+      name: 'math.ts',
+      path: 'src/utils/math.ts',
+      isDirectory: false,
+    };
+
+    mockReadWorkspaceFileContent.mockResolvedValueOnce({
+      content: 'export const add = 1;',
+      isBinary: false,
+      size: 21,
+      mimeType: 'text/typescript',
+    });
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn().mockRejectedValue(new Error('denied')),
+      },
+    });
+
+    render(
+      <WorkspaceFilePreviewSheet
+        file={nestedFile}
+        sessionId="session-123"
+        isOpen={true}
+        onClose={vi.fn()}
+        onOpenInDefaultApp={mockOpenWorkspaceFileWithDefaultApp}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('path-breadcrumb')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy file path/i }));
+
+    await waitFor(() => {
+      expect(mockState.toastError).toHaveBeenCalledWith(
+        enCommon.agent.workspace.pathCopyFailed,
+      );
+    });
+  });
+
+  it('toasts the Korean content copy failure when the ko locale is loaded (#3404)', async () => {
+    mockState.lang = 'ko';
+    mockReadWorkspaceFileContent.mockResolvedValueOnce({
+      content: 'some content',
+      isBinary: false,
+      size: 12,
+      mimeType: 'text/plain',
+    });
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn().mockRejectedValue(new Error('denied')),
+      },
+    });
+
+    render(
+      <WorkspaceFilePreviewSheet
+        file={defaultFile}
+        sessionId="session-123"
+        isOpen={true}
+        onClose={vi.fn()}
+        onOpenInDefaultApp={mockOpenWorkspaceFileWithDefaultApp}
+      />,
+    );
+
+    // Button labels render through the ko locale when lang is 'ko'.
+    const copyBtn = await screen.findByRole('button', {
+      name: koCommon.agent.workspace.copyContent,
+    });
+    fireEvent.click(copyBtn);
+
+    await waitFor(() => {
+      expect(mockState.toastError).toHaveBeenCalledWith(
+        koCommon.agent.workspace.contentCopyFailed,
+      );
     });
   });
 });
