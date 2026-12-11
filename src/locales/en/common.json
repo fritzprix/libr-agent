@@ -1510,6 +1510,22 @@
       "submitNotReady": "The session was not ready yet. Please submit again in a moment.",
       "duplicateSubmit": "Your answer is already being submitted."
     },
+    "contextGauge": {
+      "cache": "Cache {{value}}",
+      "compactingShort": "Summarizing…",
+      "tooltip": {
+        "title": "Context {{percent}}%",
+        "compacting": "Compacting earlier conversation…",
+        "noData": "Shown after the next message.",
+        "input": "Input: {{value}}",
+        "reserve": "Output reserve: {{value}}",
+        "window": "Context window: {{value}}",
+        "cached": "Cached tokens: {{value}}",
+        "lastReply": "Last reply: {{value}}",
+        "summaryAtFull": "At 100%, the earlier conversation is summarized.",
+        "nearFull": "Summarizing starts soon. Your work continues."
+      }
+    },
     "statusBar": {
       "retryError": "Failed to retry message",
       "resumeError": "Failed to resume session",

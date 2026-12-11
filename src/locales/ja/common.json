@@ -1510,6 +1510,22 @@
       "submitNotReady": "セッションの準備がまだできていませんでした。少し待ってからもう一度送信してください。",
       "duplicateSubmit": "回答はすでに送信中です。"
     },
+    "contextGauge": {
+      "cache": "キャッシュ {{value}}",
+      "compactingShort": "要約中…",
+      "tooltip": {
+        "title": "コンテキスト {{percent}}%",
+        "compacting": "以前の会話を要約しています…",
+        "noData": "次のメッセージ後に表示されます。",
+        "input": "入力: {{value}}",
+        "reserve": "出力予約: {{value}}",
+        "window": "コンテキストウィンドウ: {{value}}",
+        "cached": "キャッシュトークン: {{value}}",
+        "lastReply": "前回の返信: {{value}}",
+        "summaryAtFull": "100%になると、以前の会話が要約されます。",
+        "nearFull": "まもなく要約が始まります。作業は続行されます。"
+      }
+    },
     "statusBar": {
       "retryError": "メッセージの再試行に失敗しました",
       "resumeError": "セッションの再開に失敗しました",

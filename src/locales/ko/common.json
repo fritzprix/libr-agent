@@ -1500,6 +1500,22 @@
       "submitNotReady": "세션이 아직 준비되지 않았습니다. 잠시 후 다시 제출해 주세요.",
       "duplicateSubmit": "답변이 이미 제출 처리 중입니다."
     },
+    "contextGauge": {
+      "cache": "캐시 {{value}}",
+      "compactingShort": "요약 중…",
+      "tooltip": {
+        "title": "컨텍스트 {{percent}}%",
+        "compacting": "이전 대화를 요약하는 중…",
+        "noData": "다음 메시지 후 표시됩니다.",
+        "input": "입력: {{value}}",
+        "reserve": "출력 예약: {{value}}",
+        "window": "컨텍스트 창: {{value}}",
+        "cached": "캐시 토큰: {{value}}",
+        "lastReply": "마지막 응답: {{value}}",
+        "summaryAtFull": "100%가 되면 이전 대화가 요약됩니다.",
+        "nearFull": "곧 요약이 시작됩니다. 작업은 계속됩니다."
+      }
+    },
     "statusBar": {
       "retryError": "메시지 재시도에 실패했습니다",
       "resumeError": "세션 재개에 실패했습니다",

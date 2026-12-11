@@ -1510,6 +1510,22 @@
       "submitNotReady": "Die Sitzung war noch nicht bereit. Bitte senden Sie gleich noch einmal.",
       "duplicateSubmit": "Ihre Antwort wird bereits gesendet."
     },
+    "contextGauge": {
+      "cache": "Cache {{value}}",
+      "compactingShort": "Wird zusammengefasst…",
+      "tooltip": {
+        "title": "Kontext {{percent}}%",
+        "compacting": "Frühere Unterhaltungen werden zusammengefasst…",
+        "noData": "Wird nach der nächsten Nachricht angezeigt.",
+        "input": "Eingabe: {{value}}",
+        "reserve": "Ausgabe-Reserve: {{value}}",
+        "window": "Kontextfenster: {{value}}",
+        "cached": "Cache-Tokens: {{value}}",
+        "lastReply": "Letzte Antwort: {{value}}",
+        "summaryAtFull": "Bei 100 % wird der frühere Kontext zusammengefasst.",
+        "nearFull": "Die Zusammenfassung beginnt in Kürze. Ihre Arbeit läuft weiter."
+      }
+    },
     "statusBar": {
       "retryError": "Fehler beim erneuten Senden der Nachricht",
       "resumeError": "Sitzung konnte nicht fortgesetzt werden",

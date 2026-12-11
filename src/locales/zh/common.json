@@ -1510,6 +1510,22 @@
       "submitNotReady": "会话尚未就绪。请稍后再次提交。",
       "duplicateSubmit": "您的答案正在提交中。"
     },
+    "contextGauge": {
+      "cache": "缓存 {{value}}",
+      "compactingShort": "正在摘要…",
+      "tooltip": {
+        "title": "上下文 {{percent}}%",
+        "compacting": "正在摘要之前的对话…",
+        "noData": "将在下一条消息后显示。",
+        "input": "输入：{{value}}",
+        "reserve": "输出预留：{{value}}",
+        "window": "上下文窗口：{{value}}",
+        "cached": "缓存 token：{{value}}",
+        "lastReply": "上次回复：{{value}}",
+        "summaryAtFull": "达到 100% 时，将摘要之前的对话。",
+        "nearFull": "摘要即将开始。您的工作将继续进行。"
+      }
+    },
     "statusBar": {
       "retryError": "重试消息失败",
       "resumeError": "恢复会话失败",

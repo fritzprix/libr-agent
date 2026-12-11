@@ -27,6 +27,8 @@ const metricsBadgeState = vi.hoisted(() => ({
   usage: null as TokenUsage | null,
   compact: false,
   preflight: null as PreflightTokenMetrics | null,
+  pending: false,
+  compacting: false,
 }));
 
 const tokenMetricsState = vi.hoisted(() => ({
@@ -205,17 +207,23 @@ vi.mock('../TokenMetricsBadge', () => ({
     usage,
     compact,
     preflight,
+    pending,
+    compacting,
   }: {
-    usage: TokenUsage;
+    usage: TokenUsage | null;
     compact?: boolean;
     preflight?: PreflightTokenMetrics | null;
+    pending?: boolean;
+    compacting?: boolean;
   }) => {
     metricsBadgeState.usage = usage;
     metricsBadgeState.compact = compact ?? false;
     metricsBadgeState.preflight = preflight ?? null;
+    metricsBadgeState.pending = pending ?? false;
+    metricsBadgeState.compacting = compacting ?? false;
     return (
       <div data-testid="metrics-badge" data-compact={compact ? 'true' : 'false'}>
-        {usage.promptTokens} {usage.completionTokens}
+        {usage?.promptTokens ?? '\u2014'} {usage?.completionTokens ?? '\u2014'}
       </div>
     );
   },
@@ -271,6 +279,8 @@ describe('AgentChatStatusBar', () => {
     metricsBadgeState.usage = null;
     metricsBadgeState.compact = false;
     metricsBadgeState.preflight = null;
+    metricsBadgeState.pending = false;
+    metricsBadgeState.compacting = false;
     llmServiceState.compacting = false;
     llmServiceState.awaitingCompact = false;
     tokenMetricsState.metrics = null;
@@ -511,5 +521,13 @@ describe('AgentChatStatusBar', () => {
     rerender(<AgentChatStatusBar />);
 
     expect(metricsBadgeState.preflight?.conservativePromptTokens).toBe(21035);
+  });
+
+  it('renders the badge with placeholders when no usage is known', () => {
+    render(<AgentChatStatusBar />);
+
+    expect(screen.getByTestId('metrics-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('metrics-badge')).toHaveTextContent('\u2014');
+    expect(metricsBadgeState.usage).toBeNull();
   });
 });
