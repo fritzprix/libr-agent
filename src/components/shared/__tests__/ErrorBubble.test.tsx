@@ -9,6 +9,12 @@ const mockNavigate = vi.fn();
 
 const loggerMocks = vi.hoisted(() => ({
   info: vi.fn(),
+  error: vi.fn(),
+}));
+
+const toastMocks = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
 }));
 
 vi.mock('react-router-dom', () => ({
@@ -19,6 +25,13 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (_key: string, fallback?: string) => fallback ?? '',
   }),
+}));
+
+vi.mock('sonner', () => ({
+  toast: {
+    error: toastMocks.error,
+    success: toastMocks.success,
+  },
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -239,5 +252,125 @@ describe('ErrorBubble error guide (#3395)', () => {
       screen.queryByText(/An unknown error occurred/),
     ).not.toBeInTheDocument();
     expect(container.querySelector('details')).toBeNull();
+  });
+});
+
+describe('ErrorBubble actions (#3397)', () => {
+  const quotaError: MessageError = {
+    displayMessage: 'Usage limit reached',
+    type: 'RATE_LIMIT_ERROR',
+    recoverable: false,
+    errorClass: 'userFixable',
+  };
+
+  const transientError: MessageError = {
+    displayMessage: '429',
+    type: 'RATE_LIMIT_ERROR',
+    recoverable: true,
+    errorClass: 'transient',
+  };
+
+  it('offers Change model and Open settings for userFixable quota errors, and no Retry', () => {
+    render(<ErrorBubble error={quotaError} onChangeModel={vi.fn()} />);
+
+    expect(
+      screen.getByRole('button', { name: /Change model/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Open settings/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Try Again/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('calls onChangeModel once when Change model is clicked', () => {
+    const onChangeModel = vi.fn();
+    render(<ErrorBubble error={quotaError} onChangeModel={onChangeModel} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Change model/i }));
+    expect(onChangeModel).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Change model when no onChangeModel handler is provided', () => {
+    render(<ErrorBubble error={quotaError} />);
+
+    expect(
+      screen.queryByRole('button', { name: /Change model/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens settings from the guide Open settings button', () => {
+    render(<ErrorBubble error={quotaError} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Open settings/i }));
+    expect(mockNavigate).toHaveBeenCalledWith('/settings?tab=ai-models');
+  });
+
+  it('hides Retry when the error is not recoverable', () => {
+    render(
+      <ErrorBubble
+        error={{ ...transientError, recoverable: false }}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: /Try Again/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers Retry again after a model change even when the error is not recoverable', async () => {
+    const onRetry = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ErrorBubble
+        error={{ ...transientError, recoverable: false }}
+        onRetry={onRetry}
+        retryAfterModelChange
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Try Again/i }));
+    await waitFor(() => {
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('shows a toast and re-enables Retry when the retry fails', async () => {
+    const onRetry = vi.fn().mockRejectedValue(new Error('nope'));
+    render(<ErrorBubble error={transientError} onRetry={onRetry} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Try Again/i }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalled();
+      expect(loggerMocks.error).toHaveBeenCalled();
+    });
+    expect(
+      screen.getByRole('button', { name: /Try Again/i }),
+    ).toBeEnabled();
+  });
+
+  it('shows exactly one settings button for a userFixable authentication error', () => {
+    render(
+      <ErrorBubble
+        error={{
+          displayMessage: 'bad key',
+          type: 'AUTHENTICATION_ERROR',
+          recoverable: false,
+          errorClass: 'userFixable',
+        }}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', {
+        name: /Configure API Key in Settings/i,
+      }),
+    ).not.toBeInTheDocument();
+    const settingsButtons = screen
+      .getAllByRole('button')
+      .filter((button) => /settings/i.test(button.textContent ?? ''));
+    expect(settingsButtons).toHaveLength(1);
   });
 });

@@ -63,6 +63,8 @@ interface AgentChatStateContextValue {
   pendingQueue: Message[];
   error: MessageError | null;
   llmError: MessageError | null;
+  /** #3397: true when the model changed while an error was showing. */
+  retryAfterModelChange: boolean;
   workflowStatus: SessionWorkflowStatus;
   serviceContexts: Record<string, ServiceContext>;
   /**
@@ -190,6 +192,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     workflowStatus,
     error,
     llmError,
+    retryAfterModelChange,
   } = useAgentSessionState();
 
   const { setError, resumeSession, regenerateLastTurn } =
@@ -616,6 +619,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       pendingQueue,
       error,
       llmError,
+      retryAfterModelChange,
       workflowStatus,
       serviceContexts,
       modelPickerOpenRequest,
@@ -626,6 +630,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       pendingQueue,
       error,
       llmError,
+      retryAfterModelChange,
       workflowStatus,
       serviceContexts,
       modelPickerOpenRequest,

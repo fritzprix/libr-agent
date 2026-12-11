@@ -1535,7 +1535,6 @@
       "statusCompacting": "Comprimindo o contexto da conversa em segundo plano...",
       "statusAwaitingCompact": "Aguardando a conclusão da compressão do contexto...",
       "statusAwaitingApproval": "Aguardando aprovação — revise as ações de ferramentas pendentes.",
-      "statusError": "Ocorreu um erro: {{error}}",
       "statusIdle": "Pronto para entrada. Digite uma mensagem para começar.",
       "statusBusy": "Processando sua solicitação... O agente está pensando e usando ferramentas.",
       "statusPaused": "Fluxo de trabalho pausado. Clique em Continuar para retomar o processamento.",
@@ -2023,6 +2022,7 @@
     "goToSettings": "Configurar chave de API nas Configurações",
     "invalidContextState": "Esta sessão precisa de um limite de contexto maior. Nas configurações, aumente o contexto de entrada máx. e tente de novo.",
     "openContextSettings": "Abrir configurações de contexto",
+    "openSettings": "Abrir configurações",
     "reasoningStop": {
       "budgetReason": "O modelo gastou o orçamento de saída em raciocínio sem dar uma resposta nem chamar uma ferramenta, por isso o turno foi interrompido.",
       "budgetNumbers": "Usou cerca de {{used}} tokens. O limite é de {{budget}} tokens, 90% do máximo de tokens de saída.",
@@ -2077,6 +2077,7 @@
       }
     },
     "details": "Detalhes",
+    "changeModel": "Alterar modelo",
     "copyDetails": "Copiar detalhes"
   },
   "knowledge": {

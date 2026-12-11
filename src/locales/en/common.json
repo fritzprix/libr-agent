@@ -1535,7 +1535,6 @@
       "statusCompacting": "Compressing conversation context in background...",
       "statusAwaitingCompact": "Waiting for context compression to complete...",
       "statusAwaitingApproval": "Awaiting approval — review pending tool actions.",
-      "statusError": "An error occurred: {{error}}",
       "statusIdle": "Ready for input. Type a message to start.",
       "statusBusy": "Processing your request... Agent is thinking and using tools.",
       "statusPaused": "Workflow paused. Click Continue to resume processing.",
@@ -2023,6 +2022,7 @@
     "goToSettings": "Configure API Key in Settings",
     "invalidContextState": "This session needs a larger context limit. Open Settings, raise Max Input Context, then try again.",
     "openContextSettings": "Open Context Settings",
+    "openSettings": "Open settings",
     "reasoningStop": {
       "budgetReason": "The model spent its output budget on reasoning without giving an answer or calling a tool, so the turn was stopped.",
       "budgetNumbers": "Used about {{used}} tokens. The cutoff is {{budget}} tokens, which is 90% of Max Output Tokens.",
@@ -2077,6 +2077,7 @@
       }
     },
     "details": "Details",
+    "changeModel": "Change model",
     "copyDetails": "Copy details"
   },
   "knowledge": {

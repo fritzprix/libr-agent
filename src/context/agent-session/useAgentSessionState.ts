@@ -35,7 +35,10 @@ export function useAgentSessionState() {
   const [oldestMessageCursor, setOldestMessageCursor] =
     useState<MessageCursor | null>(null);
   const [error, setErrorState] = useState<MessageError | null>(null);
-  const [llmError, setLlmError] = useState<MessageError | null>(null);
+  const [llmError, setLlmErrorState] = useState<MessageError | null>(null);
+  // #3397: true once the model changed while an error was showing, so the
+  // error bubble offers Retry again even for errors that are not recoverable.
+  const [retryAfterModelChange, setRetryAfterModelChange] = useState(false);
   const [workflowStatus, setWorkflowStatus] =
     useState<SessionWorkflowStatus>('idle');
   const [workflowPhase, setWorkflowPhase] = useState<WorkflowPhase>('idle');
@@ -57,9 +60,29 @@ export function useAgentSessionState() {
   const setError = useCallback(
     (nextError: string | AgentRuntimeError | null) => {
       setErrorState(nextError ? buildMessageError(nextError) : null);
+      // #3397: a new (or cleared) error starts a fresh cycle — the flag only
+      // means "model changed while THIS error was showing".
+      setRetryAfterModelChange(false);
     },
     [],
   );
+
+  const setLlmError = useCallback(
+    (
+      nextError:
+        | MessageError
+        | null
+        | ((prev: MessageError | null) => MessageError | null),
+    ) => {
+      setLlmErrorState(nextError);
+      setRetryAfterModelChange(false);
+    },
+    [],
+  );
+
+  const markModelChangedSinceError = useCallback(() => {
+    setRetryAfterModelChange(true);
+  }, []);
 
   const applyLocalViewedAt = useCallback((viewedAt: Date) => {
     setSession((prev) =>
@@ -82,6 +105,7 @@ export function useAgentSessionState() {
     setPendingUserPrompt(null);
     setErrorState(null);
     setLlmError(null);
+    setRetryAfterModelChange(false);
     setWorkflowStatus('idle');
     setWorkflowPhase('idle');
     setPreflightTokenMetrics(null);
@@ -123,6 +147,7 @@ export function useAgentSessionState() {
       setOldestMessageCursor,
       setError,
       setLlmError,
+      markModelChangedSinceError,
       setWorkflowStatus,
       setWorkflowPhase,
       setRuntimeState,
@@ -144,6 +169,7 @@ export function useAgentSessionState() {
       setOldestMessageCursor,
       setError,
       setLlmError,
+      markModelChangedSinceError,
       setWorkflowStatus,
       setWorkflowPhase,
       setRuntimeState,
@@ -192,6 +218,7 @@ export function useAgentSessionState() {
       oldestMessageCursor,
       error,
       llmError,
+      retryAfterModelChange,
       workflowStatus,
       workflowPhase,
       runtimeState,

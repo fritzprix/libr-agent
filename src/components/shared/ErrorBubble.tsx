@@ -16,8 +16,10 @@ import {
   Settings,
   Copy,
   Check,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { getLogger } from '@/lib/logger';
+import { toast } from 'sonner';
 import { ReasoningStopGuide, isReasoningStopCode } from './ReasoningStopGuide';
 import {
   ERROR_GUIDE_FALLBACKS,
@@ -31,10 +33,17 @@ interface ErrorBubbleProps {
   // New: allow passing only the error object (transient UI error state).
   error?: Message['error'] | null;
   onRetry?: () => Promise<void>;
+  /** Opens the model picker so the user can switch to another model (#3397). */
+  onChangeModel?: () => void;
+  /**
+   * True when the model changed while this error was showing (#3397):
+   * Retry is offered again even when the error itself is not recoverable.
+   */
+  retryAfterModelChange?: boolean;
 }
 
 export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
-  ({ error, onRetry }) => {
+  ({ error, onRetry, onChangeModel, retryAfterModelChange }) => {
     const { t } = useTranslation('common');
     const navigate = useNavigate();
     const [retrying, setRetrying] = useState(false);
@@ -57,17 +66,6 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
       lastLoggedErrorKeyRef.current = errorKey;
       logger.info('Rendering error bubble', { error });
     }, [error]);
-
-    const handleRetry = async () => {
-      if (!onRetry || !error?.recoverable) return;
-
-      setRetrying(true);
-      try {
-        await onRetry();
-      } finally {
-        setRetrying(false);
-      }
-    };
 
     const getErrorIcon = (errorType: string, tone: ErrorGuideTone) => {
       const iconColor = tone === 'red' ? 'text-destructive' : 'text-warning';
@@ -112,6 +110,26 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
       `errorBubble.guide.${guide.key}.body`,
       guideFallback.body,
     );
+
+    // #3397: Retry is shown only when the guide offers it for this error, or
+    // when the model changed while this error was showing.
+    const showRetry =
+      guide.actions.includes('retry') || retryAfterModelChange === true;
+
+    const handleRetry = async () => {
+      if (!onRetry || !showRetry) return;
+
+      setRetrying(true);
+      try {
+        await onRetry();
+      } catch {
+        // #3397: surface the failure instead of silently freezing the spinner.
+        logger.error('ErrorBubble: retry failed');
+        toast.error(t('agent.statusBar.retryError'));
+      } finally {
+        setRetrying(false);
+      }
+    };
 
     // Raw technical values live only in the collapsed Details section (#3395).
     const httpStatusValue = error?.details?.context?.httpStatus;
@@ -191,7 +209,7 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
             </details>
           ) : null}
 
-          {errorType === 'AUTHENTICATION_ERROR' && (
+          {errorType === 'AUTHENTICATION_ERROR' && !error?.errorClass && (
             <Button
               onClick={() => navigate('/settings?tab=ai-models')}
               variant="outline"
@@ -215,7 +233,7 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
             </Button>
           ) : null}
 
-          {error?.recoverable && (
+          {showRetry && (
             <Button
               onClick={handleRetry}
               disabled={retrying}
@@ -234,6 +252,30 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
                   {t('errorBubble.tryAgain', 'Try Again')}
                 </>
               )}
+            </Button>
+          )}
+
+          {onChangeModel && guide.actions.includes('changeModel') && (
+            <Button
+              onClick={onChangeModel}
+              variant="outline"
+              size="sm"
+              className="flex items-center gap-2"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+              {t('errorBubble.changeModel', 'Change model')}
+            </Button>
+          )}
+
+          {guide.actions.includes('openSettings') && (
+            <Button
+              onClick={() => navigate('/settings?tab=ai-models')}
+              variant="outline"
+              size="sm"
+              className="flex items-center gap-2"
+            >
+              <Settings className="w-4 h-4" />
+              {t('errorBubble.openSettings', 'Open settings')}
             </Button>
           )}
         </div>

@@ -14,6 +14,10 @@ import {
   Shield,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import {
+  ERROR_GUIDE_FALLBACKS,
+  getErrorGuide,
+} from '@/components/shared/errorGuide';
 
 export function shouldShowWorkflowBanner({
   error,
@@ -71,13 +75,19 @@ export function StatusBarWorkflowBanner({
   const getStatusConfig = () => {
     if (error || llmError) {
       const activeError = error ?? llmError;
+      // #3397: the banner summarizes every error with the same guide title
+      // the error bubble shows; the bubble holds the actions, so the banner
+      // offers no Retry here.
+      const guide = getErrorGuide(activeError);
+      const guideFallback = ERROR_GUIDE_FALLBACKS[guide.key];
       return {
         icon: <AlertCircle className="w-4 h-4" />,
-        text: t('agent.statusBar.statusError', {
-          error: activeError?.displayMessage ?? '',
-        }),
-        className: 'bg-destructive/10 border-destructive/20 text-destructive',
-        showRetry: true,
+        text: t(`errorBubble.guide.${guide.key}.title`, guideFallback.title),
+        className:
+          guide.tone === 'orange'
+            ? 'bg-warning/10 border-warning/20 text-warning-foreground'
+            : 'bg-destructive/10 border-destructive/20 text-destructive',
+        showRetry: false,
         showResume: false,
       };
     }
