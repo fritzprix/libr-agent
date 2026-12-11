@@ -1,8 +1,8 @@
 pub mod access_guard;
 pub mod api_key;
 pub mod backend_descriptor;
-#[cfg(debug_assertions)]
 #[cfg(feature = "gui")]
+#[cfg(debug_assertions)]
 pub mod e2e_control;
 pub mod handlers;
 pub mod mcp_handler;

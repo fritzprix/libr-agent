@@ -1296,12 +1296,14 @@ mod tests {
 /// E-2 (#2672): release builds must never serve `/api/e2e-control/*`.
 ///
 /// The guarantee is compile-time: the module declaration, the capability
-/// token init, and both route-merge sites are gated behind
-/// `#[cfg(debug_assertions)]`, so release binaries cannot compile the
-/// routes in at all. Integration tests always run against a debug build
-/// and cannot link a release binary, so this test pins the source-level
-/// invariant directly: if any gate is removed and release could serve
-/// the control plane, this test fails.
+/// token init, and both route-merge sites are gated behind a `#[cfg(...)]`
+/// attribute that contains `debug_assertions` — the headless liblet build
+/// may stack an extra `feature = "gui"` gate, which can only further
+/// restrict what compiles — so release binaries cannot compile the routes
+/// in at all. Integration tests always run against a debug build and
+/// cannot link a release binary, so this test pins the source-level
+/// invariant directly: if the debug gate is removed from any site and
+/// release could serve the control plane, this test fails.
 #[test]
 fn e2e_control_stays_compile_time_gated() {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -1320,12 +1322,17 @@ fn e2e_control_stays_compile_time_gated() {
         let gated = source
             .lines()
             .zip(source.lines().skip(1))
-            .any(|(prev, line)| line.contains(needle) && prev.trim() == "#[cfg(debug_assertions)]");
+            .any(|(prev, line)| {
+                let prev = prev.trim();
+                line.contains(needle)
+                    && prev.starts_with("#[cfg(")
+                    && prev.contains("debug_assertions")
+            });
         assert!(
             gated,
             "{file}: `{needle}` is no longer immediately preceded by \
-             #[cfg(debug_assertions)] — release builds could serve \
-             /api/e2e-control/* (2672 E-2)"
+             a #[cfg(...)] gate containing debug_assertions — release \
+             builds could serve /api/e2e-control/* (2672 E-2)"
         );
     }
 }
