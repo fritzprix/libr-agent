@@ -5,7 +5,7 @@
 //! `FireworksService` and `OpenRouterService` extend `OpenAIService`.
 
 use crate::anthropic::Anthropic;
-use crate::error::LlmError;
+use crate::error::{ErrorKind, LlmError};
 use crate::gemini::Gemini;
 use crate::openai;
 use crate::stream::{OpenAiStream, StreamParser};
@@ -85,7 +85,13 @@ pub trait ChatProvider: Send + Sync {
 
     /// The error for an HTTP response that was not a success.
     fn http_error(&self, status: u16, body: &str) -> LlmError {
-        LlmError::from_http_status(status, body)
+        let mut error = LlmError::from_http_status(status, body);
+        if is_context_overflow(&error, body) {
+            // A context overflow will not fit later either: step the
+            // compaction ladder instead of retrying (#3377).
+            error.kind = ErrorKind::ContextOverflow;
+        }
+        error
     }
 
     /// A body to send once more after `error` rejected `body`, or `None` when
@@ -141,6 +147,38 @@ pub fn is_effort_rejection(error: &LlmError) -> bool {
                 && message.contains("is not supported by the chat template")
         });
     shape_a || shape_b
+}
+
+/// True when the provider rejected the request because the prompt does not fit
+/// the context window (#3377). Same detection contract as
+/// [`is_effort_rejection`]: matched on the parsed body fields and the raw
+/// body, never on the wrapped client message.
+///
+/// Shape: HTTP 400 or 413, and either `type` `exceed_context_size_error`
+/// (llama.cpp), the string `code` `context_length_exceeded` (OpenAI), or a
+/// message — the parsed provider message, or the raw body when nothing
+/// parsed — that contains `exceeds the available context size`,
+/// `maximum context length`, or `prompt is too long` (Anthropic and others).
+pub fn is_context_overflow(error: &LlmError, body: &str) -> bool {
+    if !matches!(error.status, Some(400) | Some(413)) {
+        return false;
+    }
+    if let Some(provider) = error.provider_error.as_ref() {
+        if provider.error_type.as_deref() == Some("exceed_context_size_error")
+            || provider.code.as_deref() == Some("context_length_exceeded")
+        {
+            return true;
+        }
+    }
+    let text = error
+        .provider_error
+        .as_ref()
+        .and_then(|provider| provider.message.as_deref())
+        .unwrap_or(body)
+        .to_lowercase();
+    text.contains("exceeds the available context size")
+        || text.contains("maximum context length")
+        || text.contains("prompt is too long")
 }
 
 /// The built-in `openai` provider: OpenAI or a server at its Base URL setting.

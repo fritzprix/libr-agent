@@ -63,6 +63,10 @@ fn client_errors_keep_their_kind_and_code() {
         ),
         (ErrorKind::RateLimit, AgentRuntimeErrorType::RateLimitError),
         (ErrorKind::Service, AgentRuntimeErrorType::AiServiceError),
+        (
+            ErrorKind::ContextOverflow,
+            AgentRuntimeErrorType::ContextLimitError,
+        ),
     ];
     for (kind, expected) in cases {
         let error = runtime_error(LlmError {

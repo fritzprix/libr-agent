@@ -13,6 +13,9 @@ pub enum ErrorKind {
     RateLimit,
     /// The provider answered with an error, or a stream that could not be read.
     Service,
+    /// The provider rejected the request because the prompt does not fit the
+    /// context window. The same request cannot fit later (#3377).
+    ContextOverflow,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -106,6 +109,8 @@ impl LlmError {
             ErrorKind::RateLimit => !self.is_spending_cap(),
             ErrorKind::Service => self.status.is_some_and(|status| status >= 500),
             ErrorKind::Authentication => false,
+            // The request will not fit a smaller context later either.
+            ErrorKind::ContextOverflow => false,
         }
     }
 
@@ -127,6 +132,17 @@ impl std::error::Error for LlmError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::provider::{ChatProvider, CustomOpenAi, Endpoint};
+
+    /// A provider that uses every trait default, including `http_error`.
+    fn default_provider() -> CustomOpenAi {
+        CustomOpenAi {
+            endpoint: Endpoint {
+                base_url: "http://127.0.0.1:1".to_string(),
+                api_key: None,
+            },
+        }
+    }
 
     #[test]
     fn http_statuses_are_classified() {
@@ -191,5 +207,66 @@ mod tests {
     fn a_plain_text_error_body_has_no_parsed_fields() {
         let error = LlmError::from_http_status(400, "bad request");
         assert_eq!(error.provider_error, None);
+    }
+
+    /// #3377: llama.cpp answers HTTP 400 with `type`
+    /// `exceed_context_size_error` and an integer `code`.
+    #[test]
+    fn a_llama_cpp_context_overflow_is_classified_and_not_retryable() {
+        let body = r#"{"error":{"code":400,"message":"request (518 tokens) exceeds the available context size (512 tokens), try increasing it","type":"exceed_context_size_error"}}"#;
+        let error = default_provider().http_error(400, body);
+        assert_eq!(error.kind, ErrorKind::ContextOverflow);
+        assert!(!error.is_retryable());
+    }
+
+    /// #3377: OpenAI sends the string `code` `context_length_exceeded`.
+    #[test]
+    fn an_openai_context_length_exceeded_is_classified() {
+        let body = r#"{"error":{"message":"This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens. Please reduce the length of the messages.","type":"invalid_request_error","code":"context_length_exceeded"}}"#;
+        let error = default_provider().http_error(400, body);
+        assert_eq!(error.kind, ErrorKind::ContextOverflow);
+        assert!(!error.is_retryable());
+    }
+
+    /// #3377: Anthropic's "prompt is too long" matches no old recovery
+    /// substring; the boundary rule catches it.
+    #[test]
+    fn an_anthropic_prompt_too_long_is_classified() {
+        let body = r#"{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 213418 tokens > 200000 maximum"}}"#;
+        let error = default_provider().http_error(400, body);
+        assert_eq!(error.kind, ErrorKind::ContextOverflow);
+    }
+
+    /// #3377: with no parsed body the raw body carries the wording, and a 413
+    /// counts like a 400.
+    #[test]
+    fn an_overflow_wording_in_an_unparsed_body_is_classified() {
+        let error = default_provider()
+            .http_error(413, "upstream: request exceeds the available context size");
+        assert_eq!(error.kind, ErrorKind::ContextOverflow);
+    }
+
+    /// #3377 regression: an unrelated 400 stays a `Service` error.
+    #[test]
+    fn an_unrelated_400_stays_a_service_error() {
+        // The effort-rejection body of `an_integer_code_is_not_a_string_code`.
+        let body = r#"{"error":{"message":"reasoning_effort \"medium\" is not supported by the chat template, supported levels: none, low","type":"invalid_request_error","code":400}}"#;
+        let error = default_provider().http_error(400, body);
+        assert_eq!(error.kind, ErrorKind::Service);
+    }
+
+    /// #3377 regression: the status gates the rules — 401/429 keep their kind
+    /// even when the body carries overflow wording.
+    #[test]
+    fn auth_and_rate_limit_kinds_survive_the_overflow_rules() {
+        let auth = default_provider().http_error(401, "bad key");
+        assert_eq!(auth.kind, ErrorKind::Authentication);
+        let rate = default_provider().http_error(429, "slow down");
+        assert_eq!(rate.kind, ErrorKind::RateLimit);
+        let rate = default_provider().http_error(
+            429,
+            r#"{"error":{"message":"maximum context length exceeded"}}"#,
+        );
+        assert_eq!(rate.kind, ErrorKind::RateLimit);
     }
 }

@@ -51,11 +51,17 @@ pub fn should_retry_budget_related_blocking_compaction(
         return true;
     }
 
-    let normalized_message = error.display_message.to_lowercase();
-    normalized_message.contains("prompt too long")
-        || normalized_message.contains("exceeds max context window")
-        || normalized_message.contains("maximum context length")
-        || normalized_message.contains("empty response from streamchat")
+    // The overflow wordings are gone (#3377): a provider context overflow is
+    // classified at the provider boundary as `ErrorKind::ContextOverflow` and
+    // arrives above as `ContextLimitError`, so message matching is dead code.
+    // One substring stays: an empty streamChat response is a provider error
+    // inside the stream, which carries no HTTP status for `http_error` to
+    // classify, and the compaction spec keeps it a retry signal while the
+    // ladder phases remain (docs/specs/message-compaction.md:875).
+    error
+        .display_message
+        .to_lowercase()
+        .contains("empty response from streamchat")
 }
 
 #[allow(clippy::too_many_arguments)]
