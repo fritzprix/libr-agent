@@ -54,6 +54,15 @@ screens:
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
+  - name: chat-session-context-gauge-tooltip
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      # The context gauge replaces the old token numbers in the session
+      # header (#3407). Capture it and its tooltip, which opens on click.
+      - waitFor: '[data-testid="context-gauge-bar"]'
+      - click: '[data-testid="metrics-badge"]'
+      - waitFor: '[data-slot="tooltip-content"]'
   - name: planning-panel
     steps:
       - session: demo
