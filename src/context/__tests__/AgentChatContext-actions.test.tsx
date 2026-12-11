@@ -205,4 +205,26 @@ describe('AgentChatContext', () => {
       });
     });
   });
+
+  describe('Model Picker Open Request', () => {
+    it('should change modelPickerOpenRequest from 0 to 2 over two calls', () => {
+      const { result } = renderHook(() => useAgentChat(), {
+        wrapper: TestWrapper,
+      });
+
+      expect(result.current.modelPickerOpenRequest).toBe(0);
+
+      act(() => {
+        result.current.requestOpenModelPicker();
+      });
+
+      expect(result.current.modelPickerOpenRequest).toBe(1);
+
+      act(() => {
+        result.current.requestOpenModelPicker();
+      });
+
+      expect(result.current.modelPickerOpenRequest).toBe(2);
+    });
+  });
 });
