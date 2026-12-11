@@ -103,3 +103,17 @@ screens:
       - schedule: nightly
       - goto: /history
       - waitFor: '[data-testid="scheduled-session-marker"]'
+  # #3395: a send with no provider key set on CI fails; the error bubble shows
+  # the guide text with the Details section closed. The macOS runner clamps the
+  # window to 1000x684, which leaves the message column too short to fit the
+  # bubble without scrolling, so reveal the bubble header first: the title and
+  # body then stay in the capture on every OS.
+  - name: chat-error-bubble
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input: {action: type, selector: 'form textarea', text: 'hello'}
+      - click: 'form button[type="submit"]'
+      - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
+      - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
+      - waitFor: '[data-testid="agent-chat-body"] details'

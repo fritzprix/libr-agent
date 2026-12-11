@@ -2039,7 +2039,43 @@
       "autoRetries": "Reintentos automáticos ya usados: {{retries}}.",
       "openOutputTokenSettings": "Abrir ajustes de tokens de salida máx.",
       "openLoopSettings": "Abrir ajustes avanzados"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "Problema con la clave API",
+        "body": "Falta la clave API o el servicio no la aceptó. Abre Ajustes, revisa la clave de este asistente e inténtalo de nuevo."
+      },
+      "quota": {
+        "title": "Límite de uso alcanzado",
+        "body": "El límite de uso de esta cuenta está agotado. Espera al nuevo período, sube el límite o usa otra cuenta, e inténtalo de nuevo."
+      },
+      "contextLimit": {
+        "title": "Solicitud demasiado grande",
+        "body": "Esta solicitud es mayor que el límite de contexto de la sesión. Quita contenido, sube Max Input Context en Ajustes e inténtalo de nuevo."
+      },
+      "requestRejected": {
+        "title": "Solicitud rechazada",
+        "body": "El servicio no aceptó esta solicitud. Revisa la solicitud e inténtalo de nuevo."
+      },
+      "rateLimit": {
+        "title": "Demasiadas solicitudes",
+        "body": "El servicio tiene demasiadas solicitudes ahora. Espera un momento e inténtalo de nuevo. Esperar ayuda."
+      },
+      "network": {
+        "title": "Problema de conexión",
+        "body": "La conexión con el servicio falló. Revisa tu red e inténtalo de nuevo."
+      },
+      "serverFault": {
+        "title": "Problema del servicio",
+        "body": "El servicio de IA tuvo un problema. No es tu culpa. Espera un momento e inténtalo de nuevo."
+      },
+      "generic": {
+        "title": "Error",
+        "body": "La solicitud falló y aún no conocemos la razón. Abre Detalles para ver el texto original e inténtalo de nuevo."
+      }
+    },
+    "details": "Detalles",
+    "copyDetails": "Copiar detalles"
   },
   "knowledge": {
     "untitledEntry": "Entrada de conocimiento sin título",

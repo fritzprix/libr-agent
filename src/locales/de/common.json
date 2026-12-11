@@ -2039,7 +2039,43 @@
       "autoRetries": "Bereits genutzte automatische Wiederholungen: {{retries}}.",
       "openOutputTokenSettings": "Einstellungen für Max. Ausgabe-Token öffnen",
       "openLoopSettings": "Erweiterte Einstellungen öffnen"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "Problem mit dem API-Schlüssel",
+        "body": "Der API-Schlüssel fehlt oder der Dienst hat ihn nicht akzeptiert. Öffne die Einstellungen, prüfe den Schlüssel für diesen Assistenten und versuche es erneut."
+      },
+      "quota": {
+        "title": "Nutzungslimit erreicht",
+        "body": "Das Nutzungslimit dieses Kontos ist aufgebraucht. Warte auf den nächsten Zeitraum, erhöhe das Limit oder nutze ein anderes Konto, und versuche es erneut."
+      },
+      "contextLimit": {
+        "title": "Anfrage zu groß",
+        "body": "Diese Anfrage ist größer als das Kontextlimit der Sitzung. Entferne Inhalte, erhöhe Max Input Context in den Einstellungen, und versuche es erneut."
+      },
+      "requestRejected": {
+        "title": "Anfrage abgelehnt",
+        "body": "Der Dienst hat diese Anfrage nicht akzeptiert. Prüfe die Anfrage und versuche es erneut."
+      },
+      "rateLimit": {
+        "title": "Zu viele Anfragen",
+        "body": "Der Dienst hat im Moment zu viele Anfragen. Warte einen Moment und versuche es erneut. Warten hilft."
+      },
+      "network": {
+        "title": "Verbindungsproblem",
+        "body": "Die Verbindung zum Dienst ist fehlgeschlagen. Prüfe dein Netzwerk und versuche es erneut."
+      },
+      "serverFault": {
+        "title": "Dienstproblem",
+        "body": "Beim KI-Dienst ist ein Problem aufgetreten. Das liegt nicht an dir. Warte einen Moment und versuche es erneut."
+      },
+      "generic": {
+        "title": "Fehler",
+        "body": "Die Anfrage ist fehlgeschlagen, und der Grund ist noch unbekannt. Öffne Details für den Rohtext, und versuche es erneut."
+      }
+    },
+    "details": "Details",
+    "copyDetails": "Details kopieren"
   },
   "knowledge": {
     "untitledEntry": "Unbenannter Wissenseintrag",

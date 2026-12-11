@@ -2039,7 +2039,43 @@
       "autoRetries": "Automatic retries already used: {{retries}}.",
       "openOutputTokenSettings": "Open Max Output Tokens Settings",
       "openLoopSettings": "Open Advanced Settings"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "API key problem",
+        "body": "Your API key is missing or the service did not accept it. Open Settings, check the key for this assistant, and try again."
+      },
+      "quota": {
+        "title": "Usage limit reached",
+        "body": "The usage limit of this account is used up. Wait for the new period, raise the limit, or use another account, and try again."
+      },
+      "contextLimit": {
+        "title": "Request too large",
+        "body": "This request is larger than the context limit of the session. Remove some content, raise Max Input Context in Settings, and try again."
+      },
+      "requestRejected": {
+        "title": "Request rejected",
+        "body": "The service did not accept this request. Check the request and try again."
+      },
+      "rateLimit": {
+        "title": "Too many requests",
+        "body": "The service has too many requests right now. Wait a moment and try again. Waiting helps."
+      },
+      "network": {
+        "title": "Connection problem",
+        "body": "The connection to the service failed. Check your network and try again."
+      },
+      "serverFault": {
+        "title": "Service problem",
+        "body": "The AI service had a problem. This is not your fault. Wait a moment and try again."
+      },
+      "generic": {
+        "title": "Error",
+        "body": "The request failed and we do not know the reason yet. Open Details for the raw text, and try again."
+      }
+    },
+    "details": "Details",
+    "copyDetails": "Copy details"
   },
   "knowledge": {
     "untitledEntry": "Untitled knowledge entry",
