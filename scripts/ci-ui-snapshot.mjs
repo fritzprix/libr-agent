@@ -1,6 +1,10 @@
 // CI only: launch the debug build in an isolated profile, wait for the
 // UI, drive it to each screen in .github/ui-snapshot.yaml through
 // /api/e2e-control, capture one PNG per screen, then kill only the process tree started here.
+// A local OpenAI-compatible mock LLM server (scripts/ci-mock-llm-server.mjs,
+// #3426) runs alongside the app: screens script LLM answers with `llm:` steps
+// and trigger turns with `send:` steps, so LLM failure and tool-call UI can be
+// captured without an API key or any external network call.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -9,6 +13,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parse } from 'yaml';
+import {
+  MOCK_MODEL,
+  createMockLlmServer,
+  normalizeLlmSpec,
+} from './ci-mock-llm-server.mjs';
 
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
@@ -23,6 +32,8 @@ const STEP_KINDS = new Set([
   'schedule',
   'panel',
   'input',
+  'llm',
+  'send',
 ]);
 
 function parseWindowSize(value) {
@@ -86,6 +97,19 @@ function validateScreens(screens) {
           );
         }
       }
+      if (kind === 'llm') {
+        try {
+          normalizeLlmSpec(value);
+        } catch (error) {
+          throw new Error(`screen "${screen.name}" llm step: ${error.message}`);
+        }
+      }
+      if (kind === 'send') {
+        const text = typeof value === 'string' ? value : value?.text;
+        if (typeof text !== 'string' || !text.trim()) {
+          throw new Error(`screen "${screen.name}" send step requires text`);
+        }
+      }
       lastKind = kind;
     }
     if (lastKind !== 'waitFor') {
@@ -125,11 +149,26 @@ function dir(...parts) {
   return full;
 }
 
+// #3426: start the mock LLM server before the app so the provider base URL
+// can point here. Screens script responses with `llm:` steps; unscripted
+// calls get a default text answer, so no screen ever needs a real API key.
+const mock = createMockLlmServer();
+const mockBaseUrl = await mock.start();
+console.log(`Mock LLM server: ${mockBaseUrl}`);
+
 const env = {
   ...process.env,
   LIBRAGENT_DATA_DIR: dir('libragent'),
   LIBRAGENT_E2E_CONTROL: '1',
   LIBRAGENT_E2E_MOCK_KEYCHAIN: 'succeed',
+  // Seed the app's LLM settings from the env (lifecycle/llm_env_seed.rs):
+  // provider openai + base URL = the local mock, dummy API key. Loopback
+  // hosts also make the Rust executor skip its own retries (llm-client
+  // client.rs is_self_hosted), so a scripted error fails the turn once.
+  LIBRAGENT_LLM_PROVIDER: 'openai',
+  LIBRAGENT_LLM_MODEL: MOCK_MODEL,
+  LIBRAGENT_LLM_API_KEY: 'ci-mock-key',
+  LIBRAGENT_LLM_BASE_URL: mockBaseUrl,
 };
 if (isWindows) {
   env.USERPROFILE = dir('profile');
@@ -395,6 +434,24 @@ try {
       }
       return control('ui/input', spec);
     },
+    // #3426: queue the next mock LLM response(s) for this screen. The server
+    // consumes one entry per chat/completions call, so script with `llm:`
+    // before the `send:` step that triggers the turn.
+    llm: (spec) => mock.queue(spec),
+    // #3426: post a user message to this screen's last session, which starts
+    // an agent turn against the mock server.
+    send: async (value, screenSessions) => {
+      const sessionId = screenSessions[screenSessions.length - 1];
+      if (!sessionId) {
+        throw new Error(
+          'send step requires a session step before it on the same screen',
+        );
+      }
+      const text = typeof value === 'string' ? value : value?.text;
+      await api('POST', `sessions/${encodeURIComponent(sessionId)}/messages`, {
+        content: text,
+      });
+    },
   };
 
   // Last window resize width in logical window pixels. Used to convert
@@ -477,6 +534,9 @@ try {
     const screenSessions = [];
     const screenTasks = [];
     try {
+      // #3426: a previous screen's leftover script must not leak into this
+      // one; each screen queues its own `llm:` entries.
+      mock.reset();
       // Keep settleOnScreen's viewport reference in sync with the window
       // this screen starts from: a stale width left by a previous screen's
       // `window:` step would misjudge containment (#3365 review G2.1).
@@ -579,6 +639,12 @@ try {
     .filter((entry) => entry.split(/[\\/]/).length <= 5);
   summary(`libragent entries in the isolated root: ${isolated.join(', ')}`);
   killTree();
+  // #3426: shut the mock LLM server down with the app; never hang the run.
+  try {
+    await mock.close();
+  } catch (error) {
+    console.log(`cleanup: mock LLM server close failed: ${error.message}`);
+  }
   fs.closeSync(logFd);
   child.unref();
 }

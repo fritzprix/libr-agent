@@ -15,6 +15,15 @@
 #   schedule: <name>     bind a GLOBAL scheduled task to the screen's last session and delete it in cleanup (e.g. schedule: nightly)
 #   panel: <name>        open or close an agent side panel: workspace, processes, planning, close (e.g. panel: planning)
 #   input: {action, selector, ...}  dispatch DOM input on selector (e.g. input: {action: key, selector: body, key: u, modifiers: [Ctrl, Shift]})
+#   llm: {status|text|toolCall, times?, delayMs?}
+#                        queue the next response of the local mock LLM server
+#                        (scripts/ci-mock-llm-server.mjs): an HTTP error (llm: {status: 503}),
+#                        streamed text (llm: {text: hi}), or a tool call
+#                        (llm: {toolCall: {name: workspace__readFile, arguments: {}}}).
+#                        `times` repeats the response, `delayMs` pauses before each streamed
+#                        chunk. The app has no API key configured and makes no external calls.
+#   send: <text>         post a user message to the screen's last session and start the agent
+#                        turn (needs a session: step before it; e.g. send: hello)
 #
 # The extension is never connected on CI, so the install steps list
 # ('... ol') appears once the Agent browser section has loaded its status.
@@ -112,8 +121,28 @@ screens:
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - input: {action: type, selector: 'form textarea', text: 'hello'}
+      - input: { action: type, selector: 'form textarea', text: 'hello' }
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
+  # #3426: LLM failure states captured against the local mock server — no
+  # API key, no network. `llm:` queues the response, `send:` starts the turn.
+  # The 503 fails the turn (the executor does not retry loopback providers)
+  # and renders the error bubble; the readFile tool call with an empty
+  # arguments object fails required-parameter validation and renders the
+  # collapsed tool-error bubble.
+  - name: chat-session-llm-error-503
+    steps:
+      - session: llm-error-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { status: 503, times: 3 }
+      - send: Show the server-fault error bubble.
+      - waitFor: '[data-testid="error-bubble"]'
+  - name: chat-session-tool-error
+    steps:
+      - session: tool-error-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { toolCall: { name: workspace__readFile, arguments: {} } }
+      - send: Show the tool-error bubble.
+      - waitFor: '[data-testid="tool-error-toggle"]'

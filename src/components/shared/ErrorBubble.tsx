@@ -116,8 +116,7 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
     // Raw technical values live only in the collapsed Details section (#3395).
     const httpStatusValue = error?.details?.context?.httpStatus;
     const httpStatus =
-      typeof httpStatusValue === 'number' ||
-      typeof httpStatusValue === 'string'
+      typeof httpStatusValue === 'number' || typeof httpStatusValue === 'string'
         ? String(httpStatusValue)
         : undefined;
     const detailsLines = [
@@ -144,6 +143,7 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
       <BaseBubble
         title={guideTitle}
         defaultExpanded={true}
+        testId="error-bubble"
         icon={getErrorIcon(errorType, guide.tone)}
         className={
           guide.tone === 'red'
