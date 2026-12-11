@@ -341,12 +341,11 @@ async fn assert_blocking_non_budget_error_skips_hard_fallback(
     let (status, snapshot, compaction, compact_context) = {
         let active = active_sessions.read().await;
         let session = active.get(session_id).expect("active session should exist");
-        (
-            session.metadata.status.clone(),
-            session.compaction.snapshot().await,
-            session.compaction.clone(),
-            session.compact_context.read().await.clone(),
-        )
+        let status = session.metadata.status.clone();
+        let snapshot = session.compaction.snapshot().await;
+        let compaction = session.compaction.clone();
+        let compact_context = session.compact_context.read().await.clone();
+        (status, snapshot, compaction, compact_context)
     };
     assert_eq!(status, SessionStatus::Error);
     assert!(matches!(snapshot.phase, CompactionPhase::Idle));
@@ -487,16 +486,15 @@ async fn degraded_tools_budget_error_still_stores_hard_fallback() {
         )
     };
     assert!(matches!(snapshot.phase, CompactionPhase::Idle));
-    let compact_context = {
+    let compact_context_slot = {
         let active = active_sessions.read().await;
         active
             .get(session_id)
             .expect("active session should exist")
             .compact_context
-            .read()
-            .await
             .clone()
     };
+    let compact_context = compact_context_slot.read().await.clone();
     let record = compact_context.expect("hard-fallback summary should be stored");
     assert_eq!(record.to_id, "tail-before-error");
     assert!(!record.summary.is_empty());
@@ -580,16 +578,15 @@ async fn cache_aligned_budget_error_advances_retry_ladder() {
         Some("tail-before-error")
     );
     assert!(compaction.current_request().await.is_none());
-    let compact_context = {
+    let compact_context_slot = {
         let active = active_sessions.read().await;
         active
             .get(session_id)
             .expect("active session should exist")
             .compact_context
-            .read()
-            .await
             .clone()
     };
+    let compact_context = compact_context_slot.read().await.clone();
     assert!(compact_context.is_none());
 
     let compact_states = recorder.compact_states();
@@ -657,11 +654,10 @@ async fn manual_compaction_network_error_keeps_workflow_alive() {
     let (status, snapshot, compact_context) = {
         let active = active_sessions.read().await;
         let session = active.get(session_id).expect("active session should exist");
-        (
-            session.metadata.status.clone(),
-            session.compaction.snapshot().await,
-            session.compact_context.read().await.clone(),
-        )
+        let status = session.metadata.status.clone();
+        let snapshot = session.compaction.snapshot().await;
+        let compact_context = session.compact_context.read().await.clone();
+        (status, snapshot, compact_context)
     };
     assert_eq!(status, SessionStatus::Busy);
     assert!(matches!(snapshot.phase, CompactionPhase::Idle));
