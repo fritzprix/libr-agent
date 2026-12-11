@@ -2626,8 +2626,12 @@ mod no_webview_turn {
 
     /// The acceptance invocation of #3347: display variables removed, a
     /// fresh hermetic `HOME`, and the LLM env pointing at the loopback mock.
-    fn liblet_command(base_url: &str, home: &TempDir) -> std::process::Command {
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_liblet"));
+    ///
+    /// `tokio::process::Command`: the mock server is a task on the test's
+    /// single-threaded runtime, so the child must be awaited — a blocking
+    /// `.output()` would starve the server until `--timeout` fires.
+    fn liblet_command(base_url: &str, home: &TempDir) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_liblet"));
         command
             .args([
                 "-p",
@@ -2661,6 +2665,7 @@ mod no_webview_turn {
 
         let output = liblet_command(&base_url, &home)
             .output()
+            .await
             .expect("start liblet");
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -2681,7 +2686,7 @@ mod no_webview_turn {
         let value: Value = serde_json::from_str(stdout[json_start..].trim())
             .unwrap_or_else(|e| panic!("stdout must hold one JSON value ({e}); got {stdout:?}"));
         assert_eq!(value["status"], "completed");
-        assert_eq!(value["exit_code"], 0);
+        assert_eq!(value["exitCode"], 0);
         assert_eq!(
             value["result"].as_str().unwrap_or_default().trim(),
             "mock reply from the loopback"
@@ -2701,6 +2706,7 @@ mod no_webview_turn {
 
         let output = liblet_command(&base_url, &home)
             .output()
+            .await
             .expect("start liblet");
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
@@ -2710,5 +2716,14 @@ mod no_webview_turn {
             Some(exit_codes::QUESTION_REQUIRED),
             "a ui__askUser tool call must stop with exit 4; stdout: {stdout}; stderr: {stderr}"
         );
+        // The exit code alone could come from any failure: the JSON result
+        // must carry the blocked-on-a-question payload itself.
+        let json_start = stdout
+            .find('{')
+            .unwrap_or_else(|| panic!("expected one JSON result on stdout; got {stdout:?}"));
+        let value: Value = serde_json::from_str(stdout[json_start..].trim())
+            .unwrap_or_else(|e| panic!("stdout must hold one JSON value ({e}); got {stdout:?}"));
+        assert_eq!(value["status"], "blocked");
+        assert_eq!(value["reason"], "question");
     }
 }
