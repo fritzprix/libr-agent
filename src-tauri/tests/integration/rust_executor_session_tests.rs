@@ -1093,8 +1093,12 @@ async fn explicit_request_max_tokens_overrides_the_default_in_body() {
     assert_eq!(body["max_completion_tokens"], 32_000);
 }
 
+/// #3381: compaction keeps the configured reasoning effort by default, so the
+/// provider sees `reasoning_effort` on the compaction turn and the prompt-cache
+/// prefix stays valid. The legacy `thinking` parameter is still never sent, and
+/// the configured token limit still applies.
 #[tokio::test]
-async fn compaction_request_carries_no_thinking_parameter() {
+async fn compaction_request_preserves_reasoning_effort_and_token_limit() {
     let _guard = TEST_GUARD.lock().await;
     let _settings = install_settings(&[(
         "advancedSettings",
@@ -1114,7 +1118,7 @@ async fn compaction_request_carries_no_thinking_parameter() {
     .await;
 
     let body = &provider.requests.lock().unwrap()[0];
-    assert!(body.get("reasoning_effort").is_none());
+    assert_eq!(body["reasoning_effort"], json!("high"));
     assert!(body.get("thinking").is_none());
     assert_eq!(body["max_completion_tokens"], 1024);
 }
