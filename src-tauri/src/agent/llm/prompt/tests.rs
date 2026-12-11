@@ -64,18 +64,13 @@ async fn turn_hook_context_is_injected_once_into_volatile_prompt() {
 }
 
 #[tokio::test]
-async fn turn_hook_context_reaches_next_request_even_with_previous_snapshot() {
-    use crate::agent::llm::{build_request_layout_with_inject_state, SessionContextInjectState};
+async fn turn_hook_context_reaches_the_next_request_as_a_delta_block() {
+    use crate::agent::llm::{build_request_layout_with_epoch_state, SessionContextLayoutInput};
     use crate::models::chat::{Message, MessageSource};
     use crate::services::hooks::context::{clear_hook_context, push_turn_hook_context};
 
-    let sid = "prompt-turn-hook-context-force-fresh";
+    let sid = "prompt-turn-hook-context-delta";
     clear_hook_context(sid);
-    push_turn_hook_context(sid, "precompact-marker-xyz");
-
-    let (_cacheable, volatile, has_turn_hook_context) =
-        build_volatile_sections_split(None, None, None, Some(sid)).await;
-    assert!(has_turn_hook_context);
 
     let messages = vec![
         Message::new_compact_summary_message(sid, "compacted summary".to_string(), 1),
@@ -91,31 +86,61 @@ async fn turn_hook_context_reaches_next_request_even_with_previous_snapshot() {
             None,
         ),
     ];
-    let state = SessionContextInjectState {
-        current: Some(volatile.render()),
-        previous: Some("stale-previous-sc".to_string()),
-        turns_since_force_fresh: 1,
-        has_turn_hook_context,
-    };
-    let (layout, outcome) = build_request_layout_with_inject_state(
+
+    // Request 1: no turn hook context yet; it establishes the epoch state.
+    let (_cacheable, volatile_1, has_turn_hook_context_1) =
+        build_volatile_sections_split(None, None, None, Some(sid)).await;
+    assert!(!has_turn_hook_context_1);
+    let (_layout_1, outcome_1) = build_request_layout_with_epoch_state(
         "openai",
         sid,
         Some("system".to_string()),
-        state,
-        messages,
+        SessionContextLayoutInput {
+            sections: volatile_1,
+            compact_record_id: None,
+            epoch: None,
+        },
+        messages.clone(),
     );
-    assert!(outcome.force_fresh);
-    let injected = layout
+    assert!(outcome_1.new_epoch);
+
+    // The hook arrives and must reach the very next request as a delta block.
+    push_turn_hook_context(sid, "precompact-marker-xyz");
+    let (_cacheable, volatile_2, has_turn_hook_context_2) =
+        build_volatile_sections_split(None, None, None, Some(sid)).await;
+    assert!(has_turn_hook_context_2);
+    assert!(volatile_2.render().contains("precompact-marker-xyz"));
+
+    let (layout_2, outcome_2) = build_request_layout_with_epoch_state(
+        "openai",
+        sid,
+        Some("system".to_string()),
+        SessionContextLayoutInput {
+            sections: volatile_2,
+            compact_record_id: None,
+            epoch: Some(outcome_1.next_state),
+        },
+        messages.clone(),
+    );
+    let injected = layout_2
         .messages
         .iter()
         .find(|m| m.is_request_layout_scaffolding_message())
-        .expect("synthetic session context message");
+        .expect("the hook turn context must reach the request as a session-context block");
     let text = match &injected.content[0] {
         crate::mcp::types::MCPContent::Text { text, .. } => text.as_str(),
         other => panic!("expected text content, got {other:?}"),
     };
     assert!(text.contains("precompact-marker-xyz"));
-    assert!(!text.contains("stale-previous-sc"));
+    // The hook section is event data: it never enters the diff baseline.
+    assert!(
+        !outcome_2
+            .next_state
+            .sections
+            .values()
+            .any(|section_text| section_text.contains("precompact-marker-xyz")),
+        "the hook section must never enter the baseline"
+    );
     clear_hook_context(sid);
 }
 

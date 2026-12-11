@@ -167,12 +167,10 @@ async fn load_soul_instruction(session_id: &str) -> Option<(String, String)> {
 }
 
 /// One labeled piece of the volatile per-turn session context: a stable key
-/// and the text. A later issue uses the keys to send only the changed
-/// sections (#3383).
+/// and the text. The epoch-frozen delta send (#3384) uses the keys to send
+/// only the changed sections.
 #[derive(Debug, Clone)]
-pub(crate) struct SessionContextSection {
-    // No reader yet: the delta-send follow-up to #3383 consumes the keys.
-    #[allow(dead_code)]
+pub struct SessionContextSection {
     pub key: String,
     pub text: String,
 }
@@ -184,7 +182,7 @@ pub(crate) struct SessionContextSection {
 /// [`SessionContextSections::render`] reproduces the pre-container joined
 /// string byte for byte; the change adds no behavior (#3383).
 #[derive(Debug, Clone, Default)]
-pub(crate) struct SessionContextSections {
+pub struct SessionContextSections {
     pub hook_turn: Option<SessionContextSection>,
     pub context_providers: Option<SessionContextSection>,
     pub services: Vec<SessionContextSection>,
@@ -195,7 +193,7 @@ impl SessionContextSections {
     /// join, and the same skip rules for empty text as the pre-container
     /// join. Sections are only present when their text passed the builder's
     /// trim guards, exactly where the old code pushed.
-    pub(crate) fn render(&self) -> String {
+    pub fn render(&self) -> String {
         let mut parts: Vec<String> = Vec::new();
         if let Some(section) = &self.hook_turn {
             parts.push("\n\n## Plugin Hook Turn Context\n".to_string());
@@ -215,7 +213,7 @@ impl SessionContextSections {
 
     /// [`Self::render`], or `None` when the render is empty — the trim check
     /// the `Option<String>` callers made before.
-    pub(crate) fn render_or_none(&self) -> Option<String> {
+    pub fn render_or_none(&self) -> Option<String> {
         let rendered = self.render();
         if rendered.trim().is_empty() {
             None
