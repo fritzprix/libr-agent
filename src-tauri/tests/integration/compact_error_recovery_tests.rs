@@ -1,3 +1,4 @@
+use crate::common;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -13,10 +14,12 @@ use tauri_mcp_agent_lib::agent::concurrency::{
 use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
 use tauri_mcp_agent_lib::agent::events::{AgentEvent, AgentEventDispatcher};
 use tauri_mcp_agent_lib::agent::llm::types::{
-    AgentRuntimeError, AgentRuntimeErrorType, CompactStateEvent, CompactStatePhase,
+    AgentRuntimeError, AgentRuntimeErrorType, CompactRequest, CompactStateEvent, CompactStatePhase,
 };
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
-use tauri_mcp_agent_lib::agent::session_manager::should_retry_budget_related_blocking_compaction;
+use tauri_mcp_agent_lib::agent::session_manager::{
+    handle_compact_error_with_dispatcher, should_retry_budget_related_blocking_compaction,
+};
 use tauri_mcp_agent_lib::agent::state::{
     AgentSession, CompactionKind, CompactionPhase, CompactionRecoveryPhase, InFlightCompaction,
     PendingEventManager,
@@ -251,6 +254,421 @@ async fn preflight_compact_failure_transitions_workflow_to_error() {
             error: emitted_error,
         } if emitted_session_id == session_id && emitted_error.display_message == error.display_message
     ));
+}
+
+async fn build_compaction_handler_proxy_manager() -> (
+    tempfile::TempDir,
+    Arc<tauri_mcp_agent_lib::mcp::MCPServiceProxyManager>,
+) {
+    let temp_dir = tempfile::TempDir::new().expect("temp dir");
+    let session_workspace_manager = Arc::new(
+        tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
+            temp_dir.path().join("session-root"),
+        )
+        .expect("session manager"),
+    );
+    let db = common::setup_test_db_with_migrations().await;
+    let proxy_manager = Arc::new(tauri_mcp_agent_lib::mcp::MCPServiceProxyManager::new(
+        Arc::new(db),
+        session_workspace_manager,
+    ));
+    (temp_dir, proxy_manager)
+}
+
+fn build_compact_request(session_id: &str) -> CompactRequest {
+    CompactRequest {
+        session_id: session_id.to_string(),
+        session_name: "Compact recovery".to_string(),
+        messages: Vec::new(),
+        to_id: "tail-before-error".to_string(),
+        compacted_delta_count: 1,
+        parent_request: None,
+        resume_completion_after_compact: true,
+    }
+}
+
+/// #3378: a blocking (preflight) compaction that fails with a transient or
+/// fatal, non-budget provider error must fail the turn with the provider
+/// message instead of storing a hard-fallback summary over the untouched
+/// compact context.
+async fn assert_blocking_non_budget_error_skips_hard_fallback(
+    session_id: &str,
+    error: AgentRuntimeError,
+) {
+    init_runtime_primitives();
+
+    let metadata = build_session_metadata(session_id, SessionStatus::Busy);
+    let repo = Arc::new(InMemorySessionRepository::new());
+    repo.upsert_session(&metadata)
+        .await
+        .expect("session upsert should succeed");
+    let session_repo: Arc<dyn SessionRepository> = repo.clone();
+
+    let mut session = build_agent_session(metadata.clone(), true);
+    // The stored request is what the hard-fallback branch consumes; keeping it
+    // proves the budget gate — not a missing request — skipped the fallback.
+    session
+        .compaction
+        .set_current_request(build_compact_request(session_id))
+        .await;
+    let active_sessions = Arc::new(RwLock::new(HashMap::from([(
+        session_id.to_string(),
+        session,
+    )])));
+    let recorder = Arc::new(RecordingDispatcher::default());
+    let dispatcher: Arc<dyn AgentEventDispatcher> = recorder.clone();
+    let (_temp_dir, proxy_manager) = build_compaction_handler_proxy_manager().await;
+
+    handle_compact_error_with_dispatcher(
+        &session_repo,
+        &active_sessions,
+        &proxy_manager,
+        &dispatcher,
+        session_id.to_string(),
+        error.clone(),
+        None,
+    )
+    .await
+    .expect("compact error handling should succeed");
+
+    let persisted = repo
+        .get_session(session_id)
+        .await
+        .expect("session lookup should succeed")
+        .expect("session should exist");
+    assert_eq!(persisted.status, SessionStatus::Error);
+
+    let (status, snapshot, compaction, compact_context) = {
+        let active = active_sessions.read().await;
+        let session = active.get(session_id).expect("active session should exist");
+        (
+            session.metadata.status.clone(),
+            session.compaction.snapshot().await,
+            session.compaction.clone(),
+            session.compact_context.read().await.clone(),
+        )
+    };
+    assert_eq!(status, SessionStatus::Error);
+    assert!(matches!(snapshot.phase, CompactionPhase::Idle));
+    // No hard-fallback summary was stored and the compact context is unchanged.
+    assert!(compact_context.is_none());
+    let telemetry = compaction.telemetry_events().await;
+    assert!(
+        telemetry.iter().all(|event| !matches!(
+            event.phase,
+            tauri_mcp_agent_lib::agent::compaction_telemetry::CompactionTelemetryPhase::HardFallback
+        )),
+        "hard-fallback telemetry must not be recorded for non-budget errors"
+    );
+
+    let compact_states = recorder.compact_states();
+    assert_eq!(compact_states.len(), 1);
+    let compact_state = &compact_states[0];
+    assert!(matches!(&compact_state.phase, CompactStatePhase::Failed));
+    assert_eq!(
+        compact_state.error.as_deref(),
+        Some(error.display_message.as_str())
+    );
+
+    let agent_events = recorder.agent_events();
+    assert!(agent_events.iter().any(|event| matches!(
+        event,
+        AgentEvent::WorkflowError { session_id: emitted_session_id, error: emitted_error }
+            if emitted_session_id == session_id && emitted_error.display_message == error.display_message
+    )));
+}
+
+#[tokio::test]
+async fn preflight_network_error_fails_turn_without_hard_fallback() {
+    assert_blocking_non_budget_error_skips_hard_fallback(
+        "compact-error-network",
+        AgentRuntimeError::new(
+            AgentRuntimeErrorType::NetworkError,
+            "connection reset by peer during compact summary",
+        ),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn preflight_fatal_provider_errors_fail_turn_without_hard_fallback() {
+    assert_blocking_non_budget_error_skips_hard_fallback(
+        "compact-error-auth",
+        AgentRuntimeError::new(
+            AgentRuntimeErrorType::AuthenticationError,
+            "invalid API key (401)",
+        ),
+    )
+    .await;
+    assert_blocking_non_budget_error_skips_hard_fallback(
+        "compact-error-spending-cap",
+        AgentRuntimeError::new(
+            AgentRuntimeErrorType::RateLimitError,
+            "monthly spending cap reached",
+        ),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn preflight_executor_stream_error_fails_turn_without_hard_fallback() {
+    assert_blocking_non_budget_error_skips_hard_fallback(
+        "compact-error-stream",
+        AgentRuntimeError::new(
+            AgentRuntimeErrorType::AiServiceError,
+            "executor stream terminated unexpectedly",
+        )
+        .with_code("RUST_EXECUTOR_STREAM"),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn degraded_tools_budget_error_still_stores_hard_fallback() {
+    init_runtime_primitives();
+
+    let session_id = "compact-error-degraded-hard-fallback";
+    let metadata = build_session_metadata(session_id, SessionStatus::Busy);
+    let repo = Arc::new(InMemorySessionRepository::new());
+    repo.upsert_session(&metadata)
+        .await
+        .expect("session upsert should succeed");
+    let session_repo: Arc<dyn SessionRepository> = repo.clone();
+
+    // Hard-fallback persistence stores its summary through the global
+    // compact-context repository (save_compact_context).
+    let db = common::setup_test_db_with_migrations().await;
+    tauri_mcp_agent_lib::set_compact_context_repository(
+        tauri_mcp_agent_lib::repositories::SqliteCompactContextRepository::new(db),
+    );
+
+    let mut session = build_agent_session(metadata.clone(), true);
+    session
+        .compaction
+        .set_recovery_progress(CompactionRecoveryPhase::DegradedTools, 0)
+        .await;
+    session
+        .compaction
+        .set_current_request(build_compact_request(session_id))
+        .await;
+    let active_sessions = Arc::new(RwLock::new(HashMap::from([(
+        session_id.to_string(),
+        session,
+    )])));
+    let recorder = Arc::new(RecordingDispatcher::default());
+    let dispatcher: Arc<dyn AgentEventDispatcher> = recorder.clone();
+    let (_temp_dir, proxy_manager) = build_compaction_handler_proxy_manager().await;
+
+    let error = AgentRuntimeError::new(
+        AgentRuntimeErrorType::ContextLimitError,
+        "Prompt too long: 146228 tokens exceeds max context window of 131072 tokens",
+    );
+    handle_compact_error_with_dispatcher(
+        &session_repo,
+        &active_sessions,
+        &proxy_manager,
+        &dispatcher,
+        session_id.to_string(),
+        error,
+        None,
+    )
+    .await
+    .expect("hard fallback should settle the compaction");
+
+    // DegradedTools stops the retry ladder, so a budget-related error must
+    // still land in the hard-fallback branch and store its deterministic
+    // summary instead of failing the turn.
+    let (snapshot, compaction) = {
+        let active = active_sessions.read().await;
+        let session = active.get(session_id).expect("active session should exist");
+        (
+            session.compaction.snapshot().await,
+            session.compaction.clone(),
+        )
+    };
+    assert!(matches!(snapshot.phase, CompactionPhase::Idle));
+    let compact_context = {
+        let active = active_sessions.read().await;
+        active
+            .get(session_id)
+            .expect("active session should exist")
+            .compact_context
+            .read()
+            .await
+            .clone()
+    };
+    let record = compact_context.expect("hard-fallback summary should be stored");
+    assert_eq!(record.to_id, "tail-before-error");
+    assert!(!record.summary.is_empty());
+    let telemetry = compaction.telemetry_events().await;
+    assert!(
+        telemetry.iter().any(|event| matches!(
+            event.phase,
+            tauri_mcp_agent_lib::agent::compaction_telemetry::CompactionTelemetryPhase::HardFallback
+        )),
+        "hard-fallback telemetry should be recorded"
+    );
+    let compact_states = recorder.compact_states();
+    assert!(
+        compact_states
+            .iter()
+            .any(|state| matches!(&state.phase, CompactStatePhase::Succeeded)),
+        "hard fallback should settle the compaction as succeeded"
+    );
+}
+
+#[tokio::test]
+async fn cache_aligned_budget_error_advances_retry_ladder() {
+    init_runtime_primitives();
+
+    let session_id = "compact-error-ladder";
+    let metadata = build_session_metadata(session_id, SessionStatus::Busy);
+    let repo = Arc::new(InMemorySessionRepository::new());
+    repo.upsert_session(&metadata)
+        .await
+        .expect("session upsert should succeed");
+    let session_repo: Arc<dyn SessionRepository> = repo.clone();
+
+    let mut session = build_agent_session(metadata.clone(), true);
+    session
+        .compaction
+        .set_current_request(build_compact_request(session_id))
+        .await;
+    let active_sessions = Arc::new(RwLock::new(HashMap::from([(
+        session_id.to_string(),
+        session,
+    )])));
+    let recorder = Arc::new(RecordingDispatcher::default());
+    let dispatcher: Arc<dyn AgentEventDispatcher> = recorder.clone();
+    let (_temp_dir, proxy_manager) = build_compaction_handler_proxy_manager().await;
+
+    let error = AgentRuntimeError::new(
+        AgentRuntimeErrorType::ContextLimitError,
+        "Prompt too long: 146228 tokens exceeds max context window of 131072 tokens",
+    );
+    handle_compact_error_with_dispatcher(
+        &session_repo,
+        &active_sessions,
+        &proxy_manager,
+        &dispatcher,
+        session_id.to_string(),
+        error.clone(),
+        None,
+    )
+    .await
+    .expect("ladder step should succeed");
+
+    // CacheAligned with retry_attempt 0 advances the first budget-retry step:
+    // the in-flight request clears but recovery progress is kept, and no
+    // hard-fallback summary is stored.
+    let (snapshot, compaction) = {
+        let active = active_sessions.read().await;
+        let session = active.get(session_id).expect("active session should exist");
+        (
+            session.compaction.snapshot().await,
+            session.compaction.clone(),
+        )
+    };
+    assert!(matches!(snapshot.phase, CompactionPhase::Idle));
+    assert_eq!(snapshot.retry_attempt, 1);
+    assert!(matches!(
+        snapshot.recovery_phase,
+        CompactionRecoveryPhase::CacheAligned
+    ));
+    assert_eq!(
+        snapshot.last_compacted_tail_id.as_deref(),
+        Some("tail-before-error")
+    );
+    assert!(compaction.current_request().await.is_none());
+    let compact_context = {
+        let active = active_sessions.read().await;
+        active
+            .get(session_id)
+            .expect("active session should exist")
+            .compact_context
+            .read()
+            .await
+            .clone()
+    };
+    assert!(compact_context.is_none());
+
+    let compact_states = recorder.compact_states();
+    assert_eq!(compact_states.len(), 1);
+    assert!(matches!(
+        &compact_states[0].phase,
+        CompactStatePhase::Failed
+    ));
+    assert_eq!(
+        compact_states[0].error.as_deref(),
+        Some(error.display_message.as_str())
+    );
+}
+
+#[tokio::test]
+async fn manual_compaction_network_error_keeps_workflow_alive() {
+    init_runtime_primitives();
+
+    let session_id = "compact-error-manual-network";
+    let metadata = build_session_metadata(session_id, SessionStatus::Busy);
+    let repo = Arc::new(InMemorySessionRepository::new());
+    repo.upsert_session(&metadata)
+        .await
+        .expect("session upsert should succeed");
+    let session_repo: Arc<dyn SessionRepository> = repo.clone();
+
+    // build_agent_session(.., false) yields a Manual (non-blocking) compaction.
+    let mut session = build_agent_session(metadata.clone(), false);
+    session
+        .compaction
+        .set_current_request(build_compact_request(session_id))
+        .await;
+    let active_sessions = Arc::new(RwLock::new(HashMap::from([(
+        session_id.to_string(),
+        session,
+    )])));
+    let recorder = Arc::new(RecordingDispatcher::default());
+    let dispatcher: Arc<dyn AgentEventDispatcher> = recorder.clone();
+    let (_temp_dir, proxy_manager) = build_compaction_handler_proxy_manager().await;
+
+    handle_compact_error_with_dispatcher(
+        &session_repo,
+        &active_sessions,
+        &proxy_manager,
+        &dispatcher,
+        session_id.to_string(),
+        AgentRuntimeError::new(
+            AgentRuntimeErrorType::NetworkError,
+            "connection reset by peer during compact summary",
+        ),
+        None,
+    )
+    .await
+    .expect("compact error handling should succeed");
+
+    // Manual compaction never blocks the workflow: the session stays Busy and
+    // the compact context is untouched.
+    let persisted = repo
+        .get_session(session_id)
+        .await
+        .expect("session lookup should succeed")
+        .expect("session should exist");
+    assert_eq!(persisted.status, SessionStatus::Busy);
+
+    let (status, snapshot, compact_context) = {
+        let active = active_sessions.read().await;
+        let session = active.get(session_id).expect("active session should exist");
+        (
+            session.metadata.status.clone(),
+            session.compaction.snapshot().await,
+            session.compact_context.read().await.clone(),
+        )
+    };
+    assert_eq!(status, SessionStatus::Busy);
+    assert!(matches!(snapshot.phase, CompactionPhase::Idle));
+    assert!(compact_context.is_none());
+
+    assert_eq!(recorder.compact_states().len(), 1);
+    assert!(recorder.agent_events().is_empty());
 }
 
 #[tokio::test]

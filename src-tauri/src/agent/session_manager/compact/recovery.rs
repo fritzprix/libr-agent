@@ -16,19 +16,14 @@ use tokio::sync::RwLock;
 
 const MAX_COMPACTION_RETRY_ATTEMPTS: u32 = 3;
 
-pub fn should_retry_budget_related_blocking_compaction(
-    snapshot: &CompactionSnapshot,
-    error: &AgentRuntimeError,
-) -> bool {
-    if !snapshot.blocks_workflow()
-        || matches!(
-            snapshot.recovery_phase,
-            CompactionRecoveryPhase::DegradedTools
-        )
-    {
-        return false;
-    }
-
+/// Error-side budget-relatedness classification shared by the retry ladder and
+/// the hard-fallback gate (#3378). Snapshot-side checks (workflow blocking,
+/// DegradedTools) stay in [`should_retry_budget_related_blocking_compaction`].
+///
+/// `INVALID_CONTEXT_STATE` is a hard session-state failure produced by the
+/// local preflight before any summary request is sent, so it is never
+/// budget-related: neither the ladder nor the hard fallback may act on it.
+fn is_budget_related_compaction_error(error: &AgentRuntimeError) -> bool {
     let error_code = error
         .details
         .as_ref()
@@ -62,6 +57,22 @@ pub fn should_retry_budget_related_blocking_compaction(
         .display_message
         .to_lowercase()
         .contains("empty response from streamchat")
+}
+
+pub fn should_retry_budget_related_blocking_compaction(
+    snapshot: &CompactionSnapshot,
+    error: &AgentRuntimeError,
+) -> bool {
+    if !snapshot.blocks_workflow()
+        || matches!(
+            snapshot.recovery_phase,
+            CompactionRecoveryPhase::DegradedTools
+        )
+    {
+        return false;
+    }
+
+    is_budget_related_compaction_error(error)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -161,29 +172,36 @@ pub async fn handle_compact_error_with_dispatcher(
         }
 
         if snapshot.blocks_workflow() {
-            if let Some(compact_event) = compaction.current_request().await {
-                return complete_compaction_with_hard_fallback(
-                    CompactSummaryPersistenceContext {
-                        data: CompactSummaryPersistenceData {
-                            active_sessions,
-                            session_id: &session_id,
-                            session_name: Some(session_name),
-                            to_id: compact_event.to_id.clone(),
-                            compacted_delta_count: compact_event.compacted_delta_count,
-                            telemetry_phase: crate::agent::compaction_telemetry::CompactionTelemetryPhase::HardFallback,
-                            epoch_path: None,
-                            fallback_path: None,
-                            raw_output_path: raw_output_path.clone(),
+            // Only budget-related failures get the deterministic hard-fallback
+            // summary (#3378). A transient or fatal provider error must fail the
+            // turn with the provider message and leave the stored compact context
+            // unchanged, so it falls through to
+            // `handle_compact_error_state_with_raw_output` below.
+            if is_budget_related_compaction_error(&error) {
+                if let Some(compact_event) = compaction.current_request().await {
+                    return complete_compaction_with_hard_fallback(
+                        CompactSummaryPersistenceContext {
+                            data: CompactSummaryPersistenceData {
+                                active_sessions,
+                                session_id: &session_id,
+                                session_name: Some(session_name),
+                                to_id: compact_event.to_id.clone(),
+                                compacted_delta_count: compact_event.compacted_delta_count,
+                                telemetry_phase: crate::agent::compaction_telemetry::CompactionTelemetryPhase::HardFallback,
+                                epoch_path: None,
+                                fallback_path: None,
+                                raw_output_path: raw_output_path.clone(),
+                            },
+                            event_dispatcher,
+                            session_repo,
+                            proxy_manager,
                         },
-                        event_dispatcher,
-                        session_repo,
-                        proxy_manager,
-                    },
-                    &error.display_message,
-                    Some(&snapshot),
-                )
-                .await
-                .map(|_| ());
+                        &error.display_message,
+                        Some(&snapshot),
+                    )
+                    .await
+                    .map(|_| ());
+                }
             }
         }
 
