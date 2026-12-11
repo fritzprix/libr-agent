@@ -18,8 +18,8 @@ use self::persistence::{
 };
 use self::summary::validate_compact_summary;
 use super::AgentSessionManager;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::CompactContextRecord;
 use crate::repositories::SessionRepository;
@@ -27,7 +27,6 @@ use crate::services::WorkspaceService;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 pub use self::context::{
@@ -87,7 +86,7 @@ impl CompactStreamMeta {
 
 pub struct CompactResponseParams<'a> {
     pub active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
-    pub app_handle: &'a AppHandle,
+    pub event_dispatcher: &'a Arc<dyn AgentEventDispatcher>,
     pub session_repo: &'a Arc<dyn SessionRepository>,
     pub proxy_manager: &'a Arc<MCPServiceProxyManager>,
     pub session_id: &'a str,
@@ -321,7 +320,7 @@ pub async fn handle_compact_response(
 ) -> Result<CompactResponseOutcome, String> {
     let CompactResponseParams {
         active_sessions,
-        app_handle,
+        event_dispatcher,
         session_repo,
         proxy_manager,
         session_id,
@@ -389,7 +388,7 @@ pub async fn handle_compact_response(
                 fallback_path: None,
                 raw_output_path: None,
             },
-            app_handle,
+            event_dispatcher,
             session_repo,
             proxy_manager,
         })
@@ -446,7 +445,6 @@ pub async fn handle_compact_response(
     if let Err(validation_error) = validation_result {
         if let Some(outcome) = retry_invalid_compact_summary_if_possible(
             active_sessions,
-            app_handle,
             session_id,
             &validation_error,
         )
@@ -473,7 +471,7 @@ pub async fn handle_compact_response(
                     fallback_path: None,
                     raw_output_path,
                 },
-                app_handle,
+                event_dispatcher,
                 session_repo,
                 proxy_manager,
             },
@@ -537,7 +535,7 @@ pub async fn handle_compact_response(
                 fallback_path: None,
                 raw_output_path,
             },
-            app_handle,
+            event_dispatcher,
             session_repo,
             proxy_manager,
         },
@@ -685,7 +683,7 @@ impl AgentSessionManager {
     ) -> Result<CompactResponseOutcome, String> {
         handle_compact_response(CompactResponseParams {
             active_sessions: &self.active_sessions,
-            app_handle: &self.app_handle,
+            event_dispatcher: &self.events,
             session_repo: &self.session_repo,
             proxy_manager: &self.proxy_manager,
             session_id,
@@ -704,13 +702,11 @@ impl AgentSessionManager {
         error: crate::agent::llm::types::AgentRuntimeError,
         partial_output: Option<String>,
     ) -> Result<(), String> {
-        let dispatcher = TauriEventDispatcher::new(&self.app_handle);
         self::recovery::handle_compact_error_with_dispatcher(
             &self.session_repo,
             &self.active_sessions,
             &self.proxy_manager,
-            &self.app_handle,
-            &dispatcher,
+            &self.events,
             session_id,
             error,
             partial_output,
@@ -720,10 +716,9 @@ impl AgentSessionManager {
 
     /// Trigger a non-resuming manual compaction pass for an already-active session.
     pub async fn trigger_manual_compaction(&self, session_id: &str) -> Result<bool, String> {
-        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&self.app_handle);
         crate::agent::llm::trigger_manual_compaction_for_session(
             &self.active_sessions,
-            dispatcher.as_ref(),
+            self.events.as_ref(),
             session_id,
         )
         .await

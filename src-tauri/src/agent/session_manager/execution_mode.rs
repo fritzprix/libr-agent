@@ -49,7 +49,7 @@ pub async fn set_execution_mode(
     set_execution_mode_in(
         &manager.active_sessions,
         &manager.session_repo,
-        Some(&manager.app_handle),
+        Some(manager.event_dispatcher()),
         session_id,
         mode,
     )
@@ -59,7 +59,7 @@ pub async fn set_execution_mode(
 pub async fn set_execution_mode_in(
     active_sessions: &RwLock<HashMap<String, AgentSession>>,
     session_repo: &Arc<dyn SessionRepository>,
-    app_handle: Option<&tauri::AppHandle>,
+    dispatcher: Option<Arc<dyn crate::agent::events::AgentEventDispatcher>>,
     session_id: &str,
     mode: ExecutionMode,
 ) -> Result<Vec<String>, String> {
@@ -111,7 +111,7 @@ pub async fn set_execution_mode_in(
             // widgets from the command's resolved IDs (with a local fallback).
             match super::approvals::approve_all_pending_tool_approvals_in(
                 active_sessions,
-                app_handle,
+                dispatcher,
                 session_id,
                 include_hard_approvals,
             )

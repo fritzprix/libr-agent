@@ -4,13 +4,11 @@ use crate::agent::compaction_telemetry::{CompactionTelemetryEventDraft, Compacti
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::types::CompactStatePhase;
 use crate::agent::state::{AgentSession, CompactionResumeAction};
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::{CompactContextRecord, MessageRepository, SessionRepository};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 const MAX_COMPACTION_SUMMARY_RETRY_ATTEMPTS: u32 = 3;
@@ -18,14 +16,14 @@ const MAX_COMPACTION_SUMMARY_RETRY_ATTEMPTS: u32 = 3;
 pub(super) struct CompactSummaryPersistenceContext<'a> {
     /// The fields the testable path needs; declared once, in the data type.
     pub data: CompactSummaryPersistenceData<'a>,
-    /// Production-only handles used to build the Tauri runtime.
-    pub app_handle: &'a AppHandle,
+    /// Injected production dispatcher used by the production runtime.
+    pub event_dispatcher: &'a Arc<dyn AgentEventDispatcher>,
     pub session_repo: &'a Arc<dyn SessionRepository>,
     pub proxy_manager: &'a Arc<MCPServiceProxyManager>,
 }
 
 /// Injectable runtime effects for compaction persistence so production uses
-/// Tauri `AppHandle` while tests can drive the real path without optional skip branches.
+/// the injected dispatcher while tests can drive the real path without optional skip branches.
 #[async_trait::async_trait]
 pub(super) trait CompactPersistenceRuntime: Send + Sync {
     fn emit_compact_finished(
@@ -39,15 +37,15 @@ pub(super) trait CompactPersistenceRuntime: Send + Sync {
     async fn start_workflow_from_pending_queue(&self, session_id: &str) -> Result<(), String>;
 }
 
-struct TauriCompactPersistenceRuntime<'a> {
+struct ProductionCompactPersistenceRuntime<'a> {
     session_repo: &'a Arc<dyn SessionRepository>,
     active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &'a Arc<MCPServiceProxyManager>,
-    app_handle: &'a AppHandle,
+    events: &'a Arc<dyn AgentEventDispatcher>,
 }
 
 #[async_trait::async_trait]
-impl CompactPersistenceRuntime for TauriCompactPersistenceRuntime<'_> {
+impl CompactPersistenceRuntime for ProductionCompactPersistenceRuntime<'_> {
     fn emit_compact_finished(
         &self,
         session_id: String,
@@ -55,8 +53,8 @@ impl CompactPersistenceRuntime for TauriCompactPersistenceRuntime<'_> {
         phase: CompactStatePhase,
         error: Option<String>,
     ) -> Result<(), String> {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle);
-        dispatcher.emit_compact_finished(session_id, session_name, phase, error)
+        self.events
+            .emit_compact_finished(session_id, session_name, phase, error)
     }
 
     fn spawn_resume_completion(&self, session_id: &str, log_label: &'static str) {
@@ -64,19 +62,18 @@ impl CompactPersistenceRuntime for TauriCompactPersistenceRuntime<'_> {
             self.session_repo,
             self.active_sessions,
             self.proxy_manager,
-            self.app_handle,
+            self.events,
             session_id,
             log_label,
         );
     }
 
     async fn start_workflow_from_pending_queue(&self, session_id: &str) -> Result<(), String> {
-        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(self.app_handle);
         crate::agent::workflow::compact_pending::start_workflow_from_pending_queue(
             self.session_repo,
             self.active_sessions,
             self.proxy_manager,
-            &dispatcher,
+            self.events,
             session_id,
         )
         .await
@@ -99,23 +96,22 @@ pub(super) fn spawn_resume_completion(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    event_dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: &str,
     log_label: &'static str,
 ) {
     let session_repo = session_repo.clone();
     let active_sessions = active_sessions.clone();
     let proxy_manager = proxy_manager.clone();
-    let app_handle = app_handle.clone();
+    let event_dispatcher = event_dispatcher.clone();
     let resume_session_id = session_id.to_string();
 
     tokio::spawn(async move {
-        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&app_handle);
         if let Err(error) = crate::agent::llm::request_llm_completion_with_recovery(
             &session_repo,
             &active_sessions,
             &proxy_manager,
-            dispatcher.as_ref(),
+            event_dispatcher.as_ref(),
             resume_session_id.clone(),
         )
         .await
@@ -214,7 +210,6 @@ async fn invalidate_retained_tail_prompt_token_checkpoints(
 
 pub(super) async fn retry_invalid_compact_summary_if_possible(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    _app_handle: &AppHandle,
     session_id: &str,
     validation_error: &str,
 ) -> Result<Option<CompactResponseOutcome>, String> {
@@ -265,7 +260,7 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
 ) -> Result<CompactResponseOutcome, String> {
     let CompactSummaryPersistenceContext {
         data,
-        app_handle,
+        event_dispatcher,
         session_repo,
         proxy_manager,
     } = context;
@@ -317,7 +312,7 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
 
     // Still emit Failed so UI clears compacting/awaiting flags; frontend silences
     // the toast for EMPTY_DELTA_NOOP_ERROR (intentional skip, not a user error).
-    let dispatcher = TauriEventDispatcher::from_handle(app_handle);
+    let dispatcher = event_dispatcher.as_ref();
     if let Err(error) = dispatcher.emit_compact_finished(
         session_id.to_string(),
         session_name,
@@ -334,9 +329,8 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
     let resume_repo = session_repo.clone();
     let resume_active_sessions = active_sessions.clone();
     let resume_proxy_manager = proxy_manager.clone();
-    let resume_app_handle = app_handle.clone();
     let resume_session_id = session_id.to_string();
-    let dispatcher_arc = crate::agent::tauri_events::shared_event_dispatcher(app_handle);
+    let dispatcher_arc = Arc::clone(event_dispatcher);
     crate::agent::workflow::continue_pending_after_compaction(
         session_repo,
         active_sessions,
@@ -349,7 +343,7 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
                 &resume_repo,
                 &resume_active_sessions,
                 &resume_proxy_manager,
-                &resume_app_handle,
+                &dispatcher_arc,
                 &resume_session_id,
                 "LLM completion after empty-delta compaction abort",
             );
@@ -366,15 +360,15 @@ pub(super) async fn persist_compact_summary_and_resume(
 ) -> Result<CompactResponseOutcome, String> {
     let CompactSummaryPersistenceContext {
         data,
-        app_handle,
+        event_dispatcher,
         session_repo,
         proxy_manager,
     } = context;
-    let runtime = TauriCompactPersistenceRuntime {
+    let runtime = ProductionCompactPersistenceRuntime {
         session_repo,
         active_sessions: data.active_sessions,
         proxy_manager,
-        app_handle,
+        events: event_dispatcher,
     };
     let hook_dispatcher = crate::services::hooks::execute::DefaultHookDispatcher;
     persist_compact_summary_and_resume_with_runtime(data, &runtime, &hook_dispatcher, summary).await
@@ -598,7 +592,7 @@ mod tests {
             "compacted summary".to_string(),
         )
         .await
-        .expect("persist_compact_summary_and_resume should succeed without AppHandle");
+        .expect("persist_compact_summary_and_resume should succeed with injected runtimes");
 
         assert!(matches!(
             runtime

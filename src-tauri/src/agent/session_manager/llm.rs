@@ -8,7 +8,7 @@ impl AgentSessionManager {
         session_id: String,
         assistant_message: Message,
     ) -> Result<(), String> {
-        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&self.app_handle);
+        let dispatcher = self.event_dispatcher();
         crate::agent::llm::handle_llm_response(
             &self.session_repo,
             &self.active_sessions,
@@ -24,7 +24,7 @@ impl AgentSessionManager {
         &self,
         report: crate::agent::llm::types::StreamingIssueReport,
     ) -> Result<crate::agent::llm::StreamingIssueOutcome, String> {
-        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&self.app_handle);
+        let dispatcher = self.event_dispatcher();
         crate::agent::llm::handle_streaming_issue(
             &self.session_repo,
             &self.active_sessions,
@@ -41,7 +41,7 @@ impl AgentSessionManager {
         session_id: String,
         error: crate::agent::llm::types::AgentRuntimeError,
     ) -> Result<(), String> {
-        let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&self.app_handle);
+        let dispatcher = self.event_dispatcher();
         crate::agent::llm::handle_llm_error(
             &self.session_repo,
             &self.active_sessions,

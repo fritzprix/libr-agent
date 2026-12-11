@@ -1,14 +1,13 @@
 use super::status::record_session_error_with_dispatcher;
 use crate::agent::context::registry::ContextRegistry;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::{CompactContextRecord, SessionMetadata, SessionStatus};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Result of inspecting a persisted workspace override before resume.
@@ -135,7 +134,7 @@ pub async fn resume_session(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    events: Arc<dyn AgentEventDispatcher>,
     _context_registry: Arc<ContextRegistry>,
     session_id: &str,
 ) -> Result<SessionMetadata, String> {
@@ -173,11 +172,11 @@ pub async fn resume_session(
     {
         if session.status == SessionStatus::Provisioning {
             crate::services::docker_provisioning::ensure_provisioning_task_for_session(
-                &crate::services::docker_provisioning::DockerProvisioningDeps::tauri(
+                &crate::services::docker_provisioning::DockerProvisioningDeps::production(
                     Arc::clone(session_repo),
                     Arc::clone(active_sessions),
                     Arc::clone(proxy_manager),
-                    app_handle.clone(),
+                    Arc::clone(&events),
                 ),
                 &session,
             )
@@ -188,11 +187,10 @@ pub async fn resume_session(
             // Store this failure: an older reason may name a different cause.
             let reason =
                 crate::services::docker_provisioning::failure_reason(&session, &error.to_string());
-            let dispatcher = TauriEventDispatcher::new(app_handle);
             if let Err(record_error) = record_session_error_with_dispatcher(
                 session_repo,
                 active_sessions,
-                &dispatcher,
+                events.as_ref(),
                 session_id,
                 &reason,
             )
@@ -222,7 +220,7 @@ pub async fn resume_session(
     // Workflow soft-waits via ensure_proxy_ready; discovery surfaces via runtime-state events.
     crate::agent::lifecycle::spawn_create_proxy_for_session(
         Arc::clone(proxy_manager),
-        app_handle.clone(),
+        Arc::clone(&events),
         session_id.to_string(),
         tool_ids,
         mcp_server_ids,

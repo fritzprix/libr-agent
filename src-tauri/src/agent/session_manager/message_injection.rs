@@ -1,7 +1,6 @@
 use super::AgentSessionManager;
 use crate::agent::concurrency::{acquire_queued_permit, QueuedPermitError};
 use crate::agent::events::AgentEventDispatcher;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::models::chat::Message;
 use crate::repositories::SessionStatus;
 use std::sync::Arc;
@@ -347,12 +346,12 @@ pub async fn inject_messages(
     session_id: String,
     messages: Vec<Message>,
 ) -> Result<MessageInjectionOutcome, String> {
-    let dispatcher = TauriEventDispatcher::from_handle(&manager.app_handle);
+    let dispatcher = manager.event_dispatcher();
     let outcome = inject_messages_with_dispatcher(
         &manager.session_repo,
         &manager.active_sessions,
         &manager.proxy_manager,
-        &dispatcher,
+        dispatcher.as_ref(),
         session_id.clone(),
         messages,
     )
@@ -362,7 +361,7 @@ pub async fn inject_messages(
         let session_repo = Arc::clone(&manager.session_repo);
         let active_sessions = Arc::clone(&manager.active_sessions);
         let proxy_manager = Arc::clone(&manager.proxy_manager);
-        let app_handle = manager.app_handle.clone();
+        let events = manager.event_dispatcher();
         let session_id_clone = session_id.clone();
 
         tokio::spawn(async move {
@@ -404,8 +403,7 @@ pub async fn inject_messages(
                         )
                         .with_code("BACKGROUND_INJECTION_FAILED"),
                     };
-                    let _ = TauriEventDispatcher::from_handle(&app_handle)
-                        .emit_agent_event(error_event);
+                    let _ = events.emit_agent_event(error_event);
                     return;
                 }
             };
@@ -436,10 +434,10 @@ pub async fn inject_messages(
             }
 
             // Transition status to Busy (bypasses concurrency gate block since permit is held)
-            let promoted = crate::agent::lifecycle::promote_queued_session_to_busy(
+            let promoted = crate::agent::lifecycle::promote_queued_session_to_busy_with_dispatcher(
                 &session_repo,
                 &active_sessions,
-                &app_handle,
+                events.as_ref(),
                 &session_id_clone,
             )
             .await;
@@ -470,18 +468,15 @@ pub async fn inject_messages(
                     )
                     .with_code("BACKGROUND_INJECTION_FAILED"),
                 };
-                let _ =
-                    TauriEventDispatcher::from_handle(&app_handle).emit_agent_event(error_event);
+                let _ = events.emit_agent_event(error_event);
                 return;
             }
-
-            let dispatcher = crate::agent::tauri_events::shared_event_dispatcher(&app_handle);
 
             // Ensure proxy is ready
             let proxy_ready_timeout = proxy_manager.startup_timeout_secs().await;
             if let Err(e) = crate::agent::workflow::start::ensure_proxy_ready(
                 &proxy_manager,
-                &dispatcher,
+                &events,
                 &session_id_clone,
                 proxy_ready_timeout,
             )
@@ -500,7 +495,7 @@ pub async fn inject_messages(
                 let _ = crate::agent::workflow::finish::finalize_session_error(
                     &session_repo,
                     &active_sessions,
-                    dispatcher.as_ref(),
+                    events.as_ref(),
                     &session_id_clone,
                     error,
                 )
@@ -513,7 +508,7 @@ pub async fn inject_messages(
                 &session_repo,
                 &active_sessions,
                 &proxy_manager,
-                dispatcher.as_ref(),
+                events.as_ref(),
                 session_id_clone.clone(),
             )
             .await
@@ -531,7 +526,7 @@ pub async fn inject_messages(
                 let _ = crate::agent::workflow::finish::finalize_session_error(
                     &session_repo,
                     &active_sessions,
-                    dispatcher.as_ref(),
+                    events.as_ref(),
                     &session_id_clone,
                     error,
                 )
@@ -564,7 +559,7 @@ impl AgentSessionManager {
         self.ensure_session_active(session_id).await?;
         crate::services::MessageService::append_messages_without_workflow(
             &self.active_sessions,
-            &TauriEventDispatcher::from_handle(&self.app_handle),
+            self.events.as_ref(),
             session_id,
             messages,
         )
@@ -584,7 +579,7 @@ impl AgentSessionManager {
         self.ensure_session_active(session_id).await?;
         crate::agent::pending_queue::cancel_pending_message(
             &self.active_sessions,
-            &TauriEventDispatcher::from_handle(&self.app_handle),
+            self.events.as_ref(),
             session_id,
             message_id,
         )

@@ -10,13 +10,11 @@
 
 use super::AgentSessionManager;
 use crate::agent::events::AgentEvent;
-use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::{
     admit_user_prompt, pending_user_prompt_summary, take_pending_user_prompt, wait_for_user_prompt,
     PendingUserPromptSummary, UserPromptAnswer, UserPromptOutcome, UserPromptPayload,
     WaitingToolCallRecord,
 };
-use crate::agent::tauri_events::TauriEventDispatcher;
 
 /// Per-session slot lookup shared by the query commands.
 async fn prompt_slot(
@@ -56,8 +54,10 @@ impl AgentSessionManager {
     ) -> Result<UserPromptOutcome, String> {
         let slot = prompt_slot(self, session_id).await?;
 
-        // No UI means nobody can answer: fail now rather than after 300 s.
-        if crate::state::get_app_handle().is_none() {
+        // No host means nobody can answer: fail now rather than after 300 s.
+        // Both hosts (desktop app, headless runner) register the channel
+        // dispatch agent, so its slot is the "is a UI host running" check (#3346).
+        if crate::state::try_get_channel_dispatch_agent().is_none() {
             return Err("User prompt requires the desktop UI runtime".to_string());
         }
 
@@ -66,13 +66,14 @@ impl AgentSessionManager {
             .map(|repo| repo as &dyn crate::repositories::SettingsRepository);
         let waiting_record = WaitingToolCallRecord::open(settings, session_id).await;
 
-        if let Err(error) = TauriEventDispatcher::from_handle(&self.app_handle).emit_agent_event(
-            AgentEvent::UserPromptRequested {
+        if let Err(error) = self
+            .events
+            .emit_agent_event(AgentEvent::UserPromptRequested {
                 session_id: session_id.to_string(),
                 request_id: request_id.clone(),
                 payload,
-            },
-        ) {
+            })
+        {
             // Nobody saw the dialog, so nobody can answer it.
             let _ = take_pending_user_prompt(&slot, &request_id).await;
             waiting_record.close().await;
@@ -96,13 +97,13 @@ impl AgentSessionManager {
         );
 
         // Single emitter for every outcome, including Stop and timeout.
-        let _ = TauriEventDispatcher::from_handle(&self.app_handle).emit_agent_event(
-            AgentEvent::UserPromptResolved {
+        let _ = self
+            .events
+            .emit_agent_event(AgentEvent::UserPromptResolved {
                 session_id: session_id.to_string(),
                 request_id,
                 outcome: outcome.as_event_str().to_string(),
-            },
-        );
+            });
 
         Ok(outcome)
     }

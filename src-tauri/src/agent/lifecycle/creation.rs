@@ -1,4 +1,5 @@
 use crate::agent::context::registry::ContextRegistry;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::advanced_settings::AdvancedSettings;
@@ -8,19 +9,18 @@ use crate::repositories::settings_repository::SettingsRepository;
 use crate::repositories::{SessionMetadata, SessionStatus};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Parameters for session creation: the fields the testable core needs, plus
-/// the production handles used to build the Tauri runtime.
+/// the production effects built from the injected event dispatcher.
 pub(crate) struct CreateSessionParams {
     pub core: CreateSessionCoreParams,
     pub proxy_manager: Arc<MCPServiceProxyManager>,
-    pub app_handle: AppHandle,
+    pub event_dispatcher: Arc<dyn AgentEventDispatcher>,
 }
 
-/// Injectable runtime effects for session creation so production uses Tauri
-/// `AppHandle` while tests can drive the full creation path without one.
+/// Injectable runtime effects for session creation so production uses the
+/// injected dispatcher while tests can drive the full creation path without one.
 #[async_trait::async_trait]
 pub(crate) trait SessionCreationRuntime: Send + Sync {
     fn spawn_docker_provisioning(&self, session: SessionMetadata, delete_session_on_failure: bool);
@@ -32,22 +32,22 @@ pub(crate) trait SessionCreationRuntime: Send + Sync {
     );
 }
 
-struct TauriSessionCreationRuntime {
+struct ProductionSessionCreationRuntime {
     session_repo: Arc<dyn SessionRepository>,
     active_sessions: Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: Arc<MCPServiceProxyManager>,
-    app_handle: AppHandle,
+    event_dispatcher: Arc<dyn AgentEventDispatcher>,
 }
 
 #[async_trait::async_trait]
-impl SessionCreationRuntime for TauriSessionCreationRuntime {
+impl SessionCreationRuntime for ProductionSessionCreationRuntime {
     fn spawn_docker_provisioning(&self, session: SessionMetadata, delete_session_on_failure: bool) {
         crate::services::docker_provisioning::spawn_docker_provisioning(
-            crate::services::docker_provisioning::DockerProvisioningDeps::tauri(
+            crate::services::docker_provisioning::DockerProvisioningDeps::production(
                 Arc::clone(&self.session_repo),
                 Arc::clone(&self.active_sessions),
                 Arc::clone(&self.proxy_manager),
-                self.app_handle.clone(),
+                Arc::clone(&self.event_dispatcher),
             ),
             session,
             delete_session_on_failure,
@@ -62,7 +62,7 @@ impl SessionCreationRuntime for TauriSessionCreationRuntime {
     ) {
         crate::agent::lifecycle::spawn_create_proxy_for_session(
             Arc::clone(&self.proxy_manager),
-            self.app_handle.clone(),
+            Arc::clone(&self.event_dispatcher),
             session_id,
             tool_ids,
             mcp_server_ids,
@@ -180,13 +180,13 @@ pub(crate) async fn create_session(params: CreateSessionParams) -> Result<Sessio
     let CreateSessionParams {
         core,
         proxy_manager,
-        app_handle,
+        event_dispatcher,
     } = params;
-    let runtime: Arc<dyn SessionCreationRuntime> = Arc::new(TauriSessionCreationRuntime {
+    let runtime: Arc<dyn SessionCreationRuntime> = Arc::new(ProductionSessionCreationRuntime {
         session_repo: Arc::clone(&core.session_repo),
         active_sessions: Arc::clone(&core.active_sessions),
         proxy_manager,
-        app_handle,
+        event_dispatcher,
     });
     let hook_dispatcher: Arc<dyn crate::services::hooks::execute::HookDispatcher> =
         Arc::new(crate::services::hooks::execute::DefaultHookDispatcher);
@@ -545,7 +545,7 @@ mod tests {
             hooks.clone(),
         )
         .await
-        .expect("create_session should succeed without AppHandle");
+        .expect("create_session should succeed without a host handle");
 
         assert_eq!(created.id, child_id);
         assert_eq!(

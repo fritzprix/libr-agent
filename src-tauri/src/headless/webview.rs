@@ -165,7 +165,7 @@ pub fn build_agent_manager(
         .with_pending_queue(pending_queue)
         .with_compact_context(compact_context);
     crate::agent::AgentSessionManager::new_with_repositories(
-        app_handle,
+        crate::agent::tauri_events::shared_event_dispatcher(&app_handle),
         proxy_manager,
         repositories,
         runtime.active_sessions.clone(),
