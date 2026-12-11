@@ -1,4 +1,4 @@
-import { FC, useCallback, useMemo } from 'react';
+import { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import React from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -56,6 +56,13 @@ interface AgentModelPickerProps {
    * Useful when rendered inside settings pages.
    */
   disableConfigureAction?: boolean;
+  /**
+   * Increment to ask the picker to open its list. The list opens only when
+   * the value changes above 0 during the component's lifetime; mounting with
+   * a value above 0 leaves it closed. Ignored when `disabled`, and when no
+   * providers are configured the component renders no `Select` at all.
+   */
+  openRequest?: number;
 }
 
 const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
@@ -70,6 +77,7 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
   customProviders: customProvidersProp,
   serviceConfigs: serviceConfigsProp,
   disableConfigureAction = false,
+  openRequest,
 }) => {
   const { t } = useTranslation('common');
   const navigate = useNavigate();
@@ -190,6 +198,25 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
     [navigate],
   );
 
+  // Keep the Select open state here so any component can ask the picker to
+  // open by bumping `openRequest`. The ref remembers the last value seen:
+  // the list opens only when `openRequest` changes above 0, so a mount or
+  // remount with a value above 0 does not open it.
+  const [selectOpen, setSelectOpen] = useState(false);
+  const lastOpenRequestRef = useRef<number>(openRequest ?? 0);
+
+  useEffect(() => {
+    if (openRequest === undefined) {
+      return;
+    }
+    if (openRequest > 0 && openRequest !== lastOpenRequestRef.current) {
+      lastOpenRequestRef.current = openRequest;
+      if (!disabled) {
+        setSelectOpen(true);
+      }
+    }
+  }, [openRequest, disabled]);
+
   if (!hasConfiguredProviders && !isConfigurationContext) {
     return (
       <button
@@ -227,6 +254,8 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
       <Select
         value={selectedModelChoice}
         onValueChange={handleModelChoiceChange}
+        open={selectOpen}
+        onOpenChange={setSelectOpen}
         disabled={disabled || !hasConfiguredProviders}
       >
         <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
@@ -349,7 +378,8 @@ export const AgentModelPicker = React.memo(
       prev.onThinkingEffortChange === next.onThinkingEffortChange &&
       prev.showThinkingEffort === next.showThinkingEffort &&
       prev.customProviders === next.customProviders &&
-      prev.serviceConfigs === next.serviceConfigs
+      prev.serviceConfigs === next.serviceConfigs &&
+      prev.openRequest === next.openRequest
     );
   },
 );

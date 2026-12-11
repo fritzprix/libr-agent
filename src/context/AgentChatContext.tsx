@@ -65,6 +65,11 @@ interface AgentChatStateContextValue {
   llmError: MessageError | null;
   workflowStatus: SessionWorkflowStatus;
   serviceContexts: Record<string, ServiceContext>;
+  /**
+   * Incremented by `requestOpenModelPicker` from the actions context. The
+   * status-bar model picker opens its list when this value changes above 0.
+   */
+  modelPickerOpenRequest: number;
 }
 
 const AgentChatStateContext = createContext<
@@ -150,6 +155,12 @@ interface AgentChatActionsContextValue {
    * Resume a paused workflow
    */
   resume: () => Promise<void>;
+
+  /**
+   * Ask the session model picker (status bar) to open its list. Each call
+   * increments `modelPickerOpenRequest` in the state context.
+   */
+  requestOpenModelPicker: () => void;
 }
 
 const AgentChatActionsContext = createContext<
@@ -191,6 +202,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
   >({});
 
   const [pendingQueue, setPendingQueue] = useState<Message[]>([]);
+  const [modelPickerOpenRequest, setModelPickerOpenRequest] = useState(0);
   const [prevSessionId, setPrevSessionId] = useState<string | null>(
     session?.id ?? null,
   );
@@ -593,6 +605,10 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     workflowStatus,
   ]);
 
+  const requestOpenModelPicker = useCallback(() => {
+    setModelPickerOpenRequest((value) => value + 1);
+  }, []);
+
   const stateValue: AgentChatStateContextValue = useMemo(
     () => ({
       isSessionLoading,
@@ -602,6 +618,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       llmError,
       workflowStatus,
       serviceContexts,
+      modelPickerOpenRequest,
     }),
     [
       isSessionLoading,
@@ -611,6 +628,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       llmError,
       workflowStatus,
       serviceContexts,
+      modelPickerOpenRequest,
     ],
   );
 
@@ -644,6 +662,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       injectMessages,
       appendToolMessages,
       resume: resumeSession,
+      requestOpenModelPicker,
     }),
     [
       submit,
@@ -655,6 +674,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       injectMessages,
       appendToolMessages,
       resumeSession,
+      requestOpenModelPicker,
     ],
   );
 
