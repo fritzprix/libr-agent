@@ -2016,7 +2016,43 @@
       "autoRetries": "Nouvelles tentatives automatiques déjà utilisées : {{retries}}.",
       "openOutputTokenSettings": "Ouvrir les paramètres des tokens de sortie max",
       "openLoopSettings": "Ouvrir les paramètres avancés"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "Problème de clé API",
+        "body": "La clé API est manquante ou le service ne l'a pas acceptée. Ouvre les Réglages, vérifie la clé de cet assistant, puis réessaie."
+      },
+      "quota": {
+        "title": "Limite d'utilisation atteinte",
+        "body": "La limite d'utilisation de ce compte est épuisée. Attends la nouvelle période, augmente la limite ou utilise un autre compte, puis réessaie."
+      },
+      "contextLimit": {
+        "title": "Requête trop grande",
+        "body": "Cette requête dépasse la limite de contexte de la session. Retire du contenu, augmente Max Input Context dans les Réglages, puis réessaie."
+      },
+      "requestRejected": {
+        "title": "Requête refusée",
+        "body": "Le service n'a pas accepté cette requête. Vérifie la requête et réessaie."
+      },
+      "rateLimit": {
+        "title": "Trop de requêtes",
+        "body": "Le service reçoit trop de requêtes en ce moment. Attends un instant et réessaie. Attendre aide."
+      },
+      "network": {
+        "title": "Problème de connexion",
+        "body": "La connexion au service a échoué. Vérifie ton réseau et réessaie."
+      },
+      "serverFault": {
+        "title": "Problème de service",
+        "body": "Le service IA a eu un problème. Ce n'est pas de ta faute. Attends un instant et réessaie."
+      },
+      "generic": {
+        "title": "Erreur",
+        "body": "La requête a échoué et la raison n'est pas encore connue. Ouvre Détails pour voir le texte brut, puis réessaie."
+      }
+    },
+    "details": "Détails",
+    "copyDetails": "Copier les détails"
   },
   "knowledge": {
     "untitledEntry": "Entrée de connaissance sans titre",

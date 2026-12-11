@@ -179,9 +179,20 @@ describe('ErrorBubble reasoning-stop guide', () => {
     ).toBeInTheDocument();
   });
 
-  it('other error codes keep the plain message', () => {
+  it('other error codes keep the plain message under the Details section', () => {
     render(<ErrorBubble error={stopError('SOMETHING_ELSE', {})} />);
 
+    const details = document.querySelector('details');
+    expect(details).not.toBeNull();
+    expect(details!.open).toBe(false);
+
+    fireEvent.click(details!.querySelector('summary')!);
+    expect(details!.open).toBe(true);
     expect(screen.getByText(/raw backend message/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /The request failed and we do not know the reason yet/,
+      ),
+    ).toBeInTheDocument();
   });
 });

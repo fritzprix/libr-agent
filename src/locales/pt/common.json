@@ -2016,7 +2016,43 @@
       "autoRetries": "Novas tentativas automáticas já usadas: {{retries}}.",
       "openOutputTokenSettings": "Abrir configurações de máximo de tokens de saída",
       "openLoopSettings": "Abrir configurações avançadas"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "Problema na chave de API",
+        "body": "A chave de API está faltando ou o serviço não a aceitou. Abra as Configurações, verifique a chave deste assistente e tente novamente."
+      },
+      "quota": {
+        "title": "Limite de uso atingido",
+        "body": "O limite de uso desta conta está esgotado. Aguarde o novo período, aumente o limite ou use outra conta e tente novamente."
+      },
+      "contextLimit": {
+        "title": "Solicitação muito grande",
+        "body": "Esta solicitação é maior que o limite de contexto da sessão. Remova conteúdo, aumente Max Input Context nas Configurações e tente novamente."
+      },
+      "requestRejected": {
+        "title": "Solicitação rejeitada",
+        "body": "O serviço não aceitou esta solicitação. Verifique a solicitação e tente novamente."
+      },
+      "rateLimit": {
+        "title": "Solicitações demais",
+        "body": "O serviço tem muitas solicitações agora. Aguarde um momento e tente novamente. Esperar ajuda."
+      },
+      "network": {
+        "title": "Problema de conexão",
+        "body": "A conexão com o serviço falhou. Verifique sua rede e tente novamente."
+      },
+      "serverFault": {
+        "title": "Problema no serviço",
+        "body": "O serviço de IA teve um problema. Não é sua culpa. Aguarde um momento e tente novamente."
+      },
+      "generic": {
+        "title": "Erro",
+        "body": "A solicitação falhou e ainda não conhecemos o motivo. Abra Detalhes para ver o texto original e tente novamente."
+      }
+    },
+    "details": "Detalhes",
+    "copyDetails": "Copiar detalhes"
   },
   "knowledge": {
     "untitledEntry": "Entrada de conhecimento sem título",

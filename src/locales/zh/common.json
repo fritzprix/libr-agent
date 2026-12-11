@@ -2016,7 +2016,43 @@
       "autoRetries": "已使用的自动重试次数：{{retries}}。",
       "openOutputTokenSettings": "打开最大输出 Token 设置",
       "openLoopSettings": "打开高级设置"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "API 密钥问题",
+        "body": "API 密钥缺失或服务未接受。打开设置，检查此助手的密钥，然后重试。"
+      },
+      "quota": {
+        "title": "用量上限已达",
+        "body": "此账户的用量上限已用完。等待新周期、提高上限或改用其他账户，然后重试。"
+      },
+      "contextLimit": {
+        "title": "请求过大",
+        "body": "此请求超过会话的上下文上限。移除部分内容、在设置中提高 Max Input Context，然后重试。"
+      },
+      "requestRejected": {
+        "title": "请求被拒绝",
+        "body": "服务未接受此请求。检查请求后重试。"
+      },
+      "rateLimit": {
+        "title": "请求过多",
+        "body": "服务当前请求过多。稍等片刻后重试；等待会有帮助。"
+      },
+      "network": {
+        "title": "连接问题",
+        "body": "与服务器的连接失败。检查网络后重试。"
+      },
+      "serverFault": {
+        "title": "服务问题",
+        "body": "AI 服务出现问题。这不是你的错。稍等片刻后重试。"
+      },
+      "generic": {
+        "title": "错误",
+        "body": "请求失败，原因暂不明。打开详细信息查看原始文本，然后重试。"
+      }
+    },
+    "details": "详细信息",
+    "copyDetails": "复制详细信息"
   },
   "knowledge": {
     "untitledEntry": "未命名知识条目",
