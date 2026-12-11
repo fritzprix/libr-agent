@@ -85,3 +85,12 @@ screens:
       - schedule: nightly
       - goto: /history
       - waitFor: '[data-testid="scheduled-session-marker"]'
+  # #3395: a send with no provider key set on CI fails; the error bubble shows
+  # the guide text with the Details section closed.
+  - name: chat-error-bubble
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input: {action: type, selector: 'form textarea', text: 'hello'}
+      - click: 'form button[type="submit"]'
+      - waitFor: '[data-testid="agent-chat-body"] details'
