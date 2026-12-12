@@ -1,4 +1,5 @@
 import { applyViewedAtToSession } from '@/lib/session-utils';
+import { setWaitingForSlot } from '@/lib/waiting-slot';
 import type { AgentSession } from '@/models/agent';
 import type {
   PendingApprovalKind,
@@ -20,6 +21,8 @@ export interface AgentEventPayload {
   approved?: boolean;
   reason?: WorkflowCompletionReason;
   runtimeState?: SessionRuntimeState;
+  /** Waiting-for-active-slot display flag (#3435). */
+  waitingForSlot?: boolean;
 }
 
 interface EventLogger {
@@ -213,6 +216,18 @@ const handleSessionRuntimeStateUpdated: AgentEventHandler = (payload, deps) => {
   });
 };
 
+/**
+ * #3435: the backend guard started or ended waiting for an active
+ * concurrency slot. Mirror the flag into the shared waiting-slot registry;
+ * the stored session status is untouched (it stays `busy`).
+ */
+const handleWaitingForSlot: AgentEventHandler = (payload) => {
+  if (!payload.sessionId || payload.waitingForSlot === undefined) {
+    return;
+  }
+  setWaitingForSlot(payload.sessionId, payload.waitingForSlot);
+};
+
 const EVENT_HANDLERS: Record<string, AgentEventHandler> = {
   statusChanged: handleStatusChanged,
   messageAdded: handleMessageAdded,
@@ -220,6 +235,7 @@ const EVENT_HANDLERS: Record<string, AgentEventHandler> = {
   toolExecutionRequiresApproval: handleToolExecutionRequiresApproval,
   toolExecutionApprovalResolved: handleToolExecutionApprovalResolved,
   sessionRuntimeStateUpdated: handleSessionRuntimeStateUpdated,
+  waitingForSlot: handleWaitingForSlot,
 };
 
 export function handleAgentEvent(

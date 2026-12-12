@@ -12,6 +12,10 @@ import { SidebarMenuButton } from '../ui/sidebar';
 import type { AgentSession } from '@/models/agent';
 import { buildScheduledTaskTooltip } from '@/features/scheduled-tasks/scheduled-task-utils';
 import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
+import {
+  deriveSessionDisplayStatus,
+  useWaitingForSlot,
+} from '@/lib/waiting-slot';
 
 /** Maps session status to a semantically meaningful dot */
 export function StatusDot({ status }: { status: string }) {
@@ -70,6 +74,14 @@ export function SidebarSessionEntry({
   scheduledTask,
 }: SidebarSessionEntryProps) {
   const { t } = useTranslation();
+  // #3435: display-only queued state — a stored-busy session waiting for an
+  // active slot shows the queued dot. The stored status (and the
+  // openElsewhere guard below) stays busy.
+  const waitingForSlot = useWaitingForSlot(session.id);
+  const displayStatus = deriveSessionDisplayStatus(
+    session.status,
+    waitingForSlot,
+  );
   const label =
     session.name || `${t('sidebar.session')} ${session.id.slice(0, 8)}`;
 
@@ -84,7 +96,7 @@ export function SidebarSessionEntry({
         )}
         className="min-w-0 flex-1"
       >
-        <StatusDot status={session.status} />
+        <StatusDot status={displayStatus} />
         <span className="truncate text-xs">{label}</span>
         <Badge
           variant="outline"
@@ -113,7 +125,7 @@ export function SidebarSessionEntry({
         className="flex min-w-0 items-center gap-2"
       >
         <span className="flex shrink-0 items-center gap-1">
-          <StatusDot status={session.status} />
+          <StatusDot status={displayStatus} />
           {scheduledTask ? (
             <CalendarClock
               className={`h-3.5 w-3.5 text-muted-foreground${scheduledTask.enabled ? '' : ' opacity-50'}`}

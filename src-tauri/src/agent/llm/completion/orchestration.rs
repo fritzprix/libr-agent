@@ -1,5 +1,5 @@
 use crate::agent::concurrency::{acquire_queued_permit, ConcurrencyGate, QueuedPermitError};
-use crate::agent::events::AgentEventDispatcher;
+use crate::agent::events::{AgentEvent, AgentEventDispatcher};
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::session_repository::SessionRepository;
@@ -29,10 +29,17 @@ enum PermitGuard {
 /// Sessions that are not `Busy` (or gone) are left to the existing status
 /// checks inside `request_llm_completion`: their permits are owned by the
 /// lifecycle transitions, not by this guard.
+///
+/// While queued, the guard sets the session's in-memory `waiting_for_slot`
+/// display flag and emits `WaitingForSlot` (#3435), so the UI can show the
+/// queued visuals without the stored `busy` status changing. A free slot is
+/// taken through `try_acquire_active_agent` first, so neither the flag nor an
+/// event flickers when a slot is already available.
 async fn ensure_active_permit_for_llm(
     gate: &ConcurrencyGate,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
+    dispatcher: &dyn AgentEventDispatcher,
 ) -> PermitGuard {
     // #3086 G2.5: a single map read answers "gone / not Busy / permit held /
     // permit missing" — the previous extra `session_cancel_token` lookup was
@@ -50,7 +57,25 @@ async fn ensure_active_permit_for_llm(
             None => return PermitGuard::Proceed,
         }
     }
-    match acquire_queued_permit(gate, active_sessions, session_id).await {
+    // #3435: try the free-slot path first — no flag, no event — and only a
+    // real queue wait is announced.
+    let (permit, queued) = match gate.try_acquire_active_agent() {
+        Some(permit) => (Ok(permit), false),
+        None => {
+            // No slot free: announce the queued display state, then queue
+            // cancellably.
+            announce_waiting_for_slot(active_sessions, session_id, dispatcher, true).await;
+            (
+                acquire_queued_permit(gate, active_sessions, session_id).await,
+                true,
+            )
+        }
+    };
+    // One install rule for both permit sources: keep the permit only while the
+    // session is still Busy and permitless; otherwise the freshly acquired
+    // permit drops here and returns to the gate. `announce(false)` fires only
+    // on the queued path — it is the one that announced `true`.
+    match permit {
         Ok(permit) => {
             let mut active = active_sessions.write().await;
             match active.get_mut(session_id) {
@@ -60,6 +85,10 @@ async fn ensure_active_permit_for_llm(
                 {
                     session.active_permit = Some(permit);
                     drop(active);
+                    if queued {
+                        announce_waiting_for_slot(active_sessions, session_id, dispatcher, false)
+                            .await;
+                    }
                     log::info!(
                         "Re-acquired the active concurrency permit for session {} before its next LLM turn (#3086).",
                         session_id
@@ -67,22 +96,68 @@ async fn ensure_active_permit_for_llm(
                     PermitGuard::Proceed
                 }
                 _ => {
-                    // Status changed or a permit appeared while we were queued:
-                    // the freshly acquired permit drops here and returns to the gate.
+                    // Status changed or a permit appeared in the meantime.
                     drop(active);
+                    if queued {
+                        announce_waiting_for_slot(active_sessions, session_id, dispatcher, false)
+                            .await;
+                    }
                     PermitGuard::Proceed
                 }
             }
         }
         Err(QueuedPermitError::Cancelled) => {
+            if queued {
+                announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            }
             log::info!(
                 "Session {} was cancelled while re-acquiring its concurrency permit; skipping its next LLM turn (#3086).",
                 session_id
             );
             PermitGuard::Cancelled
         }
-        Err(QueuedPermitError::MissingSession) => PermitGuard::Proceed,
-        Err(QueuedPermitError::Gate(error)) => PermitGuard::Gate(error),
+        // #3435: the session vanished mid-wait — clear any lingering display
+        // flag so a stale `waitingForSlot: true` cannot survive it.
+        Err(QueuedPermitError::MissingSession) => {
+            if queued {
+                announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            }
+            PermitGuard::Proceed
+        }
+        Err(QueuedPermitError::Gate(error)) => {
+            if queued {
+                announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            }
+            PermitGuard::Gate(error)
+        }
+    }
+}
+
+/// Sets or clears the in-memory `waiting_for_slot` display flag (#3435) and
+/// emits `WaitingForSlot` when the flag changes. The `false` emit is
+/// unconditional on every wait end so the UI can never keep a stale `true` —
+/// by then the session may even be gone from the map.
+async fn announce_waiting_for_slot(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    session_id: &str,
+    dispatcher: &dyn AgentEventDispatcher,
+    waiting: bool,
+) {
+    let changed = {
+        let mut active = active_sessions.write().await;
+        match active.get_mut(session_id) {
+            Some(session) if session.waiting_for_slot != waiting => {
+                session.waiting_for_slot = waiting;
+                true
+            }
+            _ => false,
+        }
+    };
+    if changed || !waiting {
+        let _ = dispatcher.emit_agent_event(AgentEvent::WaitingForSlot {
+            session_id: session_id.to_string(),
+            waiting_for_slot: waiting,
+        });
     }
 }
 
@@ -97,6 +172,7 @@ pub async fn request_llm_completion_with_recovery(
         crate::state::get_concurrency_gate(),
         active_sessions,
         &session_id,
+        dispatcher,
     )
     .await
     {
@@ -152,6 +228,57 @@ mod tests {
             .is_some_and(|session| session.active_permit.is_some())
     }
 
+    /// #3435: records the `WaitingForSlot` events a guard emits.
+    #[derive(Default)]
+    struct WaitingEventRecorder {
+        events: std::sync::Mutex<Vec<(String, bool)>>,
+    }
+
+    impl AgentEventDispatcher for WaitingEventRecorder {
+        fn emit_agent_event(&self, event: AgentEvent) -> Result<(), String> {
+            if let AgentEvent::WaitingForSlot {
+                session_id,
+                waiting_for_slot,
+            } = event
+            {
+                self.events
+                    .lock()
+                    .expect("events lock")
+                    .push((session_id, waiting_for_slot));
+            }
+            Ok(())
+        }
+
+        fn emit_compact_state(
+            &self,
+            _event: crate::agent::llm::types::CompactStateEvent,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn emit_completion_cancel(
+            &self,
+            _request: crate::agent::llm::types::CompletionCancelRequest,
+        ) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn waiting_events(recorder: &WaitingEventRecorder) -> Vec<(String, bool)> {
+        recorder.events.lock().expect("events lock").clone()
+    }
+
+    async fn waiting_flag(
+        sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        session_id: &str,
+    ) -> bool {
+        sessions
+            .read()
+            .await
+            .get(session_id)
+            .is_some_and(|session| session.waiting_for_slot)
+    }
+
     /// G1.1: a Busy session whose permit was lost (the child-cancelled /
     /// gate-full wait path) re-acquires an active permit before its next LLM
     /// turn.
@@ -164,7 +291,13 @@ mod tests {
         )])));
 
         assert!(matches!(
-            ensure_active_permit_for_llm(&gate, &sessions, "caller").await,
+            ensure_active_permit_for_llm(
+                &gate,
+                &sessions,
+                "caller",
+                &WaitingEventRecorder::default()
+            )
+            .await,
             PermitGuard::Proceed
         ));
         assert!(holds_permit(&sessions, "caller").await);
@@ -191,7 +324,13 @@ mod tests {
             // Event: the task is confirmed running before the test observes
             // its state (no bare sleep/yield races).
             let _ = entered_tx.send(());
-            ensure_active_permit_for_llm(&gate_for_guard, &sessions_for_guard, "caller").await
+            ensure_active_permit_for_llm(
+                &gate_for_guard,
+                &sessions_for_guard,
+                "caller",
+                &WaitingEventRecorder::default(),
+            )
+            .await
         });
         entered_rx.await.expect("guard task started");
         // `#[tokio::test]` runs on the current-thread runtime: after one
@@ -223,7 +362,13 @@ mod tests {
         )])));
 
         assert!(matches!(
-            ensure_active_permit_for_llm(&gate, &sessions, "caller").await,
+            ensure_active_permit_for_llm(
+                &gate,
+                &sessions,
+                "caller",
+                &WaitingEventRecorder::default()
+            )
+            .await,
             PermitGuard::Cancelled
         ));
         assert!(!holds_permit(&sessions, "caller").await);
@@ -241,7 +386,13 @@ mod tests {
         )])));
 
         assert!(matches!(
-            ensure_active_permit_for_llm(&gate, &sessions, "caller").await,
+            ensure_active_permit_for_llm(
+                &gate,
+                &sessions,
+                "caller",
+                &WaitingEventRecorder::default()
+            )
+            .await,
             PermitGuard::Proceed
         ));
         assert!(!holds_permit(&sessions, "caller").await);
@@ -260,12 +411,132 @@ mod tests {
         )])));
 
         assert!(matches!(
-            ensure_active_permit_for_llm(&gate, &sessions, "caller").await,
+            ensure_active_permit_for_llm(
+                &gate,
+                &sessions,
+                "caller",
+                &WaitingEventRecorder::default()
+            )
+            .await,
             PermitGuard::Proceed
         ));
         assert!(
             holds_permit(&sessions, "caller").await,
             "the guard must not drop a held permit"
+        );
+    }
+
+    /// #3435: with a slot already free the guard takes it through
+    /// `try_acquire_active_agent` without setting the display flag or
+    /// emitting a waiting event.
+    #[tokio::test]
+    async fn guard_free_slot_path_never_announces_waiting() {
+        let gate = ConcurrencyGate::new(1, 4, 10, 20);
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            "caller".to_string(),
+            agent_session("caller", SessionStatus::Busy),
+        )])));
+        let recorder = WaitingEventRecorder::default();
+
+        assert!(matches!(
+            ensure_active_permit_for_llm(&gate, &sessions, "caller", &recorder).await,
+            PermitGuard::Proceed
+        ));
+        assert!(holds_permit(&sessions, "caller").await);
+        assert!(
+            !waiting_flag(&sessions, "caller").await,
+            "the free-slot path must not set the display flag"
+        );
+        assert!(
+            waiting_events(&recorder).is_empty(),
+            "the free-slot path must not emit waiting events"
+        );
+    }
+
+    /// #3435: a real queue wait sets the flag and emits `waitingForSlot:
+    /// true`; when the slot frees, the guard takes the permit, clears the
+    /// flag, emits `waitingForSlot: false`, and proceeds to the LLM request.
+    #[tokio::test]
+    async fn guard_queued_wait_announces_until_slot_frees() {
+        let gate = ConcurrencyGate::new(1, 4, 10, 20);
+        let holder = gate.acquire_active_agent().await.unwrap();
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            "caller".to_string(),
+            agent_session("caller", SessionStatus::Busy),
+        )])));
+        let recorder = Arc::new(WaitingEventRecorder::default());
+
+        // Deterministic task handoff, same shape as the queued-guard test
+        // above: the task runs until its first blocking await (the full
+        // gate's semaphore acquire), so it is provably queued here.
+        let gate = Arc::new(gate);
+        let gate_for_guard = Arc::clone(&gate);
+        let sessions_for_guard = Arc::clone(&sessions);
+        let recorder_for_guard = Arc::clone(&recorder);
+        let (entered_tx, entered_rx) = tokio::sync::oneshot::channel::<()>();
+        let guard = tokio::spawn(async move {
+            let _ = entered_tx.send(());
+            ensure_active_permit_for_llm(
+                &gate_for_guard,
+                &sessions_for_guard,
+                "caller",
+                &*recorder_for_guard,
+            )
+            .await
+        });
+        entered_rx.await.expect("guard task started");
+        tokio::task::yield_now().await;
+
+        assert!(
+            waiting_flag(&sessions, "caller").await,
+            "a queued guard must set the display flag"
+        );
+        assert_eq!(
+            waiting_events(&recorder),
+            vec![("caller".to_string(), true)],
+            "the queue wait must emit waitingForSlot: true exactly once"
+        );
+
+        drop(holder);
+        assert!(matches!(guard.await.unwrap(), PermitGuard::Proceed));
+        assert!(holds_permit(&sessions, "caller").await);
+        assert!(
+            !waiting_flag(&sessions, "caller").await,
+            "the flag must be cleared when the wait ends"
+        );
+        assert_eq!(
+            waiting_events(&recorder),
+            vec![("caller".to_string(), true), ("caller".to_string(), false)],
+            "the wait end must emit waitingForSlot: false"
+        );
+    }
+
+    /// #3435: a session cancelled during the wait clears the flag and emits
+    /// `waitingForSlot: false`.
+    #[tokio::test]
+    async fn guard_cancelled_wait_clears_flag_and_emits_false() {
+        let gate = ConcurrencyGate::new(1, 4, 10, 20);
+        let _holder = gate.acquire_active_agent().await.unwrap();
+        let session = agent_session("caller", SessionStatus::Busy);
+        session.cancellation_token.cancel();
+        let sessions = Arc::new(RwLock::new(HashMap::from([(
+            "caller".to_string(),
+            session,
+        )])));
+        let recorder = WaitingEventRecorder::default();
+
+        assert!(matches!(
+            ensure_active_permit_for_llm(&gate, &sessions, "caller", &recorder).await,
+            PermitGuard::Cancelled
+        ));
+        assert!(
+            !waiting_flag(&sessions, "caller").await,
+            "cancellation must clear the display flag"
+        );
+        assert_eq!(
+            waiting_events(&recorder),
+            vec![("caller".to_string(), true), ("caller".to_string(), false)],
+            "the cancelled wait must announce its end"
         );
     }
 }

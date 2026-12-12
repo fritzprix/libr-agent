@@ -254,11 +254,11 @@ async fn return_permit_to_caller(
 /// 3. Wait for the child's terminal status with the caller's cancellation
 ///    token observed via `wait_until_session_terminal` (explicit token
 ///    lookup — a vanished caller is reported, never waited on silently).
-/// 4. Restore the caller's active permit: on a normal end keep waiting
-///    (cancellably) until a slot frees; on an abnormal end (timeout,
-///    caller-cancelled, paused child) deliver the tool result now — take the
-///    slot if one is free, otherwise leave the permit missing and let the LLM
-///    loop re-acquire it via `ensure_active_permit_for_llm` (#3086 G1.1).
+/// 4. Restore the caller's active permit without ever blocking the result:
+///    take the slot if one is free; otherwise deliver the tool result now and
+///    let the LLM loop re-acquire it via `ensure_active_permit_for_llm`,
+///    which queues cancellably and shows the queued display state while it
+///    waits (#3086 G1.1, #3435).
 ///
 /// Returns the child session JSON on success, or a `String` error to surface
 /// to the caller (`interrupted` / `timed out` / permit failures).
@@ -284,16 +284,15 @@ pub async fn run_delegated_wait(
     // be attributed to anyone — report it instead of waiting on a fresh token
     // that can never fire. Dropping `suspended` releases the suspended slot;
     // `suspend_agent` already returned the active slot to the gate.
-    let caller_cancel_token =
-        match session_cancel_token(deps.active_sessions, caller_session_id).await {
-            Some(token) => token,
-            None => {
-                return Err(format!(
-                    "Caller session {} disappeared after suspending its concurrency permit",
-                    caller_session_id
-                ));
-            }
-        };
+    if session_cancel_token(deps.active_sessions, caller_session_id)
+        .await
+        .is_none()
+    {
+        return Err(format!(
+            "Caller session {} disappeared after suspending its concurrency permit",
+            caller_session_id
+        ));
+    }
     let res = wait_until_session_terminal(
         deps.session_repo,
         session_id,
@@ -301,37 +300,20 @@ pub async fn run_delegated_wait(
         Some(caller_session_id),
     )
     .await;
-    // #3086 G1.1: restore the caller's active permit. On a normal completion
-    // keep waiting (cancellably) until a slot frees, so a Busy caller never
-    // runs LLM turns without a permit. When the wait ended abnormally (child
-    // cancelled/paused, timeout) or the caller itself was cancelled, deliver
-    // the tool result now: try the slot without blocking, and let the loop
-    // re-acquire (cancellable) before its next LLM request via
+    // #3086 G1.1 + #3435: restore the caller's active permit without ever
+    // blocking the tool result — for every end of the wait (normal, child
+    // cancelled/paused, timeout, caller-cancelled). Take the slot when one is
+    // free; when the gate is full the caller stays permitless, the tool result
+    // is delivered at once, and the LLM loop re-acquires it (cancellably, with
+    // the queued display state) before its next request via
     // `ensure_active_permit_for_llm`.
-    let wait_ended_abnormally = res.is_err()
-        || caller_cancel_token.is_cancelled()
-        || matches!(
-            &res,
-            Ok((session_data, _))
-                if extract_session_status(session_data).eq_ignore_ascii_case("paused")
-        );
-    if wait_ended_abnormally {
-        if let Some(resumed) = suspended.try_resume() {
-            return_permit_to_caller(deps, caller_session_id, resumed).await;
-        } else {
-            log::info!(
-                "Gate full when caller session {} finished its wait; it re-acquires its active permit before the next LLM turn (#3086).",
-                caller_session_id
-            );
-        }
+    if let Some(resumed) = suspended.try_resume() {
+        return_permit_to_caller(deps, caller_session_id, resumed).await;
     } else {
-        match suspended.resume_cancellable(&caller_cancel_token).await {
-            Ok(resumed) => return_permit_to_caller(deps, caller_session_id, resumed).await,
-            // The caller was cancelled while waiting for a slot to resume
-            // into: surface the error like the pre-extraction path did —
-            // the session loop's cancel checks take over from here.
-            Err(error) => return Err(error),
-        }
+        log::info!(
+            "Gate full when caller session {} finished its wait; it re-acquires its active permit before the next LLM turn (#3086).",
+            caller_session_id
+        );
     }
     res
 }

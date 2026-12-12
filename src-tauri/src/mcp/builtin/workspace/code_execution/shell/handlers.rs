@@ -560,6 +560,7 @@ mod tests {
             metadata,
             is_running: false,
             active_permit: None,
+            waiting_for_slot: false,
             status_transition: Arc::new(RwLock::new(None)),
             transition_lock: Arc::new(tokio::sync::Mutex::new(())),
             cancellation_token: CancellationToken::new(),

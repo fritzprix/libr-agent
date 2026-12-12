@@ -9,6 +9,7 @@ import { getLogger } from '@/lib/logger';
 import i18n from '@/lib/i18n';
 import { mapSessionMetadataToAgentSession } from '@/lib/session-metadata';
 import { messageErrorFromLastError } from '@/lib/session-last-error';
+import { setWaitingForSlot } from '@/lib/waiting-slot';
 import {
   rustMessageToMessage,
   type Assistant,
@@ -599,6 +600,11 @@ export function useAgentSessionEvents(
         }
 
         if (!isMounted) return;
+
+        // #3435: the fresh open response carries the live waiting-for-slot
+        // flag. Warm-cache paints above must never write here: a stale
+        // cached `true` could resurrect a wait that already ended.
+        setWaitingForSlot(sessionId, response.waitingForSlot === true);
 
         const assistant = response.session.assistantId
           ? await getAssistant(response.session.assistantId)

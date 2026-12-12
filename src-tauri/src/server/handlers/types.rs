@@ -96,9 +96,11 @@ pub struct ListSessionsQuery {
 }
 
 /// One entry of `GET /api/sessions` (#2759): the session metadata plus the
-/// ownership view. `open_elsewhere` is true while a live frontend process
+/// runtime view. `open_elsewhere` is true while a live frontend process
 /// other than the requester owns the session, so lists can show it and the
-/// GUI can refuse entry.
+/// GUI can refuse entry. `waiting_for_slot` is true while the session's
+/// LLM-turn guard waits for an active concurrency slot (#3435) — display
+/// state only; the stored status stays `busy`.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionListItem {
@@ -106,6 +108,8 @@ pub struct SessionListItem {
     pub session: SessionMetadata,
     #[serde(default)]
     pub open_elsewhere: bool,
+    #[serde(default)]
+    pub waiting_for_slot: bool,
 }
 
 #[derive(Debug, Serialize)]

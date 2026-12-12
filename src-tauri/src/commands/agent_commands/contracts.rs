@@ -177,6 +177,10 @@ pub struct AgentOpenSessionResponse {
     /// (#2543 requirement 7). Never carries a secret value.
     #[serde(default)]
     pub pending_user_prompt: Option<crate::agent::state::PendingUserPromptSummary>,
+    /// True while the session waits for an active concurrency slot before its
+    /// next LLM turn (#3435). Display state only; the stored status stays busy.
+    #[serde(default)]
+    pub waiting_for_slot: bool,
     #[serde(default)]
     pub runtime_state: crate::agent::runtime_state::SessionRuntimeState,
     /// Summary of the error that ended the last turn (#3399), so a reopened
@@ -319,6 +323,7 @@ impl From<SessionListPage> for AgentSessionListResponse {
                 .map(|session| crate::server::handlers::SessionListItem {
                     session,
                     open_elsewhere: false,
+                    waiting_for_slot: false,
                 })
                 .collect(),
             next_cursor: value.next_cursor.map(Into::into),
@@ -382,6 +387,7 @@ mod tests {
             },
             pending_approvals: vec![],
             pending_user_prompt: None,
+            waiting_for_slot: false,
             runtime_state: SessionRuntimeState::default(),
             last_error: Some(SessionLastError {
                 error_type: AgentRuntimeErrorType::AiServiceError,

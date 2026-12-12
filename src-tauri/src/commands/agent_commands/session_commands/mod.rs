@@ -183,8 +183,12 @@ pub async fn agent_list_sessions(
         .map(|item| item.session.id.clone())
         .collect();
     let elsewhere = session_ownership::open_elsewhere_ids(&ids).await;
+    // #3435: the waiting-for-slot flag is this process's in-memory runtime
+    // state, enriched next to the ownership view.
+    let waiting = crate::agent::state::waiting_for_slot_ids(&manager.active_sessions_arc()).await;
     for item in &mut response.items {
         item.open_elsewhere = elsewhere.contains(&item.session.id);
+        item.waiting_for_slot = waiting.contains(&item.session.id);
     }
     Ok(response)
 }

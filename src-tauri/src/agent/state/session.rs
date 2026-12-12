@@ -9,7 +9,7 @@ use crate::agent::llm::types::CompactionParentRequest;
 use crate::agent::poll_tracker::PollTracker;
 use crate::models::chat::Message;
 use crate::repositories::{CompactContextRecord, SessionMetadata};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -27,6 +27,10 @@ pub struct AgentSession {
     pub metadata: SessionMetadata,
     pub is_running: bool,
     pub active_permit: Option<ActiveAgentPermit>,
+    /// True while this session's LLM-turn guard waits for an active concurrency
+    /// slot (#3435). In-memory display state only: never written to storage,
+    /// and the stored status stays `Busy` so busy-dependent actions keep working.
+    pub waiting_for_slot: bool,
     pub status_transition: Arc<RwLock<Option<SessionStatusTransition>>>,
     pub transition_lock: Arc<Mutex<()>>,
     /// Cancellation token to abort running workflows
@@ -167,6 +171,7 @@ impl AgentSession {
             metadata,
             is_running: false,
             active_permit: None,
+            waiting_for_slot: false,
             status_transition: Arc::new(RwLock::new(None)),
             transition_lock: Arc::new(Mutex::new(())),
             cancellation_token: CancellationToken::new(),
@@ -220,6 +225,21 @@ impl AgentSession {
     }
 }
 
+/// Ids of the active sessions currently waiting for an active concurrency slot
+/// (#3435). Backs the `waitingForSlot` enrichment on the session-list and
+/// open-session payloads; the flag itself lives only in memory.
+pub async fn waiting_for_slot_ids(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+) -> HashSet<String> {
+    active_sessions
+        .read()
+        .await
+        .iter()
+        .filter(|(_, session)| session.waiting_for_slot)
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
 /// Build a minimal [AgentSession] for unit tests (crate-wide, test builds only).
 #[cfg(test)]
 pub(crate) fn build_test_session(session_id: &str) -> AgentSession {
@@ -263,6 +283,7 @@ pub(crate) fn build_test_session(session_id: &str) -> AgentSession {
         },
         is_running: true,
         active_permit: None,
+        waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),

@@ -89,6 +89,15 @@ pub enum AgentEvent {
         status_reason: Option<String>,
     },
 
+    /// A Busy session's LLM-turn guard started or ended waiting for an active
+    /// concurrency slot (#3435). Display state only: the stored status stays
+    /// `busy`, and the UI derives its queued visuals from this flag.
+    #[serde(rename_all = "camelCase")]
+    WaitingForSlot {
+        session_id: String,
+        waiting_for_slot: bool,
+    },
+
     /// Message added to session (includes full message for immediate UI update)
     #[serde(rename_all = "camelCase")]
     MessageAdded {
@@ -378,6 +387,12 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
         } => {
             format!("StatusChanged(session={session_id}, status={status:?})")
         }
+        AgentEvent::WaitingForSlot {
+            session_id,
+            waiting_for_slot,
+        } => format!(
+            "WaitingForSlot(session={session_id}, waiting={waiting_for_slot})"
+        ),
         AgentEvent::MessageAdded { session_id, message } => {
             let media_items = message
                 .content

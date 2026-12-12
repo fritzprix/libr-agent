@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,10 @@ import type { TokenUsage } from '@/lib/ai-service/types';
 import type { PreflightTokenMetrics } from '@/models/agent-ipc';
 import type { Message, MessageError } from '@/models/chat';
 import type { ExecutionMode } from '@/context/agent-session/types';
+import {
+  resetWaitingForSlotRegistry,
+  setWaitingForSlot,
+} from '@/lib/waiting-slot';
 import { AgentChatStatusBar } from '../AgentChatStatusBar';
 
 const mocks = vi.hoisted(() => ({
@@ -297,6 +301,7 @@ describe('AgentChatStatusBar', () => {
     mockAgentChat.workflowStatus = 'idle';
     mockAgentChat.error = null;
     mockAgentChat.llmError = null;
+    resetWaitingForSlotRegistry();
     tokenMetricsState.metrics = null;
     mocks.safeInvoke.mockImplementation((command) => {
       if (command === 'agent_get_descendant_session_ids') {
@@ -538,5 +543,38 @@ describe('AgentChatStatusBar', () => {
     expect(screen.getByTestId('metrics-badge')).toBeInTheDocument();
     expect(screen.getByTestId('metrics-badge')).toHaveTextContent('\u2014');
     expect(metricsBadgeState.usage).toBeNull();
+  });
+
+  // #3435: the banner's queued state derives from the live waiting-slot
+  // flag; the stored workflow status stays busy while the session waits.
+  it('shows the queued banner while a stored-busy session waits for an active slot', () => {
+    mockAgentChat.workflowStatus = 'busy';
+    setWaitingForSlot('session-123', true);
+
+    render(<AgentChatStatusBar />);
+
+    expect(screen.getByTestId('agent-workflow-status')).toBeInTheDocument();
+    expect(
+      screen.getByText('Queued (Waiting for available agent slot...)'),
+    ).toBeInTheDocument();
+  });
+
+  it('returns to the busy banner after the waiting flag clears', () => {
+    mockAgentChat.workflowStatus = 'busy';
+    setWaitingForSlot('session-123', true);
+
+    render(<AgentChatStatusBar />);
+    expect(
+      screen.getByText('Queued (Waiting for available agent slot...)'),
+    ).toBeInTheDocument();
+
+    act(() => {
+      setWaitingForSlot('session-123', false);
+    });
+
+    expect(
+      screen.queryByText('Queued (Waiting for available agent slot...)'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('agent-workflow-status')).toBeInTheDocument();
   });
 });

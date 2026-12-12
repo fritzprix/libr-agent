@@ -211,12 +211,18 @@ pub async fn list_sessions(
     {
         return Ok(resolve_error_reply(status, error));
     }
-    Ok(list_sessions_reply(query, &manager.repositories().session).await)
+    Ok(list_sessions_reply(
+        query,
+        &manager.repositories().session,
+        manager.active_sessions(),
+    )
+    .await)
 }
 
 pub(super) async fn list_sessions_reply(
     query: ListSessionsQuery,
     session_repo: &Arc<dyn SessionRepository>,
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
 ) -> warp::reply::WithStatus<warp::reply::Json> {
     let limit = query.limit.unwrap_or(DEFAULT_SESSIONS_LIMIT);
     if !(1..=MAX_SESSIONS_LIMIT).contains(&limit) {
@@ -254,12 +260,17 @@ pub(super) async fn list_sessions_reply(
             // run, which is what an external HTTP caller sees (#2856 G1.2).
             let ids: Vec<String> = page.items.iter().map(|meta| meta.id.clone()).collect();
             let held = session_ownership::live_owned_ids(&ids).await;
+            // #3435: the waiting-for-slot flag is this process's in-memory
+            // runtime state, enriched next to the ownership view.
+            let waiting = crate::agent::state::waiting_for_slot_ids(active_sessions).await;
             let mut items = Vec::with_capacity(page.items.len());
             for meta in page.items {
                 let open_elsewhere = held.contains(&meta.id);
+                let waiting_for_slot = waiting.contains(&meta.id);
                 items.push(SessionListItem {
                     session: map_session_metadata_for_http(meta),
                     open_elsewhere,
+                    waiting_for_slot,
                 });
             }
             warp::reply::with_status(

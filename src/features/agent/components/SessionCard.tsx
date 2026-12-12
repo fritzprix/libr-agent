@@ -28,6 +28,10 @@ import type { SessionStatusCounts } from '@/lib/session-utils';
 import { buildScheduledTaskTooltip } from '@/features/scheduled-tasks/scheduled-task-utils';
 import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 import { cn } from '@/lib/utils';
+import {
+  deriveSessionDisplayStatus,
+  useWaitingForSlot,
+} from '@/lib/waiting-slot';
 
 const logger = getLogger('SessionCard');
 
@@ -211,7 +215,13 @@ export const SessionCard = memo(function SessionCard({
     setShowConfirm(false);
   }, []);
 
-  const statusConfig = getStatusConfig(session.status);
+  // #3435: display-only queued state — a stored-busy session waiting for an
+  // active slot shows the queued badge. The stored status (and the action
+  // guards below) stays busy.
+  const waitingForSlot = useWaitingForSlot(session.id);
+  const statusConfig = getStatusConfig(
+    deriveSessionDisplayStatus(session.status, waitingForSlot),
+  );
   const isActive =
     session.status === 'busy' ||
     session.status === 'idle' ||

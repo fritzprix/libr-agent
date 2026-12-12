@@ -30,6 +30,12 @@ async fn sqlite_session_repo() -> Arc<dyn SessionRepository> {
     Arc::new(SqliteSessionRepository::new(db))
 }
 
+/// #3435: `list_sessions_reply` now takes the in-process active-session map
+/// to enrich `waitingForSlot`; ownership-only tests pass an empty map.
+fn empty_active_sessions() -> Arc<RwLock<HashMap<String, AgentSession>>> {
+    Arc::new(RwLock::new(HashMap::new()))
+}
+
 #[test]
 fn a_refused_docker_workspace_is_a_bad_request() {
     let (status, error) = classify_spawn_error(
@@ -83,6 +89,7 @@ async fn list_sessions_pages_through_every_session_once() {
                 ..Default::default()
             },
             &repo,
+            &empty_active_sessions(),
         )
         .await,
     )
@@ -110,6 +117,7 @@ async fn list_sessions_pages_through_every_session_once() {
                 ..Default::default()
             },
             &repo,
+            &empty_active_sessions(),
         )
         .await,
     )
@@ -138,6 +146,7 @@ async fn list_sessions_rejects_a_bad_limit_and_half_a_cursor() {
                 ..Default::default()
             },
             &repo,
+            &empty_active_sessions(),
         )
         .await,
     )
@@ -151,12 +160,53 @@ async fn list_sessions_rejects_a_bad_limit_and_half_a_cursor() {
                 ..Default::default()
             },
             &repo,
+            &empty_active_sessions(),
         )
         .await,
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(json["error"].as_str().unwrap().contains("together"));
+}
+
+/// #3435: the list response carries the live waiting-for-slot flag per
+/// session, and defaults to false for sessions this process does not hold.
+#[tokio::test]
+async fn list_sessions_surfaces_the_waiting_for_slot_flag() {
+    let repo = sqlite_session_repo().await;
+    for id in ["wait-yes", "wait-no"] {
+        repo.upsert_session(&SessionMetadata::test_fixture(id))
+            .await
+            .expect("session should be stored");
+    }
+
+    let mut active_map: HashMap<String, AgentSession> = HashMap::new();
+    let mut waiting = crate::agent::state::build_test_session("wait-yes");
+    waiting.waiting_for_slot = true;
+    active_map.insert("wait-yes".to_string(), waiting);
+    let active = Arc::new(RwLock::new(active_map));
+
+    let (status, json) =
+        reply_to_json(list_sessions_reply(ListSessionsQuery::default(), &repo, &active).await)
+            .await;
+    assert_eq!(status, StatusCode::OK);
+    let sessions = json["sessions"].as_array().expect("sessions array");
+    let flag = |id: &str| {
+        sessions
+            .iter()
+            .find(|session| session["id"].as_str() == Some(id))
+            .unwrap_or_else(|| panic!("session {id} missing: {json}"))["waitingForSlot"]
+            .as_bool()
+            .expect("waitingForSlot bool")
+    };
+    assert!(
+        flag("wait-yes"),
+        "the held, waiting session must be flagged: {json}"
+    );
+    assert!(
+        !flag("wait-no"),
+        "a session this process does not hold must default to false: {json}"
+    );
 }
 
 #[tokio::test]
@@ -521,7 +571,11 @@ fn ownership_routes(
         .and(warp::path!("api" / "sessions"))
         .and(with_repo.clone())
         .and_then(|repo: Arc<dyn SessionRepository>| async move {
-            Ok::<_, Rejection>(list_sessions_reply(ListSessionsQuery::default(), &repo).await)
+            let active: Arc<RwLock<HashMap<String, AgentSession>>> =
+                Arc::new(RwLock::new(HashMap::new()));
+            Ok::<_, Rejection>(
+                list_sessions_reply(ListSessionsQuery::default(), &repo, &active).await,
+            )
         });
     let open = warp::post()
         .and(warp::path!("api" / "sessions" / String / "open"))

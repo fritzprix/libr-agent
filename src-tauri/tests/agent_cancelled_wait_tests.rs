@@ -214,6 +214,7 @@ fn runtime_agent_session(metadata: SessionMetadata) -> AgentSession {
         metadata,
         is_running: true,
         active_permit: None,
+        waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
@@ -455,6 +456,79 @@ fn paused_child_with_full_gate_returns_without_restoring_permit() {
         assert!(
             !caller_permit_held(caller).await,
             "G1.1: permit must be absent (not silently restored) when the gate is full"
+        );
+
+        drop(release_tx);
+        let gate = filler.await.expect("filler join");
+        drop(third);
+        drop(gate);
+        cleanup_active_sessions(&[caller, child]).await;
+    });
+}
+
+/// #3435: the gate is full — the caller and a third party hold both active
+/// slots and a filler takes the slot the caller frees on suspend. A child
+/// that settles normally (Idle) must end the wait with its terminal result:
+/// the unified non-blocking wait end (`try_resume`) must never block on the
+/// gate, normal end included.
+#[test]
+fn terminal_child_with_full_gate_returns_result_without_waiting_for_slot() {
+    run_test(async {
+        let caller = "caller-3435";
+        let child = "child-3435";
+        seed_sessions(caller, child, SessionStatus::Busy).await;
+
+        let gate = Arc::new(two_slot_gate());
+        let third = gate
+            .acquire_active_agent()
+            .await
+            .expect("third-party permit");
+        caller_permit(&gate, caller).await;
+
+        let (ack_tx, ack_rx) = oneshot::channel::<()>();
+        let (release_tx, release_rx) = oneshot::channel::<()>();
+        let filler = spawn_slot_filler(&gate, ack_tx, release_rx);
+
+        let repo: Arc<dyn SessionRepository> = session_repo();
+        let active = active_map();
+        let deps = DelegatedWaitDeps {
+            gate: &gate,
+            active_sessions: &active,
+            session_repo: &repo,
+        };
+
+        // Same event-driven driver as the paused-gate test, but the child
+        // settles normally (Idle). The wait itself is bounded so a regression
+        // back to a blocking wait-end fails fast instead of hanging CI.
+        let wait = tokio::time::timeout(
+            Duration::from_secs(20),
+            run_delegated_wait(&deps, caller, child, 30),
+        );
+        let driver = async {
+            tokio::time::timeout(Duration::from_secs(20), ack_rx)
+                .await
+                .expect("filler took the caller-freed slot within 20s")
+                .expect("filler ack channel open");
+            session_repo()
+                .update_status(child, SessionStatus::Idle, None)
+                .await
+                .expect("complete child");
+            get_session_bus().notify_status_change(child);
+        };
+        let (wait_res, ()) = tokio::join!(wait, driver);
+
+        let (session, _wake_count) = wait_res
+            .expect("the wait must not block on a full gate")
+            .expect("a terminal child must end the wait");
+
+        assert_eq!(
+            extract_status(&session),
+            "idle",
+            "#3435: a settled child's terminal result must be returned at once"
+        );
+        assert!(
+            !caller_permit_held(caller).await,
+            "#3435: a full gate must leave the caller permitless instead of blocking"
         );
 
         drop(release_tx);
