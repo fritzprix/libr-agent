@@ -8,6 +8,7 @@ use sea_orm::{
 };
 use std::str::FromStr;
 
+use crate::agent::llm::types::SessionLastError;
 use crate::entity::{prelude::*, session};
 use crate::execution_mode::ExecutionMode;
 use crate::repositories::error::DbError;
@@ -145,6 +146,10 @@ impl SqliteSessionRepository {
             docker_host_workspace_path: Set(session.docker_host_workspace_path.clone()),
             status_reason: Set(session.status_reason.clone()),
             forked_from: Set(session.forked_from.clone()),
+            // `last_error` is owned by `set_last_error`/`update_status` (#3399):
+            // never write it from a metadata copy, or a stale `upsert_session`
+            // would clear or resurrect a stored summary.
+            last_error: sea_orm::ActiveValue::NotSet,
             // `sessions.version` is owned by the message-change triggers
             // (#2878): never write it from application code.
             version: sea_orm::ActiveValue::NotSet,
@@ -199,6 +204,8 @@ impl SessionRepository for SqliteSessionRepository {
             id: Set(session_id.to_string()),
             status: Set(status.as_str().to_string()),
             status_reason: Set(reason.map(str::to_string)),
+            // Any later status change ends the stored error summary (#3399).
+            last_error: Set(None),
             updated_at: Set(now),
             ..Default::default()
         }
@@ -206,6 +213,35 @@ impl SessionRepository for SqliteSessionRepository {
         .await?;
 
         Ok(())
+    }
+
+    async fn set_last_error(
+        &self,
+        session_id: &str,
+        value: Option<&SessionLastError>,
+    ) -> Result<(), DbError> {
+        let stored = value
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| DbError::SerializationError(e.to_string()))?;
+
+        session::ActiveModel {
+            id: Set(session_id.to_string()),
+            last_error: Set(stored),
+            ..Default::default()
+        }
+        .update(&self.db)
+        .await?;
+
+        Ok(())
+    }
+
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
+        let model = Session::find_by_id(session_id).one(&self.db).await?;
+        // Stored text that is not valid JSON reads as no summary (#3399).
+        Ok(model
+            .and_then(|row| row.last_error)
+            .and_then(|text| serde_json::from_str::<SessionLastError>(&text).ok()))
     }
 
     async fn update_session_config(

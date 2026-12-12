@@ -179,6 +179,10 @@ pub struct AgentOpenSessionResponse {
     pub pending_user_prompt: Option<crate::agent::state::PendingUserPromptSummary>,
     #[serde(default)]
     pub runtime_state: crate::agent::runtime_state::SessionRuntimeState,
+    /// Summary of the error that ended the last turn (#3399), so a reopened
+    /// session rebuilds the same guide. Never carries provider raw text.
+    #[serde(default)]
+    pub last_error: Option<crate::agent::llm::types::SessionLastError>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -319,5 +323,84 @@ impl From<SessionListPage> for AgentSessionListResponse {
                 .collect(),
             next_cursor: value.next_cursor.map(Into::into),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::llm::types::{
+        AgentRuntimeErrorClass, AgentRuntimeErrorType, SessionLastError,
+    };
+    use crate::agent::runtime_state::SessionRuntimeState;
+    use crate::repositories::SessionStatus;
+
+    fn session_metadata() -> SessionMetadata {
+        SessionMetadata {
+            id: "sess-1".to_string(),
+            name: None,
+            status: SessionStatus::Error,
+            model: "gpt-5".to_string(),
+            provider: "openai".to_string(),
+            assistant_id: None,
+            parent_session_id: None,
+            lineage_id: None,
+            depth: None,
+            max_depth: None,
+            max_fanout: None,
+            org_id: None,
+            org_name: None,
+            org_root_session_id: None,
+            created_at: 0,
+            updated_at: 0,
+            last_viewed_at: None,
+            last_message_at: None,
+            last_attention_at: None,
+            last_attention_reason: None,
+            is_bookmarked: false,
+            execution_mode: crate::agent::ExecutionMode::Normal,
+            workspace_override: None,
+            workspace_isolation: WorkspaceIsolationMode::Host,
+            docker_config: None,
+            docker_container_name: None,
+            docker_host_workspace_path: None,
+            status_reason: None,
+            forked_from: None,
+        }
+    }
+
+    /// #3399: the open response carries the stored summary in camelCase, and
+    /// a missing summary serializes as `null`.
+    #[test]
+    fn agent_open_session_response_serializes_last_error_in_camel_case() {
+        let response = AgentOpenSessionResponse {
+            session: session_metadata(),
+            messages: MessageSlice {
+                items: vec![],
+                has_more_before: false,
+                oldest_cursor: None,
+            },
+            pending_approvals: vec![],
+            pending_user_prompt: None,
+            runtime_state: SessionRuntimeState::default(),
+            last_error: Some(SessionLastError {
+                error_type: AgentRuntimeErrorType::AiServiceError,
+                error_class: Some(AgentRuntimeErrorClass::ServerFault),
+                error_code: Some("HTTP_503".to_string()),
+                recoverable: false,
+            }),
+        };
+        let value = serde_json::to_value(&response).expect("serialize");
+        assert_eq!(value["lastError"]["errorType"], "AI_SERVICE_ERROR");
+        assert_eq!(value["lastError"]["errorClass"], "serverFault");
+        assert_eq!(value["lastError"]["errorCode"], "HTTP_503");
+        assert_eq!(value["lastError"]["recoverable"], false);
+
+        let without_summary = AgentOpenSessionResponse {
+            last_error: None,
+            ..response
+        };
+        let value = serde_json::to_value(&without_summary).expect("serialize");
+        assert_eq!(value["lastError"], serde_json::Value::Null);
     }
 }

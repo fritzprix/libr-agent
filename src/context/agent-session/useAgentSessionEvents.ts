@@ -8,6 +8,7 @@ import { getAssistant } from '@/lib/backend/assistants';
 import { getLogger } from '@/lib/logger';
 import i18n from '@/lib/i18n';
 import { mapSessionMetadataToAgentSession } from '@/lib/session-metadata';
+import { messageErrorFromLastError } from '@/lib/session-last-error';
 import {
   rustMessageToMessage,
   type Assistant,
@@ -124,6 +125,16 @@ function applyOpenSessionPayload(
   const incomingUserPrompt = response.pendingUserPrompt ?? null;
   if (!options.mergeWithLiveState || incomingUserPrompt !== null) {
     setters.setPendingUserPrompt(incomingUserPrompt);
+  }
+
+  // A session reopened in `error` status rebuilds its guide from the stored
+  // summary (#3399). A merged open must not replace a live error: events that
+  // arrived while open() was in flight already own the error state.
+  if (!options.mergeWithLiveState && sessionData.status === 'error') {
+    const storedError = messageErrorFromLastError(response.lastError);
+    if (storedError) {
+      setters.setError(storedError);
+    }
   }
 
   if (isInactiveWorkflowStatus(sessionData.status)) {

@@ -10,7 +10,9 @@ use super::stop_hook::{evaluate_stop_hook_outcome, settle_stub_event, StopHookTr
 use super::*;
 use crate::agent::context::registry::ContextRegistry;
 use crate::agent::events::AgentEventDispatcher;
-use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
+use crate::agent::llm::types::{
+    AgentRuntimeError, AgentRuntimeErrorClass, AgentRuntimeErrorType, SessionLastError,
+};
 use crate::agent::state::{CompactionRuntimeState, PendingEvent, PendingEventManager};
 use crate::repositories::{
     DbError, InMemorySessionRepository, SessionListCursor, SessionListPage, SessionMetadata,
@@ -168,6 +170,18 @@ impl SessionRepository for StatusWriteFailingRepository {
         Err(DbError::TransactionFailed(
             "test double: status write always fails".to_string(),
         ))
+    }
+
+    async fn set_last_error(
+        &self,
+        session_id: &str,
+        value: Option<&SessionLastError>,
+    ) -> Result<(), DbError> {
+        self.inner.set_last_error(session_id, value).await
+    }
+
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
+        self.inner.get_last_error(session_id).await
     }
 
     async fn update_session_config(
@@ -793,6 +807,218 @@ async fn finalize_session_error_emits_workflow_error_through_shared_helper() {
         Some(("sess-finalize-error".to_string(), "rate_limit")),
         "StopFailure must be dispatched from the shared Error settlement path"
     );
+}
+
+/// #3399: the stored summary keeps only the guide fields, never provider text.
+#[tokio::test]
+async fn finalize_session_error_stores_guide_summary_without_provider_text() {
+    crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
+    crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
+        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
+        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
+        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
+        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ));
+
+    let session_repo = Arc::new(InMemorySessionRepository::new()) as Arc<dyn SessionRepository>;
+    let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+    seed_in_memory_session(
+        &session_repo,
+        &active_sessions,
+        "sess-last-error",
+        SessionStatus::Busy,
+    )
+    .await;
+
+    let dispatcher = RecordingDispatcher::default();
+    let error = AgentRuntimeError {
+        error_class: Some(AgentRuntimeErrorClass::ServerFault),
+        recoverable: false,
+        ..AgentRuntimeError::new(
+            AgentRuntimeErrorType::AiServiceError,
+            "sample-provider-text",
+        )
+        .with_code("HTTP_503")
+    };
+    finalize_session_error_with_hook_sink(
+        &session_repo,
+        &active_sessions,
+        &dispatcher,
+        "sess-last-error",
+        error,
+        |_sessions, _sid, _error_type| {},
+    )
+    .await
+    .expect("finalize");
+
+    let stored = session_repo
+        .get_last_error("sess-last-error")
+        .await
+        .expect("load")
+        .expect("summary stored");
+    assert!(matches!(
+        stored.error_type,
+        AgentRuntimeErrorType::AiServiceError
+    ));
+    assert_eq!(
+        stored.error_class,
+        Some(AgentRuntimeErrorClass::ServerFault)
+    );
+    assert_eq!(stored.error_code.as_deref(), Some("HTTP_503"));
+    assert!(!stored.recoverable);
+
+    let serialized = serde_json::to_string(&stored).expect("serialize");
+    assert!(
+        !serialized.contains("sample-provider-text"),
+        "raw provider text must never be stored: {serialized}"
+    );
+
+    // The summary write must not touch `status_reason` (#3399 background).
+    let session = session_repo
+        .get_session("sess-last-error")
+        .await
+        .expect("load")
+        .expect("exists");
+    assert!(session.status_reason.is_none());
+}
+
+/// #3399: any later status change clears the stored summary.
+#[tokio::test]
+async fn status_change_clears_stored_last_error() {
+    let session_repo = Arc::new(InMemorySessionRepository::new()) as Arc<dyn SessionRepository>;
+    let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+    seed_in_memory_session(
+        &session_repo,
+        &active_sessions,
+        "sess-last-error-clear",
+        SessionStatus::Busy,
+    )
+    .await;
+
+    let summary = SessionLastError {
+        error_type: AgentRuntimeErrorType::NetworkError,
+        error_class: Some(AgentRuntimeErrorClass::Transient),
+        error_code: None,
+        recoverable: true,
+    };
+    session_repo
+        .set_last_error("sess-last-error-clear", Some(&summary))
+        .await
+        .expect("store");
+    assert!(session_repo
+        .get_last_error("sess-last-error-clear")
+        .await
+        .expect("load")
+        .is_some());
+
+    session_repo
+        .update_status("sess-last-error-clear", SessionStatus::Busy, None)
+        .await
+        .expect("status change");
+    assert!(
+        session_repo
+            .get_last_error("sess-last-error-clear")
+            .await
+            .expect("load")
+            .is_none(),
+        "a status change must clear the stored summary"
+    );
+}
+
+/// #3399: a second `finalize_session_error` replaces the stored summary.
+#[tokio::test]
+async fn second_finalize_replaces_stored_last_error() {
+    crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
+    crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
+        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
+        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
+        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
+        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ));
+
+    let session_repo = Arc::new(InMemorySessionRepository::new()) as Arc<dyn SessionRepository>;
+    let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+    seed_in_memory_session(
+        &session_repo,
+        &active_sessions,
+        "sess-last-error-replace",
+        SessionStatus::Busy,
+    )
+    .await;
+
+    let dispatcher = RecordingDispatcher::default();
+    finalize_session_error_with_hook_sink(
+        &session_repo,
+        &active_sessions,
+        &dispatcher,
+        "sess-last-error-replace",
+        AgentRuntimeError::new(AgentRuntimeErrorType::RateLimitError, "first"),
+        |_sessions, _sid, _error_type| {},
+    )
+    .await
+    .expect("first finalize");
+    finalize_session_error_with_hook_sink(
+        &session_repo,
+        &active_sessions,
+        &dispatcher,
+        "sess-last-error-replace",
+        AgentRuntimeError::new(AgentRuntimeErrorType::AuthenticationError, "second"),
+        |_sessions, _sid, _error_type| {},
+    )
+    .await
+    .expect("second finalize");
+
+    let stored = session_repo
+        .get_last_error("sess-last-error-replace")
+        .await
+        .expect("load")
+        .expect("summary stored");
+    assert!(matches!(
+        stored.error_type,
+        AgentRuntimeErrorType::AuthenticationError
+    ));
+}
+
+/// #3399: `upsert_session` writes metadata only, never the summary column.
+#[tokio::test]
+async fn upsert_session_does_not_change_stored_last_error() {
+    let session_repo = Arc::new(InMemorySessionRepository::new()) as Arc<dyn SessionRepository>;
+    let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+    seed_in_memory_session(
+        &session_repo,
+        &active_sessions,
+        "sess-last-error-upsert",
+        SessionStatus::Busy,
+    )
+    .await;
+
+    let summary = SessionLastError {
+        error_type: AgentRuntimeErrorType::AiServiceError,
+        error_class: Some(AgentRuntimeErrorClass::ServerFault),
+        error_code: Some("HTTP_503".to_string()),
+        recoverable: false,
+    };
+    session_repo
+        .set_last_error("sess-last-error-upsert", Some(&summary))
+        .await
+        .expect("store");
+
+    let metadata = session_repo
+        .get_session("sess-last-error-upsert")
+        .await
+        .expect("load")
+        .expect("exists");
+    session_repo
+        .upsert_session(&metadata)
+        .await
+        .expect("upsert");
+
+    let stored = session_repo
+        .get_last_error("sess-last-error-upsert")
+        .await
+        .expect("load")
+        .expect("summary survives upsert");
+    assert_eq!(stored.error_code.as_deref(), Some("HTTP_503"));
 }
 
 #[tokio::test]

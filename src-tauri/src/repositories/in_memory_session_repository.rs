@@ -3,6 +3,7 @@ use super::session_repository::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionRepository,
     SessionStatus,
 };
+use crate::agent::llm::types::SessionLastError;
 use crate::execution_mode::ExecutionMode;
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -28,6 +29,10 @@ use tokio::sync::RwLock;
 #[derive(Debug, Clone)]
 pub struct InMemorySessionRepository {
     sessions: Arc<RwLock<HashMap<String, SessionMetadata>>>,
+    /// Serialized `SessionLastError` per session (#3399). Kept out of
+    /// `SessionMetadata` so `upsert_session` cannot write the column back
+    /// from a stale copy.
+    last_errors: Arc<RwLock<HashMap<String, String>>>,
 }
 
 impl InMemorySessionRepository {
@@ -41,6 +46,7 @@ impl InMemorySessionRepository {
     pub fn new() -> Self {
         Self {
             sessions: Arc::new(RwLock::new(HashMap::new())),
+            last_errors: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -156,7 +162,38 @@ impl SessionRepository for InMemorySessionRepository {
                 session_id
             );
         }
+        // Any later status change ends the stored error summary (#3399),
+        // in the same write that replaces `status_reason`.
+        self.last_errors.write().await.remove(session_id);
         Ok(())
+    }
+
+    /// Store the summary of the error that ended the last turn (#3399)
+    async fn set_last_error(
+        &self,
+        session_id: &str,
+        value: Option<&SessionLastError>,
+    ) -> Result<(), DbError> {
+        let mut last_errors = self.last_errors.write().await;
+        match value {
+            Some(summary) => {
+                let stored = serde_json::to_string(summary)
+                    .map_err(|e| DbError::SerializationError(e.to_string()))?;
+                last_errors.insert(session_id.to_string(), stored);
+            }
+            None => {
+                last_errors.remove(session_id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the stored error summary; `None` when absent or not valid JSON
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
+        let last_errors = self.last_errors.read().await;
+        Ok(last_errors
+            .get(session_id)
+            .and_then(|text| serde_json::from_str::<SessionLastError>(text).ok()))
     }
 
     /// Update agent configuration
