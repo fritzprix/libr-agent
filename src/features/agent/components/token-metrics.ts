@@ -4,6 +4,15 @@ import type { PreflightTokenMetrics } from '@/models/agent-ipc';
 /** The header gauge turns amber at this percent and above. */
 export const CONTEXT_GAUGE_WARNING_PERCENT = 90;
 
+/**
+ * Hatch pattern for the response/reserve segment, shared by the header gauge
+ * (TokenMetricsBadge) and the Context Window card (ChatInterfaceTab): the
+ * segment paints with currentColor, so a text-primary class tints it and it
+ * follows the colour theme and light/dark mode.
+ */
+export const TOKEN_HATCH =
+  'repeating-linear-gradient(45deg, currentColor 0, currentColor 2px, transparent 2px, transparent 5px)';
+
 export interface ContextGaugeMetrics {
   /**
    * Displayed percent. `100` only when `totalBudgetTokens >=

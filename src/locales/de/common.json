@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "z.B. 50",
     "maxInputContext": "Max. Eingabekontext",
     "maxInputContextDescription": "Maximale Token-Grenze vor dem Zusammenfassen älterer Nachrichten.",
+    "contextWindow": {
+      "title": "Kontextfenster",
+      "inputLegend": "Eingabe (bis zu {{value}})",
+      "responseLegend": "Ausgabe ({{value}})",
+      "total": "Gesamt {{value}} ({{label}})",
+      "windowSize": "Fenstergröße",
+      "maxResponseTokens": "Max. Ausgabe-Token",
+      "maxResponseTokensNote": "Standard. Ein Assistent kann eigene Werte festlegen.",
+      "summaryAt": "Ältere Nachrichten werden zusammengefasst, wenn die Eingabe {{value}} erreicht."
+    },
     "toolCallGroupVisibleCount": "Anzahl sichtbarer Werkzeugaufrufe",
     "toolCallGroupVisibleCountDescription": "Anzahl der Werkzeugaufrufe, die in der minimierten Gruppenansicht angezeigt werden sollen",
     "toolCallGroupVisibleCountPlaceholder": "z.B. 4",

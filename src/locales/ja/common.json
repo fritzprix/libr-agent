@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "例: 50",
     "maxInputContext": "最大入力コンテキスト",
     "maxInputContextDescription": "古いメッセージを要約するまでの最大トークン数です。値を大きくすると詳細が保持されますが、コストが増加する場合があります。",
+    "contextWindow": {
+      "title": "コンテキストウィンドウ",
+      "inputLegend": "入力 (最大 {{value}})",
+      "responseLegend": "出力 ({{value}})",
+      "total": "合計 {{value}} ({{label}})",
+      "windowSize": "ウィンドウサイズ",
+      "maxResponseTokens": "最大出力トークン",
+      "maxResponseTokensNote": "デフォルト。アシスタントが独自に設定できます。",
+      "summaryAt": "入力が {{value}} に達すると、古いメッセージが要約されます。"
+    },
     "toolCallGroupVisibleCount": "ツール呼び出し表示数",
     "toolCallGroupVisibleCountDescription": "折りたたまれたグループビューに表示するツール呼び出し数",
     "toolCallGroupVisibleCountPlaceholder": "例: 4",

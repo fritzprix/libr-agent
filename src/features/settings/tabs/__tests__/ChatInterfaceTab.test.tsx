@@ -34,17 +34,22 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (
       key: string,
-      defaultValueOrOptions?:
-        | string
-        | { defaultValue?: string; label?: string },
+      defaultValueOrOptions?: string | Record<string, unknown>,
     ) => {
       if (typeof defaultValueOrOptions === 'string') {
         return defaultValueOrOptions || key;
       }
-      if (defaultValueOrOptions?.defaultValue) {
-        return defaultValueOrOptions.defaultValue.replace(
-          '{{label}}',
-          defaultValueOrOptions.label ?? '',
+      if (
+        defaultValueOrOptions &&
+        typeof defaultValueOrOptions.defaultValue === 'string'
+      ) {
+        // Replace every {{placeholder}} from the options object, so the
+        // {{label}} slider aria pattern and the {{value}}/{{label}} context
+        // window strings render like real i18next interpolation.
+        return Object.entries(defaultValueOrOptions).reduce(
+          (text, [placeholder, replacement]) =>
+            text.replaceAll(`{{${placeholder}}}`, String(replacement ?? '')),
+          defaultValueOrOptions.defaultValue,
         );
       }
       return key;
@@ -219,40 +224,40 @@ describe('ChatInterfaceTab', () => {
     expect(compactButton).toHaveAttribute('aria-checked', 'true');
   });
 
-  describe('token sliders (max output tokens and max input context)', () => {
-    const renderCompact = (
-      maxInputContext: number,
-      defaultMaxOutputTokens: number = TEST_ADVANCED_SETTINGS.defaultMaxOutputTokens,
-    ) => {
-      const onMaxInputContextChange = vi.fn();
-      const onAdvancedSettingsChange = vi.fn();
-      const result = render(
-        <ChatInterfaceTab
-          localContextStrategy="compact"
-          localWindowSize={DEFAULT_SETTING.windowSize}
-          localMaxInputContext={maxInputContext}
-          localToolCallGroupVisibleCount={
-            DEFAULT_SETTING.toolCallGroupVisibleCount
-          }
-          localAdvancedSettings={{
-            ...TEST_ADVANCED_SETTINGS,
-            defaultMaxOutputTokens,
-          }}
-          onContextStrategyChange={vi.fn()}
-          onWindowSizeChange={vi.fn()}
-          onMaxInputContextChange={onMaxInputContextChange}
-          onToolCallGroupVisibleCountChange={vi.fn()}
-          onAdvancedSettingsChange={onAdvancedSettingsChange}
-        />,
-      );
-      return { onMaxInputContextChange, onAdvancedSettingsChange, ...result };
-    };
+  const renderCompact = (
+    maxInputContext: number,
+    defaultMaxOutputTokens: number = TEST_ADVANCED_SETTINGS.defaultMaxOutputTokens,
+  ) => {
+    const onMaxInputContextChange = vi.fn();
+    const onAdvancedSettingsChange = vi.fn();
+    const result = render(
+      <ChatInterfaceTab
+        localContextStrategy="compact"
+        localWindowSize={DEFAULT_SETTING.windowSize}
+        localMaxInputContext={maxInputContext}
+        localToolCallGroupVisibleCount={
+          DEFAULT_SETTING.toolCallGroupVisibleCount
+        }
+        localAdvancedSettings={{
+          ...TEST_ADVANCED_SETTINGS,
+          defaultMaxOutputTokens,
+        }}
+        onContextStrategyChange={vi.fn()}
+        onWindowSizeChange={vi.fn()}
+        onMaxInputContextChange={onMaxInputContextChange}
+        onToolCallGroupVisibleCountChange={vi.fn()}
+        onAdvancedSettingsChange={onAdvancedSettingsChange}
+      />,
+    );
+    return { onMaxInputContextChange, onAdvancedSettingsChange, ...result };
+  };
 
+  describe('token sliders (max output tokens and max input context)', () => {
     const inputSlider = () =>
-      screen.getByRole('slider', { name: 'Max Input Context slider' });
+      screen.getByRole('slider', { name: 'Window size slider' });
     const outputSlider = () =>
       screen.getByRole('slider', {
-        name: 'Max Output Tokens (Default) slider',
+        name: 'Max Response Tokens slider',
       });
 
     it('shows the default as 48K and highlights only the matching preset', () => {
@@ -261,7 +266,7 @@ describe('ChatInterfaceTab', () => {
       expect(screen.getAllByText('48K').length).toBeGreaterThan(0);
 
       const inputGroup = screen.getByRole('group', {
-        name: 'Max Input Context',
+        name: 'Window size',
       });
       expect(
         within(inputGroup).getByRole('button', { name: '48K' }),
@@ -297,12 +302,12 @@ describe('ChatInterfaceTab', () => {
       expect(screen.getByText('12K')).toBeInTheDocument();
 
       const inputContextField = screen.getByRole('spinbutton', {
-        name: 'Max Input Context',
+        name: 'Window size',
       });
       expect(inputContextField).toHaveValue(204800);
 
       const outputTokensField = screen.getByRole('spinbutton', {
-        name: 'Max Output Tokens (Default)',
+        name: 'Max Response Tokens',
       });
       expect(outputTokensField).toHaveValue(12288);
 
@@ -324,7 +329,7 @@ describe('ChatInterfaceTab', () => {
         renderCompact(49152, 8192);
 
       const inputContextField = screen.getByRole('spinbutton', {
-        name: 'Max Input Context',
+        name: 'Window size',
       });
       fireEvent.change(inputContextField, { target: { value: '200000' } });
       fireEvent.blur(inputContextField);
@@ -335,9 +340,9 @@ describe('ChatInterfaceTab', () => {
       fireEvent.keyDown(inputContextField, { key: 'Enter' });
       expect(onMaxInputContextChange).toHaveBeenLastCalledWith(4194304);
 
-      // Max Output Tokens typed input clamping below min
+      // Max Response Tokens typed input clamping below min
       const outputTokensField = screen.getByRole('spinbutton', {
-        name: 'Max Output Tokens (Default)',
+        name: 'Max Response Tokens',
       });
       fireEvent.change(outputTokensField, { target: { value: '500' } });
       fireEvent.blur(outputTokensField);
@@ -408,6 +413,144 @@ describe('ChatInterfaceTab', () => {
 
       expect(inputSlider()).toHaveAttribute('aria-valuetext', '48K');
       expect(outputSlider()).toHaveAttribute('aria-valuetext', '12K');
+    });
+  });
+
+  describe('context window card (compact strategy)', () => {
+    it('shows one Context Window card instead of the two token cards', () => {
+      renderCompact(262144, 24576);
+
+      const card = screen.getByTestId('context-window-card');
+      expect(within(card).getByText('Context Window')).toBeInTheDocument();
+      expect(
+        within(card).getByText('Input (up to 237,568)'),
+      ).toBeInTheDocument();
+      expect(
+        within(card).getByText('Response (24,576)'),
+      ).toBeInTheDocument();
+      expect(
+        within(card).getByText('Total 262,144 (256K)'),
+      ).toBeInTheDocument();
+      expect(
+        within(card).getByText('Default. An assistant can set its own.'),
+      ).toBeInTheDocument();
+      expect(
+        within(card).getByText(
+          'Older messages are summarized when the input reaches 237,568.',
+        ),
+      ).toBeInTheDocument();
+
+      // The pre-#3431 card labels are gone in compact mode.
+      expect(screen.queryByText('Max Input Context')).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Max Output Tokens (Default)'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('sizes the bar segments from the window and the response reserve', () => {
+      renderCompact(262144, 24576);
+
+      const input = screen.getByTestId('context-window-input');
+      const response = screen.getByTestId('context-window-response');
+      expect(input).toHaveClass('bg-primary');
+      expect(response).toHaveClass('text-primary');
+      expect(input).toHaveStyle({
+        width: `${(237568 / 262144) * 100}%`,
+      });
+      expect(response).toHaveStyle({
+        width: `${(24576 / 262144) * 100}%`,
+      });
+    });
+
+    it('shows zero input room when the reserve fills the window', () => {
+      renderCompact(8192, 16384);
+
+      expect(screen.getByTestId('context-window-input')).toHaveStyle({
+        width: '0%',
+      });
+      expect(screen.getByText('Input (up to 0)')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Older messages are summarized when the input reaches 0.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('updates the legends, total, and note immediately when a value changes', () => {
+      const handlers = {
+        onContextStrategyChange: vi.fn(),
+        onWindowSizeChange: vi.fn(),
+        onMaxInputContextChange: vi.fn(),
+        onToolCallGroupVisibleCountChange: vi.fn(),
+        onAdvancedSettingsChange: vi.fn(),
+      };
+      const { rerender } = render(
+        <ChatInterfaceTab
+          localContextStrategy="compact"
+          localWindowSize={DEFAULT_SETTING.windowSize}
+          localMaxInputContext={49152}
+          localToolCallGroupVisibleCount={
+            DEFAULT_SETTING.toolCallGroupVisibleCount
+          }
+          localAdvancedSettings={{
+            ...TEST_ADVANCED_SETTINGS,
+            defaultMaxOutputTokens: 8192,
+          }}
+          {...handlers}
+        />,
+      );
+      expect(screen.getByText('Input (up to 40,960)')).toBeInTheDocument();
+      expect(screen.getByText('Total 49,152 (48K)')).toBeInTheDocument();
+
+      rerender(
+        <ChatInterfaceTab
+          localContextStrategy="compact"
+          localWindowSize={DEFAULT_SETTING.windowSize}
+          localMaxInputContext={131072}
+          localToolCallGroupVisibleCount={
+            DEFAULT_SETTING.toolCallGroupVisibleCount
+          }
+          localAdvancedSettings={{
+            ...TEST_ADVANCED_SETTINGS,
+            defaultMaxOutputTokens: 32768,
+          }}
+          {...handlers}
+        />,
+      );
+      expect(screen.getByText('Input (up to 98,304)')).toBeInTheDocument();
+      expect(screen.getByText('Total 131,072 (128K)')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'Older messages are summarized when the input reaches 98,304.',
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it('keeps the Max Output Tokens card and no Context Window card in window strategy', () => {
+      render(
+        <ChatInterfaceTab
+          localContextStrategy="window"
+          localWindowSize={50}
+          localMaxInputContext={DEFAULT_SETTING.maxInputContext}
+          localToolCallGroupVisibleCount={
+            DEFAULT_SETTING.toolCallGroupVisibleCount
+          }
+          localAdvancedSettings={TEST_ADVANCED_SETTINGS}
+          onContextStrategyChange={vi.fn()}
+          onWindowSizeChange={vi.fn()}
+          onMaxInputContextChange={vi.fn()}
+          onToolCallGroupVisibleCountChange={vi.fn()}
+          onAdvancedSettingsChange={vi.fn()}
+        />,
+      );
+
+      expect(
+        screen.getByRole('group', { name: 'Max Output Tokens (Default)' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId('context-window-card'),
+      ).not.toBeInTheDocument();
+      expect(screen.queryByText('Window size')).not.toBeInTheDocument();
     });
   });
 

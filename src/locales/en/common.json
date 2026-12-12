@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "e.g., 50",
     "maxInputContext": "Max Input Context",
     "maxInputContextDescription": "Maximum token limit before summarizing older messages. Higher values keep more detail but increase cost.",
+    "contextWindow": {
+      "title": "Context Window",
+      "inputLegend": "Input (up to {{value}})",
+      "responseLegend": "Response ({{value}})",
+      "total": "Total {{value}} ({{label}})",
+      "windowSize": "Window size",
+      "maxResponseTokens": "Max Response Tokens",
+      "maxResponseTokensNote": "Default. An assistant can set its own.",
+      "summaryAt": "Older messages are summarized when the input reaches {{value}}."
+    },
     "toolCallGroupVisibleCount": "Tool Calls Visible Count",
     "toolCallGroupVisibleCountDescription": "Number of tool calls to show in collapsed group view",
     "toolCallGroupVisibleCountPlaceholder": "e.g., 4",
