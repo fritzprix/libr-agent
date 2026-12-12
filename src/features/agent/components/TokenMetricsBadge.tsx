@@ -198,11 +198,11 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
             <span
               data-testid="context-gauge-cache"
               className={cn(
-                'flex w-24 shrink-0 items-center gap-0.5 text-[10px] font-bold text-cyan-400',
+                'flex w-24 shrink-0 whitespace-nowrap items-center gap-0.5 text-[10px] font-bold text-cyan-400',
                 pending && 'opacity-50',
               )}
             >
-              <Zap size={10} className="fill-current" />
+              <Zap size={10} className="shrink-0 fill-current" />
               {t('agent.contextGauge.cache', {
                 value: isCacheActive ? `${cacheHitPercent}%` : EMPTY_LABEL,
               })}
@@ -213,11 +213,11 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
               <span
                 data-testid="context-gauge-speed"
                 className={cn(
-                  'flex w-16 shrink-0 items-center gap-0.5 text-warning',
+                  'flex min-w-20 shrink-0 whitespace-nowrap items-center gap-0.5 text-warning',
                   pending && 'opacity-50',
                 )}
               >
-                <GaugeIcon size={10} className="stroke-[3]" />
+                <GaugeIcon size={10} className="shrink-0 stroke-[3]" />
                 {tpsFormatted ? `${tpsFormatted} t/s` : EMPTY_LABEL}
               </span>
             )}
