@@ -337,6 +337,18 @@ describe('TokenMetricsBadge', () => {
     );
   });
 
+  it('lets the cache slot hug its content so no dead gap remains', () => {
+    render(
+      <TokenMetricsBadge usage={usageWithCache} preflight={makePreflight()} />,
+    );
+
+    // A fixed 96px cache slot left ~30px of empty space between the cache
+    // label and the speed badge; the slot hugs its content and the row gap
+    // spaces it. The speed slot keeps its min-width floor from #3461.
+    expect(screen.getByTestId('context-gauge-cache')).not.toHaveClass('w-24');
+    expect(screen.getByTestId('context-gauge-speed')).toHaveClass('min-w-20');
+  });
+
   it('shows tokens per second when evalDuration is valid and a dash otherwise', () => {
     const { unmount } = render(
       <TokenMetricsBadge

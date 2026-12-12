@@ -194,11 +194,14 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
               )}
             </span>
 
-            {/* Cache badge: hit rate only, exact count lives in the tooltip. */}
+            {/* Cache badge: hit rate only, exact count lives in the tooltip.
+                Content-hug width: a fixed 96px slot left ~30px of dead space
+                between the cache label and the speed badge (#3465 gap report);
+                the row gap spaces the slots instead. */}
             <span
               data-testid="context-gauge-cache"
               className={cn(
-                'flex w-24 shrink-0 whitespace-nowrap items-center gap-0.5 text-[10px] font-bold text-cyan-400',
+                'flex shrink-0 whitespace-nowrap items-center gap-0.5 text-[10px] font-bold text-cyan-400',
                 pending && 'opacity-50',
               )}
             >
