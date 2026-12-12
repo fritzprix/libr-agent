@@ -338,7 +338,11 @@ function AgentMessageBubbleImpl({
             (msg.attachments && msg.attachments.length > 0)) ? (
             isDocumentMode ? (
               <div
-                data-testid="message-footer"
+                data-testid={
+                  isStandardUserMessage
+                    ? 'message-footer-user'
+                    : 'message-footer'
+                }
                 className={cn(
                   'mt-2 flex items-center justify-between gap-2',
                   // Touch / coarse pointers: always visible.
@@ -370,7 +374,11 @@ function AgentMessageBubbleImpl({
               </div>
             ) : (
               <div
-                data-testid="message-footer"
+                data-testid={
+                  isStandardUserMessage
+                    ? 'message-footer-user'
+                    : 'message-footer'
+                }
                 className={cn(
                   'mt-2 flex items-center justify-between gap-1 border-t pt-2',
                   isStandardUserMessage

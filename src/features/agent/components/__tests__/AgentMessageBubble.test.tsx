@@ -306,6 +306,27 @@ describe('AgentMessageBubble - document-mode footer reveal (#3463)', () => {
     );
   });
 
+  it('marks the user footer so snapshot waits target the assistant footer', () => {
+    const msg = createMessage({
+      role: 'user',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    // The UI snapshot screen waits on `message-footer`; a match on the user
+    // turn's hidden footer would capture mid-turn (issue #3463 review).
+    expect(screen.getByTestId('message-footer-user')).toBeInTheDocument();
+    expect(screen.queryByTestId('message-footer')).not.toBeInTheDocument();
+  });
+
   it('keeps the bubble-layout footer always visible', () => {
     const msg = createMessage({
       role: 'assistant',
