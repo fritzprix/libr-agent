@@ -1,7 +1,7 @@
 use crate::common;
 
-use sea_orm::{ActiveModelTrait, Set, ConnectionTrait, DatabaseBackend, Statement};
-use sea_orm_migration::{MigratorTrait, prelude::SchemaManager};
+use sea_orm::{ActiveModelTrait, ConnectionTrait, DatabaseBackend, Set, Statement};
+use sea_orm_migration::{prelude::SchemaManager, MigratorTrait};
 use std::str::FromStr;
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::entity::session;
@@ -83,7 +83,9 @@ async fn last_error_column_round_trip_clear_and_guards() {
 
     let summary = tauri_mcp_agent_lib::agent::llm::types::SessionLastError {
         error_type: tauri_mcp_agent_lib::agent::llm::types::AgentRuntimeErrorType::AiServiceError,
-        error_class: Some(tauri_mcp_agent_lib::agent::llm::types::AgentRuntimeErrorClass::ServerFault),
+        error_class: Some(
+            tauri_mcp_agent_lib::agent::llm::types::AgentRuntimeErrorClass::ServerFault,
+        ),
         error_code: Some("HTTP_503".to_string()),
         recoverable: false,
     };
@@ -102,7 +104,10 @@ async fn last_error_column_round_trip_clear_and_guards() {
     db.execute(Statement::from_sql_and_values(
         DatabaseBackend::Sqlite,
         "UPDATE sessions SET last_error = ? WHERE id = ?",
-        ["not-json".to_string().into(), "last-error-roundtrip".to_string().into()],
+        [
+            "not-json".to_string().into(),
+            "last-error-roundtrip".to_string().into(),
+        ],
     ))
     .await
     .expect("corrupt the column");

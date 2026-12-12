@@ -189,10 +189,7 @@ impl SessionRepository for InMemorySessionRepository {
     }
 
     /// Read the stored error summary; `None` when absent or not valid JSON
-    async fn get_last_error(
-        &self,
-        session_id: &str,
-    ) -> Result<Option<SessionLastError>, DbError> {
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
         let last_errors = self.last_errors.read().await;
         Ok(last_errors
             .get(session_id)

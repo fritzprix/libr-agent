@@ -180,10 +180,7 @@ impl SessionRepository for StatusWriteFailingRepository {
         self.inner.set_last_error(session_id, value).await
     }
 
-    async fn get_last_error(
-        &self,
-        session_id: &str,
-    ) -> Result<Option<SessionLastError>, DbError> {
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
         self.inner.get_last_error(session_id).await
     }
 
@@ -863,7 +860,10 @@ async fn finalize_session_error_stores_guide_summary_without_provider_text() {
         stored.error_type,
         AgentRuntimeErrorType::AiServiceError
     ));
-    assert_eq!(stored.error_class, Some(AgentRuntimeErrorClass::ServerFault));
+    assert_eq!(
+        stored.error_class,
+        Some(AgentRuntimeErrorClass::ServerFault)
+    );
     assert_eq!(stored.error_code.as_deref(), Some("HTTP_503"));
     assert!(!stored.recoverable);
 

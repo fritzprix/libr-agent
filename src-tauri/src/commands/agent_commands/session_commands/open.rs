@@ -178,11 +178,23 @@ async fn build_open_session_response(
     let runtime_state = manager.get_runtime_state(session_id).await;
 
     // Reopened sessions rebuild the error guide from the stored summary
-    // (#3399); a stored value that is not valid JSON reads as none.
-    let last_error = crate::state::get_session_repository()
+    // (#3399); a stored value that is not valid JSON reads as none. The
+    // summary is auxiliary metadata: a failed read must not make the
+    // session unopenable, so it logs and degrades to no summary.
+    let last_error = match crate::state::get_session_repository()
         .get_last_error(session_id)
         .await
-        .map_err(|e| format!("Failed to load the last error summary: {}", e))?;
+    {
+        Ok(value) => value,
+        Err(e) => {
+            log::error!(
+                "Session {}: could not load the last error summary: {}",
+                session_id,
+                e
+            );
+            None
+        }
+    };
 
     Ok(AgentOpenSessionResponse {
         session,

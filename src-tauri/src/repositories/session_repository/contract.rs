@@ -37,8 +37,7 @@ pub trait SessionRepository: Send + Sync {
     ) -> Result<(), DbError>;
 
     /// Read the stored error summary; `None` when absent or not valid JSON.
-    async fn get_last_error(&self, session_id: &str)
-        -> Result<Option<SessionLastError>, DbError>;
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError>;
 
     /// Update session configuration (model and/or provider)
     async fn update_session_config(

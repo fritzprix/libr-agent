@@ -236,10 +236,7 @@ impl SessionRepository for SqliteSessionRepository {
         Ok(())
     }
 
-    async fn get_last_error(
-        &self,
-        session_id: &str,
-    ) -> Result<Option<SessionLastError>, DbError> {
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
         let model = Session::find_by_id(session_id).one(&self.db).await?;
         // Stored text that is not valid JSON reads as no summary (#3399).
         Ok(model
