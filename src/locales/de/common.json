@@ -1537,6 +1537,7 @@
       "statusAwaitingApproval": "Wartet auf Genehmigung – bitte ausstehende Tool-Aktionen überprüfen.",
       "statusIdle": "Bereit für Eingabe. Tippen Sie eine Nachricht, um zu beginnen.",
       "statusBusy": "Anfrage wird verarbeitet... Agent denkt nach und verwendet Werkzeuge.",
+      "statusReconnecting": "Neiverbindung zum KI-Dienst… (Versuch {{attempt}} von {{maxRetries}})",
       "statusPaused": "Workflow pausiert. Klicken Sie auf Weiter, um die Verarbeitung fortzusetzen.",
       "statusWorkflowError": "Workflow hat einen Fehler festgestellt.",
       "statusUnknown": "Status: {{status}}",

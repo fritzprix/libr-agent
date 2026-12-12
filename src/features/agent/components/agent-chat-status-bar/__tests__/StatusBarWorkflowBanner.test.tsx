@@ -27,6 +27,7 @@ describe('StatusBarWorkflowBanner', () => {
     workflowStatus: 'idle' as const,
     error: null,
     llmError: null,
+    llmRetry: null,
     awaitingCompact: false,
     compacting: false,
     hasPendingApprovals: false,
@@ -220,5 +221,65 @@ describe('StatusBarWorkflowBanner', () => {
     );
 
     expect(screen.getByText(/Awaiting approval/i)).toBeInTheDocument();
+  });
+
+  it('shows the neutral reconnecting line while the client retries (#3398)', () => {
+    render(
+      <StatusBarWorkflowBanner
+        {...defaultProps}
+        workflowStatus="busy"
+        llmRetry={{ attempt: 1, maxRetries: 2 }}
+      />,
+    );
+
+    const banner = screen.getByTestId('agent-workflow-status');
+    expect(banner).toBeInTheDocument();
+    // The i18n mock returns the key when options are passed.
+    expect(screen.getByText(/statusReconnecting/)).toBeInTheDocument();
+    // Neutral, like the compacting state — not the warning orange.
+    expect(banner.className).toContain('bg-secondary/50');
+    expect(banner.className).toContain('text-muted-foreground');
+    expect(banner.className).not.toContain('bg-warning/10');
+  });
+
+  it('lets the error win over the reconnecting line (#3398)', () => {
+    render(
+      <StatusBarWorkflowBanner
+        {...defaultProps}
+        workflowStatus="busy"
+        llmRetry={{ attempt: 1, maxRetries: 2 }}
+        error={{
+          displayMessage: 'raw',
+          type: 'RATE_LIMIT_ERROR',
+          recoverable: true,
+          errorClass: 'transient',
+        }}
+      />,
+    );
+
+    const banner = screen.getByTestId('agent-workflow-status');
+    expect(banner.className).toContain('bg-warning/10');
+    expect(
+      screen.queryByText(/statusReconnecting/),
+    ).not.toBeInTheDocument();
+  });
+
+  it('uses neutral classes for busy and queued instead of warning (#3398)', () => {
+    const { rerender } = render(
+      <StatusBarWorkflowBanner {...defaultProps} workflowStatus="busy" />,
+    );
+
+    let banner = screen.getByTestId('agent-workflow-status');
+    expect(banner.className).toContain('bg-secondary/50');
+    expect(banner.className).not.toContain('bg-warning/10');
+
+    rerender(
+      <StatusBarWorkflowBanner {...defaultProps} workflowStatus="queued" />,
+    );
+
+    banner = screen.getByTestId('agent-workflow-status');
+    expect(banner.className).toContain('bg-secondary/50');
+    expect(banner.className).not.toContain('bg-warning/10');
+    expect(screen.getByText(/Queued/)).toBeInTheDocument();
   });
 });

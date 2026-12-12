@@ -69,6 +69,21 @@ pub(super) fn effort_omitted_event(
     }
 }
 
+/// The notice that a failed call is retried on its own after a wait (#3398).
+///
+/// `notice` carries the 1-based `attempt` and the policy's `max_retries`.
+/// The UI shows a neutral "reconnecting" line while the retries run.
+pub(super) fn retrying_event(
+    request: &CompletionRequest,
+    notice: llm_client::RetryNotice,
+) -> AgentEvent {
+    AgentEvent::LlmRetrying {
+        session_id: request.session_id.clone(),
+        attempt: notice.attempt,
+        max_retries: notice.max_retries,
+    }
+}
+
 /// Where an executor result is delivered: the session manager in the app.
 ///
 /// A trait so a test can deliver through the real session handlers without a
@@ -100,6 +115,11 @@ pub trait ResponseSink: Send + Sync {
     /// (#3256). Best effort like the other notices: a lost notice only hides
     /// the toast; the answer arrives with the model default.
     fn llm_effort_omitted(&self, _event: AgentEvent) {}
+
+    /// A failed call is being retried on its own and waits before the retry
+    /// (#3398). Best effort like the other notices: a lost notice only hides
+    /// the "reconnecting" line; the answer still arrives.
+    fn llm_retrying(&self, _event: AgentEvent) {}
 
     async fn llm_response(&self, session_id: String, message: Message) -> Result<(), String>;
     async fn llm_error(&self, session_id: String, error: AgentRuntimeError) -> Result<(), String>;
@@ -144,6 +164,13 @@ impl ResponseSink for AgentSessionManager {
         let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit the effort-omitted notice: {error}");
+        }
+    }
+
+    fn llm_retrying(&self, event: AgentEvent) {
+        let dispatcher = self.event_dispatcher();
+        if let Err(error) = dispatcher.emit_agent_event(event) {
+            log::debug!("Rust LLM executor: could not emit the retrying notice: {error}");
         }
     }
 

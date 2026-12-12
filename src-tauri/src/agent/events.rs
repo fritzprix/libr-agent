@@ -268,6 +268,17 @@ pub enum AgentEvent {
         applied: Option<String>,
     },
 
+    /// A failed call is being retried on its own and waits before the retry
+    /// (#3398). `attempt` is 1-based; `max_retries` is the retry count the
+    /// policy allows. The UI shows a neutral "reconnecting" line while the
+    /// retries run and clears it when the answer starts or the turn ends.
+    #[serde(rename_all = "camelCase")]
+    LlmRetrying {
+        session_id: String,
+        attempt: u32,
+        max_retries: u32,
+    },
+
     /// The Rust LLM executor threw away the attempt it was streaming and
     /// will answer again under the same `responseMessageId` (#3089).
     ///
@@ -512,6 +523,11 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
                 "LlmEffortOmitted(session={session_id}, effort={effort}, applied={applied:?})"
             )
         }
+        AgentEvent::LlmRetrying {
+            session_id,
+            attempt,
+            max_retries,
+        } => format!("LlmRetrying(session={session_id}, attempt={attempt}/{max_retries})"),
         AgentEvent::LlmStreamReset {
             session_id,
             response_message_id,

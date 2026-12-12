@@ -3,7 +3,9 @@ use super::config::{
     no_compaction_parent, no_session_manager, route, route_for, unavailable, Route,
 };
 use super::convert;
-use super::events::{effort_omitted_event, fallback_notice_event, stream_delta_event};
+use super::events::{
+    effort_omitted_event, fallback_notice_event, retrying_event, stream_delta_event,
+};
 use super::settings::{runtime_error, FallbackModel};
 use super::tasks::{cancel, spawn_tracked, IN_FLIGHT};
 use crate::agent::llm::types::{AgentRuntimeErrorClass, AgentRuntimeErrorType, CompletionRequest};
@@ -269,6 +271,37 @@ fn an_effort_omitted_notice_names_the_session_and_the_sent_level() {
             "type": "llmEffortOmitted",
             "sessionId": "s1",
             "effort": "medium",
+        })
+    );
+}
+
+#[test]
+fn a_retrying_notice_names_the_session_and_the_attempt() {
+    let request = CompletionRequest {
+        session_id: "s1".to_string(),
+        response_message_id: "resp-1".to_string(),
+        messages: Vec::new(),
+        model: "gpt-5".to_string(),
+        provider: "openai".to_string(),
+        system_prompt: None,
+        max_tokens: None,
+        available_tools: None,
+    };
+
+    let notice = llm_client::RetryNotice {
+        attempt: 1,
+        max_retries: 1,
+        delay: std::time::Duration::from_secs(2),
+    };
+    let event = serde_json::to_value(retrying_event(&request, notice)).unwrap();
+
+    assert_eq!(
+        event,
+        json!({
+            "type": "llmRetrying",
+            "sessionId": "s1",
+            "attempt": 1,
+            "maxRetries": 1,
         })
     );
 }

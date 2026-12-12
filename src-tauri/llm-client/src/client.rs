@@ -61,6 +61,21 @@ impl RetryPolicy {
     }
 }
 
+/// One automatic retry that is about to run after a failed call (#3398).
+///
+/// The UI shows a neutral "reconnecting" line while the client retries a
+/// failed call on its own. `attempt` is 1-based; `delay` is the wait that
+/// follows this notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RetryNotice {
+    /// Which retry is about to run, 1-based.
+    pub attempt: u32,
+    /// How many retries the policy allows.
+    pub max_retries: u32,
+    /// How long the client waits before this retry.
+    pub delay: Duration,
+}
+
 /// True when `base_url` is a loopback, private-network, or `.local` host.
 ///
 /// Such servers get no retries: a retry repeats a slow local prefill and
@@ -153,12 +168,16 @@ async fn send(
 }
 
 /// [`send`], tried again under `retry` while the error is retryable.
+///
+/// `on_retry` runs just before each retry's delay, so the UI can show a
+/// neutral "reconnecting" line while the client retries on its own (#3398).
 async fn send_with_retries(
     client: &reqwest::Client,
     provider: &dyn ChatProvider,
     url: &str,
     body: &Value,
     retry: RetryPolicy,
+    on_retry: &mut (impl FnMut(RetryNotice) + Send),
 ) -> Result<reqwest::Response, LlmError> {
     let mut retries_done = 0;
     loop {
@@ -172,6 +191,11 @@ async fn send_with_retries(
                     error.message,
                     retry.max_retries
                 );
+                on_retry(RetryNotice {
+                    attempt: retries_done,
+                    max_retries: retry.max_retries,
+                    delay,
+                });
                 tokio::time::sleep(delay).await;
             }
             Err(error) => return Err(error),
@@ -199,11 +223,29 @@ pub async fn complete(
 /// sent for a response that started, so a call that is retried reports none
 /// of the failed attempts. `on_delta` runs on the reading task and must not
 /// block.
+/// No retry is reported; use [`complete_with_observer`] to watch the
+/// client's automatic retries (#3398).
 pub async fn complete_with_deltas(
     provider: &dyn ChatProvider,
     request: &ChatRequest,
     retry: RetryPolicy,
+    on_delta: impl FnMut(StreamDelta) + Send,
+) -> Result<CompletedChat, LlmError> {
+    complete_with_observer(provider, request, retry, on_delta, &mut |_| {}).await
+}
+
+/// [`complete_with_deltas`], also reporting each automatic retry through
+/// `on_retry` just before its delay (#3398).
+///
+/// The GUI shows a neutral "reconnecting" line while `on_retry` fires, and
+/// clears it when the answer starts or the turn ends. `on_retry` runs on the
+/// calling task and must not block.
+pub async fn complete_with_observer(
+    provider: &dyn ChatProvider,
+    request: &ChatRequest,
+    retry: RetryPolicy,
     mut on_delta: impl FnMut(StreamDelta) + Send,
+    on_retry: &mut (impl FnMut(RetryNotice) + Send),
 ) -> Result<CompletedChat, LlmError> {
     let client = HTTP_CLIENT.as_ref().map_err(|e| {
         LlmError::new(
@@ -253,7 +295,7 @@ pub async fn complete_with_deltas(
     // Request start is taken before send_with_retries so TTFT includes any retry backoff.
     let mut request_start = Instant::now();
     let mut effort_notice: Option<EffortFallback> = None;
-    let response = match send_with_retries(client, provider, &url, &body, retry).await {
+    let response = match send_with_retries(client, provider, &url, &body, retry, on_retry).await {
         Ok(response) => response,
         // A provider may know a change to the body that fixes the error; the
         // fix is sent once, whatever `retry` says. `xhigh` and `max` first
@@ -270,7 +312,7 @@ pub async fn complete_with_deltas(
                     break;
                 };
                 request_start = Instant::now();
-                match send_with_retries(client, provider, &url, &fixed, retry).await {
+                match send_with_retries(client, provider, &url, &fixed, retry, on_retry).await {
                     Ok(response) => {
                         fixed_response = Some(response);
                         sent = fixed;
@@ -637,6 +679,7 @@ mod tests {
     async fn complete_with_retries(
         provider: &dyn ChatProvider,
         retry: RetryPolicy,
+        on_retry: &mut (impl FnMut(RetryNotice) + Send),
     ) -> Result<reqwest::Response, LlmError> {
         let client = HTTP_CLIENT.as_ref().unwrap();
         let url = provider.request_url("m");
@@ -646,6 +689,7 @@ mod tests {
             &url,
             &provider.build_body(&request()),
             retry,
+            on_retry,
         )
         .await
     }
@@ -659,10 +703,64 @@ mod tests {
         .await;
         let provider = CustomOpenAi { endpoint };
 
-        let response = complete_with_retries(&provider, QUICK_RETRY).await;
+        let response = complete_with_retries(&provider, QUICK_RETRY, &mut |_| {}).await;
 
         assert!(response.unwrap().status().is_success());
         assert_eq!(seen.calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn a_retried_call_reports_one_notice_with_the_attempt_and_the_delay() {
+        let (endpoint, seen) = serve(|call| match call {
+            0 => status(503, "overloaded"),
+            _ => recorded(include_str!("../tests/fixtures/openai_text.sse")),
+        })
+        .await;
+        let provider = CustomOpenAi { endpoint };
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let collected = notices.clone();
+        let policy = RetryPolicy {
+            max_retries: 1,
+            base_delay: Duration::from_millis(1),
+        };
+
+        let response = complete_with_retries(&provider, policy, &mut |notice| {
+            collected.lock().unwrap().push(notice);
+        })
+        .await;
+
+        assert!(response.unwrap().status().is_success());
+        assert_eq!(seen.calls.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            *notices.lock().unwrap(),
+            vec![RetryNotice {
+                attempt: 1,
+                max_retries: 1,
+                delay: Duration::from_millis(1),
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_call_that_succeeds_on_the_first_try_notices_no_retry() {
+        let (endpoint, _seen) =
+            serve(|_| recorded(include_str!("../tests/fixtures/openai_text.sse"))).await;
+        let provider = CustomOpenAi { endpoint };
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let collected = notices.clone();
+        let policy = RetryPolicy {
+            max_retries: 1,
+            base_delay: Duration::from_millis(1),
+        };
+
+        let chat = complete_with_observer(&provider, &request(), policy, |_| {}, &mut |notice| {
+            collected.lock().unwrap().push(notice)
+        })
+        .await
+        .unwrap();
+
+        assert!(!chat.content.is_empty());
+        assert!(notices.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -999,12 +1097,14 @@ mod tests {
     async fn a_client_error_is_not_retried_and_retries_stop_at_the_limit() {
         let (endpoint, seen) = serve(|_| status(400, "bad request")).await;
         let provider = CustomOpenAi { endpoint };
-        assert!(complete_with_retries(&provider, QUICK_RETRY).await.is_err());
+        assert!(complete_with_retries(&provider, QUICK_RETRY, &mut |_| {})
+            .await
+            .is_err());
         assert_eq!(seen.calls.load(Ordering::SeqCst), 1);
 
         let (endpoint, seen) = serve(|_| status(500, "down")).await;
         let provider = CustomOpenAi { endpoint };
-        let error = complete_with_retries(&provider, QUICK_RETRY)
+        let error = complete_with_retries(&provider, QUICK_RETRY, &mut |_| {})
             .await
             .unwrap_err();
         assert_eq!(error.status, Some(500));
@@ -1022,6 +1122,28 @@ mod tests {
 
         assert!(error.message.contains("HTTP 502"));
         assert_eq!(seen.calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_self_hosted_call_never_notices_a_retry() {
+        // The loopback mock is self-hosted, so the observer stays silent even
+        // though the server fails (#3398): self-hosted endpoints get no
+        // retries, so there is no retry to notice.
+        let (endpoint, seen) = serve(|_| status(502, "provider exploded")).await;
+        let provider = CustomOpenAi { endpoint };
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let collected = notices.clone();
+
+        let error =
+            complete_with_observer(&provider, &request(), QUICK_RETRY, |_| {}, &mut |notice| {
+                collected.lock().unwrap().push(notice)
+            })
+            .await
+            .unwrap_err();
+
+        assert!(error.message.contains("HTTP 502"));
+        assert_eq!(seen.calls.load(Ordering::SeqCst), 1);
+        assert!(notices.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

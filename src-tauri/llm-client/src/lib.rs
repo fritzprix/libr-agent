@@ -25,7 +25,9 @@ mod stream;
 mod types;
 
 pub use anthropic::{Anthropic, AnthropicStream};
-pub use client::{complete, complete_with_deltas, RetryPolicy};
+pub use client::{
+    complete, complete_with_deltas, complete_with_observer, RetryNotice, RetryPolicy,
+};
 pub use error::{ErrorKind, LlmError};
 pub use gemini::{Gemini, GeminiStream};
 pub use models::{has_model_list_api, list_models, ListedModel, ModelCost};

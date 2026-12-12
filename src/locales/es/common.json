@@ -1537,6 +1537,7 @@
       "statusAwaitingApproval": "Esperando aprobación: revise las acciones de herramientas pendientes.",
       "statusIdle": "Listo para la entrada. Escriba un mensaje para comenzar.",
       "statusBusy": "Procesando su solicitud... El agente está pensando y usando herramientas.",
+      "statusReconnecting": "Reconectando al servicio de IA… (intento {{attempt}} de {{maxRetries}})",
       "statusPaused": "Flujo de trabajo pausado. Haga clic en Continuar para reanudar el procesamiento.",
       "statusWorkflowError": "El flujo de trabajo encontró un error.",
       "statusUnknown": "Estado: {{status}}",

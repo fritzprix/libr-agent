@@ -53,6 +53,7 @@ function createBaseSessionState(): AgentSessionStateContextValue {
     error: null,
     llmError: null,
     retryAfterModelChange: false,
+    llmRetry: null,
     workflowStatus: 'idle',
     workflowPhase: 'idle',
     runtimeState: createBaseRuntimeState(),

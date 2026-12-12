@@ -1537,6 +1537,7 @@
       "statusAwaitingApproval": "Awaiting approval — review pending tool actions.",
       "statusIdle": "Ready for input. Type a message to start.",
       "statusBusy": "Processing your request... Agent is thinking and using tools.",
+      "statusReconnecting": "Reconnecting to the AI service… (try {{attempt}} of {{maxRetries}})",
       "statusPaused": "Workflow paused. Click Continue to resume processing.",
       "statusWorkflowError": "Workflow encountered an error.",
       "statusUnknown": "Status: {{status}}",

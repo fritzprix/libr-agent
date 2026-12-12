@@ -1537,6 +1537,7 @@
       "statusAwaitingApproval": "等待批准 — 请审核待处理的工具操作。",
       "statusIdle": "准备就绪。输入消息开始对话。",
       "statusBusy": "正在处理您的请求... 代理正在思考并使用工具。",
+      "statusReconnecting": "正在重新连接 AI 服务…（尝试 {{attempt}}/{{maxRetries}}）",
       "statusPaused": "工作流已暂停。点击“继续”以恢复处理。",
       "statusWorkflowError": "工作流遇到错误。",
       "statusUnknown": "状态: {{status}}",

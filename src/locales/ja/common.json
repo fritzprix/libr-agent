@@ -1537,6 +1537,7 @@
       "statusAwaitingApproval": "承認待ち — 保留中のツールアクションを確認してください。",
       "statusIdle": "入力準備完了。メッセージを入力して開始してください。",
       "statusBusy": "リクエストを処理中... エージェントが思考しツールを使用しています。",
+      "statusReconnecting": "AIサービスに再接続しています…（試行 {{attempt}}/{{maxRetries}}）",
       "statusPaused": "ワークフローが一時停止しました。処理を続行するには「続行」をクリックしてください。",
       "statusWorkflowError": "ワークフローでエラーが発生しました。",
       "statusUnknown": "ステータス: {{status}}",

@@ -18,7 +18,10 @@ import {
   useAgentSessionActions,
   useAgentSessionState,
 } from '@/context/AgentSessionContext';
-import type { AgentEventPayload } from '@/context/agent-session/types';
+import type {
+  AgentEventPayload,
+  LlmRetryState,
+} from '@/context/agent-session/types';
 import type {
   AgentResponse,
   CancelWorkflowResult,
@@ -65,6 +68,8 @@ interface AgentChatStateContextValue {
   llmError: MessageError | null;
   /** #3397: true when the model changed while an error was showing. */
   retryAfterModelChange: boolean;
+  /** #3398: the automatic-retry notice while a failed call retries itself. */
+  llmRetry: LlmRetryState | null;
   workflowStatus: SessionWorkflowStatus;
   serviceContexts: Record<string, ServiceContext>;
   /**
@@ -193,6 +198,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     error,
     llmError,
     retryAfterModelChange,
+    llmRetry,
   } = useAgentSessionState();
 
   const { setError, resumeSession, regenerateLastTurn } =
@@ -620,6 +626,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       error,
       llmError,
       retryAfterModelChange,
+      llmRetry,
       workflowStatus,
       serviceContexts,
       modelPickerOpenRequest,
@@ -631,6 +638,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       error,
       llmError,
       retryAfterModelChange,
+      llmRetry,
       workflowStatus,
       serviceContexts,
       modelPickerOpenRequest,

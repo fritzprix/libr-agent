@@ -1537,6 +1537,7 @@
       "statusAwaitingApproval": "En attente d'approbation — vérifiez les actions d'outils en attente.",
       "statusIdle": "Prêt pour l'entrée. Tapez un message pour commencer.",
       "statusBusy": "Traitement de votre demande... L'agent réfléchit et utilise des outils.",
+      "statusReconnecting": "Reconnexion au service d'IA… (tentative {{attempt}} sur {{maxRetries}})",
       "statusPaused": "Flux de travail en pause. Cliquez sur Continuer pour reprendre le traitement.",
       "statusWorkflowError": "Le flux de travail a rencontré une erreur.",
       "statusUnknown": "Statut : {{status}}",
