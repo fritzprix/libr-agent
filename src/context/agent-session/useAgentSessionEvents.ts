@@ -400,14 +400,11 @@ export function useAgentSessionEvents(
                       }),
                   { id: `effort-omitted:${sessionId}` },
                 );
-                logger.info(
-                  'Completion fell back from a rejected reasoning effort',
-                  {
-                    sessionId,
-                    effort: payload.effort,
-                    applied: payload.applied,
-                  },
-                );
+                logger.info('Completion fell back from a rejected reasoning effort', {
+                  sessionId,
+                  effort: payload.effort,
+                  applied: payload.applied,
+                });
                 break;
               }
 

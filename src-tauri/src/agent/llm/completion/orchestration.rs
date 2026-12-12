@@ -59,32 +59,23 @@ async fn ensure_active_permit_for_llm(
     }
     // #3435: try the free-slot path first — no flag, no event — and only a
     // real queue wait is announced.
-    if let Some(permit) = gate.try_acquire_active_agent() {
-        let mut active = active_sessions.write().await;
-        match active.get_mut(session_id) {
-            Some(session)
-                if session.metadata.status == SessionStatus::Busy
-                    && session.active_permit.is_none() =>
-            {
-                session.active_permit = Some(permit);
-                drop(active);
-                log::info!(
-                    "Re-acquired the active concurrency permit for session {} before its next LLM turn (#3086).",
-                    session_id
-                );
-                return PermitGuard::Proceed;
-            }
-            _ => {
-                // Status changed or a permit appeared in the meantime: the
-                // freshly acquired permit drops here and returns to the gate.
-                drop(active);
-                return PermitGuard::Proceed;
-            }
+    let (permit, queued) = match gate.try_acquire_active_agent() {
+        Some(permit) => (Ok(permit), false),
+        None => {
+            // No slot free: announce the queued display state, then queue
+            // cancellably.
+            announce_waiting_for_slot(active_sessions, session_id, dispatcher, true).await;
+            (
+                acquire_queued_permit(gate, active_sessions, session_id).await,
+                true,
+            )
         }
-    }
-    // No slot free: announce the queued display state, then queue cancellably.
-    announce_waiting_for_slot(active_sessions, session_id, dispatcher, true).await;
-    match acquire_queued_permit(gate, active_sessions, session_id).await {
+    };
+    // One install rule for both permit sources: keep the permit only while the
+    // session is still Busy and permitless; otherwise the freshly acquired
+    // permit drops here and returns to the gate. `announce(false)` fires only
+    // on the queued path — it is the one that announced `true`.
+    match permit {
         Ok(permit) => {
             let mut active = active_sessions.write().await;
             match active.get_mut(session_id) {
@@ -94,7 +85,10 @@ async fn ensure_active_permit_for_llm(
                 {
                     session.active_permit = Some(permit);
                     drop(active);
-                    announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+                    if queued {
+                        announce_waiting_for_slot(active_sessions, session_id, dispatcher, false)
+                            .await;
+                    }
                     log::info!(
                         "Re-acquired the active concurrency permit for session {} before its next LLM turn (#3086).",
                         session_id
@@ -102,16 +96,20 @@ async fn ensure_active_permit_for_llm(
                     PermitGuard::Proceed
                 }
                 _ => {
-                    // Status changed or a permit appeared while we were queued:
-                    // the freshly acquired permit drops here and returns to the gate.
+                    // Status changed or a permit appeared in the meantime.
                     drop(active);
-                    announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+                    if queued {
+                        announce_waiting_for_slot(active_sessions, session_id, dispatcher, false)
+                            .await;
+                    }
                     PermitGuard::Proceed
                 }
             }
         }
         Err(QueuedPermitError::Cancelled) => {
-            announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            if queued {
+                announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            }
             log::info!(
                 "Session {} was cancelled while re-acquiring its concurrency permit; skipping its next LLM turn (#3086).",
                 session_id
@@ -121,11 +119,15 @@ async fn ensure_active_permit_for_llm(
         // #3435: the session vanished mid-wait — clear any lingering display
         // flag so a stale `waitingForSlot: true` cannot survive it.
         Err(QueuedPermitError::MissingSession) => {
-            announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            if queued {
+                announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            }
             PermitGuard::Proceed
         }
         Err(QueuedPermitError::Gate(error)) => {
-            announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            if queued {
+                announce_waiting_for_slot(active_sessions, session_id, dispatcher, false).await;
+            }
             PermitGuard::Gate(error)
         }
     }

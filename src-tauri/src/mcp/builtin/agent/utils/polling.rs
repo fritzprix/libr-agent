@@ -284,14 +284,14 @@ pub async fn run_delegated_wait(
     // be attributed to anyone — report it instead of waiting on a fresh token
     // that can never fire. Dropping `suspended` releases the suspended slot;
     // `suspend_agent` already returned the active slot to the gate.
-    match session_cancel_token(deps.active_sessions, caller_session_id).await {
-        Some(_) => {}
-        None => {
-            return Err(format!(
-                "Caller session {} disappeared after suspending its concurrency permit",
-                caller_session_id
-            ));
-        }
+    if session_cancel_token(deps.active_sessions, caller_session_id)
+        .await
+        .is_none()
+    {
+        return Err(format!(
+            "Caller session {} disappeared after suspending its concurrency permit",
+            caller_session_id
+        ));
     }
     let res = wait_until_session_terminal(
         deps.session_repo,
