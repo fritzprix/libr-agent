@@ -25,7 +25,8 @@ export function StatusBarToolsControl() {
   // Failed MCP servers stay retryable for as long as the session is open, not only while the
   // loading overlay or a toast is on screen.
   const failedServers = useMemo(
-    () => runtimeState.servers.filter((server) => server.status === 'failed'),
+    () =>
+      runtimeState.servers.filter((server) => server.status === 'failed'),
     [runtimeState.servers],
   );
   const failedServerNames = useMemo(
@@ -104,6 +105,7 @@ export function StatusBarToolsControl() {
             >
               <button
                 type="button"
+                data-testid="tools-count-button"
                 onClick={() => setShowToolsModal(true)}
                 className={cn(
                   'text-xs flex items-center gap-1 cursor-pointer rounded-sm transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
@@ -120,17 +122,19 @@ export function StatusBarToolsControl() {
             {toolsError ? (
               toolsError
             ) : (
-              <div className="flex flex-col">
+              <>
                 {!toolsLoading && (
-                  <span>
+                  <span className="block">
                     {t('agent.statusBar.toolsBreakdown', {
                       builtinCount: builtinTools.length,
                       mcpCount: externalTools.length,
                     })}
                   </span>
                 )}
-                <span>{t('agent.statusBar.viewToolsTitle')}</span>
-              </div>
+                <span className="block">
+                  {t('agent.statusBar.viewToolsTitle')}
+                </span>
+              </>
             )}
           </TooltipContent>
         </Tooltip>
