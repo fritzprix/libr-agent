@@ -130,6 +130,7 @@ const SettingsPage: FC = function SettingsPage() {
               onClick={handleSave}
               disabled={!isDirty || isSaving}
               className="h-9 font-medium"
+              data-testid="settings-save-changes"
             >
               {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {isSaving

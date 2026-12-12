@@ -105,9 +105,11 @@ screens:
       - reveal: '[data-testid="context-window-summary"]'
       - waitFor: '[data-testid="context-window-summary"]'
   # #3433 round 1 (requirement 5a): pick the second colour theme (amber; the
-  # default is neutral) on the General tab, then open the Chat Interface tab.
-  # The theme lives in settings state, so it survives the goto, and the card
-  # bar, legend swatches, and hatch render in that theme's primary colour.
+  # default is neutral) on the General tab and save — display settings are
+  # draft-based, so without the save click the theme stays pending and the
+  # bar keeps the neutral primary (verified in the round-1 run). The theme
+  # lives in settings state, so it survives the goto, and the card bar,
+  # legend swatches, and hatch render in that theme's primary colour.
   # This screen runs last so the amber theme does not tint the captures of
   # the screens above it.
   - name: settings-chat-interface-theme
@@ -115,6 +117,8 @@ screens:
       - goto: /settings?tab=general
       - waitFor: '[aria-labelledby="color-theme-label"] button'
       - click: '[aria-labelledby="color-theme-label"] button:nth-of-type(2)'
+      - waitFor: '[data-testid="settings-save-changes"]'
+      - click: '[data-testid="settings-save-changes"]'
       - goto: /settings?tab=chat-interface
       - waitFor: '[data-testid="context-window-card"]'
       - reveal: '[aria-label="Context Management Strategy"]'
