@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AdvancedSettings, ContextStrategy } from '@/context/SettingsContext';
 import { Button, Input, Slider } from '@/components/ui';
+import { formatNumber } from '@/lib/utils';
 import {
   KEYBOARD_TOKEN_FAST_STEP,
   KEYBOARD_TOKEN_STEP,
@@ -26,13 +27,21 @@ const MAX_INPUT_CONTEXT_PRESETS = [
   4194304,
 ] as const;
 
+// Hatch pattern shared with the header gauge reserve (TokenMetricsBadge):
+// the segment paints with currentColor, so a text-primary class tints it and
+// it follows the colour theme and light/dark mode.
+const TOKEN_HATCH =
+  'repeating-linear-gradient(45deg, currentColor 0, currentColor 2px, transparent 2px, transparent 5px)';
+
 interface TokenSliderFieldProps {
   id: string;
   label: string;
-  description: string;
+  description?: string;
   value: number;
   presets: readonly number[];
   onChange: (value: number) => void;
+  /** Drops the card border so the field can sit inside another card. */
+  flat?: boolean;
 }
 
 function TokenSliderField({
@@ -42,6 +51,7 @@ function TokenSliderField({
   value,
   presets,
   onChange,
+  flat = false,
 }: TokenSliderFieldProps) {
   const { t } = useTranslation('common');
   const min = presets[0];
@@ -101,7 +111,9 @@ function TokenSliderField({
     <div
       role="group"
       aria-label={label}
-      className="min-w-0 rounded-xl border border-border/70 p-4"
+      className={
+        flat ? 'min-w-0' : 'min-w-0 rounded-xl border border-border/70 p-4'
+      }
     >
       <div className="mb-4 flex items-center justify-between gap-3">
         <label htmlFor={id} className="block text-muted-foreground font-medium">
@@ -163,7 +175,9 @@ function TokenSliderField({
           </Button>
         ))}
       </div>
-      <p className="mt-3 text-xs text-muted-foreground">{description}</p>
+      {description ? (
+        <p className="mt-3 text-xs text-muted-foreground">{description}</p>
+      ) : null}
     </div>
   );
 }
@@ -199,6 +213,23 @@ function ChatInterfaceTabComponent({
   const { t } = useTranslation('common');
   const defaultMaxOutputTokens =
     localAdvancedSettings.defaultMaxOutputTokens ?? 8192;
+
+  // Context Window card (#3431): the window holds the input room and the
+  // response reserve together, mirroring the compaction gate where
+  // safe_input_token_limit is the whole window and the reserve is the max
+  // response tokens.
+  const contextWindowInput = Math.max(
+    localMaxInputContext - defaultMaxOutputTokens,
+    0,
+  );
+  const contextWindowInputPercent =
+    localMaxInputContext > 0
+      ? (contextWindowInput / localMaxInputContext) * 100
+      : 0;
+  const contextWindowResponsePercent =
+    localMaxInputContext > 0
+      ? Math.min((defaultMaxOutputTokens / localMaxInputContext) * 100, 100)
+      : 0;
 
   const updateToolCallCount = (delta: number) => {
     onToolCallGroupVisibleCountChange(
@@ -268,34 +299,116 @@ function ChatInterfaceTabComponent({
         </div>
       </div>
 
-      <TokenSliderField
-        id="settings-max-output-tokens"
-        label={t(
-          'settings.advanced.maxOutputTokens',
-          'Max Output Tokens (Default)',
-        )}
-        description={t(
-          'settings.advanced.maxOutputTokensDescription',
-          'Default maximum output tokens when the assistant does not set its own. Read on every request.',
-        )}
-        value={defaultMaxOutputTokens}
-        presets={OUTPUT_TOKEN_PRESETS}
-        onChange={(nextValue) =>
-          onAdvancedSettingsChange('defaultMaxOutputTokens', nextValue)
-        }
-      />
-
-      {localContextStrategy === 'compact' && (
+      {localContextStrategy === 'compact' ? (
+        <div
+          role="group"
+          data-testid="context-window-card"
+          aria-label={t('settings.contextWindow.title', 'Context Window')}
+          className="min-w-0 rounded-xl border border-border/70 p-4"
+        >
+          <div className="mb-4 text-sm font-medium">
+            {t('settings.contextWindow.title', 'Context Window')}
+          </div>
+          {/* Stacked window bar: input room plus response reserve, themed
+              with the same classes as the header gauge. */}
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              data-testid="context-window-input"
+              className="bg-primary"
+              style={{ width: `${contextWindowInputPercent}%` }}
+            />
+            <div
+              data-testid="context-window-response"
+              className="text-primary"
+              style={{
+                width: `${contextWindowResponsePercent}%`,
+                backgroundImage: TOKEN_HATCH,
+              }}
+            />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-sm bg-primary"
+                aria-hidden="true"
+              />
+              {t('settings.contextWindow.inputLegend', {
+                value: formatNumber(contextWindowInput),
+                defaultValue: 'Input (up to {{value}})',
+              })}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="h-2 w-2 rounded-sm text-primary"
+                aria-hidden="true"
+                style={{ backgroundImage: TOKEN_HATCH }}
+              />
+              {t('settings.contextWindow.responseLegend', {
+                value: formatNumber(defaultMaxOutputTokens),
+                defaultValue: 'Response ({{value}})',
+              })}
+            </span>
+            <span className="ml-auto font-mono">
+              {t('settings.contextWindow.total', {
+                value: formatNumber(localMaxInputContext),
+                label: formatTokenValue(localMaxInputContext),
+                defaultValue: 'Total {{value}} ({{label}})',
+              })}
+            </span>
+          </div>
+          <div className="mt-4">
+            <TokenSliderField
+              flat
+              id="settings-max-input-context"
+              label={t('settings.contextWindow.windowSize', 'Window size')}
+              value={localMaxInputContext}
+              presets={MAX_INPUT_CONTEXT_PRESETS}
+              onChange={onMaxInputContextChange}
+            />
+          </div>
+          <div className="mt-4">
+            <TokenSliderField
+              flat
+              id="settings-max-output-tokens"
+              label={t(
+                'settings.contextWindow.maxResponseTokens',
+                'Max Response Tokens',
+              )}
+              description={t(
+                'settings.contextWindow.maxResponseTokensNote',
+                'Default. An assistant can set its own.',
+              )}
+              value={defaultMaxOutputTokens}
+              presets={OUTPUT_TOKEN_PRESETS}
+              onChange={(nextValue) =>
+                onAdvancedSettingsChange('defaultMaxOutputTokens', nextValue)
+              }
+            />
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            {t('settings.contextWindow.summaryAt', {
+              value: formatNumber(contextWindowInput),
+              defaultValue:
+                'Older messages are summarized when the input reaches {{value}}.',
+            })}
+          </p>
+        </div>
+      ) : (
         <TokenSliderField
-          id="settings-max-input-context"
-          label={t('settings.maxInputContext', 'Max Input Context')}
-          description={t(
-            'settings.maxInputContextDescription',
-            'Maximum token limit before summarizing older messages. Higher values keep more detail but increase cost.',
+          id="settings-max-output-tokens"
+          label={t(
+            'settings.advanced.maxOutputTokens',
+            'Max Output Tokens (Default)',
           )}
-          value={localMaxInputContext}
-          presets={MAX_INPUT_CONTEXT_PRESETS}
-          onChange={onMaxInputContextChange}
+          description={t(
+            'settings.advanced.maxOutputTokensDescription',
+            'Default maximum output tokens when the assistant does not set its own. Read on every request.',
+          )}
+          value={defaultMaxOutputTokens}
+          presets={OUTPUT_TOKEN_PRESETS}
+          onChange={(nextValue) =>
+            onAdvancedSettingsChange('defaultMaxOutputTokens', nextValue)
+          }
         />
       )}
 

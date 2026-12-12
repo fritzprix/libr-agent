@@ -59,6 +59,15 @@ screens:
       # left the paragraph below it clipped out of the capture (#3391 round 3).
       - reveal: 'label[for="preserve-reasoning-during-compaction"] + p'
       - waitFor: '#preserve-reasoning-during-compaction'
+  - name: settings-chat-interface
+    steps:
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[role="tabpanel"][data-state="active"]'
+      # The compact-strategy Context Window card (#3431): reveal the card so
+      # the stacked bar, legends, and total are in frame on the clamped macOS
+      # window; the fields keep the pre-#3431 look and may extend below it.
+      - reveal: '[data-testid="context-window-card"]'
+      - waitFor: '[data-testid="context-window-card"]'
   - name: chat-session
     steps:
       - session: demo

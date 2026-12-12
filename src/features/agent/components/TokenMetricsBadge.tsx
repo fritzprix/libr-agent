@@ -161,13 +161,13 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
                 data-testid="context-gauge-input"
                 className={cn(
                   'absolute inset-y-0 left-0',
-                  showWarning ? 'bg-amber-500' : 'bg-blue-500',
+                  showWarning ? 'bg-warning' : 'bg-primary',
                 )}
                 style={{ width: `${inputWidthPercent}%` }}
               />
               <span
                 data-testid="context-gauge-reserve"
-                className="absolute inset-y-0 text-blue-400"
+                className="absolute inset-y-0 text-primary"
                 style={{
                   left: `${inputWidthPercent}%`,
                   width: `${(gauge?.reserveRatio ?? 0) * 100}%`,

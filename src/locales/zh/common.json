@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "例如：50",
     "maxInputContext": "最大输入上下文",
     "maxInputContextDescription": "在汇总早期对话前的最大 token 限制。较高的值可保留更多细节，但会增加费用。",
+    "contextWindow": {
+      "title": "上下文窗口",
+      "inputLegend": "输入 (最多 {{value}})",
+      "responseLegend": "输出 ({{value}})",
+      "total": "总计 {{value}} ({{label}})",
+      "windowSize": "窗口大小",
+      "maxResponseTokens": "最大输出 Token",
+      "maxResponseTokensNote": "默认值。助手可以设置自己的值。",
+      "summaryAt": "输入达到 {{value}} 时，早期对话将被汇总。"
+    },
     "toolCallGroupVisibleCount": "工具调用可见数量",
     "toolCallGroupVisibleCountDescription": "折叠组视图中显示的工具调用数量",
     "toolCallGroupVisibleCountPlaceholder": "例如：4",

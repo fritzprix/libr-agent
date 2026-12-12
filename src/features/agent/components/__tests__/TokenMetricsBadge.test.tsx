@@ -188,7 +188,7 @@ describe('TokenMetricsBadge', () => {
     expect(screen.getByTestId('context-gauge-speed')).toHaveTextContent('—');
   });
 
-  it('turns the bar amber at 90 percent and not below', () => {
+  it('turns the bar to the warning color at 90 percent and not below', () => {
     const { unmount } = render(
       <TokenMetricsBadge
         usage={null}
@@ -201,7 +201,7 @@ describe('TokenMetricsBadge', () => {
       />,
     );
     expect(screen.getByTestId('context-gauge-input')).toHaveClass(
-      'bg-amber-500',
+      'bg-warning',
     );
     unmount();
 
@@ -217,10 +217,10 @@ describe('TokenMetricsBadge', () => {
       />,
     );
     expect(screen.getByTestId('context-gauge-input')).not.toHaveClass(
-      'bg-amber-500',
+      'bg-warning',
     );
     expect(screen.getByTestId('context-gauge-input')).toHaveClass(
-      'bg-blue-500',
+      'bg-primary',
     );
   });
 
@@ -241,12 +241,12 @@ describe('TokenMetricsBadge', () => {
       'Summarizing…',
     );
     expect(screen.getByTestId('compacting-spinner')).toBeInTheDocument();
-    // The bar keeps the stable value but is not amber and is dimmed.
+    // The bar keeps the stable value but is not the warning color and is dimmed.
     expect(screen.getByTestId('context-gauge-input')).toHaveClass(
-      'bg-blue-500',
+      'bg-primary',
     );
     expect(screen.getByTestId('context-gauge-input')).not.toHaveClass(
-      'bg-amber-500',
+      'bg-warning',
     );
     expect(screen.getByTestId('context-gauge-bar')).toHaveClass('opacity-50');
     expect(screen.getByTestId('context-gauge-cache')).toHaveClass(

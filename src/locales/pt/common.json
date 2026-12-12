@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "ex: 50",
     "maxInputContext": "Contexto de Entrada Máx",
     "maxInputContextDescription": "Limite máximo de tokens antes de resumir mensagens anteriores.",
+    "contextWindow": {
+      "title": "Janela de contexto",
+      "inputLegend": "Entrada (até {{value}})",
+      "responseLegend": "Saída ({{value}})",
+      "total": "Total {{value}} ({{label}})",
+      "windowSize": "Tamanho da janela",
+      "maxResponseTokens": "Máximo de Tokens de Saída",
+      "maxResponseTokensNote": "Padrão. Um assistente pode usar os próprios.",
+      "summaryAt": "As mensagens anteriores são resumidas quando a entrada atinge {{value}}."
+    },
     "toolCallGroupVisibleCount": "Contagem de Chamadas de Ferramentas Visíveis",
     "toolCallGroupVisibleCountDescription": "Número de chamadas de ferramentas para mostrar na visualização de grupo recolhida",
     "toolCallGroupVisibleCountPlaceholder": "ex: 4",

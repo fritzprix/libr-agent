@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "ex: 50",
     "maxInputContext": "Contexte d'entrée max",
     "maxInputContextDescription": "Limite maximale de jetons avant le résumé des anciens messages.",
+    "contextWindow": {
+      "title": "Fenêtre de contexte",
+      "inputLegend": "Entrée (jusqu'à {{value}})",
+      "responseLegend": "Sortie ({{value}})",
+      "total": "Total {{value}} ({{label}})",
+      "windowSize": "Taille de la fenêtre",
+      "maxResponseTokens": "Tokens de sortie max",
+      "maxResponseTokensNote": "Défaut. Un assistant peut utiliser ses propres valeurs.",
+      "summaryAt": "Les anciens messages sont résumés lorsque l'entrée atteint {{value}}."
+    },
     "toolCallGroupVisibleCount": "Nombre d'appels d'outils visibles",
     "toolCallGroupVisibleCountDescription": "Nombre d'appels d'outils à afficher dans la vue groupée réduite",
     "toolCallGroupVisibleCountPlaceholder": "ex: 4",
