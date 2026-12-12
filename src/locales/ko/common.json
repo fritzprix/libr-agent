@@ -1537,6 +1537,7 @@
       "statusAwaitingApproval": "승인 대기 중 — 보류 중인 도구 실행을 검토하세요.",
       "statusIdle": "입력 대기 중. 메시지를 입력하여 시작하세요.",
       "statusBusy": "요청 처리 중... 에이전트가 생각하고 도구를 사용하고 있습니다.",
+      "statusReconnecting": "AI 서비스에 다시 연결하는 중… ({{maxRetries}}회 중 {{attempt}}회 시도)",
       "statusPaused": "워크플로가 일시 중지되었습니다. 처리를 재개하려면 계속을 클릭하세요.",
       "statusWorkflowError": "워크플로에 오류가 발생했습니다.",
       "statusUnknown": "상태: {{status}}",

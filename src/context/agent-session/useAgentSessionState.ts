@@ -10,7 +10,12 @@ import type {
   SessionWorkflowStatus,
 } from '@/models/agent-ipc';
 import { applyViewedAtToSession } from '@/lib/session-utils';
-import type { ExecutionMode, PendingApproval, WorkflowPhase } from './types';
+import type {
+  ExecutionMode,
+  LlmRetryState,
+  PendingApproval,
+  WorkflowPhase,
+} from './types';
 import { buildMessageError } from './utils';
 
 const DEFAULT_RUNTIME_STATE: SessionRuntimeState = {
@@ -39,6 +44,9 @@ export function useAgentSessionState() {
   // #3397: true once the model changed while an error was showing, so the
   // error bubble offers Retry again even for errors that are not recoverable.
   const [retryAfterModelChange, setRetryAfterModelChange] = useState(false);
+  // #3398: the automatic-retry notice while a failed call retries itself;
+  // cleared when the answer starts or the turn ends.
+  const [llmRetry, setLlmRetry] = useState<LlmRetryState | null>(null);
   const [workflowStatus, setWorkflowStatus] =
     useState<SessionWorkflowStatus>('idle');
   const [workflowPhase, setWorkflowPhase] = useState<WorkflowPhase>('idle');
@@ -104,6 +112,7 @@ export function useAgentSessionState() {
     setPendingApprovals([]);
     setPendingUserPrompt(null);
     setErrorState(null);
+    setLlmRetry(null);
     setLlmError(null);
     setRetryAfterModelChange(false);
     setWorkflowStatus('idle');
@@ -148,6 +157,7 @@ export function useAgentSessionState() {
       setError,
       setLlmError,
       markModelChangedSinceError,
+      setLlmRetry,
       setWorkflowStatus,
       setWorkflowPhase,
       setRuntimeState,
@@ -170,6 +180,7 @@ export function useAgentSessionState() {
       setError,
       setLlmError,
       markModelChangedSinceError,
+      setLlmRetry,
       setWorkflowStatus,
       setWorkflowPhase,
       setRuntimeState,
@@ -219,6 +230,7 @@ export function useAgentSessionState() {
       error,
       llmError,
       retryAfterModelChange,
+      llmRetry,
       workflowStatus,
       workflowPhase,
       runtimeState,

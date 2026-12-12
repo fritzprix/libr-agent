@@ -1,8 +1,8 @@
 use super::config::ExecutorConfig;
 use super::convert::{self, GenerationOptions};
 use super::events::{
-    effort_omitted_event, fallback_notice_event, stream_delta_event, stream_reset_event,
-    ResponseSink,
+    effort_omitted_event, fallback_notice_event, retrying_event, stream_delta_event,
+    stream_reset_event, ResponseSink,
 };
 use super::media_assist_fallback::{
     messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
@@ -176,11 +176,14 @@ async fn complete_once(
         has_yielded.store(true, Ordering::Relaxed);
         sink.llm_stream_delta(stream_delta_event(request, delta));
     };
-    let mut chat = match llm_client::complete_with_deltas(
+    let mut chat = match llm_client::complete_with_observer(
         provider.as_ref(),
         &chat_request,
         retry,
         &emit,
+        // The client retries the failed call on its own: show a neutral
+        // "reconnecting" line while each retry waits (#3398).
+        &mut |notice| sink.llm_retrying(retrying_event(request, notice)),
     )
     .await
     {

@@ -31,7 +31,7 @@ export function AgentChatStatusBar() {
     preflightTokenMetrics,
     pendingApprovals,
   } = useAgentSession();
-  const { workflowStatus, error, llmError } = useAgentChatState();
+  const { workflowStatus, error, llmError, llmRetry } = useAgentChatState();
   const { retryMessage, resume } = useAgentChatActions();
   const { isCompacting, isAwaitingCompact } = useLLMService();
 
@@ -83,6 +83,7 @@ export function AgentChatStatusBar() {
         workflowStatus={workflowStatus}
         error={error}
         llmError={llmError}
+        llmRetry={llmRetry}
         awaitingCompact={awaitingCompact}
         compacting={compacting}
         hasPendingApprovals={pendingApprovals.length > 0}

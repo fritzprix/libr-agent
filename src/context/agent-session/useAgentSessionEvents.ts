@@ -195,6 +195,7 @@ export function useAgentSessionEvents(
     const initSession = async () => {
       logger.info('Initializing agent session', { sessionId });
       setters.setError(null);
+      setters.setLlmRetry(null);
       setters.setPreflightTokenMetrics(null);
 
       const cachedView = getOpenSessionView(sessionId);
@@ -247,6 +248,8 @@ export function useAgentSessionEvents(
               case 'statusChanged': {
                 const newStatus = payload.status;
                 setters.setWorkflowStatus(newStatus);
+                // The turn moved on: the reconnecting line clears (#3398).
+                setters.setLlmRetry(null);
                 const statusReason = payload.statusReason ?? undefined;
                 setters.setSession((prev) =>
                   prev ? { ...prev, status: newStatus, statusReason } : null,
@@ -272,6 +275,9 @@ export function useAgentSessionEvents(
 
               case 'workflowError': {
                 setters.setWorkflowStatus('error');
+                // The turn ended in an error: the reconnecting line clears
+                // and the error shows instead (#3398).
+                setters.setLlmRetry(null);
                 const nextError = buildMessageError(payload.error);
 
                 if (
@@ -290,6 +296,8 @@ export function useAgentSessionEvents(
 
               case 'messageAdded': {
                 liveMutationEpoch += 1;
+                // The answer arrived: the reconnecting line clears (#3398).
+                setters.setLlmRetry(null);
                 const rustMessage = payload.message;
                 const newMessage = rustMessageToMessage(rustMessage);
 
@@ -407,6 +415,24 @@ export function useAgentSessionEvents(
                 break;
               }
 
+              case 'llmRetrying': {
+                // The client retries the failed call on its own: show the
+                // neutral reconnecting line while the retry runs (#3398).
+                setters.setLlmRetry({
+                  attempt: payload.attempt,
+                  maxRetries: payload.maxRetries,
+                });
+                break;
+              }
+
+              case 'llmStreamDelta': {
+                // The answer started streaming: the reconnecting line clears
+                // (#3398). The live message itself is handled by
+                // useRustStreamListener on this same channel.
+                setters.setLlmRetry(null);
+                break;
+              }
+
               case 'toolExecutionApprovalResolved': {
                 liveMutationEpoch += 1;
                 setters.setPendingApprovals((prev) =>
@@ -521,6 +547,8 @@ export function useAgentSessionEvents(
                 const nextStatus =
                   payload.reason === 'cancelled' ? 'paused' : 'idle';
                 setters.setWorkflowStatus(nextStatus);
+                // The turn ended: the reconnecting line clears (#3398).
+                setters.setLlmRetry(null);
                 setters.setSession((prev) =>
                   prev ? { ...prev, status: nextStatus } : null,
                 );

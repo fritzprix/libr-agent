@@ -1,4 +1,5 @@
 import type { useAgentChatState } from '@/context/AgentChatContext';
+import type { LlmRetryState } from '@/context/agent-session/types';
 import { Button } from '@/components/ui/button';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import type { MessageError } from '@/models/chat';
@@ -47,6 +48,8 @@ export interface StatusBarWorkflowBannerProps {
   workflowStatus: ReturnType<typeof useAgentChatState>['workflowStatus'];
   error: MessageError | null;
   llmError: MessageError | null;
+  /** #3398: the automatic-retry notice while a failed call retries itself. */
+  llmRetry: LlmRetryState | null;
   awaitingCompact: boolean;
   compacting: boolean;
   hasPendingApprovals: boolean;
@@ -61,6 +64,7 @@ export function StatusBarWorkflowBanner({
   workflowStatus,
   error,
   llmError,
+  llmRetry,
   awaitingCompact,
   compacting,
   hasPendingApprovals,
@@ -130,6 +134,23 @@ export function StatusBarWorkflowBanner({
       };
     }
 
+    // The client retries the failed call on its own (#3398): a neutral line
+    // with priority over busy and queued, cleared when the answer starts or
+    // the turn ends. Errors above keep priority; an answer that starts also
+    // clears the state, so this branch never fights a real error.
+    if (llmRetry) {
+      return {
+        icon: <RefreshCw className="w-4 h-4 animate-spin" />,
+        text: t('agent.statusBar.statusReconnecting', {
+          attempt: llmRetry.attempt,
+          maxRetries: llmRetry.maxRetries,
+        }),
+        className: 'bg-secondary/50 border-border text-muted-foreground',
+        showRetry: false,
+        showResume: false,
+      };
+    }
+
     switch (workflowStatus) {
       case 'idle':
         return {
@@ -143,18 +164,22 @@ export function StatusBarWorkflowBanner({
         return {
           icon: <Loader2 className="w-4 h-4 animate-spin" />,
           text: t('agent.statusBar.statusBusy'),
-          className: 'bg-warning/10 border-warning/20 text-warning-foreground',
+          // Neutral, not warning (#3398): the user has nothing to do here.
+          className: 'bg-secondary/50 border-border text-muted-foreground',
           showRetry: false,
           showResume: false,
         };
       case 'queued':
         return {
-          icon: <Clock className="w-4 h-4 text-warning animate-pulse" />,
+          icon: (
+            <Clock className="w-4 h-4 text-muted-foreground animate-pulse" />
+          ),
           text: t(
             'agent.statusBar.statusQueued',
             'Queued (Waiting for available agent slot...)',
           ),
-          className: 'bg-warning/10 border-warning/20 text-warning-foreground',
+          // Neutral, not warning (#3398): waiting for a slot is not a fault.
+          className: 'bg-secondary/50 border-border text-muted-foreground',
           showRetry: false,
           showResume: false,
         };
@@ -206,6 +231,7 @@ export function StatusBarWorkflowBanner({
   return (
     <div
       data-testid="agent-workflow-status"
+      data-workflow-status={workflowStatus}
       className={`flex items-center justify-between px-4 py-1.5 ${config.className}`}
     >
       <div className="flex items-center gap-2">

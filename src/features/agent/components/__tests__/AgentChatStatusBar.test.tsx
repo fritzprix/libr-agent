@@ -100,6 +100,7 @@ const mockAgentChat = {
   workflowStatus: 'idle' as WorkflowStatus,
   error: null as MessageError | null,
   llmError: null as MessageError | null,
+  llmRetry: null as { attempt: number; maxRetries: number } | null,
   retryMessage: mocks.retryMessage,
   resume: mocks.resume,
 };
@@ -114,6 +115,7 @@ vi.mock('@/context/AgentChatContext', () => ({
     workflowStatus: mockAgentChat.workflowStatus,
     error: mockAgentChat.error,
     llmError: mockAgentChat.llmError,
+    llmRetry: mockAgentChat.llmRetry,
   }),
   useAgentChatActions: () => ({
     retryMessage: mockAgentChat.retryMessage,
