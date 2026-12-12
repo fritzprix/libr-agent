@@ -1,0 +1,159 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+// The helper is plain ESM JavaScript (zero dependencies, node:http only);
+// load it dynamically so this TypeScript test does not need module
+// declarations for .mjs files.
+type MockLlmServer = {
+  baseUrl: string | null;
+  calls: Array<{ path: string; body: string }>;
+  start: () => Promise<string>;
+  queue: (spec: Record<string, unknown>) => unknown;
+  reset: () => void;
+  close: () => Promise<void>;
+};
+
+let createMockLlmServer: () => MockLlmServer;
+let normalizeLlmSpec: (spec: unknown) => Record<string, unknown>;
+
+let server: MockLlmServer;
+let baseUrl: string;
+
+// The Rust executor posts to `{base_url}/chat/completions` and baseUrl
+// already ends with `/v1` (llm-client provider.rs request_url).
+const postCompletion = (body: Record<string, unknown> = {}) =>
+  fetch(`${baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'ci-mock', stream: true, ...body }),
+  });
+
+beforeAll(async () => {
+  const helper = await import('../ci-mock-llm-server.mjs');
+  createMockLlmServer = helper.createMockLlmServer;
+  normalizeLlmSpec = helper.normalizeLlmSpec;
+  server = createMockLlmServer();
+  baseUrl = await server.start();
+});
+
+afterAll(async () => {
+  await server.close();
+});
+
+beforeEach(() => {
+  server.reset();
+});
+
+describe('ci-mock-llm-server', () => {
+  it('answers unscripted calls with a default text stream', async () => {
+    const response = await postCompletion();
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    const text = await response.text();
+    expect(text).toContain('no scripted response');
+    expect(text).toContain('"finish_reason":"stop"');
+    expect(text.trimEnd().endsWith('data: [DONE]')).toBe(true);
+  });
+
+  it('serves a scripted HTTP error, then falls back to the default', async () => {
+    server.queue({ status: 503 });
+    const failure = await postCompletion();
+    expect(failure.status).toBe(503);
+    const body = (await failure.json()) as {
+      error: { message: string; code: number };
+    };
+    expect(body.error.message).toContain('503');
+    expect(body.error.code).toBe(503);
+
+    const after = await postCompletion();
+    expect(after.status).toBe(200);
+  });
+
+  it('repeats a scripted entry `times` times before falling back', async () => {
+    server.queue({ status: 429, times: 2 });
+    expect((await postCompletion()).status).toBe(429);
+    expect((await postCompletion()).status).toBe(429);
+    expect((await postCompletion()).status).toBe(200);
+  });
+
+  it('streams text deltas ending with finish_reason stop', async () => {
+    server.queue({ text: 'hello snapshot' });
+    const text = await (await postCompletion()).text();
+    expect(text).toContain('"role":"assistant"');
+    expect(text).toContain('"content":"hello snapshot"');
+    expect(text).toContain('"finish_reason":"stop"');
+    const events = text.split('\n\n').filter((event) => event.trim());
+    expect(events.at(-1)).toBe('data: [DONE]');
+  });
+
+  it('streams a tool call ending with finish_reason tool_calls', async () => {
+    server.queue({
+      toolCall: { name: 'workspace__readFile', arguments: {} },
+    });
+    const text = await (await postCompletion()).text();
+    expect(text).toContain('"name":"workspace__readFile"');
+    expect(text).toContain('"arguments":"{}"');
+    expect(text).toContain('"finish_reason":"tool_calls"');
+  });
+
+  it('delays every chunk by delayMs', async () => {
+    server.queue({ text: 'slow', delayMs: 120 });
+    const started = Date.now();
+    await (await postCompletion()).text();
+    // role + content + finish chunks each wait 120ms before writing.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+  });
+
+  it('serves the model list and 404s unknown routes', async () => {
+    const models = await fetch(`${baseUrl}/models`);
+    expect(models.status).toBe(200);
+    expect(await models.json()).toEqual({ object: 'list', data: [] });
+
+    const missing = await fetch(`${baseUrl}/v1/nope`);
+    expect(missing.status).toBe(404);
+  });
+
+  it('records the requests it served', async () => {
+    server.queue({ text: 'recorded' });
+    await postCompletion({ messages: [{ role: 'user', content: 'hi' }] });
+    expect(server.calls).toHaveLength(1);
+    expect(server.calls[0].path).toBe('/v1/chat/completions');
+    expect(server.calls[0].body).toContain('"content":"hi"');
+  });
+
+  it('validates llm step specs', () => {
+    expect(() => normalizeLlmSpec(null)).toThrow();
+    expect(() => normalizeLlmSpec([])).toThrow();
+    expect(() => normalizeLlmSpec({ status: 200, text: 'x' })).toThrow();
+    expect(() => normalizeLlmSpec({})).toThrow();
+    expect(() => normalizeLlmSpec({ status: 99 })).toThrow();
+    expect(() => normalizeLlmSpec({ status: '503' })).toThrow();
+    expect(() => normalizeLlmSpec({ text: 'ok', times: 0 })).toThrow();
+    expect(() => normalizeLlmSpec({ text: 'ok', delayMs: -1 })).toThrow();
+    expect(() => normalizeLlmSpec({ toolCall: { name: '' } })).toThrow();
+    expect(() => normalizeLlmSpec({ toolCall: 'readFile' })).toThrow();
+
+    expect(normalizeLlmSpec({ status: 503, times: 3 })).toMatchObject({
+      status: 503,
+      times: 3,
+      remaining: 3,
+    });
+    expect(normalizeLlmSpec({ text: 'x' })).toMatchObject({
+      text: 'x',
+      times: 1,
+      remaining: 1,
+      delayMs: 0,
+    });
+    expect(
+      normalizeLlmSpec({ toolCall: { name: 'workspace__readFile' } }),
+    ).toMatchObject({
+      toolCall: { name: 'workspace__readFile', arguments: '{}' },
+    });
+  });
+
+  it('stops accepting connections after close', async () => {
+    const temporary = createMockLlmServer();
+    const temporaryUrl = await temporary.start();
+    await temporary.close();
+    await expect(fetch(`${temporaryUrl}/models`)).rejects.toThrow();
+  });
+});

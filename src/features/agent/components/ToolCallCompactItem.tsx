@@ -63,7 +63,9 @@ export const ToolStatusIcon: React.FC<ToolStatusIconProps> = ({
   }
 
   if (hasError) {
-    return <XCircle className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />;
+    return (
+      <XCircle className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+    );
   }
 
   return <CheckCircle className="w-3.5 h-3.5 text-success flex-shrink-0" />;
@@ -208,6 +210,9 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
     if (!forceVisible && hasError) {
       return (
         <div
+          // Stable hook for the UI snapshot runner (#3428 G1.1): a failed
+          // tool call inside a turn renders here, collapsed by default.
+          data-testid="tool-call-error"
           className={cn(
             'rounded px-3 py-2 text-sm transition-colors',
             'bg-muted/50 hover:bg-muted',
@@ -262,6 +267,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
   if (forceVisible) {
     return (
       <div
+        data-testid={hasError ? 'tool-call-error' : undefined}
         className={cn(
           'rounded px-3 py-2 text-sm transition-colors',
           hasError
@@ -288,6 +294,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
   // ── Developer Mode — default expand/collapse ────────────────────────────
   return (
     <div
+      data-testid={hasError ? 'tool-call-error' : undefined}
       className={cn(
         'rounded px-3 py-2 text-sm transition-colors',
         hasError
