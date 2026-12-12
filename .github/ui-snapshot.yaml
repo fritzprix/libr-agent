@@ -104,25 +104,6 @@ screens:
       - click: '[data-testid="settings-max-output-tokens-presets"] button:nth-child(5)'
       - reveal: '[data-testid="context-window-summary"]'
       - waitFor: '[data-testid="context-window-summary"]'
-  # #3433 round 1 (requirement 5a): pick the second colour theme (amber; the
-  # default is neutral) on the General tab and save — display settings are
-  # draft-based, so without the save click the theme stays pending and the
-  # bar keeps the neutral primary (verified in the round-1 run). The theme
-  # lives in settings state, so it survives the goto, and the card bar,
-  # legend swatches, and hatch render in that theme's primary colour.
-  # This screen runs last so the amber theme does not tint the captures of
-  # the screens above it.
-  - name: settings-chat-interface-theme
-    steps:
-      - goto: /settings?tab=general
-      - waitFor: '[aria-labelledby="color-theme-label"] button'
-      - click: '[aria-labelledby="color-theme-label"] button:nth-of-type(2)'
-      - waitFor: '[data-testid="settings-save-changes"]'
-      - click: '[data-testid="settings-save-changes"]'
-      - goto: /settings?tab=chat-interface
-      - waitFor: '[data-testid="context-window-card"]'
-      - reveal: '[aria-label="Context Management Strategy"]'
-      - waitFor: '[data-testid="context-window-card"]'
   - name: chat-session
     steps:
       - session: demo
@@ -251,3 +232,48 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
+  # #3433 round 2 (G2.2): the header gauge reads PreflightTokenMetrics
+  # (calculateContextGauge in token-metrics.ts), which the backend computes
+  # locally and emits before the request (token_limit.rs:53-70), so the
+  # mock's `usage: null` never mattered — this state is producible. Saving
+  # the 8K window chip leaves the default 8,192 response reserve with 0
+  # input room, so any send makes total_budget reach the limit: percent 100
+  # and the input fill turns bg-warning (threshold 90). The turn then
+  # hard-fails at the preflight gate (INVALID_CONTEXT_STATE — a fresh
+  # session has no compaction target), which renders the error bubble; that
+  # bubble is the post-preflight sync point, because the gauge element
+  # exists from session open and cannot gate the capture by itself. Like
+  # the theme screen, this screen saves a setting (window size), so it runs
+  # after every existing screen — and before the theme screen, so the
+  # warning fill is judged on the neutral theme.
+  - name: chat-session-context-gauge-warning
+    steps:
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="context-window-card"]'
+      - click: '[data-testid="settings-max-input-context-presets"] button:nth-child(1)'
+      - waitFor: '[data-testid="settings-save-changes"]'
+      - click: '[data-testid="settings-save-changes"]'
+      - session: gauge-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - send: Show the context gauge.
+      - waitFor: '[data-testid="error-bubble"]'
+  # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
+  # 5a: pick the second colour theme on the General tab and save — display
+  # settings are draft-based, so without the save click the theme stays
+  # pending). Saved display settings persist and the runner does not reset
+  # them, so this screen must run after every other screen — at the end of
+  # the file. In the round-2 run it sat before `chat-session` and tinted
+  # the 12 later captures with amber; the earlier captures must look as
+  # they did on the base. It runs after the gauge-warning screen so that
+  # screen's evidence stays on the neutral theme.
+  - name: settings-chat-interface-theme
+    steps:
+      - goto: /settings?tab=general
+      - waitFor: '[aria-labelledby="color-theme-label"] button'
+      - click: '[aria-labelledby="color-theme-label"] button:nth-of-type(2)'
+      - waitFor: '[data-testid="settings-save-changes"]'
+      - click: '[data-testid="settings-save-changes"]'
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="context-window-card"]'
+      - reveal: '[aria-label="Context Management Strategy"]'
+      - waitFor: '[data-testid="context-window-card"]'
