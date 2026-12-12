@@ -373,4 +373,97 @@ describe('ErrorBubble actions (#3397)', () => {
       .filter((button) => /settings/i.test(button.textContent ?? ''));
     expect(settingsButtons).toHaveLength(1);
   });
+
+  // #3397 acceptance: one bubble test per guide key, with the visible
+  // buttons matching the action table in errorGuide.ts.
+  it.each([
+    {
+      key: 'contextLimit',
+      error: {
+        displayMessage: 'context overflow',
+        type: 'CONTEXT_LIMIT_ERROR' as const,
+        recoverable: true,
+        errorClass: 'userFixable' as const,
+      },
+      buttons: { retry: false, changeModel: true, openSettings: true },
+    },
+    {
+      key: 'requestRejected',
+      error: {
+        displayMessage: 'rejected',
+        type: 'AI_SERVICE_ERROR' as const,
+        recoverable: true,
+        errorClass: 'userFixable' as const,
+      },
+      buttons: { retry: false, changeModel: true, openSettings: true },
+    },
+    {
+      key: 'rateLimit',
+      error: {
+        displayMessage: '429',
+        type: 'RATE_LIMIT_ERROR' as const,
+        recoverable: true,
+        errorClass: 'transient' as const,
+      },
+      buttons: { retry: true, changeModel: false, openSettings: false },
+    },
+    {
+      key: 'network',
+      error: {
+        displayMessage: 'socket hang up',
+        type: 'NETWORK_ERROR' as const,
+        recoverable: true,
+        errorClass: 'transient' as const,
+      },
+      buttons: { retry: true, changeModel: false, openSettings: false },
+    },
+    {
+      key: 'serverFault',
+      error: {
+        displayMessage: '503',
+        type: 'AI_SERVICE_ERROR' as const,
+        recoverable: true,
+        errorClass: 'serverFault' as const,
+      },
+      buttons: { retry: true, changeModel: true, openSettings: false },
+    },
+    {
+      key: 'generic',
+      error: {
+        displayMessage: 'mcp failed',
+        type: 'MCP_ERROR' as const,
+        recoverable: true,
+      },
+      buttons: { retry: true, changeModel: false, openSettings: false },
+    },
+  ])(
+    'shows the table buttons for the $key guide key',
+    ({ error, buttons }) => {
+      render(
+        <ErrorBubble
+          error={error}
+          onChangeModel={vi.fn()}
+          onRetry={vi.fn()}
+        />,
+      );
+
+      const expected: Record<keyof typeof buttons, RegExp> = {
+        retry: /Try Again/i,
+        changeModel: /Change model/i,
+        openSettings: /Open settings/i,
+      };
+      for (const [action, name] of Object.entries(expected) as [
+        keyof typeof buttons,
+        RegExp,
+      ][]) {
+        if (buttons[action]) {
+          expect(
+            screen.getByRole('button', { name }),
+          ).toBeInTheDocument();
+        } else {
+          expect(screen.queryByRole('button', { name })).toBeNull();
+        }
+      }
+    },
+  );
 });

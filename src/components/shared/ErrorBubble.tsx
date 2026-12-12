@@ -134,8 +134,7 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
     // Raw technical values live only in the collapsed Details section (#3395).
     const httpStatusValue = error?.details?.context?.httpStatus;
     const httpStatus =
-      typeof httpStatusValue === 'number' ||
-      typeof httpStatusValue === 'string'
+      typeof httpStatusValue === 'number' || typeof httpStatusValue === 'string'
         ? String(httpStatusValue)
         : undefined;
     const detailsLines = [
@@ -209,6 +208,11 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
             </details>
           ) : null}
 
+          {/* Legacy key-less path: only AUTHENTICATION_ERROR without an
+              errorClass reaches this button. The backend never sends an
+              AUTHENTICATION_ERROR with a transient/serverFault class (#3397
+              S1.1); if it ever did, the guide would resolve to network or
+              serverFault and this bubble would offer no Settings button. */}
           {errorType === 'AUTHENTICATION_ERROR' && !error?.errorClass && (
             <Button
               onClick={() => navigate('/settings?tab=ai-models')}
