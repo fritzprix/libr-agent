@@ -19,6 +19,7 @@ import { formatTokenValue } from '@/features/settings/tabs/tokenSlider';
 import {
   calculateCacheHitPercent,
   calculateContextGauge,
+  TOKEN_HATCH,
 } from './token-metrics';
 
 /** Placeholder shown in a slot when its value is not known yet. */
@@ -171,8 +172,7 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
                 style={{
                   left: `${inputWidthPercent}%`,
                   width: `${(gauge?.reserveRatio ?? 0) * 100}%`,
-                  backgroundImage:
-                    'repeating-linear-gradient(45deg, currentColor 0, currentColor 2px, transparent 2px, transparent 5px)',
+                  backgroundImage: TOKEN_HATCH,
                 }}
               />
             </span>

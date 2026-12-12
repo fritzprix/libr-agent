@@ -63,10 +63,61 @@ screens:
     steps:
       - goto: /settings?tab=chat-interface
       - waitFor: '[role="tabpanel"][data-state="active"]'
-      # The compact-strategy Context Window card (#3431): reveal the card so
-      # the stacked bar, legends, and total are in frame on the clamped macOS
-      # window; the fields keep the pre-#3431 look and may extend below it.
-      - reveal: '[data-testid="context-window-card"]'
+      # The compact-strategy Context Window card (#3431): reveal the strategy
+      # radiogroup ABOVE the card, not the card itself. reveal(card) scrolls
+      # the card top to the viewport top, which puts the title behind the
+      # sticky tab bar on the clamped 1000x684 macOS window (#3433 round 1).
+      # Anchoring the page top keeps the title, bar, legends, and total in
+      # frame; the summary note has its own screen below.
+      - reveal: '[aria-label="Context Management Strategy"]'
+      - waitFor: '[data-testid="context-window-card"]'
+  # #3433 round 1: the summary note at the card bottom does not fit in the
+  # same macOS frame as the card title, so this screen reveals it on its own
+  # (requirement 3).
+  - name: settings-chat-interface-summary
+    steps:
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="context-window-card"]'
+      - reveal: '[data-testid="context-window-summary"]'
+      - waitFor: '[data-testid="context-window-summary"]'
+  # #3433 round 1 (requirements 2 and 4): click the 8K window chip and the
+  # 16K response chip, so the card shows "Input (up to 0)", the zero-width
+  # input segment (the bar is fully hatched), and the changed total. The
+  # final reveal re-anchors the page top so the legends and total stay in
+  # frame on the clamped macOS window.
+  - name: settings-chat-interface-reserve
+    steps:
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="context-window-card"]'
+      - click: '[data-testid="settings-max-input-context-presets"] button:nth-child(1)'
+      - click: '[data-testid="settings-max-output-tokens-presets"] button:nth-child(5)'
+      - reveal: '[aria-label="Context Management Strategy"]'
+      - waitFor: '[data-testid="context-window-card"]'
+  # #3433 round 1 (requirement 4): the same chip clicks, then the summary
+  # note revealed — it reads "…when the input reaches 0", which does not fit
+  # in the same macOS frame as the legends.
+  - name: settings-chat-interface-reserve-note
+    steps:
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="context-window-card"]'
+      - click: '[data-testid="settings-max-input-context-presets"] button:nth-child(1)'
+      - click: '[data-testid="settings-max-output-tokens-presets"] button:nth-child(5)'
+      - reveal: '[data-testid="context-window-summary"]'
+      - waitFor: '[data-testid="context-window-summary"]'
+  # #3433 round 1 (requirement 5a): pick the second colour theme (amber; the
+  # default is neutral) on the General tab, then open the Chat Interface tab.
+  # The theme lives in settings state, so it survives the goto, and the card
+  # bar, legend swatches, and hatch render in that theme's primary colour.
+  # This screen runs last so the amber theme does not tint the captures of
+  # the screens above it.
+  - name: settings-chat-interface-theme
+    steps:
+      - goto: /settings?tab=general
+      - waitFor: '[aria-labelledby="color-theme-label"] button'
+      - click: '[aria-labelledby="color-theme-label"] button:nth-of-type(2)'
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="context-window-card"]'
+      - reveal: '[aria-label="Context Management Strategy"]'
       - waitFor: '[data-testid="context-window-card"]'
   - name: chat-session
     steps:

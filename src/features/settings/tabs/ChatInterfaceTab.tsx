@@ -13,6 +13,7 @@ import {
   sliderPositionToValue,
   valueToSliderPosition,
 } from './tokenSlider';
+import { TOKEN_HATCH } from '@/features/agent/components/token-metrics';
 
 const OUTPUT_TOKEN_PRESETS = [
   1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072,
@@ -26,12 +27,6 @@ const MAX_INPUT_CONTEXT_PRESETS = [
   8192, 16384, 32768, 49152, 65536, 131072, 262144, 524288, 1048576, 2097152,
   4194304,
 ] as const;
-
-// Hatch pattern shared with the header gauge reserve (TokenMetricsBadge):
-// the segment paints with currentColor, so a text-primary class tints it and
-// it follows the colour theme and light/dark mode.
-const TOKEN_HATCH =
-  'repeating-linear-gradient(45deg, currentColor 0, currentColor 2px, transparent 2px, transparent 5px)';
 
 interface TokenSliderFieldProps {
   id: string;
@@ -162,7 +157,7 @@ function TokenSliderField({
           className="w-32 border bg-background font-mono text-sm text-foreground"
         />
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap gap-2" data-testid={`${id}-presets`}>
         {presets.map((preset) => (
           <Button
             key={preset}
@@ -385,7 +380,10 @@ function ChatInterfaceTabComponent({
               }
             />
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">
+          <p
+            className="mt-3 text-xs text-muted-foreground"
+            data-testid="context-window-summary"
+          >
             {t('settings.contextWindow.summaryAt', {
               value: formatNumber(contextWindowInput),
               defaultValue:
