@@ -7,6 +7,10 @@ import { useLLMService } from '@/context/LLMServiceContext';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { getLogger } from '@/lib/logger';
 import { cn } from '@/lib/utils';
+import {
+  deriveSessionDisplayStatus,
+  useWaitingForSlot,
+} from '@/lib/waiting-slot';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -34,6 +38,14 @@ export function AgentChatStatusBar() {
   const { workflowStatus, error, llmError } = useAgentChatState();
   const { retryMessage, resume } = useAgentChatActions();
   const { isCompacting, isAwaitingCompact } = useLLMService();
+
+  // #3435: the banner's queued state derives from the live waiting-slot flag;
+  // the stored workflow status stays `busy` while the session waits.
+  const waitingForSlot = useWaitingForSlot(session?.id);
+  const displayWorkflowStatus = deriveSessionDisplayStatus(
+    workflowStatus,
+    waitingForSlot,
+  );
 
   const [isRetrying, setIsRetrying] = useState(false);
   const [isResuming, setIsResuming] = useState(false);
@@ -73,14 +85,14 @@ export function AgentChatStatusBar() {
     awaitingCompact,
     compacting,
     hasPendingApprovals: pendingApprovals.length > 0,
-    workflowStatus,
+    workflowStatus: displayWorkflowStatus,
   });
 
   return (
     <>
       <StatusBarWorkflowBanner
         visible={showWorkflowBanner}
-        workflowStatus={workflowStatus}
+        workflowStatus={displayWorkflowStatus}
         error={error}
         llmError={llmError}
         awaitingCompact={awaitingCompact}

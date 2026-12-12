@@ -17,6 +17,7 @@ import {
 } from '@/context/agent-session-list/mappings';
 import { dedupeSessionsById } from '@/context/agent-session-list/collections';
 import { sortSessionsByLatestActivity } from '@/lib/session-metadata';
+import { applyWaitingForSlotSnapshot } from '@/lib/waiting-slot';
 import { SESSION_LIST_PAGE_SIZE } from '@/context/agent-session-list/startup-cache';
 import type { SessionStatus } from '@/lib/session-utils';
 
@@ -236,6 +237,9 @@ export function useSessionHistorySearch({
         }
 
         assistantsByIdRef.current = assistantsById;
+        // #3435: the searched list is fetched here without subscribing to
+        // `agent:event`, so mirror the flag from this fresh payload.
+        applyWaitingForSlotSnapshot(normalized.items);
         const mapped = mapSessionMetadataList(
           normalized.items,
           new Map(),
@@ -301,6 +305,8 @@ export function useSessionHistorySearch({
       }
 
       const normalized = normalizeSessionListResponse(response);
+      // #3435: mirror the flag from this fresh search page.
+      applyWaitingForSlotSnapshot(normalized.items);
       let assistantsById = assistantsByIdRef.current;
       if (assistantsById.size === 0) {
         assistantsById = new Map(

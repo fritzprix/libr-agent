@@ -3,8 +3,12 @@ import type { ReactNode } from 'react';
 import { SessionCard } from '../SessionCard';
 import type { AgentSession } from '@/models/agent';
 import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import '@testing-library/jest-dom';
+import {
+  resetWaitingForSlotRegistry,
+  setWaitingForSlot,
+} from '@/lib/waiting-slot';
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -241,5 +245,46 @@ describe('SessionCard amber bookmark (#3408)', () => {
     expect(button).toHaveClass('text-warning');
     expect(button.className).not.toContain('text-warning-foreground');
     expect(button.querySelector('svg')).toHaveClass('fill-current');
+  });
+});
+
+describe('SessionCard queued badge (#3435)', () => {
+  afterEach(() => {
+    resetWaitingForSlotRegistry();
+  });
+
+  it('shows the queued badge while a stored-busy session waits for an active slot', () => {
+    setWaitingForSlot('session-123', true);
+
+    render(
+      <SessionCard
+        session={{ ...mockSession, status: 'busy' }}
+        onResume={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Queued')).toBeInTheDocument();
+    expect(screen.queryByText('Active')).not.toBeInTheDocument();
+  });
+
+  it('returns to the active badge after the waiting flag clears', () => {
+    setWaitingForSlot('session-123', true);
+
+    render(
+      <SessionCard
+        session={{ ...mockSession, status: 'busy' }}
+        onResume={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('Queued')).toBeInTheDocument();
+
+    act(() => {
+      setWaitingForSlot('session-123', false);
+    });
+
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.queryByText('Queued')).not.toBeInTheDocument();
   });
 });

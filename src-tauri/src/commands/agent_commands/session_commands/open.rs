@@ -176,6 +176,15 @@ async fn build_open_session_response(
     )
     .await?;
     let runtime_state = manager.get_runtime_state(session_id).await;
+    // #3435: surface the live waiting-for-slot flag from this process's
+    // in-memory session state. Display-only; the stored status stays busy.
+    let waiting_for_slot = manager
+        .active_sessions_arc()
+        .read()
+        .await
+        .get(session_id)
+        .map(|active_session| active_session.waiting_for_slot)
+        .unwrap_or(false);
 
     // Reopened sessions rebuild the error guide from the stored summary
     // (#3399); a stored value that is not valid JSON reads as none. The
@@ -201,7 +210,73 @@ async fn build_open_session_response(
         messages: message_slice.into(),
         pending_approvals,
         pending_user_prompt,
+        waiting_for_slot,
         runtime_state,
         last_error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::events::AgentEventDispatcher;
+    use crate::agent::lifecycle::creation::test_support::{
+        init_isolated_test_env, RecordingEventDispatcher,
+    };
+    use crate::agent::repositories::AgentRepositories;
+    use crate::agent::state::build_test_session;
+    use crate::repositories::{
+        SqliteMessageRepository, SqlitePendingQueueRepository, SqliteSessionRepository,
+    };
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    /// #3435: the open response surfaces the live waiting-for-slot flag from
+    /// the in-memory session state, and clears when the guard clears it.
+    #[tokio::test]
+    async fn open_response_surfaces_waiting_for_slot() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let session_id = "open-waiting-slot".to_string();
+        let env = init_isolated_test_env().await;
+        let db = env.db.as_ref().clone();
+        crate::state::set_message_repository(SqliteMessageRepository::new(db.clone()));
+        crate::state::set_pending_queue_repository(SqlitePendingQueueRepository::new(db.clone()));
+        crate::state::set_session_repository(SqliteSessionRepository::new(db.clone()));
+
+        let mut active_session = build_test_session(&session_id);
+        active_session.waiting_for_slot = true;
+        let metadata = active_session.metadata.clone();
+        let mut active_map = HashMap::new();
+        active_map.insert(session_id.clone(), active_session);
+
+        let manager = AgentSessionManager::new_with_repositories(
+            Arc::new(RecordingEventDispatcher::default()) as Arc<dyn AgentEventDispatcher>,
+            Arc::clone(&env.proxy_manager),
+            AgentRepositories::new(Arc::new(SqliteSessionRepository::new(db))),
+            Arc::new(tokio::sync::RwLock::new(active_map)),
+        );
+
+        let response = build_open_session_response(&manager, metadata.clone(), &session_id, 100)
+            .await
+            .expect("build open response");
+        assert!(
+            response.waiting_for_slot,
+            "open response must surface the live waiting-for-slot flag"
+        );
+
+        manager
+            .active_sessions_arc()
+            .write()
+            .await
+            .get_mut(&session_id)
+            .expect("session in active map")
+            .waiting_for_slot = false;
+        let response = build_open_session_response(&manager, metadata, &session_id, 100)
+            .await
+            .expect("build open response");
+        assert!(
+            !response.waiting_for_slot,
+            "cleared flag must clear the open response"
+        );
+    }
 }

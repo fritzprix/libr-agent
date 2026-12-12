@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSessionHistorySearch } from '../useSessionHistorySearch';
 import type { AgentSession } from '@/models/agent';
 import type { SessionStatus } from '@/lib/session-utils';
+import {
+  getWaitingForSlot,
+  resetWaitingForSlotRegistry,
+} from '@/lib/waiting-slot';
 
 const safeInvoke = vi.fn();
 const listAssistants = vi.fn();
@@ -72,6 +76,7 @@ describe('useSessionHistorySearch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     listAssistants.mockResolvedValue([]);
+    resetWaitingForSlotRegistry();
   });
 
   it('uses browse sessions when search is empty', () => {
@@ -125,6 +130,37 @@ describe('useSessionHistorySearch', () => {
     expect(result.current.isServerSearchActive).toBe(true);
     expect(result.current.clientSearchQuery).toBe('');
     expect(result.current.hasMoreSessions).toBe(true);
+  });
+
+  // #3435: the search view fetches the list directly without subscribing
+  // to `agent:event`, so its payload must mirror into the shared
+  // waiting-slot registry.
+  it('mirrors the waiting-for-slot flag from the search payload', async () => {
+    safeInvoke.mockResolvedValue({
+      items: [
+        {
+          ...makeMetadata('wait-1', 'Waiting', 2_000),
+          status: 'busy',
+          waitingForSlot: true,
+        },
+      ],
+      nextCursor: undefined,
+    });
+
+    renderHook(() =>
+      useSessionHistorySearch({
+        searchQuery: 'waiting',
+        browseSessions,
+        browseHasMore: false,
+        browseLoading: false,
+        browseLoadingMore: false,
+        onBrowseLoadMore,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(getWaitingForSlot('wait-1')).toBe(true);
+    });
   });
 
   it('forwards bookmarked and status filters to the server search request', async () => {

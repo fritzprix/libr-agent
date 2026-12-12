@@ -342,6 +342,12 @@ export interface AgentSessionMetadata {
    * such a session is refused by the backend.
    */
   openElsewhere?: boolean;
+  /**
+   * True while the session waits for an active concurrency slot before its
+   * next LLM turn (#3435). Display state only — the stored `status` stays
+   * `busy`.
+   */
+  waitingForSlot?: boolean;
 }
 
 export interface AgentSessionListCursor {
@@ -436,6 +442,8 @@ export interface AgentOpenSessionResponse {
   pendingApprovals: PendingApprovalSnapshot[];
   /** The prompt still waiting when this session was opened (#2543). */
   pendingUserPrompt?: PendingUserPromptSummary | null;
+  /** True while the session waits for an active concurrency slot (#3435). */
+  waitingForSlot?: boolean;
   runtimeState: SessionRuntimeState;
   /** Summary of the error that ended the last turn (#3399); never raw text. */
   lastError?: {

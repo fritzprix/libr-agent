@@ -74,19 +74,6 @@ impl<'a> SuspendedAgentGuard<'a> {
         Ok(active_permit)
     }
 
-    pub async fn resume_cancellable(
-        self,
-        cancel: &tokio_util::sync::CancellationToken,
-    ) -> Result<ActiveAgentPermit, String> {
-        let Self {
-            gate,
-            _suspended_permit,
-        } = self;
-        let active_permit = gate.acquire_active_agent_cancellable(cancel).await?;
-        drop(_suspended_permit);
-        Ok(active_permit)
-    }
-
     /// Try to re-acquire an active slot without blocking. Releases the suspended slot either way.
     pub fn try_resume(self) -> Option<ActiveAgentPermit> {
         let Self {
@@ -408,35 +395,6 @@ mod tests {
         assert!(
             next.is_some(),
             "Slot must be free after cancelled waiter leaves the queue"
-        );
-    }
-
-    #[tokio::test]
-    async fn test_resume_cancellable_aborts_and_releases_suspended_slot() {
-        let g = Arc::new(gate(1, 1));
-        let mut parent_permit = Some(g.acquire_active_agent().await.unwrap());
-        let suspended = g.suspend_agent(&mut parent_permit).await.unwrap();
-
-        // Fill the only active slot so resume cannot proceed.
-        let _other = g.acquire_active_agent().await.unwrap();
-
-        let token = tokio_util::sync::CancellationToken::new();
-        let token_clone = token.clone();
-        let resume_fut = suspended.resume_cancellable(&token_clone);
-        token.cancel();
-
-        let res = resume_fut.await;
-        assert!(
-            res.is_err(),
-            "Cancelled resume must abort without waiting for an active slot"
-        );
-
-        // Suspended slot must have been released on abort.
-        let mut another_active = Some(_other);
-        let suspended_again = g.suspend_agent(&mut another_active).await;
-        assert!(
-            suspended_again.is_ok(),
-            "Suspended slot must be released when resume_cancellable aborts"
         );
     }
 }
