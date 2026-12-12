@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   servers: [] as SessionRuntimeServerState[],
   sessionId: 'sess-1' as string | undefined,
+  tools: [] as { name: string }[],
+  toolsLoading: false,
+  toolsError: null as string | null,
 }));
 
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
@@ -35,16 +38,21 @@ vi.mock('@/context/AgentSessionContext', () => ({
 
 vi.mock('@/features/agent/hooks/useSessionAgentTools', () => ({
   useSessionAgentTools: () => ({
-    availableTools: [],
-    isLoading: false,
-    error: null,
+    availableTools: mocks.tools,
+    isLoading: mocks.toolsLoading,
+    error: mocks.toolsError,
   }),
 }));
 
 vi.mock('../../AgentToolsModal', () => ({ default: () => null }));
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    // Echo interpolation params so label/tooltip assertions can check the counts
+    // the component passes (#3464).
+    t: (key: string, params?: Record<string, number>) =>
+      params ? `${key}|${JSON.stringify(params)}` : key,
+  }),
 }));
 
 const server = (
@@ -65,6 +73,9 @@ describe('StatusBarToolsControl retry', () => {
     mocks.safeInvoke.mockResolvedValue(null);
     mocks.sessionId = 'sess-1';
     mocks.servers = [];
+    mocks.tools = [];
+    mocks.toolsLoading = false;
+    mocks.toolsError = null;
   });
 
   it('offers no retry when no server failed', () => {
@@ -142,5 +153,81 @@ describe('StatusBarToolsControl retry', () => {
     expect(
       tooltips.some((tooltip) => tooltip.textContent?.includes('x'.repeat(250))),
     ).toBe(false);
+  });
+});
+
+describe('StatusBarToolsControl count label', () => {
+  const builtinTool = (tool: string) => ({ name: `planning__${tool}` });
+  const externalTool = (tool: string) => ({ name: `github__${tool}` });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.safeInvoke.mockResolvedValue(null);
+    mocks.sessionId = 'sess-1';
+    mocks.servers = [];
+    mocks.tools = [];
+    mocks.toolsLoading = false;
+    mocks.toolsError = null;
+  });
+
+  it('shows a single unambiguous count when no external tool is active', () => {
+    mocks.tools = [builtinTool('addScratchpad'), builtinTool('listNotes')];
+    render(<StatusBarToolsControl />);
+
+    const button = screen.getAllByRole('button')[0];
+    expect(button.textContent).toContain(
+      'agent.statusBar.toolsCount|{"count":2}',
+    );
+    // The old label repeated the total as the builtin count and showed a bare (0).
+    expect(button.textContent).not.toContain('builtinCount');
+    expect(button.textContent).not.toContain('mcpCount');
+  });
+
+  it('names the MCP contribution only when external tools exist', () => {
+    mocks.tools = [
+      builtinTool('addScratchpad'),
+      builtinTool('listNotes'),
+      externalTool('search_code'),
+    ];
+    render(<StatusBarToolsControl />);
+
+    const button = screen.getAllByRole('button')[0];
+    expect(button.textContent).toContain(
+      'agent.statusBar.toolsCountWithMcp|{"count":3,"mcpCount":1}',
+    );
+  });
+
+  it('breaks the count down by built-in and external in the tooltip', () => {
+    mocks.tools = [builtinTool('addScratchpad'), externalTool('search_code')];
+    render(<StatusBarToolsControl />);
+
+    const toolsTooltip = screen.getAllByRole('tooltip')[0];
+    expect(toolsTooltip.textContent).toContain(
+      'agent.statusBar.toolsBreakdown|{"builtinCount":1,"mcpCount":1}',
+    );
+    expect(toolsTooltip.textContent).toContain(
+      'agent.statusBar.viewToolsTitle',
+    );
+  });
+
+  it('hides the breakdown while tools are still loading', () => {
+    mocks.toolsLoading = true;
+    render(<StatusBarToolsControl />);
+
+    const button = screen.getAllByRole('button')[0];
+    expect(button.textContent).toContain('agent.statusBar.loadingTools');
+
+    const toolsTooltip = screen.getAllByRole('tooltip')[0];
+    expect(toolsTooltip.textContent).not.toContain('toolsBreakdown');
+    expect(toolsTooltip.textContent).toContain('agent.statusBar.viewToolsTitle');
+  });
+
+  it('keeps the error message as the tooltip when loading failed', () => {
+    mocks.toolsError = 'backend unavailable';
+    render(<StatusBarToolsControl />);
+
+    const toolsTooltip = screen.getAllByRole('tooltip')[0];
+    expect(toolsTooltip.textContent).toContain('backend unavailable');
+    expect(toolsTooltip.textContent).not.toContain('toolsBreakdown');
   });
 });
