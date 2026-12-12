@@ -25,8 +25,7 @@ export function StatusBarToolsControl() {
   // Failed MCP servers stay retryable for as long as the session is open, not only while the
   // loading overlay or a toast is on screen.
   const failedServers = useMemo(
-    () =>
-      runtimeState.servers.filter((server) => server.status === 'failed'),
+    () => runtimeState.servers.filter((server) => server.status === 'failed'),
     [runtimeState.servers],
   );
   const failedServerNames = useMemo(
@@ -66,12 +65,16 @@ export function StatusBarToolsControl() {
 
     const totalCount = availableTools.length;
     const mcpCount = externalTools.length;
-    const builtinCount = builtinTools.length;
 
-    return t('agent.statusBar.toolsCount', {
-      totalCount,
+    // `{{totalCount}}({{mcpCount}}) ... builtin {{builtinCount}}` repeated the same number
+    // when no external tools were active and left `(0)` unlabeled (#3464). Show one count,
+    // and name the tool-server contribution only when it exists.
+    if (mcpCount === 0) {
+      return t('agent.statusBar.toolsCount', { count: totalCount });
+    }
+    return t('agent.statusBar.toolsCountWithMcp', {
+      count: totalCount,
       mcpCount,
-      builtinCount,
     });
   };
 
@@ -114,7 +117,21 @@ export function StatusBarToolsControl() {
             </span>
           </TooltipTrigger>
           <TooltipContent>
-            {toolsError ? toolsError : t('agent.statusBar.viewToolsTitle')}
+            {toolsError ? (
+              toolsError
+            ) : (
+              <div className="flex flex-col">
+                {!toolsLoading && (
+                  <span>
+                    {t('agent.statusBar.toolsBreakdown', {
+                      builtinCount: builtinTools.length,
+                      mcpCount: externalTools.length,
+                    })}
+                  </span>
+                )}
+                <span>{t('agent.statusBar.viewToolsTitle')}</span>
+              </div>
+            )}
           </TooltipContent>
         </Tooltip>
         {sessionId && failedServerNames.length > 0 ? (
