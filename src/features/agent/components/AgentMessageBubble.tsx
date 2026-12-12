@@ -11,6 +11,7 @@ import { MessageActionBar } from './MessageActionBar';
 import { computeDisplayContent } from '@/features/agent/lib/chat-utils';
 import {
   DOCUMENT_CONTENT_RAIL_CLASS,
+  DOCUMENT_FOOTER_REVEAL_CLASS,
   isDocumentMessageLayout,
 } from '@/features/agent/lib/message-layout';
 import { getFallbackNoticeMetadata } from '@/context/agent-session/fallback-notice';
@@ -343,10 +344,7 @@ function AgentMessageBubbleImpl({
                   // Touch / coarse pointers: always visible.
                   // Fine hover devices: reveal actions and timestamp
                   // together on hover or keyboard focus (#3463).
-                  'transition-opacity',
-                  '[@media(hover:hover)_and_(pointer:fine)]:opacity-0',
-                  '[@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100',
-                  '[@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100',
+                  DOCUMENT_FOOTER_REVEAL_CLASS,
                 )}
               >
                 <MessageActionBar
@@ -417,12 +415,7 @@ function AgentMessageBubbleImpl({
                   // Same reveal as the completed document footer (#3463):
                   // the timestamp must not float alone on fine-pointer
                   // devices while streaming; touch stays always visible.
-                  isDocumentMode &&
-                    cn(
-                      'transition-opacity',
-                      '[@media(hover:hover)_and_(pointer:fine)]:opacity-0',
-                      '[@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100',
-                    ),
+                  isDocumentMode && DOCUMENT_FOOTER_REVEAL_CLASS,
                 )}
               >
                 <div
