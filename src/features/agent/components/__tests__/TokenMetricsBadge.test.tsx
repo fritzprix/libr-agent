@@ -322,6 +322,21 @@ describe('TokenMetricsBadge', () => {
     );
   });
 
+  it('keeps the speed and cache slots on a single line', () => {
+    render(
+      <TokenMetricsBadge usage={usageWithCache} preflight={makePreflight()} />,
+    );
+
+    // A fixed width without whitespace-nowrap wraps "87.4 t/s" onto two
+    // lines (issue #3461); both slots must stay on one line.
+    expect(screen.getByTestId('context-gauge-speed')).toHaveClass(
+      'whitespace-nowrap',
+    );
+    expect(screen.getByTestId('context-gauge-cache')).toHaveClass(
+      'whitespace-nowrap',
+    );
+  });
+
   it('shows tokens per second when evalDuration is valid and a dash otherwise', () => {
     const { unmount } = render(
       <TokenMetricsBadge
