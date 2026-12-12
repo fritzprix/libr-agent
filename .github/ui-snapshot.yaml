@@ -148,9 +148,13 @@ screens:
       - waitFor: '[data-testid="error-bubble"]'
       # The macOS runner clamps the window to 1000x684; reveal the bubble so
       # its title stays inside the capture on every OS (gatekeeper G2.1).
-      # reveal follows the waitFor because ui/input move rejects a selector
-      # with no element (e2e_control/ui.rs "no element matched selector").
+      # reveal follows the first waitFor because ui/input move rejects a
+      # selector with no element (e2e_control/ui.rs), and the screen ends
+      # with waitFor because validateScreens requires it
+      # (ci-ui-snapshot.mjs) — the second wait confirms the bubble is still
+      # visible after the reveal scroll.
       - reveal: '[data-testid="error-bubble"]'
+      - waitFor: '[data-testid="error-bubble"]'
   - name: chat-session-tool-error
     steps:
       - session: tool-error-demo
@@ -159,5 +163,7 @@ screens:
       - send: Show the tool-error bubble.
       - waitFor: '[data-testid="tool-call-error"]'
       # Same 684 px clamp: the tool group renders below the macOS fold, so
-      # reveal the failed tool-call item for the capture (gatekeeper G2.1).
+      # reveal the failed tool-call item for the capture (gatekeeper G2.1),
+      # with the same waitFor-first / waitFor-last sandwich as above.
       - reveal: '[data-testid="tool-call-error"]'
+      - waitFor: '[data-testid="tool-call-error"]'
