@@ -85,31 +85,25 @@ describe('ErrorBubble reopened from the stored summary (#3399)', () => {
   });
 
   it('shows Retry only when the stored recoverable is true', () => {
-    const { unmount } = render(
-      <ErrorBubble
-        error={messageErrorFromLastError({
-          errorType: 'AUTHENTICATION_ERROR',
-          errorClass: 'userFixable',
-          errorCode: 'KEY_EXPIRED',
-          recoverable: true,
-        }) as MessageError}
-      />,
-    );
+    // #3397 moved Retry gating into the guide: the button only appears for
+    // guides that offer 'retry' (e.g. transient/network), and errorGuide.ts
+    // drops that action again when the stored recoverable is false. Auth
+    // errors never offer Retry, so the parity check uses a transient error.
+    const rebuild = (recoverable: boolean) =>
+      messageErrorFromLastError({
+        errorType: 'NETWORK_ERROR',
+        errorClass: 'transient',
+        errorCode: 'CONNECTION_RESET',
+        recoverable,
+      }) as MessageError;
+
+    const { unmount } = render(<ErrorBubble error={rebuild(true)} />);
     expect(
       screen.getByRole('button', { name: /Try Again/i }),
     ).toBeInTheDocument();
     unmount();
 
-    render(
-      <ErrorBubble
-        error={messageErrorFromLastError({
-          errorType: 'AUTHENTICATION_ERROR',
-          errorClass: 'userFixable',
-          errorCode: 'KEY_EXPIRED',
-          recoverable: false,
-        }) as MessageError}
-      />,
-    );
+    render(<ErrorBubble error={rebuild(false)} />);
     expect(
       screen.queryByRole('button', { name: /Try Again/i }),
     ).toBeNull();
