@@ -40,6 +40,14 @@ export type BottomAlignmentPhase =
 export interface AgentChatVirtuosoContext {
   agentError: ReturnType<typeof useAgentChat>['error'];
   agentLlmError: ReturnType<typeof useAgentChat>['llmError'];
+  /** #3397: true when the model changed while an error was showing. */
+  retryAfterModelChange: ReturnType<
+    typeof useAgentChat
+  >['retryAfterModelChange'];
+  /** #3397: opens the model picker from an error bubble. */
+  requestOpenModelPicker: ReturnType<
+    typeof useAgentChat
+  >['requestOpenModelPicker'];
   footerEndRef: MutableRefObject<HTMLDivElement | null>;
   hasOlderMessages: boolean;
   isLoadingOlderMessages: boolean;

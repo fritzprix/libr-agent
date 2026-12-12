@@ -13,7 +13,8 @@ const logger = getLogger('StatusBarModelConfig');
 
 export function useStatusBarModelConfig() {
   const { t } = useTranslation();
-  const { session, updateSessionConfig } = useAgentSession();
+  const { session, updateSessionConfig, markModelChangedSinceError } =
+    useAgentSession();
   const { sessions } = useAgentSessionListState();
   const { workflowStatus } = useAgentChatState();
   const { value: settings, update: updateSettings } = useSettings();
@@ -60,6 +61,9 @@ export function useStatusBarModelConfig() {
 
         updateSessionConfig(model, provider);
         if (workflowStatus === 'error') {
+          // #3397: the model changed while the error was showing — the error
+          // bubble may offer Retry again even for non-recoverable errors.
+          markModelChangedSinceError();
           toast.success(
             t(
               'agent.statusBar.configUpdatedRecoveryHint',
@@ -79,7 +83,13 @@ export function useStatusBarModelConfig() {
         );
       }
     },
-    [session, t, updateSessionConfig, workflowStatus],
+    [
+      session,
+      t,
+      updateSessionConfig,
+      workflowStatus,
+      markModelChangedSinceError,
+    ],
   );
 
   const handleConfigUpdate = useCallback(

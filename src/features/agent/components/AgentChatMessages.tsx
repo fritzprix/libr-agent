@@ -111,6 +111,8 @@ export function AgentChatMessages() {
     messages,
     error,
     llmError,
+    retryAfterModelChange,
+    requestOpenModelPicker,
     retryMessage,
     regenerateLastTurn,
     workflowStatus,
@@ -207,6 +209,8 @@ export function AgentChatMessages() {
     () => ({
       agentError: error,
       agentLlmError: llmError,
+      retryAfterModelChange,
+      requestOpenModelPicker,
       footerEndRef,
       hasOlderMessages,
       isLoadingOlderMessages,
@@ -231,6 +235,8 @@ export function AgentChatMessages() {
     [
       error,
       llmError,
+      retryAfterModelChange,
+      requestOpenModelPicker,
       hasOlderMessages,
       isLoadingOlderMessages,
       latestMessage,
@@ -328,6 +334,7 @@ export function AgentChatMessages() {
               <ErrorBubble
                 error={groupedMessage.message.error}
                 onRetry={retryMessage}
+                onChangeModel={requestOpenModelPicker}
               />
             </div>
             {compactDivider}

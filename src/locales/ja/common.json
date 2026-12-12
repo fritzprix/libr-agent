@@ -1535,7 +1535,6 @@
       "statusCompacting": "バックグラウンドで会話コンテキストを圧縮中...",
       "statusAwaitingCompact": "コンテキストの圧縮完了を待機中...",
       "statusAwaitingApproval": "承認待ち — 保留中のツールアクションを確認してください。",
-      "statusError": "エラーが発生しました: {{error}}",
       "statusIdle": "入力準備完了。メッセージを入力して開始してください。",
       "statusBusy": "リクエストを処理中... エージェントが思考しツールを使用しています。",
       "statusPaused": "ワークフローが一時停止しました。処理を続行するには「続行」をクリックしてください。",
@@ -2023,6 +2022,7 @@
     "goToSettings": "設定でAPIキーを設定",
     "invalidContextState": "このセッションにはより大きなコンテキスト上限が必要です。設定で最大入力コンテキストを上げてから再試行してください。",
     "openContextSettings": "コンテキスト設定を開く",
+    "openSettings": "設定を開く",
     "reasoningStop": {
       "budgetReason": "モデルが回答もツール呼び出しもしないまま、出力予算を推論に使い切ったため、ターンを停止しました。",
       "budgetNumbers": "約 {{used}} トークンを使用しました。打ち切りの基準は {{budget}} トークンで、最大出力トークンの 90% です。",
@@ -2077,6 +2077,7 @@
       }
     },
     "details": "詳細",
+    "changeModel": "モデルを変更",
     "copyDetails": "詳細をコピー"
   },
   "knowledge": {

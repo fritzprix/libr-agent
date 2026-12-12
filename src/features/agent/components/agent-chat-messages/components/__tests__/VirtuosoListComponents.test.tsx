@@ -17,6 +17,8 @@ function createContext(
   return {
     agentError: null,
     agentLlmError: null,
+    retryAfterModelChange: false,
+    requestOpenModelPicker: vi.fn(),
     footerEndRef: createRef<HTMLDivElement | null>(),
     hasOlderMessages: false,
     isLoadingOlderMessages: false,

@@ -9,6 +9,12 @@ const mockNavigate = vi.fn();
 
 const loggerMocks = vi.hoisted(() => ({
   info: vi.fn(),
+  error: vi.fn(),
+}));
+
+const toastMocks = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
 }));
 
 vi.mock('react-router-dom', () => ({
@@ -19,6 +25,13 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (_key: string, fallback?: string) => fallback ?? '',
   }),
+}));
+
+vi.mock('sonner', () => ({
+  toast: {
+    error: toastMocks.error,
+    success: toastMocks.success,
+  },
 }));
 
 vi.mock('@/lib/logger', () => ({
@@ -240,4 +253,217 @@ describe('ErrorBubble error guide (#3395)', () => {
     ).not.toBeInTheDocument();
     expect(container.querySelector('details')).toBeNull();
   });
+});
+
+describe('ErrorBubble actions (#3397)', () => {
+  const quotaError: MessageError = {
+    displayMessage: 'Usage limit reached',
+    type: 'RATE_LIMIT_ERROR',
+    recoverable: false,
+    errorClass: 'userFixable',
+  };
+
+  const transientError: MessageError = {
+    displayMessage: '429',
+    type: 'RATE_LIMIT_ERROR',
+    recoverable: true,
+    errorClass: 'transient',
+  };
+
+  it('offers Change model and Open settings for userFixable quota errors, and no Retry', () => {
+    render(<ErrorBubble error={quotaError} onChangeModel={vi.fn()} />);
+
+    expect(
+      screen.getByRole('button', { name: /Change model/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Open settings/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Try Again/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('calls onChangeModel once when Change model is clicked', () => {
+    const onChangeModel = vi.fn();
+    render(<ErrorBubble error={quotaError} onChangeModel={onChangeModel} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Change model/i }));
+    expect(onChangeModel).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides Change model when no onChangeModel handler is provided', () => {
+    render(<ErrorBubble error={quotaError} />);
+
+    expect(
+      screen.queryByRole('button', { name: /Change model/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens settings from the guide Open settings button', () => {
+    render(<ErrorBubble error={quotaError} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Open settings/i }));
+    expect(mockNavigate).toHaveBeenCalledWith('/settings?tab=ai-models');
+  });
+
+  it('hides Retry when the error is not recoverable', () => {
+    render(
+      <ErrorBubble
+        error={{ ...transientError, recoverable: false }}
+        onRetry={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: /Try Again/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('offers Retry again after a model change even when the error is not recoverable', async () => {
+    const onRetry = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ErrorBubble
+        error={{ ...transientError, recoverable: false }}
+        onRetry={onRetry}
+        retryAfterModelChange
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Try Again/i }));
+    await waitFor(() => {
+      expect(onRetry).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('shows a toast and re-enables Retry when the retry fails', async () => {
+    const onRetry = vi.fn().mockRejectedValue(new Error('nope'));
+    render(<ErrorBubble error={transientError} onRetry={onRetry} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Try Again/i }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalled();
+      expect(loggerMocks.error).toHaveBeenCalled();
+    });
+    expect(
+      screen.getByRole('button', { name: /Try Again/i }),
+    ).toBeEnabled();
+  });
+
+  it('shows exactly one settings button for a userFixable authentication error', () => {
+    render(
+      <ErrorBubble
+        error={{
+          displayMessage: 'bad key',
+          type: 'AUTHENTICATION_ERROR',
+          recoverable: false,
+          errorClass: 'userFixable',
+        }}
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', {
+        name: /Configure API Key in Settings/i,
+      }),
+    ).not.toBeInTheDocument();
+    const settingsButtons = screen
+      .getAllByRole('button')
+      .filter((button) => /settings/i.test(button.textContent ?? ''));
+    expect(settingsButtons).toHaveLength(1);
+  });
+
+  // #3397 acceptance: one bubble test per guide key, with the visible
+  // buttons matching the action table in errorGuide.ts.
+  it.each([
+    {
+      key: 'contextLimit',
+      error: {
+        displayMessage: 'context overflow',
+        type: 'CONTEXT_LIMIT_ERROR' as const,
+        recoverable: true,
+        errorClass: 'userFixable' as const,
+      },
+      buttons: { retry: false, changeModel: true, openSettings: true },
+    },
+    {
+      key: 'requestRejected',
+      error: {
+        displayMessage: 'rejected',
+        type: 'AI_SERVICE_ERROR' as const,
+        recoverable: true,
+        errorClass: 'userFixable' as const,
+      },
+      buttons: { retry: false, changeModel: true, openSettings: true },
+    },
+    {
+      key: 'rateLimit',
+      error: {
+        displayMessage: '429',
+        type: 'RATE_LIMIT_ERROR' as const,
+        recoverable: true,
+        errorClass: 'transient' as const,
+      },
+      buttons: { retry: true, changeModel: false, openSettings: false },
+    },
+    {
+      key: 'network',
+      error: {
+        displayMessage: 'socket hang up',
+        type: 'NETWORK_ERROR' as const,
+        recoverable: true,
+        errorClass: 'transient' as const,
+      },
+      buttons: { retry: true, changeModel: false, openSettings: false },
+    },
+    {
+      key: 'serverFault',
+      error: {
+        displayMessage: '503',
+        type: 'AI_SERVICE_ERROR' as const,
+        recoverable: true,
+        errorClass: 'serverFault' as const,
+      },
+      buttons: { retry: true, changeModel: true, openSettings: false },
+    },
+    {
+      key: 'generic',
+      error: {
+        displayMessage: 'mcp failed',
+        type: 'MCP_ERROR' as const,
+        recoverable: true,
+      },
+      buttons: { retry: true, changeModel: false, openSettings: false },
+    },
+  ])(
+    'shows the table buttons for the $key guide key',
+    ({ error, buttons }) => {
+      render(
+        <ErrorBubble
+          error={error}
+          onChangeModel={vi.fn()}
+          onRetry={vi.fn()}
+        />,
+      );
+
+      const expected: Record<keyof typeof buttons, RegExp> = {
+        retry: /Try Again/i,
+        changeModel: /Change model/i,
+        openSettings: /Open settings/i,
+      };
+      for (const [action, name] of Object.entries(expected) as [
+        keyof typeof buttons,
+        RegExp,
+      ][]) {
+        if (buttons[action]) {
+          expect(
+            screen.getByRole('button', { name }),
+          ).toBeInTheDocument();
+        } else {
+          expect(screen.queryByRole('button', { name })).toBeNull();
+        }
+      }
+    },
+  );
 });

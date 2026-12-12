@@ -89,6 +89,7 @@ export function AgentSessionProvider({
       hasOlderMessages: stateProps.state.hasOlderMessages,
       error: stateProps.state.error,
       llmError: stateProps.state.llmError,
+      retryAfterModelChange: stateProps.state.retryAfterModelChange,
       workflowStatus: stateProps.state.workflowStatus,
       workflowPhase: stateProps.state.workflowPhase,
       runtimeState: stateProps.state.runtimeState,
@@ -107,6 +108,7 @@ export function AgentSessionProvider({
       stateProps.state.hasOlderMessages,
       stateProps.state.error,
       stateProps.state.llmError,
+      stateProps.state.retryAfterModelChange,
       stateProps.state.workflowStatus,
       stateProps.state.workflowPhase,
       stateProps.state.runtimeState,
@@ -125,6 +127,8 @@ export function AgentSessionProvider({
       applyExecutionMode: stateProps.setters.applyExecutionMode,
       addMessage: stateProps.setters.addMessage,
       setError: stateProps.setters.setError,
+      markModelChangedSinceError:
+        stateProps.setters.markModelChangedSinceError,
     }),
     [
       customActions,
@@ -132,6 +136,7 @@ export function AgentSessionProvider({
       stateProps.setters.applyExecutionMode,
       stateProps.setters.addMessage,
       stateProps.setters.setError,
+      stateProps.setters.markModelChangedSinceError,
     ],
   );
 

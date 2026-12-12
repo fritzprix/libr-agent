@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   setExecutionMode: vi.fn(),
   retryMessage: vi.fn(),
   resume: vi.fn(),
+  markModelChangedSinceError: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -61,6 +62,7 @@ interface MockAgentSessionContextValue {
   pendingApprovals: Array<{ toolCallId: string }>;
   setExecutionMode: typeof mocks.setExecutionMode;
   updateSessionConfig: typeof mocks.updateSessionConfig;
+  markModelChangedSinceError: typeof mocks.markModelChangedSinceError;
   isProxyReady: boolean;
   runtimeState: {
     servers: Array<{ name: string; status: string; toolCount: number }>;
@@ -86,6 +88,7 @@ const mockAgentSession: MockAgentSessionContextValue = {
   pendingApprovals: [],
   setExecutionMode: mocks.setExecutionMode,
   updateSessionConfig: mocks.updateSessionConfig,
+  markModelChangedSinceError: mocks.markModelChangedSinceError,
   isProxyReady: true,
   runtimeState: {
     servers: [],
@@ -333,9 +336,11 @@ describe('AgentChatStatusBar', () => {
     render(<AgentChatStatusBar />);
 
     expect(screen.getByTestId('agent-workflow-status')).toBeInTheDocument();
+    // #3397: the banner only summarizes an error object; actions (Retry)
+    // live in the error bubble, so the banner offers no Retry here.
     expect(
-      screen.getByRole('button', { name: /retry/i }),
-    ).toBeInTheDocument();
+      screen.queryByRole('button', { name: /retry/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows the workflow banner when idle but approvals are pending', () => {
@@ -436,6 +441,8 @@ describe('AgentChatStatusBar', () => {
       'claude-3-7-sonnet',
       'anthropic',
     );
+    // #3397: changing the model during error state re-arms Retry in the bubble.
+    expect(mocks.markModelChangedSinceError).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       'Model updated. Retry to recover the session.',
     );

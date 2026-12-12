@@ -213,6 +213,8 @@ export interface AgentSessionStateContextValue {
   hasOlderMessages: boolean;
   error: MessageError | null;
   llmError: MessageError | null;
+  /** #3397: true when the model changed while an error was showing. */
+  retryAfterModelChange: boolean;
   workflowStatus: SessionWorkflowStatus;
   workflowPhase: WorkflowPhase;
   runtimeState: SessionRuntimeState;
@@ -233,6 +235,8 @@ export interface AgentSessionActionsContextValue {
   clearSessionHistory: () => void;
   applyExecutionMode: (mode: ExecutionMode) => void;
   setError: (error: string | AgentRuntimeError | null) => void;
+  /** #3397: marks that the model changed while an error was showing. */
+  markModelChangedSinceError: () => void;
   addMessage: (message: Message) => void;
   loadOlderMessages: () => Promise<void>;
   resumeSession: () => Promise<void>;

@@ -14,12 +14,40 @@ export type ErrorGuideKey =
 /** `red` = the user must fix something; `orange` = wait or a server fault. */
 export type ErrorGuideTone = 'red' | 'orange';
 
+/** Actions the UI may offer for an error (#3397). */
+export type ErrorGuideAction = 'retry' | 'changeModel' | 'openSettings';
+
+/**
+ * Action list per guide key (#3397); the array order is the display order.
+ * `retry` is included in the resolved result only when the error is
+ * recoverable (see getErrorGuide).
+ */
+const GUIDE_ACTIONS: Record<ErrorGuideKey, ErrorGuideAction[]> = {
+  authentication: ['openSettings'],
+  quota: ['changeModel', 'openSettings'],
+  contextLimit: ['changeModel', 'openSettings'],
+  requestRejected: ['changeModel', 'openSettings'],
+  rateLimit: ['retry'],
+  network: ['retry'],
+  serverFault: ['retry', 'changeModel'],
+  generic: ['retry'],
+};
+
 export interface ErrorGuide {
   key: ErrorGuideKey;
   tone: ErrorGuideTone;
+  /**
+   * Actions to offer for this error (#3397). `retry` appears only when
+   * `error.recoverable` is true; ErrorBubble may offer Retry as well after a
+   * model change (the #3397 exception lives there).
+   */
+  actions: ErrorGuideAction[];
 }
 
-const GENERIC_GUIDE: ErrorGuide = { key: 'generic', tone: 'red' };
+const GENERIC_GUIDE: { key: ErrorGuideKey; tone: ErrorGuideTone } = {
+  key: 'generic',
+  tone: 'red',
+};
 
 /** English fallback copy per guide key, used as `t()` defaultValue. */
 export const ERROR_GUIDE_FALLBACKS: Record<
@@ -64,9 +92,9 @@ export const ERROR_GUIDE_FALLBACKS: Record<
  * Resolve the error guide (key + tone) from an error's class and type (#3395).
  * Resolution order: userFixable rows, transient rows, serverFault, no class.
  */
-export function getErrorGuide(
+function resolveGuideKeyTone(
   error: Pick<MessageError, 'type' | 'errorClass'> | null | undefined,
-): ErrorGuide {
+): { key: ErrorGuideKey; tone: ErrorGuideTone } {
   if (!error) return GENERIC_GUIDE;
 
   switch (error.errorClass) {
@@ -87,4 +115,24 @@ export function getErrorGuide(
     default:
       return GENERIC_GUIDE;
   }
+}
+
+/**
+ * Resolve the guide plus the action list for an error (#3397). Retry is part
+ * of the actions only when `error.recoverable` is true.
+ */
+export function getErrorGuide(
+  error:
+    | (Pick<MessageError, 'type' | 'errorClass'> & { recoverable?: boolean })
+    | null
+    | undefined,
+): ErrorGuide {
+  const { key, tone } = resolveGuideKeyTone(error);
+  return {
+    key,
+    tone,
+    actions: GUIDE_ACTIONS[key].filter(
+      (action) => action !== 'retry' || error?.recoverable === true,
+    ),
+  };
 }

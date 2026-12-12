@@ -1535,7 +1535,6 @@
       "statusCompacting": "Konversationskontext wird im Hintergrund komprimiert...",
       "statusAwaitingCompact": "Warten auf Abschluss der Kontextkomprimierung...",
       "statusAwaitingApproval": "Wartet auf Genehmigung – bitte ausstehende Tool-Aktionen überprüfen.",
-      "statusError": "Ein Fehler ist aufgetreten: {{error}}",
       "statusIdle": "Bereit für Eingabe. Tippen Sie eine Nachricht, um zu beginnen.",
       "statusBusy": "Anfrage wird verarbeitet... Agent denkt nach und verwendet Werkzeuge.",
       "statusPaused": "Workflow pausiert. Klicken Sie auf Weiter, um die Verarbeitung fortzusetzen.",
@@ -2023,6 +2022,7 @@
     "goToSettings": "API-Schlüssel in Einstellungen konfigurieren",
     "invalidContextState": "Diese Sitzung braucht ein größeres Kontextlimit. Erhöhen Sie in den Einstellungen Max. Eingabekontext und versuchen Sie es erneut.",
     "openContextSettings": "Kontexteinstellungen öffnen",
+    "openSettings": "Einstellungen öffnen",
     "reasoningStop": {
       "budgetReason": "Das Modell hat sein Ausgabebudget für Überlegungen verbraucht, ohne zu antworten oder ein Tool aufzurufen. Der Durchlauf wurde deshalb gestoppt.",
       "budgetNumbers": "Etwa {{used}} Token verbraucht. Die Grenze liegt bei {{budget}} Token, das sind 90 % der maximalen Ausgabe-Token.",
@@ -2077,6 +2077,7 @@
       }
     },
     "details": "Details",
+    "changeModel": "Modell wechseln",
     "copyDetails": "Details kopieren"
   },
   "knowledge": {

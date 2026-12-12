@@ -1535,7 +1535,6 @@
       "statusCompacting": "正在后台压缩对话上下文...",
       "statusAwaitingCompact": "等待上下文压缩完成...",
       "statusAwaitingApproval": "等待批准 — 请审核待处理的工具操作。",
-      "statusError": "发生错误: {{error}}",
       "statusIdle": "准备就绪。输入消息开始对话。",
       "statusBusy": "正在处理您的请求... 代理正在思考并使用工具。",
       "statusPaused": "工作流已暂停。点击“继续”以恢复处理。",
@@ -2023,6 +2022,7 @@
     "goToSettings": "在设置中配置 API 密钥",
     "invalidContextState": "此会话需要更大的上下文上限。请在设置中提高最大输入上下文，然后重试。",
     "openContextSettings": "打开上下文设置",
+    "openSettings": "打开设置",
     "reasoningStop": {
       "budgetReason": "模型把输出预算都用在了推理上，没有给出回答，也没有调用工具，因此本轮已停止。",
       "budgetNumbers": "已使用约 {{used}} 个 token。截止值为 {{budget}} 个 token，即最大输出 Token 的 90%。",
@@ -2077,6 +2077,7 @@
       }
     },
     "details": "详细信息",
+    "changeModel": "更改模型",
     "copyDetails": "复制详细信息"
   },
   "knowledge": {

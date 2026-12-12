@@ -131,7 +131,7 @@ describe('StatusBarWorkflowBanner', () => {
     expect(onResume).toHaveBeenCalledTimes(1);
   });
 
-  it('renders error state and fires onRetry when retry button is clicked', () => {
+  it('summarizes the error with the guide title and offers no Retry in the banner (#3397)', () => {
     const onRetry = vi.fn();
     render(
       <StatusBarWorkflowBanner
@@ -141,7 +141,32 @@ describe('StatusBarWorkflowBanner', () => {
           displayMessage: 'Connection failed',
           type: 'AI_SERVICE_ERROR',
           recoverable: true,
+          errorClass: 'serverFault',
         }}
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByTestId('agent-workflow-status')).toBeInTheDocument();
+    // The banner shows the same guide title the error bubble shows.
+    expect(screen.getByText(/Service problem/)).toBeInTheDocument();
+    // Raw technical text stays out of the banner.
+    expect(
+      screen.queryByText(/Connection failed/),
+    ).not.toBeInTheDocument();
+    // Actions live in the bubble, not the banner.
+    expect(
+      screen.queryByRole('button', { name: /retry/i }),
+    ).not.toBeInTheDocument();
+    expect(onRetry).not.toHaveBeenCalled();
+  });
+
+  it('keeps Retry for the workflow error state without an error object', () => {
+    const onRetry = vi.fn();
+    render(
+      <StatusBarWorkflowBanner
+        {...defaultProps}
+        workflowStatus="error"
         onRetry={onRetry}
       />,
     );
@@ -150,6 +175,40 @@ describe('StatusBarWorkflowBanner', () => {
     expect(retryBtn).toBeInTheDocument();
     fireEvent.click(retryBtn);
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the orange style for transient errors and red for userFixable ones (#3397)', () => {
+    const { rerender } = render(
+      <StatusBarWorkflowBanner
+        {...defaultProps}
+        error={{
+          displayMessage: 'raw',
+          type: 'RATE_LIMIT_ERROR',
+          recoverable: true,
+          errorClass: 'transient',
+        }}
+      />,
+    );
+
+    let banner = screen.getByTestId('agent-workflow-status');
+    expect(banner.className).toContain('bg-warning/10');
+    expect(banner.className).toContain('text-warning-foreground');
+
+    rerender(
+      <StatusBarWorkflowBanner
+        {...defaultProps}
+        error={{
+          displayMessage: 'bad key',
+          type: 'AUTHENTICATION_ERROR',
+          recoverable: false,
+          errorClass: 'userFixable',
+        }}
+      />,
+    );
+
+    banner = screen.getByTestId('agent-workflow-status');
+    expect(banner.className).toContain('bg-destructive/10');
+    expect(banner.className).toContain('text-destructive');
   });
 
   it('renders awaiting approval message when hasPendingApprovals is true', () => {
