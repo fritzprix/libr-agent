@@ -167,6 +167,26 @@ screens:
       # with the same waitFor-first / waitFor-last sandwich as above.
       - reveal: '[data-testid="tool-call-error"]'
       - waitFor: '[data-testid="tool-call-error"]'
+  # #3398 G1.1: the busy banner is the neutral "Processing your request..."
+  # line — #3398 made busy and queued neutral instead of warning orange. The
+  # mock holds the answer (delayMs pauses before each streamed chunk), so the
+  # turn is still in flight at capture time; the banner root carries
+  # data-workflow-status so waitFor can gate on the busy state by selector
+  # (the shared testid cannot tell states apart, and waitFor polls every 2s).
+  # `queued` is not capturable on this runner: a second send while busy only
+  # enqueues the message without a status change (the should_queue path of
+  # start_workflow), and the start-path Queued status is promoted to Busy as
+  # soon as an agent slot is free (DEFAULT_MAX_ACTIVE_AGENTS = 4,
+  # concurrency.rs:25) — far inside the 2s poll. Its neutral rendering is
+  # covered by StatusBarWorkflowBanner.test.tsx. This screen saves no
+  # setting, so it runs before the last existing screen instead of at EOF.
+  - name: chat-session-busy-banner
+    steps:
+      - session: busy-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
+      - send: Tell me something slowly.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
   # #3399: the same scripted 401 failing send as chat-error-bubble (the mock
   # LLM seed makes an unscripted send succeed, #3426), then reopen the session
   # from History. The guide must come back from the stored summary, not

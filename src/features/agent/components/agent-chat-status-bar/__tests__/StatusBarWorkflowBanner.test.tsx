@@ -113,7 +113,30 @@ describe('StatusBarWorkflowBanner', () => {
         workflowStatus="busy"
       />,
     );
-    expect(screen.getByTestId('agent-workflow-status')).toBeInTheDocument();
+    const banner = screen.getByTestId('agent-workflow-status');
+    expect(banner).toBeInTheDocument();
+    // #3398: the workflow state is exposed on the banner so the UI snapshot
+    // runner can gate on it by selector, and busy is neutral — the old
+    // warning orange is gone.
+    expect(banner).toHaveAttribute('data-workflow-status', 'busy');
+    expect(banner.className).toContain('bg-secondary/50');
+    expect(banner.className).not.toContain('bg-warning');
+  });
+
+  it('renders the queued state neutrally while an agent slot is awaited (#3398)', () => {
+    render(
+      <StatusBarWorkflowBanner
+        {...defaultProps}
+        workflowStatus="queued"
+      />,
+    );
+    const banner = screen.getByTestId('agent-workflow-status');
+    expect(banner).toHaveAttribute('data-workflow-status', 'queued');
+    expect(
+      screen.getByText('Queued (Waiting for available agent slot...)'),
+    ).toBeInTheDocument();
+    expect(banner.className).toContain('bg-secondary/50');
+    expect(banner.className).not.toContain('bg-warning');
   });
 
   it('renders paused state and fires onResume when continue button is clicked', () => {

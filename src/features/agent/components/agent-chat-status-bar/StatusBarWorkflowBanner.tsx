@@ -231,6 +231,7 @@ export function StatusBarWorkflowBanner({
   return (
     <div
       data-testid="agent-workflow-status"
+      data-workflow-status={workflowStatus}
       className={`flex items-center justify-between px-4 py-1.5 ${config.className}`}
     >
       <div className="flex items-center gap-2">
