@@ -11,6 +11,7 @@ import { MessageActionBar } from './MessageActionBar';
 import { computeDisplayContent } from '@/features/agent/lib/chat-utils';
 import {
   DOCUMENT_CONTENT_RAIL_CLASS,
+  DOCUMENT_FOOTER_REVEAL_CLASS,
   isDocumentMessageLayout,
 } from '@/features/agent/lib/message-layout';
 import { getFallbackNoticeMetadata } from '@/context/agent-session/fallback-notice';
@@ -336,28 +337,33 @@ function AgentMessageBubbleImpl({
             (msg.tool_calls && msg.tool_calls.length > 0) ||
             (msg.attachments && msg.attachments.length > 0)) ? (
             isDocumentMode ? (
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <div
-                  className={cn(
-                    // Touch / coarse pointers: always visible.
-                    // Fine hover devices: reveal on hover or keyboard focus.
-                    'transition-opacity',
-                    '[@media(hover:hover)_and_(pointer:fine)]:opacity-0',
-                    '[@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100',
-                    '[@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100',
-                  )}
-                >
-                  <MessageActionBar
-                    message={msg}
-                    displayContent={displayContent}
-                    toolResultsMap={toolResultsMap}
-                    tone="assistant"
-                    canRegenerate={canRegenerate}
-                    onRegenerate={onRegenerate}
-                  />
-                </div>
+              <div
+                data-testid={
+                  isStandardUserMessage
+                    ? 'message-footer-user'
+                    : 'message-footer'
+                }
+                className={cn(
+                  'mt-2 flex items-center justify-between gap-2',
+                  // Touch / coarse pointers: always visible.
+                  // Fine hover devices: reveal actions and timestamp
+                  // together on hover or keyboard focus (#3463).
+                  DOCUMENT_FOOTER_REVEAL_CLASS,
+                )}
+              >
+                <MessageActionBar
+                  message={msg}
+                  displayContent={displayContent}
+                  toolResultsMap={toolResultsMap}
+                  tone="assistant"
+                  canRegenerate={canRegenerate}
+                  onRegenerate={onRegenerate}
+                />
                 {msg.createdAt ? (
-                  <span className="text-[10px] select-none text-muted-foreground/80 opacity-70">
+                  <span
+                    data-testid="message-timestamp"
+                    className="text-[10px] select-none text-muted-foreground/80 opacity-70"
+                  >
                     {formatMessageTime(
                       msg.createdAt,
                       new Date(),
@@ -368,6 +374,11 @@ function AgentMessageBubbleImpl({
               </div>
             ) : (
               <div
+                data-testid={
+                  isStandardUserMessage
+                    ? 'message-footer-user'
+                    : 'message-footer'
+                }
                 className={cn(
                   'mt-2 flex items-center justify-between gap-1 border-t pt-2',
                   isStandardUserMessage
@@ -385,6 +396,7 @@ function AgentMessageBubbleImpl({
                 />
                 {msg.createdAt && (
                   <span
+                    data-testid="message-timestamp"
                     className={cn(
                       'text-[10px] select-none opacity-70',
                       isStandardUserMessage
@@ -407,13 +419,24 @@ function AgentMessageBubbleImpl({
             msg.isStreaming && (
               <div
                 className={cn(
-                  'mt-1 select-none self-end text-[10px] opacity-70',
-                  isStandardUserMessage && !isDocumentMode
-                    ? 'text-primary-foreground/80'
-                    : 'text-muted-foreground/80',
+                  'self-end',
+                  // Same reveal as the completed document footer (#3463):
+                  // the timestamp must not float alone on fine-pointer
+                  // devices while streaming; touch stays always visible.
+                  isDocumentMode && DOCUMENT_FOOTER_REVEAL_CLASS,
                 )}
               >
-                {formatMessageTime(msg.createdAt, new Date(), i18n.language)}
+                <div
+                  data-testid="message-timestamp"
+                  className={cn(
+                    'mt-1 select-none text-[10px] opacity-70',
+                    isStandardUserMessage && !isDocumentMode
+                      ? 'text-primary-foreground/80'
+                      : 'text-muted-foreground/80',
+                  )}
+                >
+                  {formatMessageTime(msg.createdAt, new Date(), i18n.language)}
+                </div>
               </div>
             )}
         </div>

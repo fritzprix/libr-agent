@@ -246,3 +246,104 @@ describe('AgentMessageBubble - Collapsible Tool Error Group', () => {
     });
   });
 });
+
+describe('AgentMessageBubble - document-mode footer reveal (#3463)', () => {
+  const finePointer = '[@media(hover:hover)_and_(pointer:fine)]';
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('hides actions and timestamp together on fine-pointer devices', () => {
+    const msg = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    const footer = screen.getByTestId('message-footer');
+    // The timestamp lives inside the reveal wrapper, never alone.
+    expect(footer).toContainElement(screen.getByTestId('message-timestamp'));
+    expect(footer).toContainElement(screen.getByTestId('message-action-bar'));
+    expect(footer).toHaveClass(
+      `${finePointer}:opacity-0`,
+      `${finePointer}:group-hover/message:opacity-100`,
+      `${finePointer}:focus-within:opacity-100`,
+    );
+    // Touch / coarse pointers keep the footer visible: no base opacity-0.
+    expect(footer).not.toHaveClass('opacity-0');
+  });
+
+  it('reveals the streaming timestamp with the same media rule', () => {
+    const msg = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+      isStreaming: true,
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    const timestamp = screen.getByTestId('message-timestamp');
+    expect(timestamp.parentElement).toHaveClass(
+      `${finePointer}:opacity-0`,
+      `${finePointer}:group-hover/message:opacity-100`,
+    );
+  });
+
+  it('marks the user footer so snapshot waits target the assistant footer', () => {
+    const msg = createMessage({
+      role: 'user',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    // The UI snapshot screen waits on `message-footer`; a match on the user
+    // turn's hidden footer would capture mid-turn (issue #3463 review).
+    expect(screen.getByTestId('message-footer-user')).toBeInTheDocument();
+    expect(screen.queryByTestId('message-footer')).not.toBeInTheDocument();
+  });
+
+  it('keeps the bubble-layout footer always visible', () => {
+    const msg = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="bubble"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    const footer = screen.getByTestId('message-footer');
+    expect(footer).toContainElement(screen.getByTestId('message-timestamp'));
+    expect(footer).not.toHaveClass(`${finePointer}:opacity-0`);
+  });
+});

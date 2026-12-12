@@ -117,6 +117,20 @@ screens:
       - waitFor: '[data-testid="context-gauge-bar"]'
       - click: '[data-testid="metrics-badge"]'
       - waitFor: '[data-slot="tooltip-content"]'
+  # #3463: a completed assistant turn in the default document layout. On
+  # fine-pointer devices the footer (actions + timestamp) reveals together
+  # on hover, so this capture must show no lone floating timestamp under
+  # the reply; on touch devices the footer stays visible. Runs before the
+  # gauge-warning screen, which persists an 8K window setting that would
+  # fail this turn's preflight.
+  - name: chat-session-document-footer
+    steps:
+      - session: footer-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - send: Reply with one short sentence.
+      # Assistant-only footer testid: the user turn's own hidden footer
+      # (message-footer-user) would match at send time and capture mid-turn.
+      - waitFor: '[data-testid="message-footer"]'
   - name: planning-panel
     steps:
       - session: demo
