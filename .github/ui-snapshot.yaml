@@ -167,15 +167,17 @@ screens:
       # with the same waitFor-first / waitFor-last sandwich as above.
       - reveal: '[data-testid="tool-call-error"]'
       - waitFor: '[data-testid="tool-call-error"]'
-  # #3399: the same keyless failing send as chat-error-bubble, then reopen the
-  # session from History. The guide must come back from the stored summary,
-  # not vanish: same title, same Details code, same Retry gating as the live
-  # bubble. The open-button label depends on the session state (View/Continue/
-  # Resume session <name>), so the click lists all three.
+  # #3399: the same scripted 401 failing send as chat-error-bubble (the mock
+  # LLM seed makes an unscripted send succeed, #3426), then reopen the session
+  # from History. The guide must come back from the stored summary, not
+  # vanish: same title, same Details code, same Retry gating as the live
+  # bubble. The open-button label depends on the session state
+  # (View/Continue/Resume session <name>), so the click lists all three.
   - name: session-reopen-error
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { status: 401 }
       - input: {action: type, selector: 'form textarea', text: 'hello'}
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
