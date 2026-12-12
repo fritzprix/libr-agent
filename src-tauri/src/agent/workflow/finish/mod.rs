@@ -197,6 +197,20 @@ pub(super) async fn finalize_session_error_with_hook_sink(
         );
     }
 
+    // Store the guide summary for a reopened session (#3399). The status
+    // write above cleared any previous value first; a failed write here only
+    // costs the reopen guide, never the settlement events below.
+    if let Err(store_error) = session_repo
+        .set_last_error(session_id, Some(&error.to_last_error()))
+        .await
+    {
+        log::error!(
+            "Session {} could not persist its last error summary: {}",
+            session_id,
+            store_error
+        );
+    }
+
     emit_settlement_agent_event(
         dispatcher,
         session_id,

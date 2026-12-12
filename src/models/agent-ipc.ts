@@ -1,4 +1,4 @@
-import type { MessageError, RustMessage } from './chat';
+import type { MessageError, MessageErrorType, RustMessage } from './chat';
 import { MCPContent } from '@/lib/mcp';
 import type { ExecutionMode } from '@/lib/generated/execution-mode';
 
@@ -437,4 +437,11 @@ export interface AgentOpenSessionResponse {
   /** The prompt still waiting when this session was opened (#2543). */
   pendingUserPrompt?: PendingUserPromptSummary | null;
   runtimeState: SessionRuntimeState;
+  /** Summary of the error that ended the last turn (#3399); never raw text. */
+  lastError?: {
+    errorType: MessageErrorType;
+    errorClass?: 'userFixable' | 'transient' | 'serverFault' | null;
+    errorCode?: string | null;
+    recoverable?: boolean;
+  } | null;
 }

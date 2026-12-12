@@ -55,6 +55,35 @@ pub struct AgentRuntimeError {
     pub details: Option<AgentRuntimeErrorDetails>,
 }
 
+/// Stored form of the error that ended a session turn (#3399). Only the
+/// fields the UI needs to rebuild the localized guide: never `display_message`
+/// or `original_error`, so provider raw text is never persisted.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionLastError {
+    pub error_type: AgentRuntimeErrorType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_class: Option<AgentRuntimeErrorClass>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
+    pub recoverable: bool,
+}
+
+impl AgentRuntimeError {
+    /// Copy the four guide-relevant fields into the stored summary (#3399).
+    pub fn to_last_error(&self) -> SessionLastError {
+        SessionLastError {
+            error_type: self.error_type.clone(),
+            error_class: self.error_class,
+            error_code: self
+                .details
+                .as_ref()
+                .and_then(|details| details.error_code.clone()),
+            recoverable: self.recoverable,
+        }
+    }
+}
+
 impl AgentRuntimeError {
     fn ensure_details(&mut self) -> &mut AgentRuntimeErrorDetails {
         let display_message = self.display_message.clone();

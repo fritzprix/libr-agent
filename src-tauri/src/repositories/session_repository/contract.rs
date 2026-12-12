@@ -1,5 +1,6 @@
 //! `SessionRepository` trait contract.
 
+use crate::agent::llm::types::SessionLastError;
 use async_trait::async_trait;
 
 use crate::execution_mode::ExecutionMode;
@@ -19,12 +20,25 @@ pub trait SessionRepository: Send + Sync {
     async fn get_session(&self, session_id: &str) -> Result<Option<SessionMetadata>, DbError>;
 
     /// Update session status and replace its status reason (`None` clears it).
+    /// Every status change also clears the stored `last_error` summary (#3399).
     async fn update_status(
         &self,
         session_id: &str,
         status: SessionStatus,
         reason: Option<&str>,
     ) -> Result<(), DbError>;
+
+    /// Store the summary of the error that ended the session's last turn
+    /// (#3399); `None` clears it. Never carries provider raw text.
+    async fn set_last_error(
+        &self,
+        session_id: &str,
+        value: Option<&SessionLastError>,
+    ) -> Result<(), DbError>;
+
+    /// Read the stored error summary; `None` when absent or not valid JSON.
+    async fn get_last_error(&self, session_id: &str)
+        -> Result<Option<SessionLastError>, DbError>;
 
     /// Update session configuration (model and/or provider)
     async fn update_session_config(

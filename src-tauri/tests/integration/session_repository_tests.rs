@@ -1,9 +1,11 @@
 use crate::common;
 
-use sea_orm::{ActiveModelTrait, Set};
+use sea_orm::{ActiveModelTrait, Set, ConnectionTrait, DatabaseBackend, Statement};
+use sea_orm_migration::{MigratorTrait, prelude::SchemaManager};
 use std::str::FromStr;
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::entity::session;
+use tauri_mcp_agent_lib::migration::Migrator;
 use tauri_mcp_agent_lib::repositories::{
     SessionMetadata, SessionRepository, SessionStatus, SqliteSessionRepository,
 };
@@ -11,6 +13,21 @@ use tauri_mcp_agent_lib::repositories::{
 async fn setup_repo() -> SqliteSessionRepository {
     let db = common::setup_test_db_with_migrations().await;
     SqliteSessionRepository::new(db)
+}
+
+/// Number of `sessions` columns named `column` (0 or 1 after migrations).
+async fn sessions_column_count(db: &sea_orm::DatabaseConnection, column: &str) -> i64 {
+    let row = db
+        .query_one(Statement::from_sql_and_values(
+            DatabaseBackend::Sqlite,
+            &format!(
+                "SELECT COUNT(*) as c FROM pragma_table_info('sessions') WHERE name = '{column}'"
+            ),
+            [],
+        ))
+        .await
+        .expect("pragma query");
+    row.expect("query row").try_get("", "c").expect("count")
 }
 
 fn build_session(id: &str, updated_at: i64) -> SessionMetadata {
@@ -46,6 +63,77 @@ fn build_session(id: &str, updated_at: i64) -> SessionMetadata {
         status_reason: None,
         forked_from: None,
     }
+}
+
+#[tokio::test]
+async fn last_error_column_round_trip_clear_and_guards() {
+    // #3399: the migration adds the column to a fresh database, and the
+    // repository round-trips, clears, and guards it.
+    let db = common::setup_test_db_with_migrations().await;
+    let repo = SqliteSessionRepository::new(db.clone());
+
+    assert_eq!(
+        sessions_column_count(&db, "last_error").await,
+        1,
+        "the last_error column must exist after migrations"
+    );
+
+    let session = build_session("last-error-roundtrip", 1_000);
+    repo.upsert_session(&session).await.expect("insert");
+
+    let summary = tauri_mcp_agent_lib::agent::llm::types::SessionLastError {
+        error_type: tauri_mcp_agent_lib::agent::llm::types::AgentRuntimeErrorType::AiServiceError,
+        error_class: Some(tauri_mcp_agent_lib::agent::llm::types::AgentRuntimeErrorClass::ServerFault),
+        error_code: Some("HTTP_503".to_string()),
+        recoverable: false,
+    };
+    repo.set_last_error("last-error-roundtrip", Some(&summary))
+        .await
+        .expect("store");
+    let stored = repo
+        .get_last_error("last-error-roundtrip")
+        .await
+        .expect("load")
+        .expect("summary");
+    assert_eq!(stored.error_code.as_deref(), Some("HTTP_503"));
+    assert!(!stored.recoverable);
+
+    // A stored value that is not valid JSON reads as no summary.
+    db.execute(Statement::from_sql_and_values(
+        DatabaseBackend::Sqlite,
+        "UPDATE sessions SET last_error = ? WHERE id = ?",
+        ["not-json".to_string().into(), "last-error-roundtrip".to_string().into()],
+    ))
+    .await
+    .expect("corrupt the column");
+    assert!(repo
+        .get_last_error("last-error-roundtrip")
+        .await
+        .expect("load")
+        .is_none());
+
+    // A status change clears the summary; `upsert_session` never touches it.
+    repo.set_last_error("last-error-roundtrip", Some(&summary))
+        .await
+        .expect("store again");
+    repo.update_status("last-error-roundtrip", SessionStatus::Busy, None)
+        .await
+        .expect("status change");
+    assert!(repo
+        .get_last_error("last-error-roundtrip")
+        .await
+        .expect("load")
+        .is_none());
+
+    repo.set_last_error("last-error-roundtrip", Some(&summary))
+        .await
+        .expect("store again");
+    repo.upsert_session(&session).await.expect("upsert");
+    assert!(repo
+        .get_last_error("last-error-roundtrip")
+        .await
+        .expect("load")
+        .is_some());
 }
 
 #[tokio::test]
@@ -364,6 +452,7 @@ async fn get_session_reads_execution_mode_column() {
         docker_host_workspace_path: Set(None),
         status_reason: Set(None),
         forked_from: Set(None),
+        last_error: sea_orm::ActiveValue::NotSet,
         version: Set(0),
     }
     .insert(&db)
@@ -423,4 +512,32 @@ async fn get_sessions_by_org_id_returns_sorted_org_sessions() {
         .await
         .expect("query non-existent org");
     assert!(none_sessions.is_empty());
+}
+
+/// #3399: a profile database from before this change (every earlier
+/// migration) still opens, and this migration adds the column on top of it.
+#[tokio::test]
+async fn last_error_migration_adds_column_to_a_pre_change_database() {
+    let db = common::setup_test_db().await;
+    let manager = SchemaManager::new(&db);
+
+    // Simulate the pre-change database: every earlier migration ran.
+    let all = Migrator::migrations();
+    assert!(all.len() > 1, "expected earlier migrations to exist");
+    for migration in &all[..all.len() - 1] {
+        migration.up(&manager).await.expect("earlier migration");
+    }
+    assert_eq!(
+        sessions_column_count(&db, "last_error").await,
+        0,
+        "the column must not exist before this migration"
+    );
+
+    let latest = &all[all.len() - 1];
+    latest.up(&manager).await.expect("add last_error");
+    assert_eq!(sessions_column_count(&db, "last_error").await, 1);
+
+    // Already-migrated databases: the guard makes a re-run a no-op.
+    latest.up(&manager).await.expect("idempotent re-run");
+    assert_eq!(sessions_column_count(&db, "last_error").await, 1);
 }

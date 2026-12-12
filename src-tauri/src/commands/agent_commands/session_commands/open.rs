@@ -177,11 +177,19 @@ async fn build_open_session_response(
     .await?;
     let runtime_state = manager.get_runtime_state(session_id).await;
 
+    // Reopened sessions rebuild the error guide from the stored summary
+    // (#3399); a stored value that is not valid JSON reads as none.
+    let last_error = crate::state::get_session_repository()
+        .get_last_error(session_id)
+        .await
+        .map_err(|e| format!("Failed to load the last error summary: {}", e))?;
+
     Ok(AgentOpenSessionResponse {
         session,
         messages: message_slice.into(),
         pending_approvals,
         pending_user_prompt,
         runtime_state,
+        last_error,
     })
 }
