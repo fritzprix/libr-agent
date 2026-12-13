@@ -32,9 +32,12 @@
 #                        force coarse-pointer media evaluation for the rest of this screen,
 #                        so UI gated on (@media(hover:hover)_and_(pointer:fine)) renders its
 #                        always-visible touch state (e.g. the message action bar). Attempted
-#                        on Windows WebView2 through its DevTools protocol port (opened by
-#                        the window's `additionalBrowserArgs` in src-tauri/tauri.conf.json;
-#                        scripts/cdp-media-emulation.mjs reads the port from there); WKWebView
+#                        on Windows WebView2 through its DevTools protocol port (opened only
+#                        for CI snapshot builds by the `--config` overlay
+#                        .github/cdp-port-overlay.json; production
+#                        src-tauri/tauri.conf.json keeps the port closed;
+#                        scripts/cdp-media-emulation.mjs reads the port from the overlay);
+#                        WKWebView
 #                        and WebKitGTK have no remote channel. Wherever it cannot take effect
 #                        the runner records "UI evidence: ... (reason)" in the run summary and
 #                        keeps the fine-pointer capture (scripts/cdp-media-emulation.mjs).

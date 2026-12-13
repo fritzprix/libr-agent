@@ -23,7 +23,7 @@
         "skipTaskbar": false,
         "theme": "Dark",
         "backgroundColor": "#1a1a1a",
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9333"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
       }
     ],
     "security": {

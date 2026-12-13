@@ -1,7 +1,8 @@
 // CI only (#3470): minimal zero-dependency Chrome DevTools Protocol client
 // that forces coarse-pointer media evaluation in the snapshot runner's
-// WebView2 (Windows). The app's window config opens the DevTools port
-// (`additionalBrowserArgs` in src-tauri/tauri.conf.json); this module talks
+// WebView2 (Windows). The snapshot build opens the DevTools port through the
+// CI-only overlay `.github/cdp-port-overlay.json` (production
+// src-tauri/tauri.conf.json keeps the port closed); this module talks
 // to that port with plain node:net
 // sockets — Node 20 in CI has no global WebSocket, and the runner must stay
 // dependency-free. WKWebView (macOS) and WebKitGTK (Linux) expose no remote
@@ -20,27 +21,31 @@ import path from 'node:path';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 // Fixed loopback port for the CI WebView2 DevTools endpoint. Single source
-// of truth is the window's `additionalBrowserArgs` in
-// src-tauri/tauri.conf.json: wry builds the WebView2 browser args from the
-// window config and ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGS
-// (wry 0.55.0 src/webview2/mod.rs:294-327), so a duplicated constant here
-// could silently drift from what the app actually opens.
+// of truth is the CI-only build overlay `.github/cdp-port-overlay.json`,
+// which .github/workflows/ui-snapshot.yml merges into the window config at
+// build time; wry builds the WebView2 browser args from the window config
+// and ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGS (wry 0.55.0
+// src/webview2/mod.rs:294-327), so a duplicated constant here could
+// silently drift from what the app actually opens.
 export const CDP_DEBUG_PORT = readCdpDebugPort();
 
 function readCdpDebugPort() {
   // Scripts in this repo run from the repository root (see
   // scripts/ci-ui-snapshot.mjs); import.meta.url is not a file: URL under
   // vitest, so cwd is the only resolution that works in both.
-  const confPath = path.resolve(process.cwd(), 'src-tauri/tauri.conf.json');
-  const conf = JSON.parse(fs.readFileSync(confPath, 'utf8'));
-  for (const window of conf.app?.windows ?? []) {
+  const overlayPath = path.resolve(
+    process.cwd(),
+    '.github/cdp-port-overlay.json',
+  );
+  const overlay = JSON.parse(fs.readFileSync(overlayPath, 'utf8'));
+  for (const window of overlay.app?.windows ?? []) {
     const match = /--remote-debugging-port=(\d+)/.exec(
       window.additionalBrowserArgs ?? '',
     );
     if (match) return Number(match[1]);
   }
   throw new Error(
-    'no --remote-debugging-port in src-tauri/tauri.conf.json windows; the emulate step needs it (#3470)',
+    'no --remote-debugging-port in .github/cdp-port-overlay.json windows; the emulate step needs it (#3470)',
   );
 }
 
@@ -73,34 +78,12 @@ export const MEDIA_DIAGNOSTICS_PROBE = `(() => {
   };
 })()`;
 
-// WebView2 split-brain workaround: runs 49076842696, 49078997369 and
-// 49081066769 showed that in WebView2 the CDP emulated media reaches JS
-// `matchMedia` (the probe and the diagnostics report coarse) while
-// stylesheet media queries keep evaluating against the device
-// characteristics, so the footer reveal class stays hidden. Lift the
-// footer opacity unconditionally with !important while the emulation is
-// active — the coarse-pointer state the screen exists to prove — and
-// remove it again on reset. Run 49082934526's diagnostics read 0 only
-// because `transition-opacity` had not finished; the settled capture
-// (run 49085193287) shows the always-visible action bar.
-export const FORCE_TOUCH_POINTER_STYLE = `(() => {
-  const id = 'libragent-coarse-pointer-force';
-  let style = document.getElementById(id);
-  if (!style) {
-    style = document.createElement('style');
-    style.id = id;
-    document.head.appendChild(style);
-  }
-  style.textContent =
-    '[data-testid="message-footer"],[data-testid="message-footer-user"]{opacity:1 !important}';
-  return true;
-})()`;
-
-export const REMOVE_TOUCH_POINTER_STYLE = `(() => {
-  const style = document.getElementById('libragent-coarse-pointer-force');
-  if (style) style.remove();
-  return true;
-})()`;
+// Genuine Blink coarse-pointer emulation (#3470/G7.1): emulated media,
+// mobile touch configuration and mobile device metrics are the same levers
+// DevTools device mode uses to flip `pointer: coarse` in stylesheet media
+// queries, so the footer reveal class hides itself through the app's real
+// CSS instead of an injected !important rule (round 8 verdict: the
+// injected rule faked the capture).
 
 export function websocketAccept(key) {
   return crypto
@@ -350,23 +333,23 @@ export async function setPointerEmulation(port, coarse, viewport = null) {
         await bestEffort('Emulation.setTouchEmulationEnabled', {
           enabled: true,
           maxTouchPoints: 5,
+          configuration: 'mobile',
         });
         // WebView2 re-evaluates stylesheet media queries against the device
-        // characteristics unless the viewport is re-laid-out: run 49076842696
-        // showed matchMedia reporting coarse while the footer's computed
-        // opacity stayed 0. Re-setting the device metrics at the real window
-        // size forces the style recalc against the overridden environment.
+        // characteristics unless the viewport is re-laid-out as mobile: run
+        // 49076842696 showed matchMedia reporting coarse while the footer's
+        // computed opacity stayed 0. Re-setting the device metrics at the
+        // real window size with mobile: true forces the style recalc against
+        // the overridden environment; mobile is the flag DevTools device
+        // mode pairs with touch emulation to flip pointer media queries.
         if (viewport) {
           await bestEffort('Emulation.setDeviceMetricsOverride', {
             width: viewport.width,
             height: viewport.height,
             deviceScaleFactor: 1,
-            mobile: false,
+            mobile: true,
           });
         }
-        await bestEffort('Runtime.evaluate', {
-          expression: FORCE_TOUCH_POINTER_STYLE,
-        });
       } else {
         await bestEffort('Emulation.setEmulatedMedia', { features: [] });
         await bestEffort('Emulation.setTouchEmulationEnabled', {
@@ -375,9 +358,6 @@ export async function setPointerEmulation(port, coarse, viewport = null) {
         // Drop the metrics nudge so later screens render at their real
         // window size again.
         await bestEffort('Emulation.clearDeviceMetricsOverride', {});
-        await bestEffort('Runtime.evaluate', {
-          expression: REMOVE_TOUCH_POINTER_STYLE,
-        });
       }
       try {
         const probe = await call('Runtime.evaluate', {
@@ -390,9 +370,9 @@ export async function setPointerEmulation(port, coarse, viewport = null) {
       }
       try {
         // The footer reveal uses `transition-opacity`: an immediate read
-        // after the injected !important rule still reports the outgoing
-        // opacity (run 49082934526 logged 0 while the captured PNG, taken
-        // after settle, showed the bar). Wait out the transition first.
+        // after the emulation still reports the outgoing opacity (run
+        // 49082934526 logged 0 while the captured PNG, taken after settle,
+        // showed the bar). Wait out the transition first.
         await new Promise((resolve) => setTimeout(resolve, 400));
         const diag = await call('Runtime.evaluate', {
           expression: MEDIA_DIAGNOSTICS_PROBE,

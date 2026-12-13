@@ -248,7 +248,6 @@ describe('setPointerEmulation', () => {
       'Emulation.setTouchEmulationEnabled',
       'Runtime.evaluate',
       'Runtime.evaluate',
-      'Runtime.evaluate',
     ]);
     expect(fake.commands[0].params.features).toEqual([
       { name: 'pointer', value: 'coarse' },
@@ -256,6 +255,7 @@ describe('setPointerEmulation', () => {
     expect(fake.commands[1].params).toEqual({
       enabled: true,
       maxTouchPoints: 5,
+      configuration: 'mobile',
     });
     expect(fake.commands[2].params.expression).toBe(
       helper.COARSE_POINTER_PROBE,
@@ -295,7 +295,6 @@ describe('setPointerEmulation', () => {
       'Emulation.clearDeviceMetricsOverride',
       'Runtime.evaluate',
       'Runtime.evaluate',
-      'Runtime.evaluate',
     ]);
     expect(fake.commands[0].params.features).toEqual([]);
     expect(fake.commands[1].params).toEqual({ enabled: false });
@@ -316,13 +315,12 @@ describe('setPointerEmulation', () => {
       'Emulation.setDeviceMetricsOverride',
       'Runtime.evaluate',
       'Runtime.evaluate',
-      'Runtime.evaluate',
     ]);
     expect(fake.commands[2].params).toEqual({
       width: 800,
       height: 600,
       deviceScaleFactor: 1,
-      mobile: false,
+      mobile: true,
     });
     await fake.close();
   });

@@ -210,12 +210,13 @@ if (isWindows) {
   env.USERPROFILE = dir('profile');
   env.APPDATA = dir('profile', 'AppData', 'Roaming');
   env.LOCALAPPDATA = dir('profile', 'AppData', 'Local');
-  // #3470: the WebView2 DevTools protocol port is opened by the window's
-  // `additionalBrowserArgs` in src-tauri/tauri.conf.json (fixed loopback
-  // port; the runner reads the same port back via CDP_DEBUG_PORT). Not set
-  // through WEBVIEW2_ADDITIONAL_BROWSER_ARGS: wry 0.55.0 always overwrites
-  // that env with the args built from the window config
-  // (wry src/webview2/mod.rs:294-327), so the env was silently ignored.
+  // #3470: the WebView2 DevTools protocol port is opened only for CI
+  // snapshot builds by the `--config` overlay .github/cdp-port-overlay.json
+  // merged into the window config at build time (fixed loopback port; the
+  // runner reads the same port back via CDP_DEBUG_PORT). Not set through
+  // WEBVIEW2_ADDITIONAL_BROWSER_ARGS: wry 0.55.0 always overwrites that env
+  // with the args built from the window config (wry
+  // src/webview2/mod.rs:294-327), so the env was silently ignored.
 } else {
   env.HOME = dir('home');
   // CoreFoundation resolves the home directory without reading HOME.
