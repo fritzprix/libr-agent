@@ -544,7 +544,7 @@ try {
       let reply = null;
       let failure = '';
       try {
-        reply = await setPointerEmulation(CDP_DEBUG_PORT, true);
+        reply = await setPointerEmulation(CDP_DEBUG_PORT, true, WINDOW_SIZE);
       } catch (error) {
         failure = error.message;
       }

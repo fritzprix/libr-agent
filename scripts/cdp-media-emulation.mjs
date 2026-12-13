@@ -299,7 +299,7 @@ async function cdpSession(port, target) {
 // media and touch emulation are both sent because they cover different Blink
 // code paths; the probe decides what actually took effect, and `coerced` is
 // true when any page target accepted the emulation.
-export async function setPointerEmulation(port, coarse) {
+export async function setPointerEmulation(port, coarse, viewport = null) {
   const pages = await findPageTargets(port);
   const errors = [];
   let coerced = false;
@@ -322,11 +322,27 @@ export async function setPointerEmulation(port, coarse) {
           enabled: true,
           maxTouchPoints: 5,
         });
+        // WebView2 re-evaluates stylesheet media queries against the device
+        // characteristics unless the viewport is re-laid-out: run 49076842696
+        // showed matchMedia reporting coarse while the footer's computed
+        // opacity stayed 0. Re-setting the device metrics at the real window
+        // size forces the style recalc against the overridden environment.
+        if (viewport) {
+          await bestEffort('Emulation.setDeviceMetricsOverride', {
+            width: viewport.width,
+            height: viewport.height,
+            deviceScaleFactor: 1,
+            mobile: false,
+          });
+        }
       } else {
         await bestEffort('Emulation.setEmulatedMedia', { features: [] });
         await bestEffort('Emulation.setTouchEmulationEnabled', {
           enabled: false,
         });
+        // Drop the metrics nudge so later screens render at their real
+        // window size again.
+        await bestEffort('Emulation.clearDeviceMetricsOverride', {});
       }
       try {
         const probe = await call('Runtime.evaluate', {

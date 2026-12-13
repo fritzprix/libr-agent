@@ -291,11 +291,36 @@ describe('setPointerEmulation', () => {
     expect(methods).toEqual([
       'Emulation.setEmulatedMedia',
       'Emulation.setTouchEmulationEnabled',
+      'Emulation.clearDeviceMetricsOverride',
       'Runtime.evaluate',
       'Runtime.evaluate',
     ]);
     expect(fake.commands[0].params.features).toEqual([]);
     expect(fake.commands[1].params).toEqual({ enabled: false });
+    await fake.close();
+  });
+
+  it('nudges the device metrics so WebView2 re-evaluates stylesheet media', async () => {
+    fake = await startFakeCdp({ probeValue: true });
+    const result = await helper.setPointerEmulation(fake.port, true, {
+      width: 800,
+      height: 600,
+    });
+    expect(result.coerced).toBe(true);
+    const methods = fake.commands.map((command) => command.method);
+    expect(methods).toEqual([
+      'Emulation.setEmulatedMedia',
+      'Emulation.setTouchEmulationEnabled',
+      'Emulation.setDeviceMetricsOverride',
+      'Runtime.evaluate',
+      'Runtime.evaluate',
+    ]);
+    expect(fake.commands[2].params).toEqual({
+      width: 800,
+      height: 600,
+      deviceScaleFactor: 1,
+      mobile: false,
+    });
     await fake.close();
   });
 
