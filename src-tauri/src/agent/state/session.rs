@@ -2,7 +2,6 @@ use super::{
     new_user_prompt_slot, CompactionRuntimeState, PendingApprovalData, PendingEventManager,
     PendingToolExecution, UserPromptSlot,
 };
-use crate::agent::concurrency::ActiveAgentPermit;
 use crate::agent::context::registry::ContextRegistry;
 use crate::agent::llm::request_layout::SessionContextEpochState;
 use crate::agent::llm::types::CompactionParentRequest;
@@ -26,8 +25,7 @@ pub enum SessionStatusTransition {
 pub struct AgentSession {
     pub metadata: SessionMetadata,
     pub is_running: bool,
-    pub active_permit: Option<ActiveAgentPermit>,
-    /// True while this session's LLM-turn guard waits for an active concurrency
+    /// True while this session's LLM request waits for a per-provider concurrency
     /// slot (#3435). In-memory display state only: never written to storage,
     /// and the stored status stays `Busy` so busy-dependent actions keep working.
     pub waiting_for_slot: bool,
@@ -170,7 +168,6 @@ impl AgentSession {
         Self {
             metadata,
             is_running: false,
-            active_permit: None,
             waiting_for_slot: false,
             status_transition: Arc::new(RwLock::new(None)),
             transition_lock: Arc::new(Mutex::new(())),
@@ -282,7 +279,6 @@ pub(crate) fn build_test_session(session_id: &str) -> AgentSession {
             forked_from: None,
         },
         is_running: true,
-        active_permit: None,
         waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),

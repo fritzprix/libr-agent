@@ -11,8 +11,7 @@ pub use std::sync::{Arc, Mutex};
 pub use std::time::{Duration, Instant};
 
 pub use tauri_mcp_agent_lib::agent::concurrency::{
-    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 pub use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
 pub use tauri_mcp_agent_lib::agent::events::{
@@ -274,8 +273,6 @@ impl SettlementHarness {
 
         init_session_bus(SessionBus::new());
         init_concurrency_gate(ConcurrencyGate::new(
-            DEFAULT_MAX_ACTIVE_AGENTS,
-            DEFAULT_MAX_SUSPENDED_AGENTS,
             DEFAULT_MAX_ACTIVE_PROCESSES,
             DEFAULT_MAX_SUSPENDED_PROCESSES,
         ));
@@ -428,7 +425,6 @@ pub fn build_agent_session(session_id: &str, status: SessionStatus) -> AgentSess
     AgentSession {
         metadata: build_session_metadata(session_id, status),
         is_running: true,
-        active_permit: None,
         waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),

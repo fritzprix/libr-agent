@@ -347,8 +347,6 @@ fn user_facing_persist_errors_hide_internal_details() {
 async fn mark_error_after_persist_failure_emits_workflow_error() {
     crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
-        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
         crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
         crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -398,8 +396,6 @@ async fn mark_error_after_persist_failure_emits_workflow_error() {
 async fn settle_session_and_finalize_error_with_dispatcher_propagates_emit_failure() {
     crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
-        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
         crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
         crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -483,7 +479,6 @@ fn build_session(session_id: &str) -> AgentSession {
             forked_from: None,
         },
         is_running: true,
-        active_permit: None,
         waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -749,8 +744,6 @@ async fn finalize_session_error_emits_workflow_error_through_shared_helper() {
     // (status Error + WorkflowError). Removing the helper call breaks this.
     crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
-        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
         crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
         crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -815,8 +808,6 @@ async fn finalize_session_error_emits_workflow_error_through_shared_helper() {
 async fn finalize_session_error_stores_guide_summary_without_provider_text() {
     crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
-        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
         crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
         crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -931,8 +922,6 @@ async fn status_change_clears_stored_last_error() {
 async fn second_finalize_replaces_stored_last_error() {
     crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
-        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
         crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
         crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -1027,8 +1016,6 @@ async fn settle_to_idle_does_not_leave_session_in_error() {
     // #3071 G1.4: normal Idle settlement must not use the Error/StopFailure path.
     crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
-        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
         crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
         crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -1095,8 +1082,6 @@ async fn finalize_session_error_emits_workflow_error_when_status_write_fails() {
     // through an injected sink with no test branch in production dispatch.
     crate::init_session_bus(crate::agent::session_bus::SessionBus::new());
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
-        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
         crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
         crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));

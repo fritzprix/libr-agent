@@ -490,7 +490,12 @@
       "baseUrl": "URL Base",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (proxy opcional)",
-      "openaiBaseUrlHint": "Para vLLM, LM Studio, LocalAI e outros servidores compatíveis com OpenAI, adicione um Provedor OpenAI Personalizado abaixo."
+      "openaiBaseUrlHint": "Para vLLM, LM Studio, LocalAI e outros servidores compatíveis com OpenAI, adicione um Provedor OpenAI Personalizado abaixo.",
+      "concurrencyLimit": "Limite de concorrência de requisições",
+      "concurrencyLimitToggle": "Alternar limite de concorrência",
+      "concurrencyLimitValue": "Requisições simultâneas máximas",
+      "concurrencyLimitDescription": "Requisições LLM simultâneas máximas para este provedor. Desative para ilimitado.",
+      "unlimited": "Ilimitado"
     },
     "chatInterface": {
       "diffContextLines": "Linhas de contexto de código",
@@ -560,12 +565,6 @@
       "defaultSessionMaxFanout": "Limite de Filhos da Sessão (Avançado)",
       "defaultSessionMaxFanoutDescription": "Controla quantas sessões-filho diretas cada pai pode criar por padrão. Defina 0 para ilimitado. A maioria dos usuários pode deixar como está.",
       "defaultSessionMaxFanoutPlaceholder": "0 = ilimitado",
-      "maxConcurrentActiveSessions": "Máximo de Sessões de Agente Simultâneas",
-      "maxConcurrentActiveSessionsDescription": "Número máximo de sessões de agente executando seu loop de LLM simultaneamente. Valores mais altos usam mais cota de API e memória.",
-      "maxConcurrentActiveSessionsPlaceholder": "ex: 4",
-      "maxSuspendedSessions": "Máximo de Sessões de Agente Suspensas",
-      "maxSuspendedSessionsDescription": "Número máximo de sessões de agente que podem ser pausadas aguardando a conclusão de um agente filho. Deve ser ≥ sessões ativas.",
-      "maxSuspendedSessionsPlaceholder": "ex: 8",
       "maxConcurrentActiveProcesses": "Máximo de Processos Shell Simultâneos",
       "maxConcurrentActiveProcessesDescription": "Número máximo de processos de shell/código executando simultaneamente em todas as sessões de agente.",
       "maxConcurrentActiveProcessesPlaceholder": "ex: 10",

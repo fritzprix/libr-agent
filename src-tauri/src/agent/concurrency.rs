@@ -1,88 +1,54 @@
-/// Global concurrency gate for controlling parallel execution limits.
+/// Per-provider LLM request concurrency and process execution limits.
 ///
-/// Implements the two-phase slot model to prevent deadlock:
-///  - Active slots  : sessions/processes actively running their LLM / shell loop.
-///  - Suspended slots: sessions/processes blocked on `awaitAgent` / `pollProcess`.
+/// LLM requests acquire a permit for the target `provider_id` immediately
+/// before the HTTP call and drop it on completion, error, or cancellation.
+/// Each provider has its own semaphore so unrelated providers never block
+/// each other.
 ///
-/// When a parent calls `awaitAgent` it transitions Active → Suspended:
-///   1. Acquires a suspended slot (blocks until one is free).
-///   2. Releases its active slot (opens room for a child session to run).
-///
-/// When `awaitAgent` returns the inverse happens:
-///   1. Re-acquires an active slot (blocks until one is free).
-///   2. Releases the suspended slot.
-///
-/// This prevents the classic deadlock where every active slot is occupied by a
-/// parent waiting on children that can never start because all active slots are
-/// taken.
+/// Process concurrency (shell / code tool execution) is global and unchanged:
+///   - `active_process`: processes actively running.
+///   - `suspended_process`: processes blocked on `pollProcess`.
 use crate::agent::state::AgentSession;
+use crate::repositories::settings_repository::SettingsRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore};
 use tokio_util::sync::CancellationToken;
 
-/// Default concurrency limits applied when settings are not yet loaded.
-pub const DEFAULT_MAX_ACTIVE_AGENTS: u32 = 4;
-pub const DEFAULT_MAX_SUSPENDED_AGENTS: u32 = 8;
+/// Default per-provider LLM request concurrency when the setting is unset.
+pub const DEFAULT_MAX_CONCURRENT_REQUESTS: u32 = 4;
 pub const DEFAULT_MAX_ACTIVE_PROCESSES: u32 = 10;
 pub const DEFAULT_MAX_SUSPENDED_PROCESSES: u32 = 20;
 
+/// A held LLM request permit for a specific provider.
+/// Dropping it returns the slot to that provider's semaphore.
 #[derive(Debug)]
-pub struct ConcurrencyGate {
-    /// Sessions actively executing their LLM loop.
-    active_agent: Arc<Semaphore>,
-    /// Sessions blocked on `awaitAgent` waiting for a child to finish.
-    suspended_agent: Arc<Semaphore>,
-    /// Shell / code processes actively running.
-    active_process: Arc<Semaphore>,
-    /// Processes blocked on `pollProcess`.
-    suspended_process: Arc<Semaphore>,
-}
-
-#[derive(Debug)]
-pub struct ActiveAgentPermit {
+pub struct LlmRequestPermit {
     _permit: OwnedSemaphorePermit,
 }
 
-impl ActiveAgentPermit {
+impl LlmRequestPermit {
     fn new(permit: OwnedSemaphorePermit) -> Self {
         Self { _permit: permit }
     }
 }
 
+/// Per-provider semaphore entry. Tracks the current limit and owns the
+/// semaphore. Limit changes recreate the semaphore on the next request.
 #[derive(Debug)]
-pub struct SuspendedAgentGuard<'a> {
-    gate: &'a ConcurrencyGate,
-    _suspended_permit: OwnedSemaphorePermit,
+struct ProviderSlot {
+    semaphore: Arc<Semaphore>,
+    /// `None` = unlimited; `Some(n)` = at most n concurrent requests.
+    limit: Option<u32>,
 }
 
-impl<'a> SuspendedAgentGuard<'a> {
-    fn new(gate: &'a ConcurrencyGate, suspended_permit: OwnedSemaphorePermit) -> Self {
-        Self {
-            gate,
-            _suspended_permit: suspended_permit,
-        }
-    }
-
-    pub async fn resume(self) -> Result<ActiveAgentPermit, String> {
-        let Self {
-            gate,
-            _suspended_permit,
-        } = self;
-        let active_permit = gate.acquire_active_agent().await?;
-        drop(_suspended_permit);
-        Ok(active_permit)
-    }
-
-    /// Try to re-acquire an active slot without blocking. Releases the suspended slot either way.
-    pub fn try_resume(self) -> Option<ActiveAgentPermit> {
-        let Self {
-            gate,
-            _suspended_permit,
-        } = self;
-        let active_permit = gate.try_acquire_active_agent();
-        drop(_suspended_permit);
-        active_permit
+impl ProviderSlot {
+    fn new(limit: Option<u32>) -> Self {
+        let semaphore = match limit {
+            Some(n) => Arc::new(Semaphore::new(n as usize)),
+            None => Arc::new(Semaphore::new(Semaphore::MAX_PERMITS)),
+        };
+        Self { semaphore, limit }
     }
 }
 
@@ -97,80 +63,118 @@ impl ActiveProcessPermit {
     }
 }
 
+#[derive(Debug)]
+pub struct ConcurrencyGate {
+    /// Per-provider LLM request semaphores.
+    providers: RwLock<HashMap<String, ProviderSlot>>,
+    /// Shell / code processes actively running.
+    active_process: Arc<Semaphore>,
+    /// Processes blocked on `pollProcess`.
+    suspended_process: Arc<Semaphore>,
+}
+
 impl ConcurrencyGate {
-    pub fn new(
-        max_active_agents: u32,
-        max_suspended_agents: u32,
-        max_active_processes: u32,
-        max_suspended_processes: u32,
-    ) -> Self {
+    pub fn new(max_active_processes: u32, max_suspended_processes: u32) -> Self {
         Self {
-            active_agent: Arc::new(Semaphore::new(max_active_agents as usize)),
-            suspended_agent: Arc::new(Semaphore::new(max_suspended_agents as usize)),
+            providers: RwLock::new(HashMap::new()),
             active_process: Arc::new(Semaphore::new(max_active_processes as usize)),
             suspended_process: Arc::new(Semaphore::new(max_suspended_processes as usize)),
         }
     }
 
-    // ── Agent slots ─────────────────────────────────────────────────────────
+    // ── Per-provider LLM request slots ──────────────────────────────────────
 
-    /// Acquire an active agent slot. Blocks until one is available.
-    /// Called when `start_workflow` begins a new LLM execution loop.
-    pub async fn acquire_active_agent(&self) -> Result<ActiveAgentPermit, String> {
-        let permit = Arc::clone(&self.active_agent)
-            .acquire_owned()
-            .await
-            .map_err(|_| "ConcurrencyGate: active agent semaphore closed".to_string())?;
-        Ok(ActiveAgentPermit::new(permit))
+    /// Resolve the effective limit for a provider by reading `serviceConfigs`
+    /// and `customProviders` from the settings store at call time (dynamic,
+    /// no restart required).
+    async fn effective_limit(provider_id: &str) -> Option<u32> {
+        read_provider_max_concurrent_requests(provider_id).await
     }
 
-    /// Try to acquire an active agent slot without blocking.
-    pub fn try_acquire_active_agent(&self) -> Option<ActiveAgentPermit> {
-        Arc::clone(&self.active_agent)
+    /// Ensure the provider's semaphore matches the current limit. Returns the
+    /// semaphore to acquire. If the limit changed, the old semaphore is replaced
+    /// and in-flight permits on the old one finish naturally.
+    async fn provider_semaphore(&self, provider_id: &str) -> Arc<Semaphore> {
+        let desired_limit = Self::effective_limit(provider_id).await;
+
+        // Fast path: read lock only.
+        {
+            let providers = self.providers.read().await;
+            if let Some(slot) = providers.get(provider_id) {
+                if slot.limit == desired_limit {
+                    return Arc::clone(&slot.semaphore);
+                }
+            }
+        }
+
+        // Slow path: write lock to insert or update.
+        let mut providers = self.providers.write().await;
+        let slot = providers
+            .entry(provider_id.to_string())
+            .or_insert_with(|| ProviderSlot::new(desired_limit));
+
+        if slot.limit != desired_limit {
+            // Limit changed: replace the semaphore. In-flight permits on the
+            // old Arc keep it alive until they drop.
+            *slot = ProviderSlot::new(desired_limit);
+        }
+
+        Arc::clone(&slot.semaphore)
+    }
+
+    /// Acquire a per-provider LLM request permit. Blocks until one is free.
+    pub async fn acquire_llm_request(&self, provider_id: &str) -> Result<LlmRequestPermit, String> {
+        let semaphore = self.provider_semaphore(provider_id).await;
+        let permit = semaphore.acquire_owned().await.map_err(|_| {
+            format!(
+                "ConcurrencyGate: provider '{}' semaphore closed",
+                provider_id
+            )
+        })?;
+        Ok(LlmRequestPermit::new(permit))
+    }
+
+    /// Try to acquire a per-provider LLM request permit without blocking.
+    pub async fn try_acquire_llm_request(&self, provider_id: &str) -> Option<LlmRequestPermit> {
+        let semaphore = self.provider_semaphore(provider_id).await;
+        semaphore
             .try_acquire_owned()
             .ok()
-            .map(ActiveAgentPermit::new)
+            .map(LlmRequestPermit::new)
     }
 
-    /// Acquire an active agent slot, aborting immediately if `cancel` is triggered.
-    pub async fn acquire_active_agent_cancellable(
+    /// Acquire a per-provider LLM request permit, aborting if `cancel` fires.
+    pub async fn acquire_llm_request_cancellable(
         &self,
-        cancel: &tokio_util::sync::CancellationToken,
-    ) -> Result<ActiveAgentPermit, String> {
+        provider_id: &str,
+        cancel: &CancellationToken,
+    ) -> Result<LlmRequestPermit, String> {
         if cancel.is_cancelled() {
-            return Err(
-                "Session cancelled while waiting for an active concurrency slot".to_string(),
-            );
+            return Err(format!(
+                "Cancelled before acquiring LLM request permit for provider '{}'",
+                provider_id
+            ));
         }
+        let semaphore = self.provider_semaphore(provider_id).await;
         tokio::select! {
             biased;
             _ = cancel.cancelled() => {
-                Err("Session cancelled while waiting for an active concurrency slot".to_string())
+                Err(format!(
+                    "Cancelled while waiting for LLM request permit for provider '{}'",
+                    provider_id
+                ))
             }
-            permit = self.acquire_active_agent() => permit,
+            permit = semaphore.acquire_owned() => {
+                permit
+                    .map(LlmRequestPermit::new)
+                    .map_err(|_| format!("ConcurrencyGate: provider '{}' semaphore closed", provider_id))
+            }
         }
     }
 
-    /// Active → Suspended transition (entry to `awaitAgent`).
-    ///
-    /// Acquires a suspended slot **before** releasing the active slot to prevent
-    /// the TOCTOU window where both slots are briefly unoccupied.
-    pub async fn suspend_agent<'a>(
-        &'a self,
-        active_permit: &mut Option<ActiveAgentPermit>,
-    ) -> Result<SuspendedAgentGuard<'a>, String> {
-        let suspended_permit = Arc::clone(&self.suspended_agent)
-            .acquire_owned()
-            .await
-            .map_err(|_| "ConcurrencyGate: suspended agent semaphore closed".to_string())?;
-        drop(active_permit.take());
-        Ok(SuspendedAgentGuard::new(self, suspended_permit))
-    }
-
-    // ── Process slots ────────────────────────────────────────────────────────
+    // ── Process slots (unchanged) ───────────────────────────────────────────
 
     /// Acquire an active process slot. Blocks until one is available.
-    /// Called when a shell / code tool starts a new process.
     pub async fn acquire_active_process(&self) -> Result<ActiveProcessPermit, String> {
         let permit = Arc::clone(&self.active_process)
             .acquire_owned()
@@ -202,6 +206,76 @@ impl ConcurrencyGate {
     }
 }
 
+/// Read the `maxConcurrentRequests` for a provider from the settings store.
+///
+/// Resolution order:
+/// 1. `custom:<id>` → look up in `customProviders[]`.
+/// 2. Builtin provider → look up in `serviceConfigs[provider]`.
+///
+/// Returns:
+///  - `Some(n)` where n >= 1: enabled with that cap
+///  - `None`: unlimited (the field was explicitly `null`)
+///  - Falls back to `Some(DEFAULT_MAX_CONCURRENT_REQUESTS)` when the field is
+///    absent or the settings row is missing.
+async fn read_provider_max_concurrent_requests(provider_id: &str) -> Option<u32> {
+    let repo = match crate::state::try_get_settings_repository() {
+        Some(r) => r,
+        // No settings repository (e.g. tests): use the safe default.
+        None => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+    };
+
+    if let Some(custom_id) = provider_id.strip_prefix("custom:") {
+        let row = match repo.get("customProviders").await {
+            Ok(Some(r)) => r,
+            _ => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+        };
+        let providers: Vec<serde_json::Value> = match serde_json::from_str(&row.value) {
+            Ok(v) => v,
+            Err(_) => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+        };
+        for entry in &providers {
+            if entry.get("id").and_then(|v| v.as_str()) == Some(custom_id) {
+                return parse_max_concurrent_requests(entry.get("maxConcurrentRequests"));
+            }
+        }
+        return Some(DEFAULT_MAX_CONCURRENT_REQUESTS);
+    }
+
+    let row = match repo.get("serviceConfigs").await {
+        Ok(Some(r)) => r,
+        _ => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+    };
+    let configs: serde_json::Value = match serde_json::from_str(&row.value) {
+        Ok(v) => v,
+        Err(_) => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+    };
+    match configs.get(provider_id) {
+        Some(provider_config) => {
+            parse_max_concurrent_requests(provider_config.get("maxConcurrentRequests"))
+        }
+        None => Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+    }
+}
+
+/// Interpret the `maxConcurrentRequests` JSON value.
+///  - absent (None)   → `Some(DEFAULT_MAX_CONCURRENT_REQUESTS)` (default)
+///  - null             → `None` (unlimited)
+///  - integer >= 1     → `Some(n)`
+fn parse_max_concurrent_requests(value: Option<&serde_json::Value>) -> Option<u32> {
+    match value {
+        None => Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+        Some(serde_json::Value::Null) => None,
+        Some(v) => {
+            let n = v.as_u64().unwrap_or(0);
+            if n >= 1 {
+                Some(n as u32)
+            } else {
+                Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
+            }
+        }
+    }
+}
+
 /// Look up a session's cancellation token. `None` when the session is not
 /// active — callers must handle that explicitly instead of silently waiting on
 /// a fresh token that can never fire (#3086 G1.4).
@@ -216,168 +290,104 @@ pub async fn session_cancel_token(
         .map(|session| session.cancellation_token.clone())
 }
 
-/// Why a session-attached queued active-slot acquire did not yield a permit.
-#[derive(Debug)]
-pub enum QueuedPermitError {
-    /// The session's own cancellation token fired while it was queued.
-    Cancelled,
-    /// The session was already gone: there is no token to cancel the wait with.
-    MissingSession,
-    /// The gate itself failed (closed semaphore).
-    Gate(String),
-}
-
-/// Acquire the active slot for a queued session, aborting when the session is
-/// cancelled while queued. One implementation shared by background start /
-/// resume / injection and the LLM-turn permit guard, so the token lookup and
-/// the cancelled arm cannot drift apart (#3086 G1.4).
-///
-/// `gate` is passed explicitly (callers use `crate::state::get_concurrency_gate()`)
-/// so the queue/cancel semantics stay testable without global state.
-pub async fn acquire_queued_permit(
-    gate: &ConcurrencyGate,
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    session_id: &str,
-) -> Result<ActiveAgentPermit, QueuedPermitError> {
-    let cancel = match session_cancel_token(active_sessions, session_id).await {
-        Some(token) => token,
-        None => return Err(QueuedPermitError::MissingSession),
-    };
-    match gate.acquire_active_agent_cancellable(&cancel).await {
-        Ok(permit) => Ok(permit),
-        Err(_) if cancel.is_cancelled() => Err(QueuedPermitError::Cancelled),
-        Err(error) => Err(QueuedPermitError::Gate(error)),
-    }
-}
-
-// ─── Regression Tests (SP1 + SP2) ────────────────────────────────────────────
+// ─── Tests ───────────────────────────────────────────────────────────────────
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
     use tokio::time::timeout;
 
-    fn gate(active: u32, suspended: u32) -> ConcurrencyGate {
-        ConcurrencyGate::new(active, suspended, 10, 20)
+    fn gate() -> ConcurrencyGate {
+        ConcurrencyGate::new(10, 20)
     }
 
-    /// SP2: active slot limit is enforced — a (limit+1)-th acquire must block.
+    /// Process slot limit is enforced — a (limit+1)-th acquire must block.
     #[tokio::test]
-    async fn test_sp1_sp2_active_slot_limit_enforced() {
-        let g = gate(2, 4);
-        let _permit1 = g.acquire_active_agent().await.unwrap();
-        let _permit2 = g.acquire_active_agent().await.unwrap();
+    async fn test_process_slot_limit_enforced() {
+        let g = ConcurrencyGate::new(2, 4);
+        let _p1 = g.acquire_active_process().await.unwrap();
+        let _p2 = g.acquire_active_process().await.unwrap();
 
-        // Third acquire must not complete before a slot is freed.
-        let blocked = timeout(Duration::from_millis(30), g.acquire_active_agent()).await;
-        assert!(
-            blocked.is_err(),
-            "Third acquire should block when all 2 active slots are taken"
-        );
-    }
-
-    /// SP2: suspending frees an active slot so a new agent can start.
-    #[tokio::test]
-    async fn test_sp1_sp2_suspend_frees_active_slot() {
-        let g = Arc::new(gate(2, 4));
-        let mut permit1 = Some(g.acquire_active_agent().await.unwrap());
-        let _permit2 = g.acquire_active_agent().await.unwrap();
-        // All active slots taken — a new acquire would block.
-
-        // One agent suspends (Active → Suspended), freeing an active slot.
-        let _suspended = g.suspend_agent(&mut permit1).await.unwrap();
-
-        // Now a new agent should be able to acquire the freed active slot quickly.
-        let g2 = Arc::clone(&g);
-        let acquired = timeout(
-            Duration::from_millis(50),
-            tokio::spawn(async move { g2.acquire_active_agent().await.unwrap() }),
-        )
-        .await;
-        assert!(
-            acquired.is_ok(),
-            "Should acquire active slot after one suspension"
-        );
-    }
-
-    /// SP1+SP2: two-phase suspend/resume roundtrip leaves slot counts balanced.
-    #[tokio::test]
-    async fn test_sp1_sp2_suspend_resume_balances_slots() {
-        let g = gate(4, 8);
-        // Fill all 4 active slots.
-        let mut permits = Vec::new();
-        for _ in 0..4 {
-            permits.push(g.acquire_active_agent().await.unwrap());
-        }
-
-        // Suspend one: frees one active slot and uses one suspended slot.
-        let mut suspended_permit = Some(permits.pop().unwrap());
-        let suspended = g.suspend_agent(&mut suspended_permit).await.unwrap();
-
-        // Acquire the freed active slot (simulate a child starting).
-        let child_permit = g.acquire_active_agent().await.unwrap();
-        // active pool is full again.
-
-        // Release one active slot so resume() has room.
-        drop(child_permit);
-        // Resume: re-acquires active, releases suspended.
-        let resumed = suspended.resume().await.unwrap();
-        permits.push(resumed);
-
-        // Fully release all active slots and verify all 4 are available.
-        drop(permits);
-        for _ in 0..4 {
-            let r = timeout(Duration::from_millis(10), g.acquire_active_agent()).await;
-            assert!(
-                r.is_ok(),
-                "All 4 active slots should be available after full roundtrip"
-            );
-        }
-    }
-
-    /// SP2: process slot acquire/release is independent from agent slots.
-    #[tokio::test]
-    async fn test_sp1_sp2_process_slots_independent() {
-        let g = ConcurrencyGate::new(4, 8, 2, 4);
-        let _process1 = g.acquire_active_process().await.unwrap();
-        let process2 = g.acquire_active_process().await.unwrap();
-
-        // 3rd process acquire should block (limit = 2)
         let blocked = timeout(Duration::from_millis(30), g.acquire_active_process()).await;
         assert!(
             blocked.is_err(),
-            "Process slot limit should be enforced independently"
-        );
-
-        // Agent slots are unaffected
-        let agent_ok = timeout(Duration::from_millis(10), g.acquire_active_agent()).await;
-        assert!(
-            agent_ok.is_ok(),
-            "Agent slots must be independent from process slots"
-        );
-
-        // Release a process slot and verify it becomes available
-        drop(process2);
-        let after_release = timeout(Duration::from_millis(20), g.acquire_active_process()).await;
-        assert!(
-            after_release.is_ok(),
-            "Released process slot should be acquirable"
+            "Third process acquire should block when all 2 slots are taken"
         );
     }
 
+    /// Process suspend/resume cycle balances slots.
     #[tokio::test]
-    async fn test_acquire_active_agent_cancellable_aborts_queued_waiter_immediately() {
-        let g = Arc::new(gate(1, 2));
-        let _held = g.acquire_active_agent().await.unwrap();
+    async fn test_process_suspend_resume() {
+        let g = ConcurrencyGate::new(2, 4);
+        let _p1 = g.acquire_active_process().await.unwrap();
+        let _p2 = g.acquire_active_process().await.unwrap();
 
-        let token = tokio_util::sync::CancellationToken::new();
+        // Suspend frees an active slot.
+        g.suspend_process().await.unwrap();
+        let _p3 = timeout(Duration::from_millis(30), g.acquire_active_process())
+            .await
+            .expect("Should acquire after suspend")
+            .unwrap();
+
+        // Resume re-occupies the active slot.
+        // Drop p3 first to free one active slot for resume.
+        drop(_p3);
+        g.resume_process().await.unwrap();
+    }
+
+    /// Per-provider isolation: filling provider A does not block provider B.
+    #[tokio::test]
+    async fn test_per_provider_isolation() {
+        // With no settings repo, effective_limit falls back to default (4).
+        let g = gate();
+
+        // Fill up permits for a fake provider by acquiring multiple.
+        // Since no settings repo is available, the limit defaults to 4.
+        let mut permits = Vec::new();
+        for _ in 0..4 {
+            permits.push(g.acquire_llm_request("provider_a").await.unwrap());
+        }
+
+        // Provider A is full: 5th should block.
+        let blocked = timeout(
+            Duration::from_millis(30),
+            g.acquire_llm_request("provider_a"),
+        )
+        .await;
+        assert!(blocked.is_err(), "Provider A should be full at 4 permits");
+
+        // Provider B should still be available.
+        let b_permit = timeout(
+            Duration::from_millis(30),
+            g.acquire_llm_request("provider_b"),
+        )
+        .await;
+        assert!(
+            b_permit.is_ok(),
+            "Provider B should not be blocked by provider A"
+        );
+    }
+
+    /// Cancellation of a queued LLM request works correctly.
+    #[tokio::test]
+    async fn test_llm_request_cancellable() {
+        let g = Arc::new(gate());
+
+        // Fill the default 4 slots.
+        let mut permits = Vec::new();
+        for _ in 0..4 {
+            permits.push(g.acquire_llm_request("test_provider").await.unwrap());
+        }
+
+        let token = CancellationToken::new();
         let token_clone = token.clone();
         let g_clone = Arc::clone(&g);
 
-        let waiter =
-            tokio::spawn(
-                async move { g_clone.acquire_active_agent_cancellable(&token_clone).await },
-            );
+        let waiter = tokio::spawn(async move {
+            g_clone
+                .acquire_llm_request_cancellable("test_provider", &token_clone)
+                .await
+        });
 
         tokio::task::yield_now().await;
         token.cancel();
@@ -385,16 +395,42 @@ mod tests {
         let res = waiter.await.unwrap();
         assert!(
             res.is_err(),
-            "Cancelled queued waiter must abort without waiting for a slot"
+            "Cancelled queued waiter must abort without getting a permit"
         );
 
-        // Dropping the held permit leaves the slot immediately available to a new waiter
-        // (proving the cancelled waiter left the semaphore queue).
-        drop(_held);
-        let next = g.try_acquire_active_agent();
-        assert!(
-            next.is_some(),
-            "Slot must be free after cancelled waiter leaves the queue"
+        // The semaphore is still usable: drop all permits and try again.
+        drop(permits);
+        let fresh = g.try_acquire_llm_request("test_provider").await;
+        assert!(fresh.is_some(), "Slot must be free after cancelled waiter");
+    }
+
+    /// `parse_max_concurrent_requests` follows the spec.
+    #[test]
+    fn test_parse_max_concurrent_requests() {
+        // absent → default
+        assert_eq!(
+            parse_max_concurrent_requests(None),
+            Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
+        );
+        // null → unlimited
+        assert_eq!(
+            parse_max_concurrent_requests(Some(&serde_json::Value::Null)),
+            None
+        );
+        // positive integer → that cap
+        assert_eq!(
+            parse_max_concurrent_requests(Some(&serde_json::json!(8))),
+            Some(8)
+        );
+        // 0 → default (no magic 0)
+        assert_eq!(
+            parse_max_concurrent_requests(Some(&serde_json::json!(0))),
+            Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
+        );
+        // negative → default
+        assert_eq!(
+            parse_max_concurrent_requests(Some(&serde_json::json!(-1))),
+            Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
         );
     }
 }

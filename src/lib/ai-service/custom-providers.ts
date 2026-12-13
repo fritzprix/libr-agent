@@ -88,6 +88,15 @@ export function normalizeCustomOpenAIProvider(
   if (models) {
     normalized.models = models;
   }
+  // null = unlimited; positive int = cap; omit when unset (default 4 at gate).
+  if (provider.maxConcurrentRequests === null) {
+    normalized.maxConcurrentRequests = null;
+  } else if (
+    typeof provider.maxConcurrentRequests === 'number' &&
+    provider.maxConcurrentRequests >= 1
+  ) {
+    normalized.maxConcurrentRequests = Math.floor(provider.maxConcurrentRequests);
+  }
   return normalized;
 }
 
@@ -113,6 +122,7 @@ export function createCustomOpenAIProvider(
     baseUrl: partial.baseUrl,
     apiKey: partial.apiKey,
     models: partial.models,
+    maxConcurrentRequests: partial.maxConcurrentRequests,
   });
 }
 

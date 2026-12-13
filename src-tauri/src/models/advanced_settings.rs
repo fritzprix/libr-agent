@@ -7,10 +7,7 @@
 //! The frontend's `AdvancedSettings` type is generated from this model
 //! (`src/lib/generated/`); `ts_bindings` fails when the checked-in file is stale.
 
-use crate::agent::concurrency::{
-    DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_AGENTS,
-    DEFAULT_MAX_SUSPENDED_PROCESSES,
-};
+use crate::agent::concurrency::{DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES};
 use crate::agent::tools::spillover::TOOL_RESULT_SPILLOVER_THRESHOLD_BYTES;
 use crate::repositories::settings_repository::SettingsRepository;
 pub use llm_client::ThinkingEffort;
@@ -40,8 +37,6 @@ pub struct AdvancedSettings {
     pub default_session_max_depth: u32,
     /// `0` means no default limit.
     pub default_session_max_fanout: u32,
-    pub max_concurrent_active_sessions: u32,
-    pub max_suspended_sessions: u32,
     pub max_concurrent_active_processes: u32,
     pub max_suspended_processes: u32,
     pub loop_prevention_threshold: usize,
@@ -74,8 +69,6 @@ impl Default for AdvancedSettings {
             tool_result_inline_limit_bytes: TOOL_RESULT_SPILLOVER_THRESHOLD_BYTES,
             default_session_max_depth: 0,
             default_session_max_fanout: 0,
-            max_concurrent_active_sessions: DEFAULT_MAX_ACTIVE_AGENTS,
-            max_suspended_sessions: DEFAULT_MAX_SUSPENDED_AGENTS,
             max_concurrent_active_processes: DEFAULT_MAX_ACTIVE_PROCESSES,
             max_suspended_processes: DEFAULT_MAX_SUSPENDED_PROCESSES,
             loop_prevention_threshold: 3,
@@ -169,18 +162,6 @@ impl AdvancedSettings {
                 "defaultSessionMaxFanout",
                 (0, u32::MAX),
                 defaults.default_session_max_fanout,
-            ),
-            max_concurrent_active_sessions: uint_in(
-                &map,
-                "maxConcurrentActiveSessions",
-                CONCURRENCY_RANGE,
-                defaults.max_concurrent_active_sessions,
-            ),
-            max_suspended_sessions: uint_in(
-                &map,
-                "maxSuspendedSessions",
-                CONCURRENCY_RANGE,
-                defaults.max_suspended_sessions,
             ),
             max_concurrent_active_processes: uint_in(
                 &map,
@@ -362,12 +343,9 @@ mod tests {
     #[test]
     fn bounded_fields_are_clamped() {
         let settings = AdvancedSettings::from_stored(Some(
-            r#"{"maxConcurrentActiveSessions":0,"maxSuspendedSessions":9999,
-                "loopPreventionThreshold":1,"loopPreventionHardBreakOffset":500,
+            r#"{"loopPreventionThreshold":1,"loopPreventionHardBreakOffset":500,
                 "toolWaitDurationSecs":0,"toolWaitGuideCount":5000,"toolWaitBreakCount":0}"#,
         ));
-        assert_eq!(settings.max_concurrent_active_sessions, 1);
-        assert_eq!(settings.max_suspended_sessions, 256);
         assert_eq!(settings.loop_prevention_threshold, 2);
         assert_eq!(settings.loop_prevention_hard_break_offset, 20);
         assert_eq!(settings.tool_wait_duration_secs, 1);
@@ -379,7 +357,7 @@ mod tests {
     fn serialized_keys_match_the_stored_camel_case_names() {
         let value = serde_json::to_value(AdvancedSettings::default()).unwrap();
         let keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
-        assert!(keys.contains(&"maxConcurrentActiveSessions".to_string()));
+        assert!(keys.contains(&"maxConcurrentActiveProcesses".to_string()));
         assert!(keys.contains(&"defaultSessionMaxFanout".to_string()));
         assert_eq!(
             AdvancedSettings::from_stored(Some(&value.to_string())),

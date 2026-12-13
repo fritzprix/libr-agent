@@ -1,4 +1,3 @@
-use crate::agent::concurrency::{acquire_queued_permit, QueuedPermitError};
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
@@ -217,55 +216,14 @@ pub async fn start_workflow(
     let session_id_clone = session_id.clone();
 
     tokio::spawn(async move {
-        // 1. Acquire active agent permit first (blocks safely outside transition
-        //    lock). One shared queued-acquire helper (#3086 G1.4): aborts when
-        //    the session is cancelled while queued, and treats a vanished
-        //    session explicitly instead of waiting on a token that cannot fire.
-        let permit = match acquire_queued_permit(
-            crate::state::get_concurrency_gate(),
-            &active_sessions,
-            &session_id_clone,
-        )
-        .await
-        {
-            Ok(p) => p,
-            Err(QueuedPermitError::Cancelled) => {
-                log::info!(
-                    "Session {} cancelled while waiting in concurrency queue. Aborting background start.",
-                    session_id_clone
-                );
-                return;
-            }
-            Err(QueuedPermitError::MissingSession) => {
-                log::warn!(
-                    "Session {} disappeared while waiting in concurrency queue. Aborting background start.",
-                    session_id_clone
-                );
-                return;
-            }
-            Err(QueuedPermitError::Gate(e)) => {
-                log::error!(
-                    "Failed to acquire active agent permit for session {}: {}",
-                    session_id_clone,
-                    e
-                );
-                let error_event = crate::agent::events::AgentEvent::WorkflowError {
-                    session_id: session_id_clone.clone(),
-                    error: crate::agent::llm::types::AgentRuntimeError::new(
-                        crate::agent::llm::types::AgentRuntimeErrorType::AiServiceError,
-                        e.to_string(),
-                    )
-                    .with_code("BACKGROUND_WORKFLOW_FAILED"),
-                };
-                let _ = dispatcher.emit_agent_event(error_event);
-                return;
-            }
-        };
+        // Per-provider LLM request permits are acquired inside the
+        // rust_executor immediately before each HTTP call (#3482).
+        // No session-level permit is needed here.
 
-        // 2. Put permit into memory and verify not cancelled/changed
+        // Verify not cancelled/changed before promoting to Busy.
         {
-            let mut active = active_sessions.write().await;
-            if let Some(session) = active.get_mut(&session_id_clone) {
+            let active = active_sessions.read().await;
+            if let Some(session) = active.get(&session_id_clone) {
                 if session.cancellation_token.is_cancelled()
                     || session.metadata.status != SessionStatus::Queued
                 {
@@ -273,21 +231,18 @@ pub async fn start_workflow(
                         "Session {} cancelled or status changed while queued. Aborting background start.",
                         session_id_clone
                     );
-                    drop(permit);
                     return;
                 }
-                session.active_permit = Some(permit);
             } else {
                 log::warn!(
                     "Session {} not found in active sessions during background start. Aborting.",
                     session_id_clone
                 );
-                drop(permit);
                 return;
             }
         }
 
-        // Transition status to Busy (bypasses concurrency gate block since permit is held)
+        // Transition status to Busy.
         let promoted = crate::agent::lifecycle::promote_queued_session_to_busy_with_dispatcher(
             &session_repo,
             &active_sessions,
@@ -308,12 +263,6 @@ pub async fn start_workflow(
                 session_id_clone,
                 e
             );
-            {
-                let mut active = active_sessions.write().await;
-                if let Some(session) = active.get_mut(&session_id_clone) {
-                    session.active_permit.take();
-                }
-            }
             let error_event = crate::agent::events::AgentEvent::WorkflowError {
                 session_id: session_id_clone.clone(),
                 error: crate::agent::llm::types::AgentRuntimeError::new(

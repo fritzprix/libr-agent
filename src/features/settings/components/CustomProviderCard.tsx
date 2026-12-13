@@ -15,6 +15,7 @@ import {
 import { Eye, EyeOff, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { normalizeManualModels } from '@/lib/ai-service/custom-providers';
+import { ConcurrencyLimitControl } from './ConcurrencyLimitControl';
 
 export interface CustomProviderCardProps {
   provider: CustomOpenAIProvider;
@@ -172,6 +173,13 @@ function CustomProviderCardBase({
             )}
           </p>
         </div>
+
+        <ConcurrencyLimitControl
+          maxConcurrentRequests={provider.maxConcurrentRequests}
+          onChange={(value) =>
+            onChange(provider.id, { maxConcurrentRequests: value })
+          }
+        />
       </CardContent>
     </Card>
   );
@@ -187,7 +195,10 @@ export const CustomProviderCard = React.memo(
       prev.provider.name === next.provider.name &&
       prev.provider.baseUrl === next.provider.baseUrl &&
       (prev.provider.apiKey || '') === (next.provider.apiKey || '') &&
-      modelsToText(prev.provider.models) === modelsToText(next.provider.models)
+      modelsToText(prev.provider.models) ===
+        modelsToText(next.provider.models) &&
+      prev.provider.maxConcurrentRequests ===
+        next.provider.maxConcurrentRequests
     );
   },
 );

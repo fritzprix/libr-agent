@@ -11,8 +11,7 @@
 use serde_json::json;
 use std::sync::{Arc, Once};
 use tauri_mcp_agent_lib::agent::concurrency::{
-    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 use tauri_mcp_agent_lib::mcp::builtin::workspace::WorkspaceServer;
@@ -40,8 +39,6 @@ fn ensure_runtime() {
     INIT.call_once(|| {
         init_session_bus(SessionBus::new());
         init_concurrency_gate(ConcurrencyGate::new(
-            DEFAULT_MAX_ACTIVE_AGENTS,
-            DEFAULT_MAX_SUSPENDED_AGENTS,
             DEFAULT_MAX_ACTIVE_PROCESSES,
             DEFAULT_MAX_SUSPENDED_PROCESSES,
         ));

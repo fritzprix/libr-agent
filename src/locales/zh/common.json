@@ -490,7 +490,12 @@
       "baseUrl": "基础 URL",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1（可选代理）",
-      "openaiBaseUrlHint": "对于 vLLM、LM Studio、LocalAI 和其他 OpenAI 兼容服务器，请在下方添加自定义 OpenAI 提供商。"
+      "openaiBaseUrlHint": "对于 vLLM、LM Studio、LocalAI 和其他 OpenAI 兼容服务器，请在下方添加自定义 OpenAI 提供商。",
+      "concurrencyLimit": "请求并发限制",
+      "concurrencyLimitToggle": "切换并发限制",
+      "concurrencyLimitValue": "最大并发请求数",
+      "concurrencyLimitDescription": "此提供商的最大同时 LLM 请求数。关闭为无限制。",
+      "unlimited": "无限制"
     },
     "chatInterface": {
       "diffContextLines": "代码对比上下文行数",
@@ -560,12 +565,6 @@
       "defaultSessionMaxFanout": "会话子项限制 (高级)",
       "defaultSessionMaxFanoutDescription": "控制每个父级默认可以创建的直接子会话数。设置为 0 为无限制。大多数用户可以保持原样。",
       "defaultSessionMaxFanoutPlaceholder": "0 = 不限",
-      "maxConcurrentActiveSessions": "最大并发代理会话数",
-      "maxConcurrentActiveSessionsDescription": "同时运行其 LLM 循环的代理会话的最大数量。较高的值会使用更多 API 配额和内存。",
-      "maxConcurrentActiveSessionsPlaceholder": "例如：4",
-      "maxSuspendedSessions": "最大挂起代理会话数",
-      "maxSuspendedSessionsDescription": "可以暂停等待子代理完成的代理会话的最大数量。应 ≥ 活动会话数。",
-      "maxSuspendedSessionsPlaceholder": "例如：8",
       "maxConcurrentActiveProcesses": "最大并发 Shell 进程数",
       "maxConcurrentActiveProcessesDescription": "跨所有代理会话同时运行的 shell/代码进程的最大数量。",
       "maxConcurrentActiveProcessesPlaceholder": "例如：10",

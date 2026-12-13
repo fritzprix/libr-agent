@@ -1,61 +1,67 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use tauri_mcp_agent_lib::agent::concurrency::ConcurrencyGate;
 use tokio::sync::oneshot;
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
-async fn suspended_guard_drop_releases_slots_without_leak() {
-    let gate = Box::leak(Box::new(ConcurrencyGate::new(1, 1, 1, 1)));
-    let mut active = Some(gate.acquire_active_agent().await.unwrap());
-    let suspended = gate.suspend_agent(&mut active).await.unwrap();
+async fn process_suspend_resume_balances_slots() {
+    let gate = ConcurrencyGate::new(1, 1);
+    let _active = gate.acquire_active_process().await.unwrap();
 
-    drop(suspended);
+    // Suspend frees the active slot for another process.
+    gate.suspend_process().await.unwrap();
+    let second = timeout(Duration::from_secs(2), gate.acquire_active_process())
+        .await
+        .expect("active slot must free after suspend")
+        .unwrap();
+    drop(second);
 
-    // Use a generous timeout so slow CI runners (shared containers, high load)
-    // don't flake. The semaphore notification is synchronous — the slot becomes
-    // available immediately on drop, so 2 s is purely safety margin.
-    let reacquired = timeout(Duration::from_secs(2), gate.acquire_active_agent()).await;
-    assert!(
-        reacquired.is_ok(),
-        "dropping a suspended guard should release both suspended bookkeeping and the freed active slot"
-    );
+    // Resume re-takes an active slot (after we free one by dropping second).
+    timeout(Duration::from_secs(2), gate.resume_process())
+        .await
+        .expect("resume must reclaim an active slot")
+        .unwrap();
 }
 
-// Use multi_thread flavor so the spawned child task runs on its own OS thread
-// and is never blocked by the main task holding the tokio current_thread reactor.
-// With current_thread, the child's sleep future can never advance while the main
-// task is parked inside semaphore::acquire_owned().await, causing an infinite hang
-// on loaded CI runners where timer resolution is degraded.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn suspended_guard_resume_reacquires_active_slot() {
-    let gate = Box::leak(Box::new(ConcurrencyGate::new(1, 1, 1, 1)));
-    let child_gate: &'static ConcurrencyGate = gate;
-    let mut active = Some(gate.acquire_active_agent().await.unwrap());
-    let (acquired_tx, acquired_rx) = oneshot::channel();
+async fn llm_request_cancel_while_queued_aborts() {
+    let gate = Arc::new(ConcurrencyGate::new(10, 20));
+    // Default limit is 4 without a settings repo — fill it.
+    let mut held = Vec::new();
+    for _ in 0..4 {
+        held.push(
+            gate.acquire_llm_request("openai")
+                .await
+                .expect("fill provider slots"),
+        );
+    }
 
-    let child = {
-        tokio::spawn(async move {
-            let permit = child_gate.acquire_active_agent().await.unwrap();
-            let _ = acquired_tx.send(());
-            // Hold the slot briefly so the parent's resume() must truly wait.
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            drop(permit);
-        })
-    };
+    let token = CancellationToken::new();
+    let (started_tx, started_rx) = oneshot::channel::<()>();
+    let gate_clone = Arc::clone(&gate);
+    let token_clone = token.clone();
+    let waiter = tokio::spawn(async move {
+        let _ = started_tx.send(());
+        gate_clone
+            .acquire_llm_request_cancellable("openai", &token_clone)
+            .await
+    });
 
-    let suspended = gate.suspend_agent(&mut active).await.unwrap();
-    // Give the child 5 s to acquire the freed active slot — generous for slow CI.
-    timeout(Duration::from_secs(5), acquired_rx)
+    started_rx.await.expect("waiter started");
+    // Give the waiter time to park on the semaphore.
+    tokio::task::yield_now().await;
+    token.cancel();
+
+    let result = timeout(Duration::from_secs(5), waiter)
         .await
-        .expect("child should acquire the freed active slot while parent is suspended")
-        .expect("child acquisition signal should be sent");
-    // 5 s for resume(): child holds the slot for ~50 ms then drops, so well within budget.
-    let resumed = timeout(Duration::from_secs(5), suspended.resume()).await;
+        .expect("cancelled waiter must finish")
+        .expect("join");
     assert!(
-        resumed.is_ok(),
-        "resume should wait for a free active slot and reacquire it"
+        result.is_err(),
+        "queued LLM acquire must abort on cancellation"
     );
-
-    child.await.unwrap();
+    drop(held);
 }

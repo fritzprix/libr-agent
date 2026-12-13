@@ -36,62 +36,6 @@ function AdvancedPerformanceSectionComponent({
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <NumberSettingField
           label={t(
-            'settings.advanced.maxConcurrentActiveSessions',
-            'Max Concurrent Agent Sessions',
-          )}
-          description={t(
-            'settings.advanced.maxConcurrentActiveSessionsDescription',
-            'Maximum number of agent sessions running their LLM loop simultaneously. Higher values use more API quota and memory.',
-          )}
-          placeholder={t(
-            'settings.advanced.maxConcurrentActiveSessionsPlaceholder',
-            'e.g., 4',
-          )}
-          min={1}
-          max={32}
-          step={1}
-          value={localAdvancedSettings.maxConcurrentActiveSessions ?? 4}
-          parseValue={(rawValue) =>
-            parseIntegerInput(rawValue, {
-              fallback: 4,
-              min: 1,
-              max: 32,
-            })
-          }
-          onValueChange={(value) =>
-            onChange('maxConcurrentActiveSessions', value)
-          }
-        />
-
-        <NumberSettingField
-          label={t(
-            'settings.advanced.maxSuspendedSessions',
-            'Max Suspended Agent Sessions',
-          )}
-          description={t(
-            'settings.advanced.maxSuspendedSessionsDescription',
-            'Maximum number of agent sessions that can be paused waiting for a child agent to complete. Should be ≥ active sessions.',
-          )}
-          placeholder={t(
-            'settings.advanced.maxSuspendedSessionsPlaceholder',
-            'e.g., 8',
-          )}
-          min={1}
-          max={64}
-          step={1}
-          value={localAdvancedSettings.maxSuspendedSessions ?? 8}
-          parseValue={(rawValue) =>
-            parseIntegerInput(rawValue, {
-              fallback: 8,
-              min: 1,
-              max: 64,
-            })
-          }
-          onValueChange={(value) => onChange('maxSuspendedSessions', value)}
-        />
-
-        <NumberSettingField
-          label={t(
             'settings.advanced.maxConcurrentActiveProcesses',
             'Max Concurrent Shell Processes',
           )}

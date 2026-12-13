@@ -64,7 +64,6 @@ pub fn build_active_session(session_id: &str, messages: Vec<Message>) -> AgentSe
     AgentSession {
         metadata: build_session_metadata(session_id),
         is_running: false,
-        active_permit: None,
         waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(Mutex::new(())),

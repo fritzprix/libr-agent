@@ -78,11 +78,8 @@ impl Harness {
         set_scheduled_task_repository(SqliteScheduledTaskRepository::new(db.clone()));
 
         init_session_bus(SessionBus::new());
-        // Zero active-agent permits: an injected workflow parks at permit
-        // acquisition, so no test ever reaches a real LLM request.
+        // Process concurrency gate only (#3482); session agent permits removed.
         init_concurrency_gate(ConcurrencyGate::new(
-            1,
-            0,
             DEFAULT_MAX_ACTIVE_PROCESSES,
             DEFAULT_MAX_SUSPENDED_PROCESSES,
         ));
@@ -216,7 +213,6 @@ fn build_agent_session(session_id: &str, status: SessionStatus) -> AgentSession 
     AgentSession {
         metadata: build_session_metadata(session_id, status),
         is_running: false,
-        active_permit: None,
         waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),

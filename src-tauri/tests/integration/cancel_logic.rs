@@ -565,8 +565,7 @@ async fn test_stop_with_live_shell_still_ends_the_user_prompt_wait() {
     use std::collections::HashMap;
     use std::time::Duration;
     use tauri_mcp_agent_lib::agent::concurrency::{
-        ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-        DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+        ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
     };
     use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
     use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
@@ -584,8 +583,6 @@ async fn test_stop_with_live_shell_still_ends_the_user_prompt_wait() {
     init_repositories(&db).await;
     init_session_bus(SessionBus::new());
     init_concurrency_gate(ConcurrencyGate::new(
-        DEFAULT_MAX_ACTIVE_AGENTS,
-        DEFAULT_MAX_SUSPENDED_AGENTS,
         DEFAULT_MAX_ACTIVE_PROCESSES,
         DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
