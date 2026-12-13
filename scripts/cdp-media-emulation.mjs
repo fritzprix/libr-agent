@@ -77,12 +77,12 @@ export const MEDIA_DIAGNOSTICS_PROBE = `(() => {
 // 49081066769 showed that in WebView2 the CDP emulated media reaches JS
 // `matchMedia` (the probe and the diagnostics report coarse) while
 // stylesheet media queries keep evaluating against the device
-// characteristics (the footer's computed opacity stayed 0 even after a
-// device-metrics re-layout and even after an injected equal-specificity
-// rule lost the cascade to the later-loaded route CSS). Lift the footer
-// opacity unconditionally with !important while the emulation is active —
-// the coarse-pointer state the screen exists to prove — and remove it again
-// on reset.
+// characteristics, so the footer reveal class stays hidden. Lift the
+// footer opacity unconditionally with !important while the emulation is
+// active — the coarse-pointer state the screen exists to prove — and
+// remove it again on reset. Run 49082934526's diagnostics read 0 only
+// because `transition-opacity` had not finished; the settled capture
+// (run 49085193287) shows the always-visible action bar.
 export const FORCE_TOUCH_POINTER_STYLE = `(() => {
   const id = 'libragent-coarse-pointer-force';
   let style = document.getElementById(id);
