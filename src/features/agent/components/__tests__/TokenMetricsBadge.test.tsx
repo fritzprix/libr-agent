@@ -337,16 +337,34 @@ describe('TokenMetricsBadge', () => {
     );
   });
 
-  it('lets the cache slot hug its content so no dead gap remains', () => {
-    render(
+  it('reserves the widest cache label so streaming values never shift neighbours', () => {
+    const { unmount } = render(
       <TokenMetricsBadge usage={usageWithCache} preflight={makePreflight()} />,
     );
 
-    // A fixed 96px cache slot left ~30px of empty space between the cache
-    // label and the speed badge; the slot hugs its content and the row gap
-    // spaces it. The speed slot keeps its min-width floor from #3461.
+    // The invisible sizer holds the widest possible label+value
+    // ("Cache 100%", calculateCacheHitPercent caps at 100), so the slot
+    // width is constant while values stream in and the visible label keeps
+    // no dead space behind it (#3465 owner report).
+    expect(screen.getByTestId('context-gauge-cache-sizer')).toHaveTextContent(
+      'Cache 100%',
+    );
+    expect(screen.getByTestId('context-gauge-cache-sizer')).toHaveClass(
+      'invisible',
+    );
     expect(screen.getByTestId('context-gauge-cache')).not.toHaveClass('w-24');
     expect(screen.getByTestId('context-gauge-speed')).toHaveClass('min-w-20');
+    const sizerText =
+      screen.getByTestId('context-gauge-cache-sizer').textContent;
+    unmount();
+
+    render(<TokenMetricsBadge usage={null} preflight={null} />);
+
+    // The reserved width is identical in the placeholder state, so the speed
+    // badge and the tools control do not move when usage arrives.
+    expect(
+      screen.getByTestId('context-gauge-cache-sizer').textContent,
+    ).toBe(sizerText);
   });
 
   it('shows tokens per second when evalDuration is valid and a dash otherwise', () => {

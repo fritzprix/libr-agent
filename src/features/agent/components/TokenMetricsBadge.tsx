@@ -24,6 +24,9 @@ import {
 
 /** Placeholder shown in a slot when its value is not known yet. */
 const EMPTY_LABEL = '—';
+/** Widest value the cache badge can show (calculateCacheHitPercent caps at
+ * 100); the invisible sizer in the cache slot reserves this width. */
+const CACHE_SIZER_VALUE = '100%';
 
 interface TokenMetricsBadgeProps {
   usage: TokenUsage | null;
@@ -195,20 +198,32 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
             </span>
 
             {/* Cache badge: hit rate only, exact count lives in the tooltip.
-                Content-hug width: a fixed 96px slot left ~30px of dead space
-                between the cache label and the speed badge (#3465 gap report);
-                the row gap spaces the slots instead. */}
+                Layout rule: an invisible sizer copy reserves the width of the
+                widest possible label+value ("Cache 100%" in the active locale),
+                so the slot width stays constant while values stream in (#3407,
+                #3461) while the visible label keeps no dead space behind it
+                (#3465 owner report). */}
             <span
               data-testid="context-gauge-cache"
               className={cn(
-                'flex shrink-0 whitespace-nowrap items-center gap-0.5 text-[10px] font-bold text-cyan-400',
+                'grid shrink-0 whitespace-nowrap text-[10px] font-bold text-cyan-400',
                 pending && 'opacity-50',
               )}
             >
-              <Zap size={10} className="shrink-0 fill-current" />
-              {t('agent.contextGauge.cache', {
-                value: isCacheActive ? `${cacheHitPercent}%` : EMPTY_LABEL,
-              })}
+              <span
+                data-testid="context-gauge-cache-sizer"
+                aria-hidden="true"
+                className="invisible col-start-1 row-start-1 flex items-center gap-0.5"
+              >
+                <Zap size={10} className="shrink-0 fill-current" />
+                {t('agent.contextGauge.cache', { value: CACHE_SIZER_VALUE })}
+              </span>
+              <span className="col-start-1 row-start-1 flex items-center gap-0.5">
+                <Zap size={10} className="shrink-0 fill-current" />
+                {t('agent.contextGauge.cache', {
+                  value: isCacheActive ? `${cacheHitPercent}%` : EMPTY_LABEL,
+                })}
+              </span>
             </span>
 
             {/* Speed. Compact mode shows it only when explicitly requested. */}
