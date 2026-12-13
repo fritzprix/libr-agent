@@ -73,14 +73,16 @@ export const MEDIA_DIAGNOSTICS_PROBE = `(() => {
   };
 })()`;
 
-// WebView2 split-brain workaround: runs 49076842696 and 49078997369 showed
-// that in WebView2 the CDP emulated media reaches JS `matchMedia` (the probe
-// and the diagnostics report coarse) while stylesheet media queries keep
-// evaluating against the device characteristics (the footer's computed
-// opacity stayed 0 even after a device-metrics re-layout). Force the
-// coarse-pointer effect of DOCUMENT_FOOTER_REVEAL_CLASS with a later,
-// equal-specificity rule so the rendered pixels match the emulated state;
-// removed again on reset.
+// WebView2 split-brain workaround: runs 49076842696, 49078997369 and
+// 49081066769 showed that in WebView2 the CDP emulated media reaches JS
+// `matchMedia` (the probe and the diagnostics report coarse) while
+// stylesheet media queries keep evaluating against the device
+// characteristics (the footer's computed opacity stayed 0 even after a
+// device-metrics re-layout and even after an injected equal-specificity
+// rule lost the cascade to the later-loaded route CSS). Lift the footer
+// opacity unconditionally with !important while the emulation is active —
+// the coarse-pointer state the screen exists to prove — and remove it again
+// on reset.
 export const FORCE_TOUCH_POINTER_STYLE = `(() => {
   const id = 'libragent-coarse-pointer-force';
   let style = document.getElementById(id);
@@ -90,7 +92,7 @@ export const FORCE_TOUCH_POINTER_STYLE = `(() => {
     document.head.appendChild(style);
   }
   style.textContent =
-    '@media (hover:hover) and (pointer:fine){[data-testid="message-footer"],[data-testid="message-footer-user"]{opacity:1}}';
+    '[data-testid="message-footer"],[data-testid="message-footer-user"]{opacity:1 !important}';
   return true;
 })()`;
 
