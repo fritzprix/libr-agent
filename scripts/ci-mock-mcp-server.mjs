@@ -8,10 +8,32 @@
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
+// rmcp 0.10 requires `inputSchema` on every listed tool: Tool.input_schema is
+// not optional (rmcp-0.10.0/src/model/tool.rs:25), so a tool without it fails
+// the whole tools/list deserialization and discovery reports
+// "Unexpected response type" (#3471 G1.1).
 export const MOCK_TOOLS = [
-  { name: 'mock_echo', description: 'Echo the input back.' },
-  { name: 'mock_add', description: 'Add two numbers.' },
-  { name: 'mock_now', description: 'Return the current UTC time.' },
+  {
+    name: 'mock_echo',
+    description: 'Echo the input back.',
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string' } },
+    },
+  },
+  {
+    name: 'mock_add',
+    description: 'Add two numbers.',
+    inputSchema: {
+      type: 'object',
+      properties: { a: { type: 'number' }, b: { type: 'number' } },
+    },
+  },
+  {
+    name: 'mock_now',
+    description: 'Return the current UTC time.',
+    inputSchema: { type: 'object', properties: {} },
+  },
 ];
 
 const PROTOCOL_VERSION = '2024-11-05';

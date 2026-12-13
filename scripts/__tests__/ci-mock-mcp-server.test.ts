@@ -78,12 +78,21 @@ describe('ci-mock-mcp-server', () => {
 
       s.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
       const list = await s.next();
-      const tools = (list.result?.tools as Array<{ name: string }>) ?? [];
+      const tools =
+        (list.result?.tools as Array<{
+          name: string;
+          inputSchema?: { type?: string };
+        }>) ?? [];
       expect(tools.map((tool) => tool.name)).toEqual([
         'mock_echo',
         'mock_add',
         'mock_now',
       ]);
+      // rmcp requires inputSchema on every listed tool; without it the whole
+      // tools/list result fails to deserialize (#3471 G1.1).
+      for (const tool of tools) {
+        expect(tool.inputSchema).toMatchObject({ type: 'object' });
+      }
 
       s.send({
         jsonrpc: '2.0',
