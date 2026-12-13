@@ -142,6 +142,15 @@ validateScreens(SCREENS);
 // section; the OS may clamp this to the runner's screen.
 const WINDOW_SIZE = { width: 1000, height: 900 };
 
+// #3499: retries for a failing `waitFor` step before it fails the screen.
+// The windows runner intermittently needs longer than one waitFor poll for
+// transient UI states — all four recorded occurrences (#3473, #3484, #3488
+// x2, all `Snapshot (windows-latest)`) passed on a full-job rerun, so the
+// timeout is a runner timing flake, not a product regression. waitFor only
+// polls element visibility and has no side effects, so retrying it is safe;
+// click/input/llm/send steps are not retried because they mutate state.
+const WAIT_FOR_RETRIES = 2;
+
 // #3471: absolute path of the stdio MCP mock the seed registers below.
 const mockMcpServerPath = fileURLToPath(
   new URL('./ci-mock-mcp-server.mjs', import.meta.url),
@@ -704,7 +713,30 @@ try {
       );
       for (const step of steps) {
         const [[kind, value]] = Object.entries(step);
-        await runStep[kind](value, screenSessions, screenTasks);
+        if (kind !== 'waitFor') {
+          await runStep[kind](value, screenSessions, screenTasks);
+          continue;
+        }
+        // #3499: retry the waitFor poll with backoff before failing the
+        // screen. A timed-out poll logs its retry so a recovered flake stays
+        // visible in the run summary instead of looking like a clean pass.
+        let waitForError = null;
+        for (let attempt = 0; attempt <= WAIT_FOR_RETRIES; attempt += 1) {
+          try {
+            await runStep.waitFor(value);
+            waitForError = null;
+            break;
+          } catch (error) {
+            waitForError = error;
+            if (attempt < WAIT_FOR_RETRIES) {
+              summary(
+                `${name}: waitFor retry ${attempt + 1}/${WAIT_FOR_RETRIES} for ${value}: ${error.message}`,
+              );
+              await sleep(5000 * (attempt + 1));
+            }
+          }
+        }
+        if (waitForError) throw waitForError;
       }
       await settleOnScreen(lastWaitForSelector(steps));
       await sleep(1500);
