@@ -410,7 +410,26 @@ try {
     },
     session: async (name, screenSessions) => {
       const { assistants } = await api('GET', 'assistants');
-      const assistantId = assistants?.[0]?.id;
+      // Prefer the assistant that already has external MCP servers seeded via
+      // LIBRAGENT_MCP_SEED_JSON.  The seed binds to a specific assistant name
+      // (e.g. "App Wizard"), but `--no-bundle` CI builds fall back to
+      // ensure_default_assistants_hardcoded whose insertion order puts a
+      // different assistant first.  Picking the one with bound servers means
+      // the chat-session-mcp-tools screen finds external tools regardless of
+      // the insertion order.  Screens that only need built-in tools are
+      // unaffected: they still work with any assistant.
+      const assistantWithMcp = assistants?.find((a) => {
+        try {
+          const cfg =
+            typeof a.config === 'string'
+              ? JSON.parse(a.config)
+              : (a.config ?? {});
+          return Array.isArray(cfg.mcpServerIds) && cfg.mcpServerIds.length > 0;
+        } catch {
+          return false;
+        }
+      });
+      const assistantId = (assistantWithMcp ?? assistants?.[0])?.id;
       if (!assistantId) {
         throw new Error('no assistant returned by GET /api/assistants');
       }
