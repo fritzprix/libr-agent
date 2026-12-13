@@ -28,21 +28,23 @@ use std::slice;
 /// Token preflight counts every media part as a fixed ~1000-token placeholder,
 /// so token fit alone cannot bound media-heavy histories: hosted providers also
 /// reject requests by image count or payload size, and those rejections are not
-/// context overflows with an automatic recovery path. When the selected
-/// outbound messages exceed this budget while tokens still fit, preflight
-/// routes the request through best-effort compaction (see
-/// `completion::request::orchestration::token_limit`), which folds older media
-/// into the summary. Between compactions hydration stays append-only, so the
-/// prompt-cache prefix is only rebuilt at compaction boundaries. The count is
-/// a proxy for payload bytes; provider media rejections remain recoverable via
-/// the media-assist fallback / strip-retry path.
+/// context overflows with an automatic recovery path (a 413 or "too many
+/// images" 400 does not match the media-assist fallback). The budget is
+/// therefore enforced on every outbound send: under the compaction strategy an
+/// over-budget selection first runs best-effort compaction
+/// (`completion::request::orchestration::token_limit`), and if compaction
+/// cannot reduce the media the request is sent with the media capped to this
+/// budget. Non-compaction (sliding-window) strategies cap directly. Between
+/// compactions hydration stays append-only, so the prompt-cache prefix is only
+/// rebuilt at compaction boundaries — except in the over-budget state itself,
+/// where the capped send slides (the alternative is provider rejection).
+/// The count is a proxy for payload bytes.
 pub(crate) const MAX_LIVE_MEDIA_ITEMS: usize = 16;
 
-/// Placeholder text replacing retired media parts in the compaction-summary
-/// request. The summarizer works from text; older media adds cost and
-/// rejection risk without adding signal.
+/// Placeholder text replacing retired media parts in capped requests. The
+/// model still sees a text trace; the media bytes leave the prompt.
 const MEDIA_CAP_PLACEHOLDER: &str =
-    "[Historical media omitted: compaction summary input keeps only the most recent media items]";
+    "[Historical media omitted: only the most recent media items are kept in this request]";
 
 fn is_media_part(part: &MCPContent) -> bool {
     matches!(part, MCPContent::Image { .. } | MCPContent::Audio { .. })
@@ -58,14 +60,16 @@ pub(crate) fn count_media_items(messages: &[Message]) -> usize {
         .count()
 }
 
-/// Bounds media in the throwaway compaction-summary request (#3500).
+/// Caps media to the most recent [`MAX_LIVE_MEDIA_ITEMS`] items (#3500).
 ///
-/// When the payload exceeds [`MAX_LIVE_MEDIA_ITEMS`], media parts beyond the
-/// most recent budget are replaced with [`MEDIA_CAP_PLACEHOLDER`]; the newest
-/// items stay live because they are the most relevant to the summary. This
-/// changes only the compaction LLM call — stored messages and the normal
-/// outbound prefix are untouched, so the provider prompt cache is unaffected.
-pub(crate) fn cap_media_items_for_compaction(messages: &[Message]) -> Vec<Message> {
+/// Media parts beyond the budget are replaced with [`MEDIA_CAP_PLACEHOLDER`];
+/// the newest items stay live because they are the most relevant. Used for the
+/// throwaway compaction-summary request (the summarizer works from text; older
+/// media adds cost and rejection risk without signal) and for the bounded-send
+/// guarantee when compaction cannot reduce media. Stored messages are
+/// untouched, so normal-turn hydration stays append-only and the provider
+/// prompt cache is unaffected outside the over-budget state.
+pub(crate) fn cap_media_items_to_budget(messages: &[Message]) -> Vec<Message> {
     let total = count_media_items(messages);
     if total <= MAX_LIVE_MEDIA_ITEMS {
         return messages.to_vec();
@@ -708,13 +712,13 @@ mod tests {
     }
 
     #[test]
-    fn cap_media_items_for_compaction_is_noop_at_or_below_budget() {
+    fn cap_media_items_to_budget_is_noop_at_or_below_budget() {
         let messages = vec![make_message(
             "m1",
             "tool",
             (0..MAX_LIVE_MEDIA_ITEMS).map(image_part).collect(),
         )];
-        let capped = cap_media_items_for_compaction(&messages);
+        let capped = cap_media_items_to_budget(&messages);
         assert_eq!(count_media_items(&capped), MAX_LIVE_MEDIA_ITEMS);
         assert_eq!(capped[0].content.len(), messages[0].content.len());
         assert!(capped[0]
@@ -724,7 +728,7 @@ mod tests {
     }
 
     #[test]
-    fn cap_media_items_for_compaction_retires_oldest_beyond_budget() {
+    fn cap_media_items_to_budget_retires_oldest_beyond_budget() {
         let total = MAX_LIVE_MEDIA_ITEMS + 4;
         let messages: Vec<Message> = (0..4)
             .map(|m| {
@@ -737,7 +741,7 @@ mod tests {
             .collect();
         assert_eq!(count_media_items(&messages), total);
 
-        let capped = cap_media_items_for_compaction(&messages);
+        let capped = cap_media_items_to_budget(&messages);
 
         // Budget holds; the 4 oldest media parts became placeholders.
         assert_eq!(count_media_items(&capped), MAX_LIVE_MEDIA_ITEMS);
@@ -768,7 +772,7 @@ mod tests {
     }
 
     #[test]
-    fn cap_media_items_for_compaction_keeps_newest_media_and_text() {
+    fn cap_media_items_to_budget_keeps_newest_media_and_text() {
         // 18 media items: 17 lone tool-message images plus one in the final
         // user message; only the 2 oldest may be retired.
         let mut messages: Vec<Message> = (0..17)
@@ -785,7 +789,7 @@ mod tests {
             ],
         ));
 
-        let capped = cap_media_items_for_compaction(&messages);
+        let capped = cap_media_items_to_budget(&messages);
 
         assert_eq!(count_media_items(&capped), MAX_LIVE_MEDIA_ITEMS);
         assert!(matches!(
@@ -805,7 +809,7 @@ mod tests {
     }
 
     #[test]
-    fn cap_media_items_for_compaction_passes_sub_budget_payload_through() {
+    fn cap_media_items_to_budget_passes_sub_budget_payload_through() {
         let messages = vec![
             make_message(
                 "t0",
@@ -825,7 +829,7 @@ mod tests {
                 ],
             ),
         ];
-        let capped = cap_media_items_for_compaction(&messages);
+        let capped = cap_media_items_to_budget(&messages);
         assert_eq!(count_media_items(&capped), 1);
         assert!(matches!(
             &capped[1].content[0],

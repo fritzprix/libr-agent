@@ -8,7 +8,7 @@ use super::media_assist_fallback::{
     messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
     remember_strip_for_route, should_attempt_media_assist_fallback, should_strip_for_route,
 };
-use super::media_hydration::{cap_media_items_for_compaction, hydrate_messages_media};
+use super::media_hydration::{cap_media_items_to_budget, hydrate_messages_media};
 use super::settings::{
     chat_is_empty, generation_settings, provider_for, read_fallback_model, runtime_error,
     GenerationSettings,
@@ -489,7 +489,7 @@ pub(super) async fn run_compaction(
     // hydration (no file reads for retired items); the summary keeps the most
     // recent items live. Stored messages and the normal outbound prefix are
     // untouched.
-    active_messages = cap_media_items_for_compaction(&active_messages);
+    active_messages = cap_media_items_to_budget(&active_messages);
     active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let provider = provider_for(provider_id, config).await?;

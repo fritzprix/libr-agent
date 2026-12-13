@@ -26,7 +26,32 @@ pub(super) async fn check_token_limit(
     compaction_parent_request: Option<CompactionParentRequest>,
     measured_output_tokens_reserve: usize,
 ) -> Result<Vec<Message>, AgentRuntimeError> {
+    let live_media_items =
+        crate::agent::llm::rust_executor::media_hydration::count_media_items(&final_messages);
+    let max_live_media_items =
+        crate::agent::llm::rust_executor::media_hydration::MAX_LIVE_MEDIA_ITEMS;
+    let media_over_budget = live_media_items > max_live_media_items;
+
     if !uses_compaction_strategy(&context_settings.context_strategy) {
+        // The media budget holds under every context strategy (#3500 round 2):
+        // the sliding-window strategy ("window") runs no compaction, so an
+        // over-budget selection is capped directly before send instead of
+        // leaving provider count/size rejections without a recovery path.
+        if media_over_budget {
+            log::info!(
+                "🖼️ Rust preflight media budget exceeded under '{}' strategy: session={}, live_media_items={}, max_live_media_items={}, selected_message_count={} — capping outbound media",
+                context_settings.context_strategy,
+                session_id,
+                live_media_items,
+                max_live_media_items,
+                final_messages.len()
+            );
+            return Ok(
+                crate::agent::llm::rust_executor::media_hydration::cap_media_items_to_budget(
+                    &final_messages,
+                ),
+            );
+        }
         return Ok(final_messages);
     }
 
@@ -69,11 +94,6 @@ pub(super) async fn check_token_limit(
     };
     let _ = dispatcher.emit_agent_event(event);
 
-    let live_media_items =
-        crate::agent::llm::rust_executor::media_hydration::count_media_items(&final_messages);
-    let max_live_media_items =
-        crate::agent::llm::rust_executor::media_hydration::MAX_LIVE_MEDIA_ITEMS;
-    let media_over_budget = live_media_items > max_live_media_items;
     let tokens_over_budget = total_budget_tokens >= safe_input_token_limit;
 
     if !tokens_over_budget && !media_over_budget {
@@ -99,15 +119,15 @@ pub(super) async fn check_token_limit(
     // Media-budget overflow while tokens still fit (#3500): token preflight
     // counts media as a fixed placeholder, so a media-heavy history can exceed
     // provider image-count / payload limits without ever tripping the token
-    // gate — and those rejections are not context overflows, so they have no
-    // automatic recovery. Recover here instead: best-effort compaction folds
-    // older media into the summary. If no resume-fit target exists or the
-    // trigger declines (same-tail guard), send the request as-is: it fits
-    // token-wise, and provider media rejections remain handled downstream via
-    // the media-assist fallback / strip-retry path.
+    // gate — and those rejections (413, "too many images" 400) are not context
+    // overflows and have no media-assist recovery. Recover here instead:
+    // best-effort compaction folds older media into the summary; when
+    // compaction cannot run or cannot reduce the media (no resume-fit target,
+    // same-tail decline, or compaction failure), the outbound is capped to the
+    // budget so the send itself can never exceed it.
     if media_over_budget && !tokens_over_budget {
         log::info!(
-            "🖼️ Rust preflight media budget exceeded: session={}, live_media_items={}, max_live_media_items={}, selected_message_count={}, compact_summary_injected={} — attempting best-effort compaction",
+            "🖼️ Rust preflight media budget exceeded: session={}, live_media_items={}, max_live_media_items={}, selected_message_count={}, compact_summary_injected={} — attempting best-effort compaction (capped send otherwise)",
             session_id,
             live_media_items,
             max_live_media_items,
@@ -141,13 +161,19 @@ pub(super) async fn check_token_limit(
                 }
                 Ok(false) => {}
                 Err(error) => log::warn!(
-                    "Rust preflight media compaction unavailable for session {}: {}; sending request as-is",
+                    "Rust preflight media compaction unavailable for session {}: {}; sending capped request",
                     session_id,
                     error
                 ),
             }
         }
-        return Ok(final_messages);
+        // Bounded-send guarantee: compaction ran, was declined, or failed —
+        // the budget must hold on the wire, so cap whatever media remains.
+        return Ok(
+            crate::agent::llm::rust_executor::media_hydration::cap_media_items_to_budget(
+                &final_messages,
+            ),
+        );
     }
 
     let selected_message_breakdown =
@@ -254,4 +280,198 @@ pub(super) async fn check_token_limit(
             "normalPathLossyFallbackAllowed": false,
         })),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::events::AgentEvent;
+    use crate::agent::llm::types::{CompactStateEvent, CompletionCancelRequest};
+    use crate::agent::llm::rust_executor::media_hydration::{
+        cap_media_items_to_budget, count_media_items, MAX_LIVE_MEDIA_ITEMS,
+    };
+    use crate::mcp::types::MCPContent;
+
+    struct NoOpDispatcher;
+
+    impl AgentEventDispatcher for NoOpDispatcher {
+        fn emit_agent_event(&self, _event: AgentEvent) -> Result<(), String> {
+            Ok(())
+        }
+        fn emit_compact_state(&self, _event: CompactStateEvent) -> Result<(), String> {
+            Ok(())
+        }
+        fn emit_completion_cancel(&self, _request: CompletionCancelRequest) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn make_message(id: &str, role: &str, content: Vec<MCPContent>) -> Message {
+        Message {
+            id: id.to_string(),
+            session_id: "s1".to_string(),
+            role: role.to_string(),
+            content,
+            tool_calls: None,
+            tool_call_id: (role == "tool").then(|| format!("call-{id}")),
+            is_streaming: None,
+            thinking: None,
+            thinking_signature: None,
+            assistant_id: None,
+            attachments: None,
+            tool_use: None,
+            usage: None,
+            prompt_tokens: None,
+            created_at: 0,
+            updated_at: 0,
+            source: None,
+            error: None,
+            metadata: None,
+        }
+    }
+
+    /// Lazy (`data: None`, `uri: Some`) image part — the pre-hydration form
+    /// preflight sees, and counted by `count_media_items` alike.
+    fn image_part(n: usize) -> MCPContent {
+        MCPContent::Image {
+            data: None,
+            uri: Some(format!(
+                "file:///ws/.libragent/tool-results/media/img-{n}.png"
+            )),
+            mime_type: "image/png".to_string(),
+        }
+    }
+
+    /// `total` media parts spread over up to 3 tool messages.
+    fn media_messages(total: usize) -> Vec<Message> {
+        let per = total.div_ceil(3);
+        let mut out = Vec::new();
+        let (mut next, mut idx) = (0usize, 0usize);
+        while next < total {
+            let take = per.min(total - next);
+            out.push(make_message(
+                &format!("m{idx}"),
+                "tool",
+                (next..next + take).map(image_part).collect(),
+            ));
+            next += take;
+            idx += 1;
+        }
+        out
+    }
+
+    fn placeholder_count(messages: &[Message]) -> usize {
+        messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .filter(|part| {
+                matches!(
+                    part,
+                    MCPContent::Text { text } if text.contains("Historical media omitted")
+                )
+            })
+            .count()
+    }
+
+    async fn run_preflight(
+        strategy: &str,
+        messages: Vec<Message>,
+        normalized: &[Message],
+    ) -> Result<Vec<Message>, AgentRuntimeError> {
+        // Empty sessions map: no live session record, so the compaction
+        // context lookup yields None and a trigger attempt fails cleanly
+        // ("Session not found") — deterministic, offline, no LLM involved.
+        let active_sessions: Arc<RwLock<HashMap<String, AgentSession>>> =
+            Arc::new(RwLock::new(HashMap::new()));
+        let dispatcher = NoOpDispatcher;
+        check_token_limit(
+            messages,
+            &active_sessions,
+            &dispatcher,
+            "s1",
+            "Test Session",
+            &ContextManagementSettings {
+                context_strategy: strategy.to_string(),
+                window_size: 50,
+                max_input_context: 1_000_000,
+                tool_call_group_visible_count: 5,
+            },
+            0,
+            0,
+            None,
+            false,
+            normalized,
+            None,
+            0,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn window_strategy_caps_over_budget_media_before_send() {
+        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS + 1);
+        let result = run_preflight("window", messages, &[]).await.unwrap();
+
+        // The budget holds on the wire: capped send, not unbounded pass-through.
+        assert_eq!(count_media_items(&result), MAX_LIVE_MEDIA_ITEMS);
+        assert_eq!(placeholder_count(&result), 1);
+        // Message order and ids survive; only media parts were retired.
+        assert_eq!(result.len(), 3);
+        assert_eq!(result[0].id, "m0");
+        assert_eq!(result[2].id, "m2");
+    }
+
+    #[tokio::test]
+    async fn window_strategy_passes_through_within_budget() {
+        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS);
+        let result = run_preflight("window", messages.clone(), &[])
+            .await
+            .unwrap();
+
+        assert_eq!(count_media_items(&result), MAX_LIVE_MEDIA_ITEMS);
+        assert_eq!(placeholder_count(&result), 0);
+        // Untouched pass-through: byte-identical selection.
+        assert_eq!(
+            serde_json::to_string(&result).unwrap(),
+            serde_json::to_string(&messages).unwrap()
+        );
+    }
+
+    #[tokio::test]
+    async fn compact_strategy_caps_when_no_compaction_target() {
+        // Over media budget with tokens fitting (1M input limit vs ~18 media
+        // placeholders). Production no-target is near-unreachable (resume-fit
+        // almost always finds a split), so the empty-normalized seam is the
+        // practical way to exercise the declined path: no target exists, the
+        // trigger is skipped, and the send must still be capped.
+        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS + 2);
+        let result = run_preflight("compact", messages, &[]).await.unwrap();
+
+        assert_eq!(count_media_items(&result), MAX_LIVE_MEDIA_ITEMS);
+        assert_eq!(placeholder_count(&result), 2);
+    }
+
+    #[tokio::test]
+    async fn compact_strategy_caps_when_compaction_trigger_fails() {
+        // Non-empty normalized messages: a resume-fit target exists, so the
+        // trigger runs — and fails cleanly because the session is not live
+        // (offline test). The failure is swallowed and the send is capped.
+        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS + 2);
+        let result = run_preflight("compact", messages.clone(), &messages)
+            .await
+            .unwrap();
+
+        assert_eq!(count_media_items(&result), MAX_LIVE_MEDIA_ITEMS);
+        assert_eq!(placeholder_count(&result), 2);
+        // Capping must not drop or reorder messages.
+        assert_eq!(result.len(), messages.len());
+    }
+
+    #[test]
+    fn cap_helper_still_guards_budget_for_direct_use() {
+        // Sanity: the bounded-send helper used by both branches.
+        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS + 5);
+        let capped = cap_media_items_to_budget(&messages);
+        assert_eq!(count_media_items(&capped), MAX_LIVE_MEDIA_ITEMS);
+    }
 }
