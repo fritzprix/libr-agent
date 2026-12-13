@@ -389,6 +389,11 @@ export async function setPointerEmulation(port, coarse, viewport = null) {
         errors.push(`probe: ${error.message}`);
       }
       try {
+        // The footer reveal uses `transition-opacity`: an immediate read
+        // after the injected !important rule still reports the outgoing
+        // opacity (run 49082934526 logged 0 while the captured PNG, taken
+        // after settle, showed the bar). Wait out the transition first.
+        await new Promise((resolve) => setTimeout(resolve, 400));
         const diag = await call('Runtime.evaluate', {
           expression: MEDIA_DIAGNOSTICS_PROBE,
           returnByValue: true,
