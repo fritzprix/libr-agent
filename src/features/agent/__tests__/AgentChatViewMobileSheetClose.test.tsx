@@ -27,6 +27,7 @@ global.ResizeObserver = class ResizeObserver {
 const mocks = vi.hoisted(() => ({
   agentSessionState: undefined as AgentSessionStateContextValue | undefined,
   isMobile: true,
+  isPortrait: false,
   searchParams: new URLSearchParams(),
   setSearchParams: vi.fn(),
   injectMessages: vi.fn(),
@@ -143,6 +144,7 @@ vi.mock('@/context/AgentChatContext', () => ({
 
 vi.mock('@/hooks/use-mobile', () => ({
   useIsMobile: () => mocks.isMobile,
+  useIsPortrait: () => mocks.isPortrait,
 }));
 
 vi.mock('@/hooks/use-settings', () => ({

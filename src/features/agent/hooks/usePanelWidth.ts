@@ -1,6 +1,8 @@
 /**
  * Desktop agent side-panel width: clamp, persist, and container-relative max.
- * Rail overlays the chat body — chat column width never changes.
+ * Landscape renders the panel as a push-layout flex sibling (the chat column
+ * narrows with it); portrait/narrow renders an overlay sheet instead, so the
+ * width here only applies to the push layout.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
