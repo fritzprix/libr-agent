@@ -380,21 +380,26 @@ screens:
   # Per-provider request concurrency control in Settings → AI Models (#3482;
   # gatekeeper #3484 G1.4): every provider card carries the Switch + number
   # input; the first card's control is revealed here.
+  # Reveal the description under the number input (not the Switch): block:nearest
+  # stops at the revealed edge, so revealing the Switch clipped the `4` input
+  # and description below the viewport (#3484 G1.4).
   - name: settings-ai-models-concurrency
     steps:
       - goto: /settings?tab=ai-models
-      - waitFor: '[role="tabpanel"][data-state="active"] button[role="switch"][aria-label="Toggle concurrency limit"]'
-      - reveal: '[role="tabpanel"][data-state="active"] button[role="switch"][aria-label="Toggle concurrency limit"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"]'
+      - reveal: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"] + p'
       - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"]'
   # Settings → Advanced "Performance & Concurrency" after the session caps
   # were removed (#3482; gatekeeper #3484 G1.4): the section shows only the
-  # shell/process limits.
+  # shell/process limits. Reveal a process field (not the heading) so the
+  # cards stay in frame instead of clipping under the heading edge.
   - name: settings-advanced-performance
     steps:
       - goto: /settings?tab=advanced
       - waitFor: '[role="tabpanel"][data-state="active"] [data-testid="settings-advanced-performance-heading"]'
-      - reveal: '[data-testid="settings-advanced-performance-heading"]'
-      - waitFor: '[data-testid="settings-advanced-performance-heading"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"]'
+      - reveal: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"] + p'
+      - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 10"]'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays
