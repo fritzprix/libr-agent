@@ -112,6 +112,7 @@ export const ThinkingBubble: React.FC<ThinkingBubbleProps> = ({
 
   return (
     <div
+      data-testid="thinking-bubble"
       className={`flex w-full min-w-0 flex-col gap-2 rounded-lg border border-border bg-popover p-3 ${className}`}
     >
       <div className="flex items-center gap-2 text-xs font-medium opacity-70">
