@@ -15,10 +15,14 @@
 #   schedule: <name>     bind a GLOBAL scheduled task to the screen's last session and delete it in cleanup (e.g. schedule: nightly)
 #   panel: <name>        open or close an agent side panel: workspace, processes, planning, close (e.g. panel: planning)
 #   input: {action, selector, ...}  dispatch DOM input on selector (e.g. input: {action: key, selector: body, key: u, modifiers: [Ctrl, Shift]})
-#   llm: {status|text|toolCall, times?, delayMs?}
+#   llm: {status|text|reasoning|toolCall, times?, delayMs?}
 #                        queue the next response of the local mock LLM server
 #                        (scripts/ci-mock-llm-server.mjs): an HTTP error (llm: {status: 503}),
-#                        streamed text (llm: {text: hi}), or a tool call
+#                        streamed text (llm: {text: hi}), the model's thinking
+#                        channel (llm: {reasoning: hmm}, emitted as
+#                        delta.reasoning_content before the answer and
+#                        combinable with text: llm: {reasoning: hmm, text: hi}),
+#                        or a tool call
 #                        (llm: {toolCall: {name: workspace__readFile, arguments: {}}}).
 #                        `times` repeats the response, `delayMs` pauses before each streamed
 #                        chunk. The app has no API key configured and makes no external calls.
@@ -332,6 +336,25 @@ screens:
       - send: Tell me something slowly.
       - waitFor: '[data-testid="composer-busy-tip-strip"]'
       - waitFor: '[data-testid="execution-mode-pill"]'
+  # #3479: the mock's `reasoning` kind emits delta.reasoning_content chunks
+  # (the stream parser reads them into the accumulated thinking,
+  # src-tauri/llm-client/src/stream.rs), so the ThinkingBubble renders with
+  # real content in CI — the first screen that shows thinking UI. The bubble
+  # mounts expanded only while the message is streaming
+  # (ThinkingBubble.tsx useState(() => isStreaming)); a fast unscripted turn
+  # can finish before the bubble's first render, mounting it collapsed with
+  # the 80-char preview (observed in run 49072743195). The delayMs hold
+  # (same pattern as chat-session-busy-banner) keeps the turn in flight
+  # through the thinking phase, so the bubble mounts expanded and the
+  # capture shows the full reasoning panel next to the answer. This screen
+  # saves no setting, so it runs before the theme-saving screen at EOF.
+  - name: chat-session-thinking-bubble
+    steps:
+      - session: thinking-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.', text: 'Hello! How can I help you today?', delayMs: 20000 }
+      - send: Show the thinking bubble.
+      - waitFor: '[data-testid="thinking-bubble"]'
   # #3399: the same scripted 401 failing send as chat-error-bubble (the mock
   # LLM seed makes an unscripted send succeed, #3426), then reopen the session
   # from History. The guide must come back from the stored summary, not

@@ -85,6 +85,55 @@ describe('ci-mock-llm-server', () => {
     expect(events.at(-1)).toBe('data: [DONE]');
   });
 
+  it('streams reasoning deltas before the text answer', async () => {
+    server.queue({ reasoning: 'The user said hi.', text: 'Hello!' });
+    const text = await (await postCompletion()).text();
+    expect(text).toContain('"reasoning_content":"The user said hi."');
+    expect(text).toContain('"content":"Hello!"');
+    expect(text).toContain('"finish_reason":"stop"');
+    const events = text.split('\n\n').filter((event) => event.trim());
+    expect(events.at(-1)).toBe('data: [DONE]');
+    // role + reasoning + content + stop + usage, then [DONE] (#3479): the
+    // thinking channel arrives before the answer, like a reasoning model.
+    const deltas = events.slice(0, -1).map(
+      (event) =>
+        (
+          JSON.parse((event as string).replace(/^data: /, '')) as {
+            choices: Array<{ delta: Record<string, unknown> }>;
+          }
+        ).choices[0].delta,
+    );
+    expect(deltas).toHaveLength(5);
+    expect(deltas[0]).toMatchObject({ role: 'assistant' });
+    expect(deltas[1]).toMatchObject({
+      reasoning_content: 'The user said hi.',
+    });
+    expect(deltas[2]).toMatchObject({ content: 'Hello!' });
+  });
+
+  it('streams a reasoning-only response without a content chunk', async () => {
+    server.queue({ reasoning: 'Thinking only.' });
+    const text = await (await postCompletion()).text();
+    expect(text).toContain('"reasoning_content":"Thinking only."');
+    expect(text).not.toContain('no scripted response');
+    expect(text).toContain('"finish_reason":"stop"');
+    const events = text.split('\n\n').filter((event) => event.trim());
+    expect(events.at(-1)).toBe('data: [DONE]');
+    // role + reasoning + stop + usage: no content chunk at all.
+    expect(events).toHaveLength(5);
+    const deltas = events.slice(0, -1).map(
+      (event) =>
+        (
+          JSON.parse((event as string).replace(/^data: /, '')) as {
+            choices: Array<{ delta: Record<string, unknown> }>;
+          }
+        ).choices[0].delta,
+    );
+    expect(deltas.some((delta) => 'content' in delta && delta.content)).toBe(
+      false,
+    );
+  });
+
   it('ends the text stream with a usage chunk carrying cached tokens', async () => {
     server.queue({ text: 'usage snapshot' });
     const text = await (await postCompletion()).text();
@@ -157,6 +206,12 @@ describe('ci-mock-llm-server', () => {
     expect(() => normalizeLlmSpec({ text: 'ok', delayMs: -1 })).toThrow();
     expect(() => normalizeLlmSpec({ toolCall: { name: '' } })).toThrow();
     expect(() => normalizeLlmSpec({ toolCall: 'readFile' })).toThrow();
+    // #3479: `reasoning` joins `text` as the streamed-content kind.
+    expect(() => normalizeLlmSpec({ reasoning: 42 })).toThrow();
+    expect(() => normalizeLlmSpec({ status: 200, reasoning: 'x' })).toThrow();
+    expect(() =>
+      normalizeLlmSpec({ toolCall: { name: 'x' }, reasoning: 'y' }),
+    ).toThrow();
 
     expect(normalizeLlmSpec({ status: 503, times: 3 })).toMatchObject({
       status: 503,
@@ -165,6 +220,19 @@ describe('ci-mock-llm-server', () => {
     });
     expect(normalizeLlmSpec({ text: 'x' })).toMatchObject({
       text: 'x',
+      times: 1,
+      remaining: 1,
+      delayMs: 0,
+    });
+    expect(normalizeLlmSpec({ reasoning: 'x' })).toMatchObject({
+      reasoning: 'x',
+      times: 1,
+      remaining: 1,
+      delayMs: 0,
+    });
+    expect(normalizeLlmSpec({ text: 'x', reasoning: 'y' })).toMatchObject({
+      text: 'x',
+      reasoning: 'y',
       times: 1,
       remaining: 1,
       delayMs: 0,

@@ -26,22 +26,33 @@ function sleep(ms) {
 
 /**
  * Validates one `llm:` step value and returns the script entry to queue.
- * Exactly one of `status` (HTTP error), `text` (streamed answer), or
- * `toolCall` ({name, arguments?}) must be set; `times` (repeat count) and
- * `delayMs` (pause before each SSE chunk) are optional.
+ * Exactly one response kind: `status` (HTTP error), `toolCall`
+ * ({name, arguments?}), or streamed content — `text` (the answer),
+ * `reasoning` (the model's thinking channel, emitted as
+ * `delta.reasoning_content` before the answer, #3479), or `text` and
+ * `reasoning` combined. `times` (repeat count) and `delayMs` (pause before
+ * each SSE chunk) are optional.
  */
 export function normalizeLlmSpec(spec) {
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
     throw new Error(
-      'llm step requires an object with status, text, or toolCall',
+      'llm step requires an object with status, text, reasoning, or toolCall',
     );
   }
-  const kinds = ['status', 'text', 'toolCall'].filter(
-    (key) => spec[key] !== undefined,
-  );
-  if (kinds.length !== 1) {
+  const hasStatus = spec.status !== undefined;
+  const hasToolCall = spec.toolCall !== undefined;
+  const hasStream = spec.text !== undefined || spec.reasoning !== undefined;
+  if (
+    (hasStatus && (hasToolCall || hasStream)) ||
+    (hasToolCall && (hasStatus || hasStream))
+  ) {
     throw new Error(
-      'llm step requires exactly one of status, text, or toolCall',
+      'llm step requires exactly one of status, text/reasoning, or toolCall',
+    );
+  }
+  if (!hasStatus && !hasToolCall && !hasStream) {
+    throw new Error(
+      'llm step requires text, reasoning, or both (or status / toolCall)',
     );
   }
   const entry = { times: 1, delayMs: 0 };
@@ -62,6 +73,12 @@ export function normalizeLlmSpec(spec) {
       throw new Error('llm step text must be a string');
     }
     entry.text = spec.text;
+  }
+  if (spec.reasoning !== undefined) {
+    if (typeof spec.reasoning !== 'string') {
+      throw new Error('llm step reasoning must be a string');
+    }
+    entry.reasoning = spec.reasoning;
   }
   if (spec.toolCall !== undefined) {
     const call = spec.toolCall;
@@ -155,12 +172,24 @@ function sseChunks(entry) {
       chunkJson({}, 'tool_calls'),
     ];
   }
-  return [
-    chunkJson({ role: 'assistant', content: '' }),
-    chunkJson({ content: entry.text ?? DEFAULT_TEXT }),
-    chunkJson({}, 'stop'),
-    chunkJson({}, null, MOCK_USAGE),
-  ];
+  const chunks = [chunkJson({ role: 'assistant', content: '' })];
+  if (entry.reasoning !== undefined) {
+    // Reasoning models emit the thinking channel first; the stream parser
+    // reads `reasoning_content` into the accumulated thinking
+    // (src-tauri/llm-client/src/stream.rs), which drives ThinkingBubble.
+    chunks.push(chunkJson({ reasoning_content: entry.reasoning }));
+  }
+  if (entry.text !== undefined) {
+    chunks.push(chunkJson({ content: entry.text }));
+  } else if (entry.reasoning === undefined) {
+    // Defensive: a streamed entry always carries text or reasoning (the
+    // unscripted fallback sets text explicitly), so this keeps the old
+    // default-text behaviour for any future kindless path.
+    chunks.push(chunkJson({ content: DEFAULT_TEXT }));
+  }
+  chunks.push(chunkJson({}, 'stop'));
+  chunks.push(chunkJson({}, null, MOCK_USAGE));
+  return chunks;
 }
 
 /** Starts the mock server object; call `start()` to bind an ephemeral port. */
