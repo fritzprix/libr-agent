@@ -3,7 +3,7 @@
 //! Runs one turn without a Tauri app, window, or WebView: no GTK init on
 //! Linux, no `frontend-ready` handshake. The LLM call runs in the Rust
 //! executor and the monitor polls session state, so nothing in a turn needs
-//! the frontend. Step 5 of 7 in building `liblet` without Tauri (#3333).
+//! the frontend. Step 5 of 7 in building `libragent-cli` without Tauri (#3333).
 
 use crate::headless::cli::{exit_codes, HeadlessArgs};
 use crate::headless::ephemeral_db::{

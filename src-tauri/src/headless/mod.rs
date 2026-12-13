@@ -1,4 +1,4 @@
-//! Headless execution and CLI entry point for `liblet` (#2703).
+//! Headless execution and CLI entry point for `libragent-cli` (#2703).
 //!
 //! Architecture:
 //! - `cli`: Flag parsing, TTY/stdin mode selection, and exit code constants (`0`, `1`, `2`, `3`, `4`, `124`, `130`, `143`).
@@ -25,18 +25,18 @@ mod turn;
 use self::launch::should_read_piped_stdin;
 use self::turn::run_headless_turn;
 use crate::headless::cli::{
-    exit_codes, parse_cli, CliUsageError, HeadlessArgs, LibletCommand, TtyState,
+    exit_codes, parse_cli, CliCommand, CliUsageError, HeadlessArgs, TtyState,
 };
 use std::io::{IsTerminal, Read, Write};
 
-// The integration tests (`tests/liblet_headless_tests.rs`) drive these directly, so
+// The integration tests (`tests/libragent_cli_headless_tests.rs`) drive these directly, so
 // they stay on the `crate::headless` root even though they now live in submodules.
 pub use inspect::{run_inspect_session, run_list_sessions};
 pub use launch::{attach_parent_console, wants_headless};
 pub use runtime::{init_ephemeral_database, EphemeralHeadlessRuntime, SessionForkBase};
 
-/// Entry point for the `liblet` binary.
-pub fn run_liblet_main() -> i32 {
+/// Entry point for the `libragent-cli` binary.
+pub fn run_libragent_cli_main() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let tty = TtyState {
         stdin_is_tty: std::io::stdin().is_terminal(),
@@ -52,31 +52,31 @@ pub fn run_liblet_main() -> i32 {
     };
 
     match parse_cli(&args, tty, piped_stdin.as_deref()) {
-        Ok(LibletCommand::Help(text)) => {
+        Ok(CliCommand::Help(text)) => {
             print!("{text}");
             let _ = std::io::stdout().flush();
             exit_codes::SUCCESS
         }
-        Ok(LibletCommand::Version(text)) => {
+        Ok(CliCommand::Version(text)) => {
             println!("{text}");
             let _ = std::io::stdout().flush();
             exit_codes::SUCCESS
         }
-        Ok(LibletCommand::ListSessions(list_args)) => {
+        Ok(CliCommand::ListSessions(list_args)) => {
             let profile = crate::profile::resolve_profile();
             let source_db_path = crate::profile::db_path(profile);
             let mut stdout = std::io::stdout();
             let mut stderr = std::io::stderr();
             run_list_sessions(&list_args, &source_db_path, &mut stdout, &mut stderr)
         }
-        Ok(LibletCommand::InspectSession(inspect_args)) => {
+        Ok(CliCommand::InspectSession(inspect_args)) => {
             let profile = crate::profile::resolve_profile();
             let source_db_path = crate::profile::db_path(profile);
             let mut stdout = std::io::stdout();
             let mut stderr = std::io::stderr();
             run_inspect_session(&inspect_args, &source_db_path, &mut stdout, &mut stderr)
         }
-        Ok(LibletCommand::Headless(mut headless_args)) => {
+        Ok(CliCommand::Headless(mut headless_args)) => {
             if let Err(usage_err) =
                 apply_llm_limit_env_fallback(&mut headless_args, |key| std::env::var(key).ok())
             {
@@ -86,7 +86,7 @@ pub fn run_liblet_main() -> i32 {
                 run_headless_turn(headless_args)
             }
         }
-        Ok(LibletCommand::Tui(_tui_args)) => run_liblet_tui_entry(),
+        Ok(CliCommand::Tui(_tui_args)) => run_libragent_cli_tui_entry(),
         Err(usage_err) => {
             eprintln!("{usage_err}");
             usage_err.exit_code()
@@ -94,11 +94,11 @@ pub fn run_liblet_main() -> i32 {
     }
 }
 
-/// Entry for `liblet` interactive TUI mode (#2701, #2854).
+/// Entry for `libragent-cli` interactive TUI mode (#2701, #2854).
 ///
 /// Headless (`-p`/`--prompt`) never calls this function. Shared-backend attach
 /// is removed; use `--prompt` for non-interactive execution.
-fn run_liblet_tui_entry() -> i32 {
+fn run_libragent_cli_tui_entry() -> i32 {
     eprintln!(
         "error: interactive TUI / shared-backend attach is not available; pass -p / --prompt <text> for headless execution."
     );
@@ -106,7 +106,7 @@ fn run_liblet_tui_entry() -> i32 {
 }
 
 /// Environment variables that seed the per-run LLM limits when the matching
-/// `liblet` flag is absent (#3342). The flag always wins over the variable.
+/// `libragent-cli` flag is absent (#3342). The flag always wins over the variable.
 const CONTEXT_WINDOW_ENV: &str = "LIBRAGENT_LLM_CONTEXT_WINDOW";
 const MAX_OUTPUT_TOKENS_ENV: &str = "LIBRAGENT_LLM_MAX_OUTPUT_TOKENS";
 
@@ -155,7 +155,7 @@ where
 mod tests {
     use super::launch::args_want_headless;
     use super::{apply_llm_limit_env_fallback, parse_cli};
-    use crate::headless::cli::{exit_codes, HeadlessArgs, LibletCommand, TtyState};
+    use crate::headless::cli::{exit_codes, CliCommand, HeadlessArgs, TtyState};
 
     fn argv(args: &[&str]) -> Vec<String> {
         args.iter().map(|s| (*s).to_string()).collect()
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn read_only_view_flags_select_headless_dispatch() {
         // #2885: `libragent --inspect-session` and `libragent --list-sessions`
-        // must run in-process like `liblet` — never boot a second GUI.
+        // must run in-process like `libragent-cli` — never boot a second GUI.
         assert!(args_want_headless(argv(&["--inspect-session", "s-1"])));
         assert!(args_want_headless(argv(&[
             "--turn",
@@ -289,7 +289,7 @@ mod tests {
             stdout_is_tty: true,
         };
         match parse_cli(&argv(&["-p", "hi"]), tty, None).expect("parse headless") {
-            LibletCommand::Headless(args) => args,
+            CliCommand::Headless(args) => args,
             other => panic!("expected Headless, got {other:?}"),
         }
     }

@@ -1,6 +1,6 @@
-//! Integration tests for `liblet` headless execution (#2703).
+//! Integration tests for `libragent-cli` headless execution (#2703).
 //!
-//! Validates all acceptance criteria from #2703 and `docs/specs/liblet-cli-interface.md`:
+//! Validates all acceptance criteria from #2703 and `docs/specs/libragent-cli-interface.md`:
 //! - Headless invocation is `-p / --prompt`, or a prompt piped on `stdin`
 //! - No TTY and no prompt is a usage error (`2`); there is no auto-headless
 //! - There is no `--hook`
@@ -12,17 +12,17 @@
 //! - Multiple headless runs proceed concurrently without blocking one another
 
 // Split into focused parts (#3439); this file stays the test-binary entrypoint.
-#[path = "liblet_headless_tests/harness.rs"]
+#[path = "libragent_cli_headless_tests/harness.rs"]
 mod harness;
-#[path = "liblet_headless_tests/headless_runs.rs"]
+#[path = "libragent_cli_headless_tests/headless_runs.rs"]
 mod headless_runs;
-#[path = "liblet_headless_tests/inspect_session.rs"]
+#[path = "libragent_cli_headless_tests/inspect_session.rs"]
 mod inspect_session;
-#[path = "liblet_headless_tests/list_sessions.rs"]
+#[path = "libragent_cli_headless_tests/list_sessions.rs"]
 mod list_sessions;
-#[path = "liblet_headless_tests/scheduler_and_write_back.rs"]
+#[path = "libragent_cli_headless_tests/scheduler_and_write_back.rs"]
 mod scheduler_and_write_back;
-#[path = "liblet_headless_tests/snapshot_and_continuation.rs"]
+#[path = "libragent_cli_headless_tests/snapshot_and_continuation.rs"]
 mod snapshot_and_continuation;
-#[path = "liblet_headless_tests/write_back_secrets.rs"]
+#[path = "libragent_cli_headless_tests/write_back_secrets.rs"]
 mod write_back_secrets;

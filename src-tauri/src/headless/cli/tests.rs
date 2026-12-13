@@ -1,4 +1,4 @@
-//! Parsing matrix for the `liblet` CLI flags (#2889).
+//! Parsing matrix for the `libragent-cli` flags (#2889).
 
 use super::*;
 use crate::models::workspace_isolation::WorkspaceIsolationMode;
@@ -29,7 +29,7 @@ fn explicit_prompt_runs_headless_on_tty() {
     let cmd = parse_cli(&vec_args(&["-p", "summarize the diff"]), BOTH_TTY, None)
         .expect("should parse headless");
     match cmd {
-        LibletCommand::Headless(args) => {
+        CliCommand::Headless(args) => {
             assert_eq!(args.prompt, "summarize the diff");
             assert_eq!(args.output_format, OutputFormat::Text);
             assert_eq!(args.isolation, WorkspaceIsolationMode::Host);
@@ -48,7 +48,7 @@ fn explicit_prompt_appends_non_empty_piped_stdin() {
     )
     .expect("should combine prompt and stdin");
     match cmd {
-        LibletCommand::Headless(args) => {
+        CliCommand::Headless(args) => {
             assert_eq!(args.prompt, "find root cause\n\nerror: panicked at line 42");
         }
         other => panic!("expected Headless, got {other:?}"),
@@ -64,7 +64,7 @@ fn piped_stdin_without_flag_runs_headless() {
     )
     .expect("piped stdin should run headless");
     match cmd {
-        LibletCommand::Headless(args) => {
+        CliCommand::Headless(args) => {
             assert_eq!(args.prompt, "explain this module");
             assert_eq!(args.output_format, OutputFormat::Json);
         }
@@ -126,7 +126,7 @@ fn headless_flag_and_session_continue_parse() {
     )
     .expect("--headless and --session parse with an explicit prompt");
     match cmd {
-        LibletCommand::Headless(args) => {
+        CliCommand::Headless(args) => {
             assert_eq!(args.session.as_deref(), Some("abc-123"));
             assert_eq!(args.prompt, "continue the work");
         }
@@ -140,7 +140,7 @@ fn headless_flag_and_session_continue_parse() {
     )
     .expect("--session with a piped prompt runs headless");
     match cmd {
-        LibletCommand::Headless(args) => {
+        CliCommand::Headless(args) => {
             assert_eq!(args.session.as_deref(), Some("abc-123"))
         }
         other => panic!("expected Headless, got {other:?}"),
@@ -209,6 +209,20 @@ fn user_help_does_not_advertise_the_tui() {
 }
 
 #[test]
+fn help_and_version_name_the_binary() {
+    let help = help_text();
+    assert!(
+        help.starts_with("libragent-cli - "),
+        "user help must name the binary: {help}"
+    );
+    let version = version_text();
+    assert!(
+        version.starts_with("libragent-cli "),
+        "version output must name the binary: {version}"
+    );
+}
+
+#[test]
 fn inspect_session_flags_parse() {
     let cmd = parse_cli(
         &vec_args(&[
@@ -224,7 +238,7 @@ fn inspect_session_flags_parse() {
     )
     .expect("--inspect-session with --turn must parse");
     match cmd {
-        LibletCommand::InspectSession(args) => {
+        CliCommand::InspectSession(args) => {
             assert_eq!(args.session_id, "s-1");
             assert_eq!(args.turn, Some(2));
             assert_eq!(args.message, None);
@@ -236,7 +250,7 @@ fn inspect_session_flags_parse() {
     let cmd = parse_cli(&vec_args(&["--inspect-session", "s-1"]), BOTH_TTY, None)
         .expect("bare --inspect-session must parse");
     match cmd {
-        LibletCommand::InspectSession(args) => {
+        CliCommand::InspectSession(args) => {
             assert_eq!(args.turn, None);
             assert_eq!(args.output_format, OutputFormat::Text);
         }
@@ -310,7 +324,7 @@ fn interactive_tty_without_a_prompt_asks_for_prompt_without_the_dev_flag() {
 fn dev_flag_keeps_the_interactive_tui_reachable_for_engineers() {
     let cmd = parse_cli_with_tui_gate(&vec_args(&[]), BOTH_TTY, None, true)
         .expect("TUI mode with the developer flag");
-    assert!(matches!(cmd, LibletCommand::Tui(_)));
+    assert!(matches!(cmd, CliCommand::Tui(_)));
 }
 
 #[test]
@@ -323,7 +337,7 @@ fn positional_prompt_is_a_usage_error_without_the_dev_flag() {
     let cmd = parse_cli_with_tui_gate(&vec_args(&["summarize"]), BOTH_TTY, None, true)
         .expect("positional prompt reaches the TUI with the developer flag");
     match cmd {
-        LibletCommand::Tui(args) => {
+        CliCommand::Tui(args) => {
             assert_eq!(args.initial_prompt.as_deref(), Some("summarize"))
         }
         other => panic!("expected Tui, got {other:?}"),
@@ -343,14 +357,14 @@ fn tui_only_flags_stay_hidden_without_the_dev_flag() {
         assert!(err.message.contains("-p / --prompt"), "{}", err.message);
         assert!(
             !err.message.contains("LIBRAGENT_ENABLE_TUI"),
-            "liblet usage errors must not advertise the developer flag: {}",
+            "libragent-cli usage errors must not advertise the developer flag: {}",
             err.message
         );
     }
 
     let cmd = parse_cli_with_tui_gate(&vec_args(&["--continue"]), BOTH_TTY, None, true)
         .expect("dev flag keeps --continue reachable");
-    assert!(matches!(cmd, LibletCommand::Tui(_)));
+    assert!(matches!(cmd, CliCommand::Tui(_)));
 }
 
 // #3342: per-run LLM limit flags.
@@ -371,7 +385,7 @@ fn context_window_and_max_output_tokens_parse_for_headless() {
     )
     .expect("token limit flags must parse with -p");
     match cmd {
-        LibletCommand::Headless(args) => {
+        CliCommand::Headless(args) => {
             assert_eq!(args.context_window, Some(128_000));
             assert_eq!(args.max_output_tokens, Some(32_000));
         }
@@ -391,7 +405,7 @@ fn context_window_and_max_output_tokens_parse_for_headless() {
     )
     .expect("inline values must parse");
     match cmd {
-        LibletCommand::Headless(args) => {
+        CliCommand::Headless(args) => {
             assert_eq!(args.context_window, Some(64_000));
             assert_eq!(args.max_output_tokens, Some(4096));
         }

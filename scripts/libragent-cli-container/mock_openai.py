@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal OpenAI-compatible endpoint for the liblet container job (#3349).
+"""Minimal OpenAI-compatible endpoint for the libragent-cli container job (#3349).
 
 Serves one fixed reply for POST /v1/chat/completions, both non-stream and
 stream (SSE). Binds to 127.0.0.1 only: the container runs with
@@ -11,7 +11,7 @@ import json
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-REPLY = "Hello from the liblet container mock endpoint."
+REPLY = "Hello from the libragent-cli container mock endpoint."
 MODEL = "mock-model"
 
 

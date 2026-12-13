@@ -225,8 +225,8 @@ jobs:
         run: cd src-tauri && cargo audit
         continue-on-error: true
 
-  liblet-headless:
-    name: Liblet headless (no GUI)
+  libragent-cli-headless:
+    name: libragent-cli headless (no GUI)
     # Same gate as the Test job: on PRs, run only for the
     # gatekeeper:review-clean labeled event (see header comment).
     if: >
@@ -238,7 +238,7 @@ jobs:
     steps:
       - name: Capture runner Ubuntu version
         id: osinfo
-        # Single source of truth for the container base: the liblet-container
+        # Single source of truth for the container base: the libragent-cli-container
         # job builds FROM ubuntu:<this value> so the runtime glibc always
         # matches the builder's (#3424 round-1 G1.1).
         run: echo "version=$(. /etc/os-release && echo "$VERSION_ID")" >> "$GITHUB_OUTPUT"
@@ -256,13 +256,13 @@ jobs:
           shared-key: libragent-rust
           save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/dev/') }}
 
-      - name: Build liblet without GUI features
-        # #3348: the headless `liblet` binary must compile with no Tauri,
+      - name: Build libragent-cli without GUI features
+        # #3348: the headless `libragent-cli` binary must compile with no Tauri,
         # GTK, or WebKit in the graph. No system webkit/gtk packages are
         # installed here on purpose — that absence is part of the test.
         run: |
           cd src-tauri
-          cargo build --release --bin liblet --no-default-features --features workspace-str-replace
+          cargo build --release --bin libragent-cli --no-default-features --features workspace-str-replace
 
       - name: Verify no GUI crates in the dependency tree
         run: |
@@ -276,39 +276,39 @@ jobs:
             exit 1
           fi
 
-      - name: Verify liblet links no GUI libraries
+      - name: Verify libragent-cli links no GUI libraries
         run: |
-          if ldd src-tauri/target/release/liblet | grep -iE 'webkit2gtk|gtk-3|libX11|wayland'; then
-            echo "::error::liblet binary links GUI libraries"
+          if ldd src-tauri/target/release/libragent-cli | grep -iE 'webkit2gtk|gtk-3|libX11|wayland'; then
+            echo "::error::libragent-cli binary links GUI libraries"
             exit 1
           fi
-          echo "liblet links no GUI libraries"
+          echo "libragent-cli links no GUI libraries"
 
-      - name: Upload liblet binary
+      - name: Upload libragent-cli binary
         # #3349: the container job runs this exact binary with no display
         # and no network.
         uses: actions/upload-artifact@v4
         with:
-          name: liblet-binary
-          path: src-tauri/target/release/liblet
+          name: libragent-cli-binary
+          path: src-tauri/target/release/libragent-cli
 
-  liblet-container:
-    name: Liblet container (no display, no network)
+  libragent-cli-container:
+    name: libragent-cli container (no display, no network)
     # Same gate as the Test job: on PRs, run only for the
     # gatekeeper:review-clean labeled event (see header comment).
     if: >
       github.event_name != 'pull_request'
       || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
-    needs: liblet-headless
+    needs: libragent-cli-headless
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Download liblet binary
+      - name: Download libragent-cli binary
         uses: actions/download-artifact@v4
         with:
-          name: liblet-binary
+          name: libragent-cli-binary
           path: src-tauri/target/release
 
       - name: Build container image
@@ -316,33 +316,33 @@ jobs:
         # context in a temp dir so neither the repo nor target/ goes to the
         # docker daemon.
         run: |
-          mkdir -p liblet-container-build
-          cp scripts/liblet-container/Dockerfile \
-             scripts/liblet-container/run.sh \
-             scripts/liblet-container/mock_openai.py \
-             liblet-container-build/
-          cp src-tauri/target/release/liblet liblet-container-build/
+          mkdir -p libragent-cli-container-build
+          cp scripts/libragent-cli-container/Dockerfile \
+             scripts/libragent-cli-container/run.sh \
+             scripts/libragent-cli-container/mock_openai.py \
+             libragent-cli-container-build/
+          cp src-tauri/target/release/libragent-cli libragent-cli-container-build/
           docker build \
-            --build-arg BASE_IMAGE="ubuntu:${{ needs.liblet-headless.outputs.ubuntu-version }}" \
-            -t liblet-container liblet-container-build
+            --build-arg BASE_IMAGE="ubuntu:${{ needs.libragent-cli-headless.outputs.ubuntu-version }}" \
+            -t libragent-cli-container libragent-cli-container-build
 
       - name: Run acceptance cases
         # --network none: only loopback exists in the container, so the mock
         # endpoint on 127.0.0.1 is reachable and nothing else is. The mounted
-        # directory collects liblet stderr for the failure upload below.
+        # directory collects libragent-cli stderr for the failure upload below.
         run: |
-          mkdir -p liblet-container-out
+          mkdir -p libragent-cli-container-out
           docker run --rm --network none \
             -e DISPLAY= -e WAYLAND_DISPLAY= \
-            -v "$PWD/liblet-container-out:/out" \
-            liblet-container
+            -v "$PWD/libragent-cli-container-out:/out" \
+            libragent-cli-container
 
-      - name: Upload liblet stderr on failure
+      - name: Upload libragent-cli stderr on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: liblet-container-stderr
-          path: liblet-container-out
+          name: libragent-cli-container-stderr
+          path: libragent-cli-container-out
 
   build:
     name: Build

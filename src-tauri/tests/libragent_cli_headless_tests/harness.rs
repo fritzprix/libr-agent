@@ -1,4 +1,4 @@
-// Shared harness for the liblet headless test parts (#3439): the original
+// Shared harness for the libragent-cli headless test parts (#3439): the original
 // single-file imports (re-exported) plus the helpers more than one part
 // uses. Parts pull everything in with `use super::harness::*;`.
 
@@ -11,7 +11,7 @@ pub use tauri_mcp_agent_lib::agent::state::{
 pub use tauri_mcp_agent_lib::agent::types::{ToolCall, ToolCallFunction};
 pub use tauri_mcp_agent_lib::execution_mode::ExecutionMode;
 pub use tauri_mcp_agent_lib::headless::cli::{
-    exit_codes, parse_cli, HeadlessArgs, LibletCommand, OutputFormat, TtyState,
+    exit_codes, parse_cli, CliCommand, HeadlessArgs, OutputFormat, TtyState,
 };
 pub use tauri_mcp_agent_lib::headless::output::HeadlessStatus;
 pub use tauri_mcp_agent_lib::headless::runner::InterruptSignal;

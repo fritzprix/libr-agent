@@ -1,4 +1,4 @@
-//! Ephemeral database snapshot and initial settings resolution for `liblet` (#2703).
+//! Ephemeral database snapshot and initial settings resolution for `libragent-cli` (#2703).
 //!
 //! Each headless run creates an isolated `TempDir`, snapshots the profile's
 //! SQLite database read-only via `rusqlite::backup::Backup`, and clears all
@@ -55,7 +55,7 @@ impl EphemeralEnvironment {
         keep_session: Option<&str>,
     ) -> Result<Self, String> {
         let temp_dir = tempfile::Builder::new()
-            .prefix("liblet-headless-")
+            .prefix("libragent-cli-headless-")
             .tempdir()
             .map_err(|e| format!("Failed to create ephemeral temp directory: {e}"))?;
 

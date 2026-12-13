@@ -45,12 +45,12 @@ fn cli_mode_selection_and_validation_matrix() {
 
     // 1. -p / --prompt selects headless even on a TTY
     let cmd = parse_cli(&svec(&["-p", "check status"]), tty, None).unwrap();
-    assert!(matches!(cmd, LibletCommand::Headless(_)));
+    assert!(matches!(cmd, CliCommand::Headless(_)));
 
     // 2. Piped stdin without -p selects headless
     let cmd = parse_cli(&svec(&[]), non_tty, Some("piped task\n")).unwrap();
     match cmd {
-        LibletCommand::Headless(h) => assert_eq!(h.prompt, "piped task"),
+        CliCommand::Headless(h) => assert_eq!(h.prompt, "piped task"),
         other => panic!("expected Headless, got {other:?}"),
     }
 

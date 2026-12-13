@@ -1,5 +1,5 @@
 // The `commands` tree is the GUI (Tauri) boundary. Almost every module here is
-// gated behind the `gui` feature so headless `liblet` builds compile without
+// gated behind the `gui` feature so headless `libragent-cli` builds compile without
 // Tauri. Four modules stay available in non-GUI builds because core runtime
 // code depends on their pure parts (shared session/tool contracts, message
 // slice DTOs, workspace file helpers, dataset export logic); their Tauri

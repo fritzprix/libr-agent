@@ -238,7 +238,7 @@ pub async fn init(
     crate::server::e2e_control::init_capability_token();
 
     // Start the cross-process session ownership guard (#2856). Only
-    // processes that run this HTTP server participate: a headless liblet
+    // processes that run this HTTP server participate: a headless libragent-cli
     // never reaches this point and therefore never claims anything.
     session_ownership::init(crate::state::get_database_connection().clone());
     session_ownership::spawn_heartbeat_loop(agent_manager.clone());

@@ -59,7 +59,7 @@ mod wiring_routes;
 /// conjunctive debug-only `#[cfg(...)]` attribute — either
 /// `#[cfg(debug_assertions)]` or `#[cfg(all(debug_assertions, feature =
 /// "gui"))]` in either argument order — so release binaries cannot compile
-/// the routes in at all. The headless liblet build may stack the extra
+/// the routes in at all. The headless libragent-cli build may stack the extra
 /// `feature = "gui"` gate, which can only further restrict what compiles.
 /// Disjunctive (`any(...)`) or negated (`not(...)`) gates would expose
 /// `/api/e2e-control/*` in release builds, so the pin accepts only the
