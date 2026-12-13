@@ -6,7 +6,11 @@ import path from 'node:path';
 // this test drives the real script over stdio so it exercises the path the
 // app's MCP client uses. Vitest resolves modules through its own loader, so
 // import.meta.url is not a file URL here; the vitest root is the repo root.
-const MOCK_PATH = path.resolve(process.cwd(), 'scripts', 'ci-mock-mcp-server.mjs');
+const MOCK_PATH = path.resolve(
+  process.cwd(),
+  'scripts',
+  'ci-mock-mcp-server.mjs',
+);
 
 type Rpc = {
   jsonrpc: string;
@@ -20,7 +24,9 @@ async function session(): Promise<{
   next: () => Promise<Rpc>;
   close: () => void;
 }> {
-  const child = spawn(process.execPath, [MOCK_PATH], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [MOCK_PATH], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
   const pending: Rpc[] = [];
   let buffer = '';
   let resolveNext: ((value: Rpc) => void) | null = null;
@@ -73,9 +79,18 @@ describe('ci-mock-mcp-server', () => {
       s.send({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
       const list = await s.next();
       const tools = (list.result?.tools as Array<{ name: string }>) ?? [];
-      expect(tools.map((tool) => tool.name)).toEqual(['mock_echo', 'mock_add', 'mock_now']);
+      expect(tools.map((tool) => tool.name)).toEqual([
+        'mock_echo',
+        'mock_add',
+        'mock_now',
+      ]);
 
-      s.send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'mock_add' } });
+      s.send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'mock_add' },
+      });
       const call = await s.next();
       expect(call.result?.isError).toBe(false);
     } finally {
@@ -86,7 +101,12 @@ describe('ci-mock-mcp-server', () => {
   it('errors on an unknown tool and stays silent for notifications', async () => {
     const s = await session();
     try {
-      s.send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'nope' } });
+      s.send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'nope' },
+      });
       const error = await s.next();
       expect(error.error?.code).toBe(-32602);
 

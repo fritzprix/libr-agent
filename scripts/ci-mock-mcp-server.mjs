@@ -41,22 +41,34 @@ export function handle(request) {
   if (method === 'tools/call') {
     const name = params && params.name;
     if (!MOCK_TOOLS.some((tool) => tool.name === name)) {
-      return { jsonrpc: '2.0', id, error: { code: -32602, message: `unknown tool: ${name}` } };
+      return {
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32602, message: `unknown tool: ${name}` },
+      };
     }
     return {
       jsonrpc: '2.0',
       id,
-      result: { content: [{ type: 'text', text: `mock tool ${name} ran` }], isError: false },
+      result: {
+        content: [{ type: 'text', text: `mock tool ${name} ran` }],
+        isError: false,
+      },
     };
   }
   if (method === 'ping') {
     return { jsonrpc: '2.0', id, result: {} };
   }
-  return { jsonrpc: '2.0', id, error: { code: -32601, message: `method not found: ${method}` } };
+  return {
+    jsonrpc: '2.0',
+    id,
+    error: { code: -32601, message: `method not found: ${method}` },
+  };
 }
 
 const isMain =
-  process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
   const lines = createInterface({ input: process.stdin });
@@ -69,6 +81,7 @@ if (isMain) {
       return;
     }
     const response = handle(request);
-    if (response !== null) process.stdout.write(`${JSON.stringify(response)}\n`);
+    if (response !== null)
+      process.stdout.write(`${JSON.stringify(response)}\n`);
   });
 }

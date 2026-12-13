@@ -172,10 +172,7 @@ pub fn run_with_sqlite_sync_and_visibility(db_url: String, show_windows: bool) {
         // Seed external MCP servers from env (CI snapshot runner / demo profile).
         let mcp_seed_start = std::time::Instant::now();
         mcp_env_seed::seed_mcp_servers_from_env(&db).await;
-        crate::state::log_startup_phase(
-            "mcp_env_seed",
-            Some(mcp_seed_start.elapsed().as_millis()),
-        );
+        crate::state::log_startup_phase("mcp_env_seed", Some(mcp_seed_start.elapsed().as_millis()));
 
         // Global MCPServerManager initialization is intentionally skipped.
         // Session-isolated MCP architecture uses MCPServiceProxyManager initialized in repositories.
