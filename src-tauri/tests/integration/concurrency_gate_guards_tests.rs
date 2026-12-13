@@ -2,9 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tauri_mcp_agent_lib::agent::concurrency::ConcurrencyGate;
-use tokio::sync::oneshot;
 use tokio::time::timeout;
-use tokio_util::sync::CancellationToken;
 
 #[tokio::test]
 async fn process_suspend_resume_balances_slots() {
@@ -26,42 +24,33 @@ async fn process_suspend_resume_balances_slots() {
         .unwrap();
 }
 
+/// #3496: the per-provider LLM limit is opt-in. Without a settings repo the
+/// default is unlimited: 10 concurrent permits for one provider never block,
+/// and a second provider is unaffected. Queued-request cancellation with an
+/// explicit cap stays covered by the unit test
+/// `agent::concurrency::tests::test_llm_request_cancellable` (an integration
+/// test cannot install a settings repo: the `state` module is private).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn llm_request_cancel_while_queued_aborts() {
+async fn llm_request_unlimited_without_settings_repo() {
     let gate = Arc::new(ConcurrencyGate::new(10, 20));
-    // Default limit is 4 without a settings repo — fill it.
     let mut held = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..10 {
         held.push(
             gate.acquire_llm_request("openai")
                 .await
-                .expect("fill provider slots"),
+                .expect("unlimited default must not block"),
         );
     }
 
-    let token = CancellationToken::new();
-    let (started_tx, started_rx) = oneshot::channel::<()>();
-    let gate_clone = Arc::clone(&gate);
-    let token_clone = token.clone();
-    let waiter = tokio::spawn(async move {
-        let _ = started_tx.send(());
-        gate_clone
-            .acquire_llm_request_cancellable("openai", &token_clone)
-            .await
-    });
+    // A second provider is unaffected while "openai" holds 10 permits.
+    let other = timeout(
+        Duration::from_secs(2),
+        gate.acquire_llm_request("anthropic"),
+    )
+    .await
+    .expect("other provider must not block")
+    .expect("acquire permit for anthropic");
 
-    started_rx.await.expect("waiter started");
-    // Give the waiter time to park on the semaphore.
-    tokio::task::yield_now().await;
-    token.cancel();
-
-    let result = timeout(Duration::from_secs(5), waiter)
-        .await
-        .expect("cancelled waiter must finish")
-        .expect("join");
-    assert!(
-        result.is_err(),
-        "queued LLM acquire must abort on cancellation"
-    );
+    drop(other);
     drop(held);
 }

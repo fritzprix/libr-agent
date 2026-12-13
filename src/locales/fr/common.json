@@ -494,7 +494,7 @@
       "concurrencyLimit": "Limite de concurrence des requêtes",
       "concurrencyLimitToggle": "Basculer la limite de concurrence",
       "concurrencyLimitValue": "Requêtes simultanées maximales",
-      "concurrencyLimitDescription": "Requêtes LLM simultanées maximales vers ce fournisseur. Désactivez pour illimité.",
+      "concurrencyLimitDescription": "Requêtes LLM simultanées maximales vers ce fournisseur. Illimité lorsque la limite est désactivée.",
       "unlimited": "Illimité"
     },
     "chatInterface": {

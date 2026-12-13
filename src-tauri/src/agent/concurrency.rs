@@ -15,8 +15,6 @@ use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, RwLock, Semaphore};
 use tokio_util::sync::CancellationToken;
 
-/// Default per-provider LLM request concurrency when the setting is unset.
-pub const DEFAULT_MAX_CONCURRENT_REQUESTS: u32 = 4;
 pub const DEFAULT_MAX_ACTIVE_PROCESSES: u32 = 10;
 pub const DEFAULT_MAX_SUSPENDED_PROCESSES: u32 = 20;
 
@@ -212,59 +210,63 @@ impl ConcurrencyGate {
 /// 1. `custom:<id>` → look up in `customProviders[]`.
 /// 2. Builtin provider → look up in `serviceConfigs[provider]`.
 ///
+/// The limit is opt-in (#3496, backward compatibility with the pre-#3482
+/// unlimited behavior): an absent field, an invalid value, or a missing
+/// settings row all resolve to unlimited.
+///
 /// Returns:
 ///  - `Some(n)` where n >= 1: enabled with that cap
-///  - `None`: unlimited (the field was explicitly `null`)
-///  - Falls back to `Some(DEFAULT_MAX_CONCURRENT_REQUESTS)` when the field is
-///    absent or the settings row is missing.
+///  - `None`: unlimited — the field is absent, explicitly `null`, invalid,
+///    or the settings row / provider entry is missing.
 async fn read_provider_max_concurrent_requests(provider_id: &str) -> Option<u32> {
     let repo = match crate::state::try_get_settings_repository() {
         Some(r) => r,
-        // No settings repository (e.g. tests): use the safe default.
-        None => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+        // No settings repository (e.g. tests): same as an unset field.
+        None => return None,
     };
 
     if let Some(custom_id) = provider_id.strip_prefix("custom:") {
         let row = match repo.get("customProviders").await {
             Ok(Some(r)) => r,
-            _ => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+            _ => return None,
         };
         let providers: Vec<serde_json::Value> = match serde_json::from_str(&row.value) {
             Ok(v) => v,
-            Err(_) => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+            Err(_) => return None,
         };
         for entry in &providers {
             if entry.get("id").and_then(|v| v.as_str()) == Some(custom_id) {
                 return parse_max_concurrent_requests(entry.get("maxConcurrentRequests"));
             }
         }
-        return Some(DEFAULT_MAX_CONCURRENT_REQUESTS);
+        return None;
     }
 
     let row = match repo.get("serviceConfigs").await {
         Ok(Some(r)) => r,
-        _ => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+        _ => return None,
     };
     let configs: serde_json::Value = match serde_json::from_str(&row.value) {
         Ok(v) => v,
-        Err(_) => return Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+        Err(_) => return None,
     };
     match configs.get(provider_id) {
         Some(provider_config) => {
             parse_max_concurrent_requests(provider_config.get("maxConcurrentRequests"))
         }
-        None => Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
+        None => None,
     }
 }
 
-/// Interpret the `maxConcurrentRequests` JSON value.
-///  - absent (None)   → `Some(DEFAULT_MAX_CONCURRENT_REQUESTS)` (default)
+/// Interpret the `maxConcurrentRequests` JSON value. The limit is opt-in
+/// (#3496): only an explicit integer >= 1 caps concurrency.
+///  - absent (None)   → `None` (unlimited, the default)
 ///  - null             → `None` (unlimited)
 ///  - integer >= 1     → `Some(n)`
+///  - anything else     → `None` (invalid input is treated as unset)
 fn parse_max_concurrent_requests(value: Option<&serde_json::Value>) -> Option<u32> {
     match value {
-        None => Some(DEFAULT_MAX_CONCURRENT_REQUESTS),
-        Some(serde_json::Value::Null) => None,
+        None | Some(serde_json::Value::Null) => None,
         Some(v) => {
             let n = v.as_u64().unwrap_or(0);
             if n >= 1 {
@@ -273,7 +275,7 @@ fn parse_max_concurrent_requests(value: Option<&serde_json::Value>) -> Option<u3
                 // deadlocking that provider forever (#3484 G1.2).
                 Some(u32::try_from(n).unwrap_or(u32::MAX))
             } else {
-                Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
+                None
             }
         }
     }
@@ -341,23 +343,27 @@ mod tests {
     /// Per-provider isolation: filling provider A does not block provider B.
     #[tokio::test]
     async fn test_per_provider_isolation() {
-        // With no settings repo, effective_limit falls back to default (4).
+        let _guard = crate::state::lock_test_global_state().await;
+        // Opt-in cap (#3496): provider A is capped at 2 via settings; an
+        // unset provider (B) stays unlimited.
+        install_settings_service_configs(serde_json::json!({
+            "provider_a": { "maxConcurrentRequests": 2 }
+        }))
+        .await;
+
         let g = gate();
 
-        // Fill up permits for a fake provider by acquiring multiple.
-        // Since no settings repo is available, the limit defaults to 4.
-        let mut permits = Vec::new();
-        for _ in 0..4 {
-            permits.push(g.acquire_llm_request("provider_a").await.unwrap());
-        }
+        // Fill provider A up to its cap.
+        let _p1 = g.acquire_llm_request("provider_a").await.unwrap();
+        let _p2 = g.acquire_llm_request("provider_a").await.unwrap();
 
-        // Provider A is full: 5th should block.
+        // Provider A is full: 3rd should block.
         let blocked = timeout(
             Duration::from_millis(30),
             g.acquire_llm_request("provider_a"),
         )
         .await;
-        assert!(blocked.is_err(), "Provider A should be full at 4 permits");
+        assert!(blocked.is_err(), "Provider A should be full at 2 permits");
 
         // Provider B should still be available.
         let b_permit = timeout(
@@ -369,16 +375,26 @@ mod tests {
             b_permit.is_ok(),
             "Provider B should not be blocked by provider A"
         );
+
+        crate::state::reset_state();
     }
 
     /// Cancellation of a queued LLM request works correctly.
     #[tokio::test]
     async fn test_llm_request_cancellable() {
+        let _guard = crate::state::lock_test_global_state().await;
+        // Opt-in cap (#3496): cap test_provider at 2 so the 3rd request
+        // queues on the semaphore and can be cancelled there.
+        install_settings_service_configs(serde_json::json!({
+            "test_provider": { "maxConcurrentRequests": 2 }
+        }))
+        .await;
+
         let g = Arc::new(gate());
 
-        // Fill the default 4 slots.
+        // Fill the 2 slots.
         let mut permits = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..2 {
             permits.push(g.acquire_llm_request("test_provider").await.unwrap());
         }
 
@@ -405,16 +421,15 @@ mod tests {
         drop(permits);
         let fresh = g.try_acquire_llm_request("test_provider").await;
         assert!(fresh.is_some(), "Slot must be free after cancelled waiter");
+
+        crate::state::reset_state();
     }
 
-    /// `parse_max_concurrent_requests` follows the spec.
+    /// `parse_max_concurrent_requests` follows the spec (#3496: opt-in limit).
     #[test]
     fn test_parse_max_concurrent_requests() {
-        // absent → default
-        assert_eq!(
-            parse_max_concurrent_requests(None),
-            Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
-        );
+        // absent → unlimited (the default)
+        assert_eq!(parse_max_concurrent_requests(None), None);
         // null → unlimited
         assert_eq!(
             parse_max_concurrent_requests(Some(&serde_json::Value::Null)),
@@ -425,15 +440,15 @@ mod tests {
             parse_max_concurrent_requests(Some(&serde_json::json!(8))),
             Some(8)
         );
-        // 0 → default (no magic 0)
+        // 0 → unlimited (no magic 0; only integers >= 1 cap)
         assert_eq!(
             parse_max_concurrent_requests(Some(&serde_json::json!(0))),
-            Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
+            None
         );
-        // negative → default
+        // negative → unlimited
         assert_eq!(
             parse_max_concurrent_requests(Some(&serde_json::json!(-1))),
-            Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
+            None
         );
         // u64 values above u32::MAX clamp instead of truncating to 0
         // (#3484 G1.2 — a truncation to 0 would deadlock the provider).
@@ -468,7 +483,8 @@ mod tests {
     }
 
     /// Unlimited (`null`) mode: an explicit null limit lets every request
-    /// through, even far beyond the default cap of 4 (#3484 G1.3 / AC6).
+    /// through (#3484 G1.3 / AC6). Since #3496 the default is unlimited, but
+    /// an explicit null still documents the intent.
     #[tokio::test]
     async fn test_unlimited_mode_allows_requests_beyond_default_cap() {
         let _guard = crate::state::lock_test_global_state().await;
@@ -490,8 +506,48 @@ mod tests {
                 .expect("unlimited permit"),
             );
         }
-        // The default cap is 4; 10 concurrent permits prove null = unlimited.
+        // 10 concurrent permits prove null = unlimited.
         assert_eq!(permits.len(), 10);
+
+        crate::state::reset_state();
+    }
+
+    /// A provider with no `maxConcurrentRequests` entry anywhere is unlimited
+    /// by default (#3496): an absent field means unset means no cap, for both
+    /// builtin (serviceConfigs) and custom (customProviders) providers.
+    #[tokio::test]
+    async fn test_provider_without_entry_is_unlimited() {
+        let _guard = crate::state::lock_test_global_state().await;
+        // serviceConfigs exists but has no entry for "unset_prov"; the
+        // customProviders row does not exist at all.
+        install_settings_service_configs(serde_json::json!({
+            "other_prov": { "maxConcurrentRequests": 1 }
+        }))
+        .await;
+
+        let g = gate();
+        let mut permits = Vec::new();
+        for _ in 0..10 {
+            permits.push(
+                timeout(
+                    Duration::from_millis(30),
+                    g.try_acquire_llm_request("unset_prov"),
+                )
+                .await
+                .expect("unset provider acquire must not block")
+                .expect("unset provider permit"),
+            );
+        }
+        permits.push(
+            timeout(
+                Duration::from_millis(30),
+                g.try_acquire_llm_request("custom:unset_custom"),
+            )
+            .await
+            .expect("unset custom provider acquire must not block")
+            .expect("unset custom provider permit"),
+        );
+        assert_eq!(permits.len(), 11);
 
         crate::state::reset_state();
     }

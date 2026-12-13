@@ -494,7 +494,7 @@
       "concurrencyLimit": "Request Concurrency Limit",
       "concurrencyLimitToggle": "Toggle concurrency limit",
       "concurrencyLimitValue": "Max concurrent requests",
-      "concurrencyLimitDescription": "Maximum simultaneous LLM requests to this provider. Turn off for unlimited.",
+      "concurrencyLimitDescription": "Maximum simultaneous LLM requests to this provider. Unlimited when off.",
       "unlimited": "Unlimited"
     },
     "chatInterface": {

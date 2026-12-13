@@ -10,7 +10,7 @@ const MIN_LIMIT = 1;
 export interface ConcurrencyLimitControlProps {
   /**
    * Per-provider concurrency limit value.
-   * - `undefined`: uses default (4)
+   * - `undefined`: unset → unlimited (switch OFF; the default, #3496)
    * - `number >= 1`: that cap
    * - `null`: unlimited
    */
@@ -20,8 +20,8 @@ export interface ConcurrencyLimitControlProps {
 
 /**
  * Switch + number input for per-provider LLM request concurrency.
- * ON  = limited (default 4, editable ≥ 1)
- * OFF = unlimited (null)
+ * OFF = unlimited (unset or `null`; the default, #3496)
+ * ON  = limited — toggling on writes 4, editable ≥ 1
  */
 export function ConcurrencyLimitControl({
   maxConcurrentRequests,
@@ -29,11 +29,11 @@ export function ConcurrencyLimitControl({
 }: ConcurrencyLimitControlProps) {
   const { t } = useTranslation('common');
 
-  const isLimited = maxConcurrentRequests !== null;
+  const isLimited = typeof maxConcurrentRequests === 'number';
   const effectiveLimit =
-    maxConcurrentRequests === null || maxConcurrentRequests === undefined
-      ? DEFAULT_LIMIT
-      : maxConcurrentRequests;
+    typeof maxConcurrentRequests === 'number'
+      ? maxConcurrentRequests
+      : DEFAULT_LIMIT;
 
   const [draft, setDraft] = useState(() => String(effectiveLimit));
   const isFocusedRef = useRef(false);
@@ -56,10 +56,7 @@ export function ConcurrencyLimitControl({
     <div className="min-w-0 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <label className="block text-muted-foreground text-sm font-medium">
-          {t(
-            'settings.provider.concurrencyLimit',
-            'Request Concurrency Limit',
-          )}
+          {t('settings.provider.concurrencyLimit', 'Request Concurrency Limit')}
         </label>
         <div className="flex items-center gap-2">
           {!isLimited && (

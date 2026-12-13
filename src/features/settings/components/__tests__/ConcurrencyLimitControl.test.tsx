@@ -11,14 +11,14 @@ vi.mock('react-i18next', () => ({
 }));
 
 describe('ConcurrencyLimitControl', () => {
-  it('shows the default limit of 4 and a checked switch when unset', () => {
+  it('shows Unlimited and an unchecked switch when unset (default per #3496)', () => {
     render(
       <ConcurrencyLimitControl maxConcurrentRequests={undefined} onChange={vi.fn()} />,
     );
 
-    expect(screen.getByRole('switch')).toBeChecked();
-    expect(screen.getByLabelText('Max concurrent requests')).toHaveValue(4);
-    expect(screen.queryByText('Unlimited')).toBeNull();
+    expect(screen.getByRole('switch')).not.toBeChecked();
+    expect(screen.getByText('Unlimited')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Max concurrent requests')).toBeNull();
   });
 
   it('shows Unlimited and hides the input when the value is null', () => {
@@ -47,6 +47,17 @@ describe('ConcurrencyLimitControl', () => {
   it('turning the switch on from null restores the default cap', () => {
     const onChange = vi.fn();
     render(<ConcurrencyLimitControl maxConcurrentRequests={null} onChange={onChange} />);
+
+    fireEvent.click(screen.getByRole('switch'));
+
+    expect(onChange).toHaveBeenCalledWith(4);
+  });
+
+  it('turning the switch on from unset emits the default cap (#3496)', () => {
+    const onChange = vi.fn();
+    render(
+      <ConcurrencyLimitControl maxConcurrentRequests={undefined} onChange={onChange} />,
+    );
 
     fireEvent.click(screen.getByRole('switch'));
 

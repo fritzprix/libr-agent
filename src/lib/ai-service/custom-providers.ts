@@ -88,7 +88,7 @@ export function normalizeCustomOpenAIProvider(
   if (models) {
     normalized.models = models;
   }
-  // null = unlimited; positive int = cap; omit when unset (default 4 at gate).
+  // null = unlimited; positive int = cap; omit when unset (unlimited at gate, #3496).
   if (provider.maxConcurrentRequests === null) {
     normalized.maxConcurrentRequests = null;
   } else if (

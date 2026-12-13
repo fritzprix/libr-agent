@@ -494,7 +494,7 @@
       "concurrencyLimit": "Limite de concorrência de requisições",
       "concurrencyLimitToggle": "Alternar limite de concorrência",
       "concurrencyLimitValue": "Requisições simultâneas máximas",
-      "concurrencyLimitDescription": "Requisições LLM simultâneas máximas para este provedor. Desative para ilimitado.",
+      "concurrencyLimitDescription": "Requisições LLM simultâneas máximas para este provedor. Ilimitado quando desativado.",
       "unlimited": "Ilimitado"
     },
     "chatInterface": {
