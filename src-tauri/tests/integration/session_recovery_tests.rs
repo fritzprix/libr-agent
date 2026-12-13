@@ -6,8 +6,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use sea_orm::{ConnectOptions, Database, EntityTrait, Set};
 use sea_orm_migration::MigratorTrait;
 use tauri_mcp_agent_lib::agent::concurrency::{
-    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
 use tauri_mcp_agent_lib::agent::events::{AgentEvent, AgentEventDispatcher};
@@ -125,8 +124,6 @@ async fn ensure_test_runtime_state() {
 
     init_session_bus(SessionBus::new());
     init_concurrency_gate(ConcurrencyGate::new(
-        DEFAULT_MAX_ACTIVE_AGENTS,
-        DEFAULT_MAX_SUSPENDED_AGENTS,
         DEFAULT_MAX_ACTIVE_PROCESSES,
         DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -493,8 +490,6 @@ async fn recover_sessions_with_dispatcher_tolerates_uninitialized_message_reposi
     tauri_mcp_agent_lib::reset_state();
     init_session_bus(SessionBus::new());
     init_concurrency_gate(ConcurrencyGate::new(
-        DEFAULT_MAX_ACTIVE_AGENTS,
-        DEFAULT_MAX_SUSPENDED_AGENTS,
         DEFAULT_MAX_ACTIVE_PROCESSES,
         DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));

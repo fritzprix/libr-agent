@@ -145,9 +145,7 @@ async fn run_headless_turn_async(args: HeadlessArgs) -> i32 {
     crate::state::init_active_sessions(agent_manager.active_sessions_arc());
     crate::state::init_channel_dispatch_agent(agent_manager.clone());
     crate::state::init_session_bus(crate::agent::session_bus::SessionBus::new());
-    crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        4, 8, 4, 8,
-    ));
+    crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(4, 8));
     // Builtin browser tools read the server from the global slot (#3343).
     let browser_server = crate::services::InteractiveBrowserServer::new(Duration::from_secs(30));
     crate::state::init_interactive_browser_server(browser_server);

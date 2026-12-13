@@ -22,6 +22,10 @@ use crate::models::chat::Message;
 use llm_client::{CompletedChat, RetryPolicy, ThinkingEffort};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::agent::concurrency::ConcurrencyGate;
+use crate::agent::events::{AgentEvent, AgentEventDispatcher};
+use std::sync::Arc;
+
 /// The assistant message the agent loop expects back for `request`.
 pub(super) fn assistant_message(request: &CompletionRequest, chat: CompletedChat) -> Message {
     let now = chrono::Utc::now().timestamp_millis();
@@ -275,6 +279,76 @@ async fn complete_once(
     Ok(chat)
 }
 
+/// RAII guard that clears `waitingForSlot` when the waiting future ends —
+/// on acquire success, on error, and on task abort/drop (#3484 G1.1 / AC4).
+struct WaitingForSlotGuard<'a> {
+    dispatcher: Option<&'a Arc<dyn AgentEventDispatcher>>,
+    session_id: &'a str,
+}
+
+impl Drop for WaitingForSlotGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(d) = self.dispatcher {
+            let _ = d.emit_agent_event(AgentEvent::WaitingForSlot {
+                session_id: self.session_id.to_string(),
+                waiting_for_slot: false,
+            });
+        }
+    }
+}
+
+/// Acquire a per-provider LLM request permit from the concurrency gate,
+/// announcing `waitingForSlot` only when actually queued (#3435).
+/// Cancel-while-queued uses the session cancellation token when available.
+async fn acquire_provider_permit(
+    gate: &ConcurrencyGate,
+    provider_id: &str,
+    session_id: &str,
+    dispatcher: Option<&Arc<dyn AgentEventDispatcher>>,
+) -> Result<crate::agent::concurrency::LlmRequestPermit, Box<AgentRuntimeError>> {
+    // Fast path: try without blocking.
+    if let Some(permit) = gate.try_acquire_llm_request(provider_id).await {
+        return Ok(permit);
+    }
+
+    // Slow path: announce waiting and block (cancellable when the session exists).
+    if let Some(d) = dispatcher {
+        let _ = d.emit_agent_event(AgentEvent::WaitingForSlot {
+            session_id: session_id.to_string(),
+            waiting_for_slot: true,
+        });
+    }
+    // The guard clears the flag on every exit path — acquire success, error,
+    // and task abort: `JoinHandle::abort()` drops this future at its `.await`
+    // point, so an explicit emit after the await would never run (#3484 G1.1).
+    let _waiting_guard = WaitingForSlotGuard {
+        dispatcher,
+        session_id,
+    };
+
+    let result = match crate::state::try_get_active_sessions() {
+        Some(sessions) => {
+            match crate::agent::concurrency::session_cancel_token(sessions, session_id).await {
+                Some(token) => {
+                    gate.acquire_llm_request_cancellable(provider_id, &token)
+                        .await
+                }
+                None => gate.acquire_llm_request(provider_id).await,
+            }
+        }
+        None => gate.acquire_llm_request(provider_id).await,
+    };
+
+    result.map_err(|msg| {
+        let code = if msg.contains("Cancelled") {
+            "CONCURRENCY_GATE_CANCELLED"
+        } else {
+            "CONCURRENCY_GATE_CLOSED"
+        };
+        Box::new(AgentRuntimeError::new(AgentRuntimeErrorType::AiServiceError, msg).with_code(code))
+    })
+}
+
 pub(super) async fn run_completion(
     request: &CompletionRequest,
     config: &ExecutorConfig,
@@ -289,6 +363,19 @@ pub(super) async fn run_completion(
     } = generation_settings().await;
     let max_tokens = request.max_tokens.or(default_max_tokens);
     let request_tools = request.available_tools.as_deref().unwrap_or(&[]);
+
+    let gate = crate::state::get_concurrency_gate();
+    let dispatcher = crate::state::try_get_event_dispatcher();
+
+    // Primary call: acquire permit for the primary provider.
+    let _primary_permit = acquire_provider_permit(
+        gate,
+        &request.provider,
+        &request.session_id,
+        dispatcher.as_ref(),
+    )
+    .await?;
+
     let primary = complete_once(
         &request.provider,
         &request.model,
@@ -302,6 +389,10 @@ pub(super) async fn run_completion(
         request_tools,
     )
     .await;
+
+    // Drop the primary permit before attempting fallback.
+    drop(_primary_permit);
+
     let chat = match primary {
         Ok(chat) => chat,
         Err(primary_error) => {
@@ -324,6 +415,16 @@ pub(super) async fn run_completion(
             );
             // Tell the chat before the retry, so the switch is not silent (#2961).
             sink.llm_fallback_notice(fallback_notice_event(request, &primary_error, &fallback));
+
+            // Acquire permit for the fallback provider (may differ from primary).
+            let _fallback_permit = acquire_provider_permit(
+                gate,
+                &fallback.provider,
+                &request.session_id,
+                dispatcher.as_ref(),
+            )
+            .await?;
+
             complete_once(
                 &fallback.provider,
                 &fallback.model,
@@ -359,6 +460,13 @@ pub(super) async fn run_compaction(
     available_tools: Option<&[MCPTool]>,
     config: &ExecutorConfig,
 ) -> Result<(String, CompactStreamMeta), Box<AgentRuntimeError>> {
+    // Acquire per-provider LLM request permit for compaction.
+    let gate = crate::state::get_concurrency_gate();
+    let dispatcher = crate::state::try_get_event_dispatcher();
+    let _permit =
+        acquire_provider_permit(gate, provider_id, &request.session_id, dispatcher.as_ref())
+            .await?;
+
     let GenerationSettings {
         mut options,
         retry,

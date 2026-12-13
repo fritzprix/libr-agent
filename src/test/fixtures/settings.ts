@@ -19,8 +19,6 @@ export const TEST_ADVANCED_SETTINGS: AdvancedSettings = {
   toolResultInlineLimitBytes: 16 * 1024,
   defaultSessionMaxDepth: 0,
   defaultSessionMaxFanout: 0,
-  maxConcurrentActiveSessions: 4,
-  maxSuspendedSessions: 8,
   maxConcurrentActiveProcesses: 10,
   maxSuspendedProcesses: 20,
   loopPreventionThreshold: 3,

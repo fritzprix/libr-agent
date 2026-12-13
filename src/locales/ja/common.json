@@ -490,7 +490,12 @@
       "baseUrl": "ベースURL",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1（オプションのプロキシ）",
-      "openaiBaseUrlHint": "vLLM、LM Studio、LocalAI、その他のOpenAI互換サーバーの場合は、以下にカスタムOpenAIプロバイダーを追加してください。"
+      "openaiBaseUrlHint": "vLLM、LM Studio、LocalAI、その他のOpenAI互換サーバーの場合は、以下にカスタムOpenAIプロバイダーを追加してください。",
+      "concurrencyLimit": "リクエスト同時実行制限",
+      "concurrencyLimitToggle": "同時実行制限の切り替え",
+      "concurrencyLimitValue": "最大同時リクエスト数",
+      "concurrencyLimitDescription": "このプロバイダーへの最大同時LLMリクエスト数。無制限にするにはオフにしてください。",
+      "unlimited": "無制限"
     },
     "chatInterface": {
       "diffContextLines": "コード比較の表示行数",
@@ -560,12 +565,6 @@
       "defaultSessionMaxFanout": "セッション子要素制限（高度）",
       "defaultSessionMaxFanoutDescription": "各親セッションがデフォルトで作成できる直接の子セッション数を制御します。無制限にするには0を設定してください。ほとんどのユーザーはデフォルトのままで問題ありません。",
       "defaultSessionMaxFanoutPlaceholder": "0 = 無制限",
-      "maxConcurrentActiveSessions": "最大同時アクティブエージェントセッション数",
-      "maxConcurrentActiveSessionsDescription": "LLMループを同時に実行するエージェントセッションの最大数。値を大きくすると、より多くのAPIクォータとメモリを使用します。",
-      "maxConcurrentActiveSessionsPlaceholder": "例: 4",
-      "maxSuspendedSessions": "最大サスペンドエージェントセッション数",
-      "maxSuspendedSessionsDescription": "子エージェントの完了を待機して一時停止できるエージェントセッションの最大数。アクティブセッション数以上にする必要があります。",
-      "maxSuspendedSessionsPlaceholder": "例: 8",
       "maxConcurrentActiveProcesses": "最大同時アクティブシェルプロセス数",
       "maxConcurrentActiveProcessesDescription": "すべてのエージェントセッションで同時に実行されるシェル/コードプロセスの最大数。",
       "maxConcurrentActiveProcessesPlaceholder": "例: 10",

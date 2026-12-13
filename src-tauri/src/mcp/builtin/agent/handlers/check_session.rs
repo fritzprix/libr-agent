@@ -87,14 +87,12 @@ async fn check_session_inner(
     }
 
     if wait {
-        // #3086 G2.2: the whole wait orchestration (permit secure/suspend/
-        // wait/restore) lives in `run_delegated_wait` against plain runtime
-        // primitives, so it is testable without an `AppHandle`-bound manager.
-        let gate = crate::state::get_concurrency_gate();
+        // #3086 G2.2: wait orchestration lives in `run_delegated_wait` against
+        // plain runtime primitives (no AppHandle). Session concurrency permits
+        // were removed in #3482; the parent just waits for the child status.
         let active_sessions = manager.active_sessions_arc();
         let session_repo = manager.session_repo_arc();
         let deps = DelegatedWaitDeps {
-            gate,
             active_sessions: &active_sessions,
             session_repo: &session_repo,
         };

@@ -34,8 +34,6 @@ struct StartupSettingsSnapshot {
     http_port: u16,
     http_expose: bool,
     search_index_frequency_minutes: u64,
-    active_agents: u32,
-    suspended_agents: u32,
     active_processes: u32,
     suspended_processes: u32,
 }
@@ -60,8 +58,6 @@ async fn load_startup_settings() -> StartupSettingsSnapshot {
         http_port: system_settings.http_server_port,
         http_expose: system_settings.http_server_expose,
         search_index_frequency_minutes: system_settings.search_index_frequency_minutes,
-        active_agents: advanced_settings.max_concurrent_active_sessions,
-        suspended_agents: advanced_settings.max_suspended_sessions,
         active_processes: advanced_settings.max_concurrent_active_processes,
         suspended_processes: advanced_settings.max_suspended_processes,
     }
@@ -340,19 +336,13 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
         crate::state::init_session_bus(SessionBus::new());
         crate::state::init_concurrency_gate(ConcurrencyGate::new(
-            startup_settings.active_agents,
-            startup_settings.suspended_agents,
             startup_settings.active_processes,
             startup_settings.suspended_processes,
         ));
 
         info!(
-            "✅ ConcurrencyGate initialized: active_agents={} suspended_agents={} \
-             active_processes={} suspended_processes={}",
-            startup_settings.active_agents,
-            startup_settings.suspended_agents,
-            startup_settings.active_processes,
-            startup_settings.suspended_processes,
+            "✅ ConcurrencyGate initialized: active_processes={} suspended_processes={}",
+            startup_settings.active_processes, startup_settings.suspended_processes,
         );
     }
 

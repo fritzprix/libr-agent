@@ -1,4 +1,3 @@
-use crate::agent::concurrency::ActiveAgentPermit;
 use crate::agent::events::{AgentEvent, AgentEventDispatcher};
 use crate::agent::state::{AgentSession, SessionStatusTransition};
 use crate::repositories::session_repository::SessionRepository;
@@ -152,24 +151,9 @@ async fn apply_session_status(
     reason: Option<&str>,
     guard: TransitionGuard,
 ) -> Result<bool, String> {
-    // Acquire concurrency permits OUTSIDE `transition_lock`. Waiting on a full
-    // gate while holding the lock deadlocks cancel/clear for the same session
-    // (and blocks every other status transition for it).
-    let mut pre_acquired_permit: Option<ActiveAgentPermit> = None;
-    {
-        let active = active_sessions.read().await;
-        let session = active
-            .get(session_id)
-            .ok_or_else(|| format!("Session not found: {}", session_id))?;
-        let needs_permit = session.metadata.status != SessionStatus::Busy
-            && status == SessionStatus::Busy
-            && session.active_permit.is_none();
-        if needs_permit {
-            drop(active);
-            let gate = crate::state::get_concurrency_gate();
-            pre_acquired_permit = Some(gate.acquire_active_agent().await?);
-        }
-    }
+    // Per-provider LLM request permits are acquired in the rust_executor
+    // immediately before each HTTP call (#3482). No session-level permit
+    // acquisition is needed here.
 
     let (initial_status, transition_lock, transition_handle) = {
         let active = active_sessions.read().await;
@@ -201,14 +185,6 @@ async fn apply_session_status(
         TransitionGuard::OnlyFromQueued => prev_status == SessionStatus::Queued,
     };
     if !allowed {
-        if guard == TransitionGuard::OnlyFromQueued && prev_status != SessionStatus::Busy {
-            // Take the permit while the transition lock is held: the status cannot go back to
-            // `Queued` meanwhile, and a start task stores a permit only on a `Queued` session.
-            let mut active = active_sessions.write().await;
-            if let Some(session) = active.get_mut(session_id) {
-                session.active_permit.take();
-            }
-        }
         *transition_handle.write().await = None;
         log::info!(
             "Session {} is {:?}; not changing its status to {:?}",
@@ -218,63 +194,14 @@ async fn apply_session_status(
         );
         return Ok(false);
     }
-    let is_prev_busy = prev_status == SessionStatus::Busy;
-    let is_next_busy = status == SessionStatus::Busy;
-    let mut acquired_permit: Option<ActiveAgentPermit> = pre_acquired_permit.take();
-    let mut released_permit: Option<ActiveAgentPermit> = None;
 
     *transition_handle.write().await = Some(SessionStatusTransition::ToStatus(status.clone()));
-
-    if !matches!((is_prev_busy, is_next_busy), (false, false) | (true, true)) {
-        match (is_prev_busy, is_next_busy) {
-            (false, true) => {
-                let active = active_sessions.read().await;
-                let has_permit = active
-                    .get(session_id)
-                    .and_then(|s| s.active_permit.as_ref())
-                    .is_some();
-                if has_permit {
-                    if let Some(permit) = acquired_permit.take() {
-                        drop(permit);
-                    }
-                } else if acquired_permit.is_none() {
-                    *transition_handle.write().await = None;
-                    return Err(format!(
-                        "Cannot transition session {} to Busy without an active agent permit",
-                        session_id
-                    ));
-                }
-            }
-            (true, false) => {
-                if let Some(permit) = acquired_permit.take() {
-                    drop(permit);
-                }
-                let mut active = active_sessions.write().await;
-                let session = active
-                    .get_mut(session_id)
-                    .ok_or_else(|| format!("Session not found: {}", session_id))?;
-                released_permit = session.active_permit.take();
-            }
-            _ => {}
-        }
-    } else if let Some(permit) = acquired_permit.take() {
-        drop(permit);
-    }
 
     let persist_result = session_repo
         .update_status(session_id, status.clone(), reason)
         .await;
 
     if let Err(error) = persist_result {
-        let mut active = active_sessions.write().await;
-        if let Some(session) = active.get_mut(session_id) {
-            if let Some(permit) = acquired_permit.take() {
-                drop(permit);
-            }
-            if let Some(permit) = released_permit.take() {
-                session.active_permit = Some(permit);
-            }
-        }
         *transition_handle.write().await = None;
         return Err(format!("Failed to update session status: {}", error));
     }
@@ -282,9 +209,6 @@ async fn apply_session_status(
     // Update in-memory state
     let mut active = active_sessions.write().await;
     if let Some(session) = active.get_mut(session_id) {
-        if let Some(permit) = acquired_permit.take() {
-            session.active_permit = Some(permit);
-        }
         session.metadata.status = status.clone();
         session.metadata.status_reason = reason.map(str::to_string);
         // SP3: Update is_running based on status.
@@ -416,7 +340,6 @@ mod tests {
 
     async fn running_session(
         session_id: &str,
-        gate: &crate::agent::concurrency::ConcurrencyGate,
     ) -> (
         Arc<dyn SessionRepository>,
         Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -429,7 +352,6 @@ mod tests {
         repo.upsert_session(&session).await.expect("upsert");
         let mut loaded = AgentSession::new(session, Arc::new(ContextRegistry::new()), None);
         loaded.is_running = true;
-        loaded.active_permit = Some(gate.acquire_active_agent().await.expect("permit"));
         let active_sessions = Arc::new(RwLock::new(HashMap::from([(
             session_id.to_string(),
             loaded,
@@ -441,7 +363,6 @@ mod tests {
         repo: &Arc<dyn SessionRepository>,
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
         dispatcher: &RecordingDispatcher,
-        gate: &crate::agent::concurrency::ConcurrencyGate,
         session_id: &str,
     ) {
         let stored = repo
@@ -456,23 +377,14 @@ mod tests {
             let loaded = active.get(session_id).expect("loaded session");
             assert_eq!(loaded.metadata.status, SessionStatus::Busy);
             assert!(loaded.is_running);
-            assert!(loaded.active_permit.is_some());
             assert!(loaded.status_transition.read().await.is_none());
         }
-        // The gate has one slot, so a second permit is only free if the session lost its own.
-        let second_permit = tokio::time::timeout(
-            std::time::Duration::from_millis(20),
-            gate.acquire_active_agent(),
-        )
-        .await;
-        assert!(second_permit.is_err(), "the session's permit was released");
         assert!(dispatcher.events.lock().expect("event lock").is_empty());
     }
 
     #[tokio::test]
     async fn a_failure_does_not_change_a_running_session() {
-        let gate = crate::agent::concurrency::ConcurrencyGate::new(1, 1, 1, 1);
-        let (repo, active_sessions) = running_session("running-session", &gate).await;
+        let (repo, active_sessions) = running_session("running-session").await;
         let dispatcher = RecordingDispatcher::default();
 
         record_session_error_with_dispatcher(
@@ -485,20 +397,12 @@ mod tests {
         .await
         .expect("record failure");
 
-        assert_still_running(
-            &repo,
-            &active_sessions,
-            &dispatcher,
-            &gate,
-            "running-session",
-        )
-        .await;
+        assert_still_running(&repo, &active_sessions, &dispatcher, "running-session").await;
     }
 
     #[tokio::test]
     async fn unless_busy_leaves_a_session_that_is_busy_under_the_transition_lock() {
-        let gate = crate::agent::concurrency::ConcurrencyGate::new(1, 1, 1, 1);
-        let (repo, active_sessions) = running_session("busy-session", &gate).await;
+        let (repo, active_sessions) = running_session("busy-session").await;
         let dispatcher = RecordingDispatcher::default();
 
         apply_session_status(
@@ -513,12 +417,11 @@ mod tests {
         .await
         .expect("apply status");
 
-        assert_still_running(&repo, &active_sessions, &dispatcher, &gate, "busy-session").await;
+        assert_still_running(&repo, &active_sessions, &dispatcher, "busy-session").await;
     }
 
-    async fn queued_session_holding_its_permit(
+    async fn queued_session(
         session_id: &str,
-        gate: &crate::agent::concurrency::ConcurrencyGate,
     ) -> (
         Arc<dyn SessionRepository>,
         Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -529,9 +432,7 @@ mod tests {
             ..SessionMetadata::test_fixture(session_id)
         };
         repo.upsert_session(&session).await.expect("upsert");
-        let mut loaded = AgentSession::new(session, Arc::new(ContextRegistry::new()), None);
-        // The start task has passed its `Queued` check and stored its permit.
-        loaded.active_permit = Some(gate.acquire_active_agent().await.expect("permit"));
+        let loaded = AgentSession::new(session, Arc::new(ContextRegistry::new()), None);
         let active_sessions = Arc::new(RwLock::new(HashMap::from([(
             session_id.to_string(),
             loaded,
@@ -541,9 +442,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_error_written_after_the_queued_check_is_not_replaced_by_busy() {
-        let gate = crate::agent::concurrency::ConcurrencyGate::new(1, 1, 1, 1);
-        let (repo, active_sessions) =
-            queued_session_holding_its_permit("queued-session", &gate).await;
+        let (repo, active_sessions) = queued_session("queued-session").await;
         let reason = "Docker runtime unavailable: No such container: libr-gone";
         let transition_lock = {
             let active = active_sessions.read().await;
@@ -571,9 +470,6 @@ mod tests {
                 .await
             }
         });
-        // The promotion clones the transition lock under the same read lock in which it reads
-        // `Queued`, and keeps the clone while it waits: one more reference shows both.
-        // Only a limit that stops a hang; the promotion normally waits after a few yields.
         const PROMOTION_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
         let references_before = Arc::strong_count(&transition_lock);
         tokio::time::timeout(PROMOTION_WAIT_LIMIT, async {
@@ -613,26 +509,14 @@ mod tests {
             assert_eq!(loaded.metadata.status, SessionStatus::Error);
             assert_eq!(loaded.metadata.status_reason.as_deref(), Some(reason));
             assert!(!loaded.is_running);
-            assert!(
-                loaded.active_permit.is_none(),
-                "the start task's permit is given back"
-            );
             assert!(loaded.status_transition.read().await.is_none());
         }
         assert!(dispatcher.events.lock().expect("event lock").is_empty());
-        let freed = tokio::time::timeout(
-            std::time::Duration::from_millis(20),
-            gate.acquire_active_agent(),
-        )
-        .await;
-        assert!(freed.is_ok(), "the gate slot must be free again");
     }
 
     #[tokio::test]
-    async fn a_queued_session_is_promoted_to_busy_with_its_permit() {
-        let gate = crate::agent::concurrency::ConcurrencyGate::new(1, 1, 1, 1);
-        let (repo, active_sessions) =
-            queued_session_holding_its_permit("promoted-session", &gate).await;
+    async fn a_queued_session_is_promoted_to_busy() {
+        let (repo, active_sessions) = queued_session("promoted-session").await;
         let dispatcher = RecordingDispatcher::default();
 
         let promoted = promote_queued_session_to_busy_with_dispatcher(
@@ -655,7 +539,6 @@ mod tests {
         let loaded = active.get("promoted-session").expect("loaded session");
         assert_eq!(loaded.metadata.status, SessionStatus::Busy);
         assert!(loaded.is_running);
-        assert!(loaded.active_permit.is_some());
         let events = dispatcher.events.lock().expect("event lock").clone();
         assert!(matches!(
             events.as_slice(),

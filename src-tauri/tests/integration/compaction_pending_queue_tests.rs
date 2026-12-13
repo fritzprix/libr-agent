@@ -7,8 +7,7 @@ use std::time::SystemTime;
 
 use tauri_mcp_agent_lib::agent::compact_recovery::handle_compact_error_state;
 use tauri_mcp_agent_lib::agent::concurrency::{
-    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
 use tauri_mcp_agent_lib::agent::events::AgentEventDispatcher;
@@ -63,8 +62,6 @@ impl AgentEventDispatcher for NoopDispatcher {
 fn init_runtime_primitives() {
     init_session_bus(SessionBus::new());
     init_concurrency_gate(ConcurrencyGate::new(
-        DEFAULT_MAX_ACTIVE_AGENTS,
-        DEFAULT_MAX_SUSPENDED_AGENTS,
         DEFAULT_MAX_ACTIVE_PROCESSES,
         DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -143,7 +140,6 @@ fn build_agent_session(
     AgentSession {
         metadata,
         is_running: true,
-        active_permit: None,
         waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),

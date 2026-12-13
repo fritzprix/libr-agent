@@ -490,7 +490,12 @@
       "baseUrl": "Basis-URL",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (optionaler Proxy)",
-      "openaiBaseUrlHint": "Für vLLM, LM Studio, LocalAI und andere OpenAI-kompatible Server fügen Sie unten einen benutzerdefinierten OpenAI-Anbieter hinzu."
+      "openaiBaseUrlHint": "Für vLLM, LM Studio, LocalAI und andere OpenAI-kompatible Server fügen Sie unten einen benutzerdefinierten OpenAI-Anbieter hinzu.",
+      "concurrencyLimit": "Anfrage-Parallelitätslimit",
+      "concurrencyLimitToggle": "Parallelitätslimit umschalten",
+      "concurrencyLimitValue": "Max. gleichzeitige Anfragen",
+      "concurrencyLimitDescription": "Maximale gleichzeitige LLM-Anfragen an diesen Anbieter. Ausschalten für unbegrenzt.",
+      "unlimited": "Unbegrenzt"
     },
     "chatInterface": {
       "diffContextLines": "Codevergleich: Kontextzeilen",
@@ -560,12 +565,6 @@
       "defaultSessionMaxFanout": "Sitzungskind-Limit (Erweitert)",
       "defaultSessionMaxFanoutDescription": "Steuert, wie viele direkte Kind-Sitzungen jedes Elternteil standardmäßig erstellen kann. Auf 0 für unbegrenzt setzen. Die meisten Benutzer können dies so lassen.",
       "defaultSessionMaxFanoutPlaceholder": "0 = unbegrenzt",
-      "maxConcurrentActiveSessions": "Max. gleichzeitige Agenten-Sitzungen",
-      "maxConcurrentActiveSessionsDescription": "Maximale Anzahl von Agenten-Sitzungen, die ihren LLM-Loop gleichzeitig ausführen. Höhere Werte verbrauchen mehr API-Kontingent und Speicher.",
-      "maxConcurrentActiveSessionsPlaceholder": "z. B. 4",
-      "maxSuspendedSessions": "Max. suspendierte Agenten-Sitzungen",
-      "maxSuspendedSessionsDescription": "Maximale Anzahl von Agenten-Sitzungen, die pausiert sein können, während sie auf ein Ende einer Kind-Sitzung warten. Sollte ≥ aktive Sitzungen sein.",
-      "maxSuspendedSessionsPlaceholder": "z. B. 8",
       "maxConcurrentActiveProcesses": "Max. gleichzeitige Shell-Prozesse",
       "maxConcurrentActiveProcessesDescription": "Maximale Anzahl von Shell-/Code-Prozessen, die gleichzeitig über alle Agenten-Sitzungen hinweg ausgeführt werden.",
       "maxConcurrentActiveProcessesPlaceholder": "z. B. 10",

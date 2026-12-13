@@ -13,7 +13,7 @@ Properly dividing a task is critical for the success of the Divide-Conquer patte
 3. **Optimal Sizing**
    - Micro-decomposition increases overhead (spawning too many sessions).
    - Macro-decomposition creates a single-session bottleneck.
-   - **Recommendation:** Aim for **3 to 8** subtasks, respecting `maxConcurrentActiveSessions` (default: 4).
+   - **Recommendation:** Aim for **3 to 8** subtasks; provider LLM concurrency defaults to 4 (`maxConcurrentRequests`).
 
 ---
 

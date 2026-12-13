@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 use tauri_mcp_agent_lib::agent::concurrency::{
-    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
 use tauri_mcp_agent_lib::agent::events::{AgentEvent, AgentEventDispatcher};
@@ -328,8 +327,6 @@ async fn output_cap_summary_is_rejected_and_hard_fallback_is_stored() {
     let _guard = test_guard().await;
     init_session_bus(SessionBus::new());
     init_concurrency_gate(ConcurrencyGate::new(
-        DEFAULT_MAX_ACTIVE_AGENTS,
-        DEFAULT_MAX_SUSPENDED_AGENTS,
         DEFAULT_MAX_ACTIVE_PROCESSES,
         DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));

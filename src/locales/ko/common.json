@@ -490,7 +490,12 @@
       "baseUrl": "기본 URL",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (선택적 프록시)",
-      "openaiBaseUrlHint": "vLLM, LM Studio, LocalAI 등 OpenAI 호환 서버는 아래 Custom OpenAI Provider를 추가하세요."
+      "openaiBaseUrlHint": "vLLM, LM Studio, LocalAI 등 OpenAI 호환 서버는 아래 Custom OpenAI Provider를 추가하세요.",
+      "concurrencyLimit": "요청 동시 실행 제한",
+      "concurrencyLimitToggle": "동시 실행 제한 전환",
+      "concurrencyLimitValue": "최대 동시 요청 수",
+      "concurrencyLimitDescription": "이 프로바이더에 대한 최대 동시 LLM 요청 수입니다. 무제한으로 설정하려면 끄세요.",
+      "unlimited": "무제한"
     },
     "chatInterface": {
       "diffContextLines": "코드 변경 비교 줄 수",
@@ -560,12 +565,6 @@
       "defaultSessionMaxFanout": "세션 하위 제한 (고급)",
       "defaultSessionMaxFanoutDescription": "각 부모가 기본적으로 생성할 수 있는 직접 하위 세션 수를 제어합니다. 제한 없음을 위해 0으로 설정하세요. 대부분의 사용자는 그대로 두셔도 됩니다.",
       "defaultSessionMaxFanoutPlaceholder": "0 = 무제한",
-      "maxConcurrentActiveSessions": "최대 동시 활성 에이전트 세션",
-      "maxConcurrentActiveSessionsDescription": "LLM 루프를 동시에 실행하는 에이전트 세션의 최대 수입니다. 값이 높을수록 더 많은 API 할당량과 메모리를 사용합니다.",
-      "maxConcurrentActiveSessionsPlaceholder": "예: 4",
-      "maxSuspendedSessions": "최대 일시 중지된 에이전트 세션",
-      "maxSuspendedSessionsDescription": "하위 에이전트 완료를 기다리며 일시 중지될 수 있는 에이전트 세션의 최대 수입니다. 활성 세션 수보다 크거나 같아야 합니다.",
-      "maxSuspendedSessionsPlaceholder": "예: 8",
       "maxConcurrentActiveProcesses": "최대 동시 활성 셸 프로세스",
       "maxConcurrentActiveProcessesDescription": "모든 에이전트 세션에서 동시에 실행되는 셸/코드 프로세스의 최대 수입니다.",
       "maxConcurrentActiveProcessesPlaceholder": "예: 10",

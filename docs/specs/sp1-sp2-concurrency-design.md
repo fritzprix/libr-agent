@@ -6,6 +6,14 @@
 
 ---
 
+> **Update (#3482, 2026-04):** Global session semaphores (`active_agent` /
+> `suspended_agent`, `maxConcurrentActiveSessions` / `maxSuspendedSessions`) were
+> removed. LLM concurrency is now **per-`provider_id`** via
+> `maxConcurrentRequests` on each provider config (default 4, `null` = unlimited),
+> acquired in `rust_executor` immediately before each HTTP call. Process
+> semaphores are unchanged. Historical sections below describe the pre-#3482
+> session-slot design.
+
 ## 1. Problem Statement
 
 ### SP1: awaitAgent / pollProcess are pure polling
