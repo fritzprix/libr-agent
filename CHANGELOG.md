@@ -1,3 +1,11 @@
+## [0.9.37] - 2026-12-14
+
+> Supersedes the unpublished `v0.9.36` draft release — includes all features, fixes, and internal changes listed under `[0.9.36]` below.
+
+### 🔧 Performance & Internal
+
+- **Release & CI fixes** (#3503): Disabled `actions/setup-node@v5`'s automatic `package-manager-cache` in the `libragent-cli` Linux archive release job (where `pnpm` is not installed) so pinned CLI archives build and publish cleanly, and derived `ComposerBusyTipStrip` wait-tip test assertions from `pickWaitTip` instead of hardcoded catalog order.
+
 ## [0.9.36] - 2026-12-14
 
 ### 🚀 Features & Capabilities
