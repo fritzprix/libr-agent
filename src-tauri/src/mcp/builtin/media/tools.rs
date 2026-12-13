@@ -17,8 +17,7 @@ fn see_tool() -> MCPTool {
     MCPTool {
         name: "seeContent".to_string(),
         title: Some("See Content".to_string()),
-        description: format!(
-            r#"Fetch an image and include it in the conversation so you can visually analyse it.
+        description: r#"Fetch an image and include it in the conversation so you can visually analyse it.
 
 **When to use:** on-screen or visual content — screenshots, photos, diagrams, scanned pages, sparse video keyframes for text/UI that is visible in the image.
 
@@ -32,11 +31,8 @@ fn see_tool() -> MCPTool {
 - Do not spend the session installing OCR/ASR stacks when `seeContent` / `listenContent` can answer.
 
 **Notes:**
-- Hard session limit: at most {limit} successful `seeContent` loads; further calls return an error directing you to sample or use `listenContent` on extracted audio.
 - Maximum file size: 20 MB.
-- Local paths must be inside the session workspace (relative, or Docker workdir absolute e.g. `/app/image.png`)."#,
-            limit = super::handlers::MAX_SEE_CONTENT_SUCCESSES_PER_SESSION
-        ),
+- Local paths must be inside the session workspace (relative, or Docker workdir absolute e.g. `/app/image.png`)."#.to_string(),
         input_schema: object_prop(
             vec![(
                 "url".to_string(),

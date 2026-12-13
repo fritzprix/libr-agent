@@ -18,24 +18,21 @@ pub use assist_plugin::{handle_assist_plugin_status, handle_deploy_assist_plugin
 #[cfg(feature = "gui")]
 pub use capture_screen::{encode_png_base64, encode_rgba_png, handle_capture_screen};
 pub use listen_content::handle_listen_content;
-pub use see_content::{handle_see_content, MAX_SEE_CONTENT_SUCCESSES_PER_SESSION};
+pub use see_content::handle_see_content;
 pub use temp_persist::{extension_from_mime, persist_media_to_temp_file};
 
 #[cfg(test)]
 mod tool_description_tests {
-    use super::MAX_SEE_CONTENT_SUCCESSES_PER_SESSION;
-
     #[test]
-    fn see_tool_description_mentions_hard_session_limit() {
+    fn see_tool_description_keeps_sampling_guidance_without_hard_limit() {
         let tools = super::super::tools::all_tools();
         let see = tools
             .iter()
             .find(|t| t.name == "seeContent")
             .expect("seeContent tool");
-        assert!(see
-            .description
-            .contains(&MAX_SEE_CONTENT_SUCCESSES_PER_SESSION.to_string()));
-        assert!(see.description.contains("Hard session limit"));
+        assert!(see.description.contains("listenContent"));
+        assert!(see.description.to_lowercase().contains("sample"));
+        assert!(!see.description.contains("Hard session limit"));
     }
 
     #[test]
