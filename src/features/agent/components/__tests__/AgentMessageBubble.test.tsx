@@ -306,6 +306,30 @@ describe('AgentMessageBubble - document-mode footer reveal (#3463)', () => {
     );
   });
 
+  it('keeps the document footer programmatically focusable for the E2E reveal', () => {
+    const msg = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    // The snapshot runner focuses the footer to show the focus-within half
+    // of the reveal rule (#3466 G1.1, owner decision); tabIndex={-1} keeps
+    // it out of the tab order so only the runner or a click focuses it.
+    expect(screen.getByTestId('message-footer')).toHaveAttribute(
+      'tabindex',
+      '-1',
+    );
+  });
+
   it('marks the user footer so snapshot waits target the assistant footer', () => {
     const msg = createMessage({
       role: 'user',

@@ -343,6 +343,10 @@ function AgentMessageBubbleImpl({
                     ? 'message-footer-user'
                     : 'message-footer'
                 }
+                // Programmatically focusable so the E2E runner can reveal the
+                // footer through the focus-within half of the reveal rule
+                // without firing any handler (#3466 G1.1, owner decision).
+                tabIndex={-1}
                 className={cn(
                   'mt-2 flex items-center justify-between gap-2',
                   // Touch / coarse pointers: always visible.
