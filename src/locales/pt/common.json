@@ -2289,6 +2289,16 @@
         "title": "Respostas mais rápidas em conversas longas",
         "body": "A nova opção em Configurações → Avançado mantém o raciocínio durante o resumo automático — conversas longas reutilizam o contexto em cache e respondem mais rápido.",
         "cta": "Abrir configurações avançadas"
+      },
+      "providerRequestLimit": {
+        "title": "Limite requisições de IA simultâneas por provedor",
+        "body": "Ao rodar vários chats ou subagentes ao mesmo tempo, ative um limite opcional por provedor em Configurações → IA e modelos para evitar erros de limite de taxa.",
+        "cta": "Abrir configurações de IA e modelos"
+      },
+      "contextGauge": {
+        "title": "Veja o uso de memória do chat num relance",
+        "body": "O novo medidor de contexto no cabeçalho mostra o espaço usado, e Configurações → Geral agora reúne as opções de janela de contexto em um único cartão.",
+        "cta": "Abrir configurações gerais"
       }
     }
   }

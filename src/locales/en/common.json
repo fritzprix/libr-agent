@@ -2289,6 +2289,16 @@
         "title": "Make long conversations respond faster",
         "body": "A new option under Settings → Advanced keeps thinking on during auto-summarize, so long conversations reuse cached context and reply faster.",
         "cta": "Open Advanced settings"
+      },
+      "providerRequestLimit": {
+        "title": "Cap simultaneous AI requests per provider",
+        "body": "Running multiple chats or sub-agents at once? Turn on an optional per-provider request limit under Settings → AI & Models to avoid rate-limit errors.",
+        "cta": "Open AI & Models settings"
+      },
+      "contextGauge": {
+        "title": "See chat memory at a glance",
+        "body": "The new context gauge in the chat header shows how much conversation space is used, and Settings → General now groups context-window options into one card.",
+        "cta": "Open General settings"
       }
     }
   }

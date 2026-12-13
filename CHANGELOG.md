@@ -1,3 +1,27 @@
+## [0.9.36] - 2026-12-14
+
+### 🚀 Features & Capabilities
+
+- **Standalone headless `libragent-cli` binary & Linux x86_64 archive** (#3492, #3348–#3350). Renamed the headless CLI binary and release archive from `liblet` to `libragent-cli`. Headless builds compile without Tauri, GTK, or WebKit behind the default `gui` feature, run on a plain Tokio runtime (#3347), and publish a pinned Linux x86_64 `.tar.gz` archive with a SHA-256 checksum verified on `ubuntu:24.04` and `debian:bookworm-slim`. Added `--context-window` and `--max-output-tokens` flags for single CLI runs (#3342), with child sessions inheriting parent overrides (#3359).
+- **Optional per-provider LLM request limit** (#3482, #3496). Each provider card in **Settings → AI Models** now includes an opt-in concurrency limit (unlimited by default) to cap simultaneous LLM requests per provider. Sessions waiting for an active slot show a clear **Queued** state (#3435).
+- **Chat header context gauge & unified Context Window card** (#3407, #3431). Replaced raw header token numbers with a fixed context gauge and hover tooltip, and grouped context-window controls into a single card in **Settings → General**.
+- **Actionable localized error guides & calm retry feedback** (#3394–#3403). LLM errors are classified as user-fixable, transient, or server-fault; chat error bubbles display localized recovery guidance with one-click actions (including opening the model picker directly from the card, #3396) and collapsed raw details. The status bar summarizes errors while keeping actions in the bubble (#3397), last-error summaries persist across session reopen (#3399), retries show a neutral reconnecting line (#3398), recovered compaction steps stay quiet (#3400), tool failures use neutral gray styling with folded guidance (#3401, #3402), and MCP server failure toasts merge into one with a single Retry action (#3403).
+- **Unified History & sidebar scheduled sessions** (#3326, #3339, #3340, #3352, #3353, #3408). Scheduled sessions appear inline in the sidebar and History with a scheduled marker. History now provides a single **All / Bookmarked / Scheduled** segmented filter with an amber bookmark chip, a unified `visible / total` header count, and server search when only result filters are active.
+- **Scheduled task context & counts** (#3417, #3418). `listScheduledTasks` distinguishes session vs. global counts, and scheduled task callbacks are tagged in LLM prompts.
+
+### 🐛 Fixes & Hardening
+
+- **Compaction & prompt-cache reliability**: **Keep thinking during auto-summarize** now defaults to **on** (#3381) so OpenAI-compatible servers keep reusing cached prompt prefixes. Session context is sent once per epoch with changed-section deltas frozen in place (#3383, #3384). Compaction reserves the full configured `max_output_tokens` (#3374), rejects summaries truncated by the provider output cap (#3375), classifies provider context overflow at the HTTP boundary (#3377, #3380), gates hard-fallback summaries on budget-related errors (#3378), and retries content-invalid summaries once instead of three times (#3379).
+- **Media & session cancel**: Removed the per-session 8-image hard cap from `seeContent` (#3485), kept the prompt-cache prefix stable across media turns with a request-time media budget (#3500), and cancelling before an LLM request starts now settles as a normal cancel (#3354).
+- **UI, status bar & layout polish**: The agent side panel pushes content in landscape and overlays in portrait (#3486), mobile panel sheets drop the duplicate close button and top band (#3331), and composer padding transitions smoothly (#3341). Status bar updates clarify the tool count (#3464), localize execution-mode labels (#3467), keep token speed and cache badges on one non-shifting line (#3461, #3465), and keep YOLO/Full Auto pills out of composer strips (#3462). Aligned chat header icon heights (#3332), extended the side-panel rail to the bottom (#3328), top-aligned planning and processes tabs (#3329, #3330), wrapped long words in schedule descriptions (#3338) and `ThinkingBubble` (#3460), wrapped the History controls bar, and revealed the document-mode timestamp alongside the action bar (#3463).
+- **i18n**: Moved remaining hard-coded session UI toast strings into locale files and fixed German and French wording (#3404).
+
+### 🔧 Performance & Internal
+
+- **Tauri-free backend**: Removed `tauri::AppHandle` and Tauri event/runtime types from MCP servers, runtime services, scheduler, search, bridge, workflow dispatch, and `AgentSessionManager` (#3343–#3347).
+- **Module & test splits**: Split `compaction/trigger.rs` (#3318) and 11 large Rust and frontend test suites into focused submodules (#3436–#3446).
+- **CI & UI snapshots**: Added a local mock LLM server with token usage and reasoning streams (#3426, #3469, #3479), `LIBRAGENT_MCP_SEED_JSON` external MCP seeding (#3471), coarse-pointer emulation (#3470), expanded snapshot screens (#3372), and fixed Windows WiX archive extraction (#3425).
+
 ## [0.9.35] - 2026-12-09
 
 ### 🚀 Features & Capabilities

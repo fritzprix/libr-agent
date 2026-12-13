@@ -2289,6 +2289,16 @@
         "title": "Lange Gespräche schneller beantworten",
         "body": "Die neue Option unter Einstellungen → Erweitert hält das Denken bei automatischer Zusammenfassung aktiv — lange Gespräche geben dann schneller Antworten, weil zwischengespeicherter Kontext wiederverwendet wird.",
         "cta": "Erweiterte Einstellungen öffnen"
+      },
+      "providerRequestLimit": {
+        "title": "Gleichzeitige KI-Anfragen pro Anbieter begrenzen",
+        "body": "Wenn mehrere Chats oder Sub-Agenten gleichzeitig laufen, können Sie unter Einstellungen → KI & Modelle pro Anbieter ein optionales Anfragelimit aktivieren.",
+        "cta": "KI- & Modelleinstellungen öffnen"
+      },
+      "contextGauge": {
+        "title": "Chat-Speicher auf einen Blick sehen",
+        "body": "Die neue Kontextanzeige in der Chat-Kopfzeile zeigt den aktuellen Verbrauch, und Einstellungen → Allgemein fasst die Kontextfenster-Optionen in einer Karte zusammen.",
+        "cta": "Allgemeine Einstellungen öffnen"
       }
     }
   }
