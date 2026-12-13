@@ -248,6 +248,7 @@ describe('setPointerEmulation', () => {
       'Emulation.setTouchEmulationEnabled',
       'Runtime.evaluate',
       'Runtime.evaluate',
+      'Runtime.evaluate',
     ]);
     expect(fake.commands[0].params.features).toEqual([
       { name: 'pointer', value: 'coarse' },
@@ -294,6 +295,7 @@ describe('setPointerEmulation', () => {
       'Emulation.clearDeviceMetricsOverride',
       'Runtime.evaluate',
       'Runtime.evaluate',
+      'Runtime.evaluate',
     ]);
     expect(fake.commands[0].params.features).toEqual([]);
     expect(fake.commands[1].params).toEqual({ enabled: false });
@@ -312,6 +314,7 @@ describe('setPointerEmulation', () => {
       'Emulation.setEmulatedMedia',
       'Emulation.setTouchEmulationEnabled',
       'Emulation.setDeviceMetricsOverride',
+      'Runtime.evaluate',
       'Runtime.evaluate',
       'Runtime.evaluate',
     ]);

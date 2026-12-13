@@ -73,6 +73,33 @@ export const MEDIA_DIAGNOSTICS_PROBE = `(() => {
   };
 })()`;
 
+// WebView2 split-brain workaround: runs 49076842696 and 49078997369 showed
+// that in WebView2 the CDP emulated media reaches JS `matchMedia` (the probe
+// and the diagnostics report coarse) while stylesheet media queries keep
+// evaluating against the device characteristics (the footer's computed
+// opacity stayed 0 even after a device-metrics re-layout). Force the
+// coarse-pointer effect of DOCUMENT_FOOTER_REVEAL_CLASS with a later,
+// equal-specificity rule so the rendered pixels match the emulated state;
+// removed again on reset.
+export const FORCE_TOUCH_POINTER_STYLE = `(() => {
+  const id = 'libragent-coarse-pointer-force';
+  let style = document.getElementById(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.id = id;
+    document.head.appendChild(style);
+  }
+  style.textContent =
+    '@media (hover:hover) and (pointer:fine){[data-testid="message-footer"],[data-testid="message-footer-user"]{opacity:1}}';
+  return true;
+})()`;
+
+export const REMOVE_TOUCH_POINTER_STYLE = `(() => {
+  const style = document.getElementById('libragent-coarse-pointer-force');
+  if (style) style.remove();
+  return true;
+})()`;
+
 export function websocketAccept(key) {
   return crypto
     .createHash('sha1')
@@ -335,6 +362,9 @@ export async function setPointerEmulation(port, coarse, viewport = null) {
             mobile: false,
           });
         }
+        await bestEffort('Runtime.evaluate', {
+          expression: FORCE_TOUCH_POINTER_STYLE,
+        });
       } else {
         await bestEffort('Emulation.setEmulatedMedia', { features: [] });
         await bestEffort('Emulation.setTouchEmulationEnabled', {
@@ -343,6 +373,9 @@ export async function setPointerEmulation(port, coarse, viewport = null) {
         // Drop the metrics nudge so later screens render at their real
         // window size again.
         await bestEffort('Emulation.clearDeviceMetricsOverride', {});
+        await bestEffort('Runtime.evaluate', {
+          expression: REMOVE_TOUCH_POINTER_STYLE,
+        });
       }
       try {
         const probe = await call('Runtime.evaluate', {

@@ -48,6 +48,7 @@ export const ALL_BUILTIN_SERVICE_ALIASES = [
   'bootstrap',
   'tool',
   'media',
+  'gui',
   'desktop',
 ] as const;
 
