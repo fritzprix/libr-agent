@@ -211,6 +211,43 @@ Example:
 
 That is why checkpoint truth must be stored on messages and persisted in the DB.
 
+### 4.4 Media budget
+
+Token preflight counts every media (image/audio) part as a fixed ~1000-token
+placeholder, so token fit alone cannot bound media-heavy histories: hosted
+providers also reject requests by image count or payload size, and those
+rejections are not context overflows the media-assist fallback recovers
+(`llm-client/src/provider.rs` classifies only context-size errors; the
+fallback recovers HTTP 415 and 400/422 only when the error text matches a
+word-bounded singular multimodal hint — "too many images" and 413 payload
+rejections slip through). The budget must therefore be enforced on send, not
+on rejection.
+
+Rules (#3500):
+
+1. The outbound selection keeps at most `MAX_LIVE_MEDIA_ITEMS` media parts live
+   between compactions (`rust_executor/media_hydration.rs`; count-based, a
+   proxy for payload bytes).
+2. The budget is enforced on every outbound send under every context strategy
+   (`completion/request/orchestration/token_limit.rs`):
+   - Under a sliding-window strategy (no compaction runs), an over-budget
+     selection is capped directly before send.
+   - Under the compaction strategy, when tokens fit but the selection exceeds
+     the media budget, preflight first runs best-effort compaction under the
+     same resume-fit split contract (§5.2). If compaction cannot reduce the
+     media (no ownership-safe split exists, the same-tail guard declines, or
+     compaction fails), the request is sent with media capped to the budget —
+     the bounded-send guarantee: the wire never exceeds the budget.
+3. The compaction-summary LLM request caps media the same way before
+   hydration: media beyond the budget becomes a text placeholder, so the
+   recovery path itself cannot be rejected for media limits.
+4. Normal-turn hydration stays append-only: the media budget never rewrites
+   historical media per turn. The outbound prefix changes only when compaction
+   rebuilds it — except in the over-budget state itself, where the capped send
+   slides the prefix (the alternative is provider rejection). A single tool
+   chain larger than the budget self-heals at the next compaction that can
+   fold it into the summary.
+
 ---
 
 ## 5. Compaction Trigger Rules

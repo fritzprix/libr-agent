@@ -8,7 +8,7 @@ use super::media_assist_fallback::{
     messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
     remember_strip_for_route, should_attempt_media_assist_fallback, should_strip_for_route,
 };
-use super::media_hydration::hydrate_messages_media;
+use super::media_hydration::{cap_media_items_to_budget, hydrate_messages_media};
 use super::settings::{
     chat_is_empty, generation_settings, provider_for, read_fallback_model, runtime_error,
     GenerationSettings,
@@ -141,7 +141,6 @@ async fn complete_once(
     options: GenerationOptions,
     retry: RetryPolicy,
     max_tokens: Option<u32>,
-    max_recent_media_messages: usize,
     tools: &[MCPTool],
 ) -> Result<CompletedChat, Box<AgentRuntimeError>> {
     let provider = provider_for(provider_id, config).await?;
@@ -153,12 +152,7 @@ async fn complete_once(
         "",
     )
     .await;
-    active_messages = hydrate_messages_media(
-        &active_messages,
-        &request.session_id,
-        max_recent_media_messages,
-    )
-    .await;
+    active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let build_chat_request = |messages: &[Message]| {
         convert::chat_request(
@@ -358,7 +352,6 @@ pub(super) async fn run_completion(
         options,
         retry,
         default_max_tokens,
-        max_recent_media_messages,
         preserve_reasoning_during_compaction: _,
     } = generation_settings().await;
     let max_tokens = request.max_tokens.or(default_max_tokens);
@@ -385,7 +378,6 @@ pub(super) async fn run_completion(
         options,
         retry,
         max_tokens,
-        max_recent_media_messages,
         request_tools,
     )
     .await;
@@ -434,7 +426,6 @@ pub(super) async fn run_completion(
                 options,
                 RetryPolicy::NONE,
                 max_tokens,
-                max_recent_media_messages,
                 request_tools,
             )
             .await
@@ -471,7 +462,6 @@ pub(super) async fn run_compaction(
         mut options,
         retry,
         default_max_tokens,
-        max_recent_media_messages,
         preserve_reasoning_during_compaction,
     } = generation_settings().await;
     // Compaction summaries keep the thinking budget by default (#3381), so
@@ -492,12 +482,15 @@ pub(super) async fn run_compaction(
         " during compaction",
     )
     .await;
-    active_messages = hydrate_messages_media(
-        &active_messages,
-        &request.session_id,
-        max_recent_media_messages,
-    )
-    .await;
+    // Bound media in the throwaway summary request (#3500): token preflight
+    // counts media as a fixed placeholder, so a media-heavy history could
+    // otherwise make the compaction call itself exceed provider media limits
+    // with no recovery. Older media becomes a text placeholder before
+    // hydration (no file reads for retired items); the summary keeps the most
+    // recent items live. Stored messages and the normal outbound prefix are
+    // untouched.
+    active_messages = cap_media_items_to_budget(&active_messages);
+    active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let provider = provider_for(provider_id, config).await?;
     // The parent tool declarations ride along so the provider's prompt-cache

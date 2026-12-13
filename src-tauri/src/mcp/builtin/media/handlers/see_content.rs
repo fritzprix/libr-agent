@@ -22,8 +22,12 @@ pub async fn handle_see_content(
         _ => return Ok(missing_param_error("url", ToolGroup::Media)),
     };
 
-    // Local workspace files keep their resolved path for download (no `.libr-media/` copy).
-    // HTTP loads are persisted once so download can use `file://` instead of re-sending base64.
+    // The resolved local path is only a hint: storage externalization (#3500)
+    // reuses `file://` URIs solely under `.libragent/tool-results/media/`, and
+    // mutable workspace paths are snapshotted there content-addressed
+    // (`<sha256>.<ext>`), so downloads use that hash name instead. HTTP loads
+    // are persisted once under the media directory (UUID name), so download can
+    // use `file://` instead of re-sending base64.
     let (bytes, content_type_header, local_file_uri) = {
         let source = match parse_source(&url_str) {
             Ok(s) => s,

@@ -50,7 +50,6 @@ pub struct AdvancedSettings {
     pub tool_wait_break_count: usize,
     pub thinking_loop_min_pattern_length: u64,
     pub thinking_loop_min_repetitions: u64,
-    pub max_recent_media_messages: u64,
     pub thinking_effort: ThinkingEffort,
     /// Keeps the configured thinking effort during compaction instead of
     /// forcing it off (#2760), so the provider's prompt-cache prefix stays
@@ -78,14 +77,11 @@ impl Default for AdvancedSettings {
             tool_wait_break_count: 10,
             thinking_loop_min_pattern_length: 256,
             thinking_loop_min_repetitions: 4,
-            max_recent_media_messages: 1,
             thinking_effort: ThinkingEffort::Off,
             preserve_reasoning_during_compaction: true,
         }
     }
 }
-
-const MAX_RECENT_MEDIA_MESSAGES: i64 = 5;
 
 /// A known effort wins; otherwise a legacy numeric `thinkingBudget` maps to one
 /// (`0` off, `-1` auto, up to 2048 low, up to 16384 medium, above that high).
@@ -209,12 +205,6 @@ impl AdvancedSettings {
                 .unwrap_or(defaults.thinking_loop_min_pattern_length),
             thinking_loop_min_repetitions: uint(&map, "thinkingLoopMinRepetitions")
                 .unwrap_or(defaults.thinking_loop_min_repetitions),
-            max_recent_media_messages: map
-                .get("maxRecentMediaMessages")
-                .and_then(Value::as_f64)
-                .filter(|value| value.is_finite())
-                .map(|value| (value.trunc() as i64).clamp(1, MAX_RECENT_MEDIA_MESSAGES) as u64)
-                .unwrap_or(defaults.max_recent_media_messages),
             thinking_effort: normalize_thinking_effort(
                 map.get("thinkingEffort"),
                 map.get("thinkingBudget"),
@@ -328,16 +318,6 @@ mod tests {
             serde_json::to_value(ThinkingEffort::Medium).unwrap(),
             serde_json::json!("medium")
         );
-    }
-
-    #[test]
-    fn recent_media_messages_are_truncated_and_clamped_to_one_through_five() {
-        let media = |raw: &str| AdvancedSettings::from_stored(Some(raw)).max_recent_media_messages;
-        assert_eq!(media(r#"{"maxRecentMediaMessages":3.9}"#), 3);
-        assert_eq!(media(r#"{"maxRecentMediaMessages":0}"#), 1);
-        assert_eq!(media(r#"{"maxRecentMediaMessages":-4}"#), 1);
-        assert_eq!(media(r#"{"maxRecentMediaMessages":50}"#), 5);
-        assert_eq!(media(r#"{"maxRecentMediaMessages":"2"}"#), 1);
     }
 
     #[test]
