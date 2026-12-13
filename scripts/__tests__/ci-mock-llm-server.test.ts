@@ -85,6 +85,32 @@ describe('ci-mock-llm-server', () => {
     expect(events.at(-1)).toBe('data: [DONE]');
   });
 
+  it('ends the text stream with a usage chunk carrying cached tokens', async () => {
+    server.queue({ text: 'usage snapshot' });
+    const text = await (await postCompletion()).text();
+    const events = text.split('\n\n').filter((event) => event.trim());
+    // role + content + stop + usage, then [DONE] (#3469): the snapshot
+    // screen reads real speed and cache values from this chunk.
+    expect(events.at(-1)).toBe('data: [DONE]');
+    const usageChunk = JSON.parse(
+      (events.at(-2) as string).replace(/^data: /, ''),
+    ) as { usage: Record<string, unknown> | null };
+    expect(usageChunk.usage).toMatchObject({
+      prompt_tokens: 120,
+      completion_tokens: 24,
+      total_tokens: 144,
+      prompt_tokens_details: { cached_tokens: 96 },
+    });
+  });
+
+  it('keeps tool-call streams without a usage chunk', async () => {
+    server.queue({
+      toolCall: { name: 'workspace__readFile', arguments: {} },
+    });
+    const text = await (await postCompletion()).text();
+    expect(text).not.toContain('"usage":{');
+  });
+
   it('streams a tool call ending with finish_reason tool_calls', async () => {
     server.queue({
       toolCall: { name: 'workspace__readFile', arguments: {} },
@@ -99,8 +125,8 @@ describe('ci-mock-llm-server', () => {
     server.queue({ text: 'slow', delayMs: 120 });
     const started = Date.now();
     await (await postCompletion()).text();
-    // role + content + finish chunks each wait 120ms before writing.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(300);
+    // role + content + finish + usage chunks each wait 120ms before writing.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(480);
   });
 
   it('serves the model list and 404s unknown routes', async () => {

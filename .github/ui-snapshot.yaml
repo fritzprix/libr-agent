@@ -159,6 +159,25 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - input: { action: hover, selector: '[data-testid="tools-count-button"]' }
       - waitFor: '[data-slot="tooltip-content"]'
+  # #3469: real speed and cache values in the status bar. The mock's text
+  # stream ends with a usage chunk (prompt/completion/cached tokens,
+  # ci-mock-llm-server.mjs MOCK_USAGE), and delayMs makes the stream time
+  # positive so evalDuration is valid (llm-client client.rs attach_timing).
+  # The capture is gated on the latest assistant turn having completed: the
+  # action bar's Regenerate button renders only for the latest completed
+  # assistant message (AgentChatMessages canRegenerateLatest), which is also
+  # when the streamed usage has landed. `message-footer` cannot gate here —
+  # that testid only exists on the unmerged #3466 branch; waitFor is
+  # size-based (e2e-ui-bridge.tsx:179), so the PNG is the evidence of the
+  # value state.
+  - name: chat-session-context-gauge-values
+    steps:
+      - session: gauge-values-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Snapshot reply with usage.', delayMs: 250 }
+      - send: Show the token speed and cache badges.
+      - waitFor: '[aria-label="Regenerate"]'
+      - waitFor: '[data-testid="context-gauge-speed"]'
   - name: planning-panel
     steps:
       - session: demo
