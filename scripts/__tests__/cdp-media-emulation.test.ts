@@ -24,7 +24,17 @@ type CdpModule = {
   setPointerEmulation: (
     port: number,
     coarse: boolean,
-  ) => Promise<{ coerced: boolean; errors: string[] }>;
+  ) => Promise<{ coerced: boolean; errors: string[]; diagnostics: unknown }>;
+};
+
+// What the fake page reports for MEDIA_DIAGNOSTICS_PROBE: a coerced page
+// whose footer reveal class no longer hides the action bar.
+const FAKE_DIAGNOSTICS = {
+  fine: false,
+  coarse: true,
+  footerCount: 1,
+  footerOpacity: '1',
+  barCount: 1,
 };
 
 let helper: CdpModule;
@@ -148,7 +158,15 @@ async function startFakeCdp(
         }
         const result =
           message.method === 'Runtime.evaluate'
-            ? { result: { value: options.probeValue ?? true } }
+            ? {
+                result: {
+                  value: String(message.params?.expression ?? '').includes(
+                    'message-action-bar',
+                  )
+                    ? FAKE_DIAGNOSTICS
+                    : (options.probeValue ?? true),
+                },
+              }
             : {};
         socket.write(
           encodeServerFrame(JSON.stringify({ id: message.id, result })),
@@ -219,11 +237,16 @@ describe('setPointerEmulation', () => {
   it('sends the media and touch commands and reports a satisfied probe', async () => {
     fake = await startFakeCdp({ probeValue: true });
     const result = await helper.setPointerEmulation(fake.port, true);
-    expect(result).toEqual({ coerced: true, errors: [] });
+    expect(result).toEqual({
+      coerced: true,
+      errors: [],
+      diagnostics: FAKE_DIAGNOSTICS,
+    });
     const methods = fake.commands.map((command) => command.method);
     expect(methods).toEqual([
       'Emulation.setEmulatedMedia',
       'Emulation.setTouchEmulationEnabled',
+      'Runtime.evaluate',
       'Runtime.evaluate',
     ]);
     expect(fake.commands[0].params.features).toEqual([
@@ -268,6 +291,7 @@ describe('setPointerEmulation', () => {
     expect(methods).toEqual([
       'Emulation.setEmulatedMedia',
       'Emulation.setTouchEmulationEnabled',
+      'Runtime.evaluate',
       'Runtime.evaluate',
     ]);
     expect(fake.commands[0].params.features).toEqual([]);

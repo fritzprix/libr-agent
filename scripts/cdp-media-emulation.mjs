@@ -51,6 +51,28 @@ function readCdpDebugPort() {
 export const COARSE_POINTER_PROBE =
   "matchMedia('(pointer: coarse)').matches && !matchMedia('(hover: hover) and (pointer: fine)').matches";
 
+// Post-application DOM diagnostics for the run summary: what the page's own
+// CSS observes after the emulation — whether the fine-pointer media still
+// matches and the opacity of the message footer that the reveal class
+// (AgentMessageBubble.tsx / message-layout.ts DOCUMENT_FOOTER_REVEAL_CLASS)
+// controls. Runs 49070659043/49072974508 proved the probe alone cannot
+// explain the captured pixels, so the runner logs this next to the probe.
+export const MEDIA_DIAGNOSTICS_PROBE = `(() => {
+  const footers = document.querySelectorAll(
+    '[data-testid="message-footer"], [data-testid="message-footer-user"]',
+  );
+  const footer = footers[0] ?? null;
+  return {
+    fine: matchMedia('(hover: hover) and (pointer: fine)').matches,
+    coarse: matchMedia('(pointer: coarse)').matches,
+    footerCount: footers.length,
+    footerOpacity: footer ? getComputedStyle(footer).opacity : null,
+    barCount: document.querySelectorAll(
+      '[data-testid="message-action-bar"]',
+    ).length,
+  };
+})()`;
+
 export function websocketAccept(key) {
   return crypto
     .createHash('sha1')
@@ -281,6 +303,7 @@ export async function setPointerEmulation(port, coarse) {
   const pages = await findPageTargets(port);
   const errors = [];
   let coerced = false;
+  let diagnostics = null;
   for (const target of pages) {
     const { call, close } = await cdpSession(port, target);
     const bestEffort = async (method, params) => {
@@ -314,9 +337,18 @@ export async function setPointerEmulation(port, coarse) {
       } catch (error) {
         errors.push(`probe: ${error.message}`);
       }
+      try {
+        const diag = await call('Runtime.evaluate', {
+          expression: MEDIA_DIAGNOSTICS_PROBE,
+          returnByValue: true,
+        });
+        if (diagnostics === null) diagnostics = diag.result?.value ?? null;
+      } catch (error) {
+        errors.push(`diagnostics: ${error.message}`);
+      }
     } finally {
       close();
     }
   }
-  return { coerced, errors };
+  return { coerced, errors, diagnostics };
 }

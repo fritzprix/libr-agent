@@ -558,6 +558,9 @@ try {
         // enumeration failure is already visible in the reply/errors below
       }
       summary(`emulate: page targets: ${targetList}`);
+      summary(
+        `emulate: dom diagnostics: ${JSON.stringify(reply?.diagnostics ?? null)}`,
+      );
       if (!reply || !reply.coerced) {
         const detail =
           failure || reply?.errors.join('; ') || 'probe reported fine pointer';
