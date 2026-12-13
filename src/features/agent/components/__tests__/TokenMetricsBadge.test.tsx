@@ -322,6 +322,51 @@ describe('TokenMetricsBadge', () => {
     );
   });
 
+  it('keeps the speed and cache slots on a single line', () => {
+    render(
+      <TokenMetricsBadge usage={usageWithCache} preflight={makePreflight()} />,
+    );
+
+    // A fixed width without whitespace-nowrap wraps "87.4 t/s" onto two
+    // lines (issue #3461); both slots must stay on one line.
+    expect(screen.getByTestId('context-gauge-speed')).toHaveClass(
+      'whitespace-nowrap',
+    );
+    expect(screen.getByTestId('context-gauge-cache')).toHaveClass(
+      'whitespace-nowrap',
+    );
+  });
+
+  it('reserves the widest cache label so streaming values never shift neighbours', () => {
+    const { unmount } = render(
+      <TokenMetricsBadge usage={usageWithCache} preflight={makePreflight()} />,
+    );
+
+    // The invisible sizer holds the widest possible label+value
+    // ("Cache 100%", calculateCacheHitPercent caps at 100), so the slot
+    // width is constant while values stream in and the visible label keeps
+    // no dead space behind it (#3465 owner report).
+    expect(screen.getByTestId('context-gauge-cache-sizer')).toHaveTextContent(
+      'Cache 100%',
+    );
+    expect(screen.getByTestId('context-gauge-cache-sizer')).toHaveClass(
+      'invisible',
+    );
+    expect(screen.getByTestId('context-gauge-cache')).not.toHaveClass('w-24');
+    expect(screen.getByTestId('context-gauge-speed')).toHaveClass('min-w-20');
+    const sizerText =
+      screen.getByTestId('context-gauge-cache-sizer').textContent;
+    unmount();
+
+    render(<TokenMetricsBadge usage={null} preflight={null} />);
+
+    // The reserved width is identical in the placeholder state, so the speed
+    // badge and the tools control do not move when usage arrives.
+    expect(
+      screen.getByTestId('context-gauge-cache-sizer').textContent,
+    ).toBe(sizerText);
+  });
+
   it('shows tokens per second when evalDuration is valid and a dash otherwise', () => {
     const { unmount } = render(
       <TokenMetricsBadge
