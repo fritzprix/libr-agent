@@ -24,7 +24,15 @@ type CdpModule = {
   setPointerEmulation: (
     port: number,
     coarse: boolean,
-  ) => Promise<{ coerced: boolean; errors: string[]; diagnostics: unknown }>;
+    viewport?: { width: number; height: number },
+  ) => Promise<{
+    coerced: boolean;
+    errors: string[];
+    diagnostics: unknown;
+    // Round 11: the coarse path keeps its CDP sessions open and hands the
+    // runner a cleanup handle instead of closing them itself.
+    close: () => void;
+  }>;
 };
 
 // What the fake page reports for MEDIA_DIAGNOSTICS_PROBE: a coerced page
@@ -91,6 +99,7 @@ type FakeCdp = {
   commands: Array<{ method: string; params: Record<string, unknown> }>;
   probeValue: boolean;
   failMethods: Set<string>;
+  openSockets: () => number;
   close: () => Promise<void>;
 };
 
@@ -125,6 +134,10 @@ async function startFakeCdp(
   server.on('upgrade', (request, socket) => {
     const key = request.headers['sec-websocket-key'] as string;
     sockets.add(socket);
+    // An upgraded HTTP socket tolerates half-open: a client destroy()
+    // delivers FIN ('end') without the server socket closing itself, so
+    // 'end' — not 'close' — marks the peer gone.
+    socket.on('end', () => sockets.delete(socket));
     socket.on('close', () => sockets.delete(socket));
     socket.write(
       'HTTP/1.1 101 Switching Protocols\r\n' +
@@ -181,6 +194,7 @@ async function startFakeCdp(
     commands,
     probeValue: options.probeValue ?? true,
     failMethods,
+    openSockets: () => sockets.size,
     close: () =>
       new Promise<void>((resolve) => {
         // Upgraded sockets escape server.closeAllConnections() and the
@@ -236,8 +250,11 @@ describe('websocket framing', () => {
 describe('setPointerEmulation', () => {
   it('sends the media and touch commands and reports a satisfied probe', async () => {
     fake = await startFakeCdp({ probeValue: true });
-    const result = await helper.setPointerEmulation(fake.port, true);
-    expect(result).toEqual({
+    const { close, ...report } = await helper.setPointerEmulation(
+      fake.port,
+      true,
+    );
+    expect(report).toEqual({
       coerced: true,
       errors: [],
       diagnostics: FAKE_DIAGNOSTICS,
@@ -260,7 +277,24 @@ describe('setPointerEmulation', () => {
     expect(fake.commands[2].params.expression).toBe(
       helper.COARSE_POINTER_PROBE,
     );
+    close();
     await fake.close();
+  });
+
+  it('holds the CDP session open after applying and releases it on close', async () => {
+    fake = await startFakeCdp({ probeValue: true });
+    expect(fake.openSockets()).toBe(0);
+    const { close } = await helper.setPointerEmulation(fake.port, true);
+    // Round 11: the session must outlive setPointerEmulation's return so
+    // Blink keeps the session-scoped emulation overrides through the
+    // screenshot capture; closing the handle reverts them.
+    expect(fake.openSockets()).toBe(1);
+    close();
+    const deadline = Date.now() + 2000;
+    while (fake.openSockets() > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(fake.openSockets()).toBe(0);
   });
 
   it('reports a failed probe when the webview keeps a fine pointer', async () => {
@@ -268,6 +302,7 @@ describe('setPointerEmulation', () => {
     const result = await helper.setPointerEmulation(fake.port, true);
     expect(result.coerced).toBe(false);
     expect(result.errors).toEqual([]);
+    result.close();
     await fake.close();
   });
 
@@ -281,6 +316,7 @@ describe('setPointerEmulation', () => {
     expect(result.errors).toEqual([
       'Emulation.setEmulatedMedia failed: Emulation.setEmulatedMedia is not supported',
     ]);
+    result.close();
     await fake.close();
   });
 
@@ -322,6 +358,7 @@ describe('setPointerEmulation', () => {
       deviceScaleFactor: 1,
       mobile: true,
     });
+    result.close();
     await fake.close();
   });
 

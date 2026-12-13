@@ -311,13 +311,32 @@ async function cdpSession(port, target) {
 // media and touch emulation are both sent because they cover different Blink
 // code paths; the probe decides what actually took effect, and `coerced` is
 // true when any page target accepted the emulation.
+//
+// The coarse path KEEPS its CDP sessions open and returns a `close` handle.
+// Emulation.* overrides are scoped to the session that set them, and closing
+// the WebSocket reverts them — the round-11 verdict on #3473 traced the
+// invisible action bar to the old `finally { close(); }` dropping the
+// overrides before the runner captured the screenshot. The caller holds the
+// handle until the next screen's reset or runner shutdown. The reset path
+// (coarse=false) still opens short-lived sessions, sends the explicit
+// clears, and closes them itself.
 export async function setPointerEmulation(port, coarse, viewport = null) {
   const pages = await findPageTargets(port);
   const errors = [];
   let coerced = false;
   let diagnostics = null;
+  const held = [];
   for (const target of pages) {
-    const { call, close } = await cdpSession(port, target);
+    let call;
+    let close;
+    try {
+      ({ call, close } = await cdpSession(port, target));
+    } catch (error) {
+      // One unreachable page target must not sink the emulation for the
+      // others; `coerced` only needs any one target to accept it.
+      errors.push(`cdp session: ${error.message}`);
+      continue;
+    }
     const bestEffort = async (method, params) => {
       try {
         await call(method, params);
@@ -383,8 +402,27 @@ export async function setPointerEmulation(port, coarse, viewport = null) {
         errors.push(`diagnostics: ${error.message}`);
       }
     } finally {
-      close();
+      // Keep coarse-path sessions alive for the caller's cleanup handle;
+      // the reset path closes its own session right away.
+      if (coarse) held.push(close);
+      else close();
     }
   }
-  return { coerced, errors, diagnostics };
+  return {
+    coerced,
+    errors,
+    diagnostics,
+    // Cleanup handle: closes the held sessions. Closing reverts the
+    // session-scoped Emulation.* overrides (round 11), which is exactly the
+    // reset the runner needs at the next screen start or at shutdown.
+    close() {
+      for (const release of held.splice(0)) {
+        try {
+          release();
+        } catch {
+          // Already gone; closing twice is not an error.
+        }
+      }
+    },
+  };
 }

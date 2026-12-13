@@ -351,6 +351,13 @@ function killTree() {
   }
 }
 
+// #3470 round 11: cleanup handle for the CDP sessions the `emulate:` step
+// keeps open. Emulation overrides are session-scoped — closing the session
+// reverts them — so the runner holds them until the next screen's reset or
+// this shutdown path. An open socket would also keep the runner's event loop
+// alive after the screens are done.
+let emulationClose = null;
+
 try {
   const base = await poll('backend health', 120, async () => {
     const record = fs
@@ -545,7 +552,15 @@ try {
       let reply = null;
       let failure = '';
       try {
+        // Drop a session held by an earlier emulate screen before applying
+        // fresh overrides so no stale session-scoped state lingers.
+        emulationClose?.();
+        emulationClose = null;
         reply = await setPointerEmulation(CDP_DEBUG_PORT, true, WINDOW_SIZE);
+        // Hold the sessions open past this step: Blink reverts the
+        // session-scoped overrides the moment the WebSocket closes (round
+        // 11), and the screenshot capture happens after this step returns.
+        emulationClose = reply?.close ?? null;
       } catch (error) {
         failure = error.message;
       }
@@ -570,7 +585,6 @@ try {
         );
         return;
       }
-      emulationApplied = true;
       summary(
         `emulate: coarse-pointer active (warnings: ${reply.errors.join('; ') || 'none'})`,
       );
@@ -581,11 +595,6 @@ try {
   // CSS-pixel element bounds into the viewport containment check in
   // settleOnScreen below.
   let lastWindowWidth = null;
-
-  // #3470: whether a previous screen left coarse-pointer emulation active on
-  // the shared WebView2 page. Reset at each screen start so the state never
-  // leaks into a screen that does not declare `emulate:`.
-  let emulationApplied = false;
 
   // #3365 G1.1: `waitFor` resolves as soon as an element has a size, which
   // can precede the open animation's final paint: under headless Xvfb
@@ -667,18 +676,21 @@ try {
       mock.reset();
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.
+      // Closing the held CDP sessions reverts the overrides — Emulation.*
+      // state is session-scoped and dies with the session (round 11) — so
+      // no explicit clear commands are needed here anymore.
       if (
         isWindows &&
-        emulationApplied &&
+        emulationClose !== null &&
         !steps.some((step) => step.emulate !== undefined)
       ) {
         try {
-          await setPointerEmulation(CDP_DEBUG_PORT, false);
+          emulationClose();
         } catch (error) {
           summary(`${name}: pointer emulation reset failed: ${error.message}`);
         }
       }
-      emulationApplied = false;
+      emulationClose = null;
       // Keep settleOnScreen's viewport reference in sync with the window
       // this screen starts from: a stale width left by a previous screen's
       // `window:` step would misjudge containment (#3365 review G2.1).
@@ -780,6 +792,15 @@ try {
     .filter((entry) => /libragent[^\\/]*$/i.test(entry))
     .filter((entry) => entry.split(/[\\/]/).length <= 5);
   summary(`libragent entries in the isolated root: ${isolated.join(', ')}`);
+  // #3470: release any CDP session the emulate step still holds before the
+  // app goes away with it.
+  try {
+    emulationClose?.();
+  } catch (error) {
+    console.log(
+      `cleanup: CDP emulation session close failed: ${error.message}`,
+    );
+  }
   killTree();
   // #3426: shut the mock LLM server down with the app; never hang the run.
   try {
