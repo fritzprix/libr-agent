@@ -110,7 +110,9 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
   - name: chat-session-mcp-tools
     steps:
-      - session: demo
+      # Distinct from `session: demo` (Master Mind / assistants[0]): bind the
+      # MCP-seeded App Wizard so the status bar shows external MCP tools.
+      - session: { name: mcp-demo, assistant: App Wizard }
       - waitFor: '[data-testid="agent-chat-body"]'
       # #3471: external MCP tools are discovered asynchronously after the first
       # tools fetch, and waitFor matches element bounds only, so gate on the

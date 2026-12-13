@@ -176,14 +176,14 @@ const env = {
   LIBRAGENT_LLM_API_KEY: 'ci-mock-key',
   LIBRAGENT_LLM_BASE_URL: mockBaseUrl,
   // #3471: seed one external MCP server (the stdio mock) and bind it to
-  // Master Mind — the first assistant `ensure_default_assistants_hardcoded`
-  // inserts, which is what `session:` picks via GET /api/assistants[0] on
-  // `--no-bundle` CI builds (no bundled_assistants/ next to the binary).
+  // App Wizard. Snapshot screens that need external tools pass
+  // `session: { name, assistant: 'App Wizard' }`; others keep assistants[0]
+  // (Master Mind under --no-bundle) so captures stay visually distinct.
   // The app registers + binds through mcp_env_seed.rs after assistants exist.
   LIBRAGENT_MCP_SEED_JSON: JSON.stringify([
     {
       name: 'ci-mock-mcp',
-      assistant: 'Master Mind',
+      assistant: 'App Wizard',
       config: {
         transport: {
           type: 'stdio',
@@ -409,9 +409,34 @@ try {
         );
       }
     },
-    session: async (name, screenSessions) => {
+    session: async (value, screenSessions) => {
       const { assistants } = await api('GET', 'assistants');
-      const assistantId = assistants?.[0]?.id;
+      // String form: `session: demo` → assistants[0].
+      // Object form: `session: { name: 'mcp-demo', assistant: 'App Wizard' }`
+      // picks that assistant by name (CI MCP seed binds App Wizard).
+      const name =
+        typeof value === 'string'
+          ? value
+          : value && typeof value === 'object'
+            ? value.name
+            : undefined;
+      const wantedAssistant =
+        value && typeof value === 'object' && typeof value.assistant === 'string'
+          ? value.assistant.trim()
+          : '';
+      if (!name || !String(name).trim()) {
+        throw new Error('session step requires a name');
+      }
+      let assistantId = assistants?.[0]?.id;
+      if (wantedAssistant) {
+        const match = assistants?.find((a) => a.name === wantedAssistant);
+        if (!match?.id) {
+          throw new Error(
+            `session step: assistant '${wantedAssistant}' not found in GET /api/assistants`,
+          );
+        }
+        assistantId = match.id;
+      }
       if (!assistantId) {
         throw new Error('no assistant returned by GET /api/assistants');
       }
