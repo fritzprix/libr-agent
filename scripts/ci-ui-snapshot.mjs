@@ -531,20 +531,29 @@ try {
         );
         return;
       }
+      // Run 49054764176 (head 74b2880d0): the Windows runner's WebView2 never
+      // opened the DevTools port, so the emulation could not be proven there
+      // either. Per the round-1 verdict on #3473, a Windows failure records
+      // the limit in the run summary and keeps the capture instead of
+      // failing the whole job.
+      let reply = null;
+      let failure = '';
+      try {
+        reply = await setPointerEmulation(CDP_DEBUG_PORT, true);
+      } catch (error) {
+        failure = error.message;
+      }
+      if (!reply || !reply.coerced) {
+        const detail =
+          failure || reply?.errors.join('; ') || 'probe reported fine pointer';
+        summary(
+          `emulate: UI evidence: not producible on win32 — WebView2 did not accept the coarse-pointer emulation on port ${CDP_DEBUG_PORT} (${detail}); see scripts/cdp-media-emulation.mjs:236-288`,
+        );
+        return;
+      }
       emulationApplied = true;
-      const result = await poll(
-        'coarse-pointer emulation',
-        3,
-        async () => {
-          const reply = await setPointerEmulation(CDP_DEBUG_PORT, true);
-          if (reply.coerced) return reply;
-          throw new Error(
-            `pointer:coarse probe still false (${reply.errors.join('; ') || 'no command errors'})`,
-          );
-        },
-      );
       summary(
-        `emulate: coarse-pointer active (warnings: ${result.errors.join('; ') || 'none'})`,
+        `emulate: coarse-pointer active (warnings: ${reply.errors.join('; ') || 'none'})`,
       );
     },
   };
