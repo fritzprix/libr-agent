@@ -148,6 +148,17 @@ screens:
       - click: '[data-testid="message-footer"]'
       - reveal: '[data-testid="message-footer"]'
       - waitFor: '[data-testid="message-footer"]'
+  # #3468 G1.2: the tools-count tooltip breakdown (built-in vs external MCP)
+  # is hover-only. `ui/input` accepts `action: hover` (src-tauri/src/server/
+  # e2e_control/ui_plan.rs:292), and the bridge dispatches bubbling
+  # pointer/mouse move events for it (src/lib/e2e-ui-bridge.tsx:356-365),
+  # which is what the Radix tooltip trigger opens on.
+  - name: chat-session-tools-tooltip
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input: { action: hover, selector: '[data-testid="tools-count-button"]' }
+      - waitFor: '[data-slot="tooltip-content"]'
   - name: planning-panel
     steps:
       - session: demo

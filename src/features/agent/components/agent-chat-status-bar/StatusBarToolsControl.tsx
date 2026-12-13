@@ -66,12 +66,16 @@ export function StatusBarToolsControl() {
 
     const totalCount = availableTools.length;
     const mcpCount = externalTools.length;
-    const builtinCount = builtinTools.length;
 
-    return t('agent.statusBar.toolsCount', {
-      totalCount,
+    // `{{totalCount}}({{mcpCount}}) ... builtin {{builtinCount}}` repeated the same number
+    // when no external tools were active and left `(0)` unlabeled (#3464). Show one count,
+    // and name the tool-server contribution only when it exists.
+    if (mcpCount === 0) {
+      return t('agent.statusBar.toolsCount', { count: totalCount });
+    }
+    return t('agent.statusBar.toolsCountWithMcp', {
+      count: totalCount,
       mcpCount,
-      builtinCount,
     });
   };
 
@@ -101,6 +105,7 @@ export function StatusBarToolsControl() {
             >
               <button
                 type="button"
+                data-testid="tools-count-button"
                 onClick={() => setShowToolsModal(true)}
                 className={cn(
                   'text-xs flex items-center gap-1 cursor-pointer rounded-sm transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
@@ -114,7 +119,23 @@ export function StatusBarToolsControl() {
             </span>
           </TooltipTrigger>
           <TooltipContent>
-            {toolsError ? toolsError : t('agent.statusBar.viewToolsTitle')}
+            {toolsError ? (
+              toolsError
+            ) : (
+              <>
+                {!toolsLoading && (
+                  <span className="block">
+                    {t('agent.statusBar.toolsBreakdown', {
+                      builtinCount: builtinTools.length,
+                      mcpCount: externalTools.length,
+                    })}
+                  </span>
+                )}
+                <span className="block">
+                  {t('agent.statusBar.viewToolsTitle')}
+                </span>
+              </>
+            )}
           </TooltipContent>
         </Tooltip>
         {sessionId && failedServerNames.length > 0 ? (
