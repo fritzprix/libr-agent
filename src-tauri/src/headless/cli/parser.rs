@@ -1,4 +1,4 @@
-//! Flag loop and mode decisions for `libragent-cli` CLI parsing (#2889).
+//! Flag loop and mode decisions for `libragent-cli` parsing (#2889).
 //!
 //! [`parse_cli`] reads the hidden developer TUI gate and hands the rest to
 //! [`parse_cli_with_tui_gate`], whose `collect_flags` pass fills

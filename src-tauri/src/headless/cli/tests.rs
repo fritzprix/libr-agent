@@ -1,4 +1,4 @@
-//! Parsing matrix for the `libragent-cli` CLI flags (#2889).
+//! Parsing matrix for the `libragent-cli` flags (#2889).
 
 use super::*;
 use crate::models::workspace_isolation::WorkspaceIsolationMode;

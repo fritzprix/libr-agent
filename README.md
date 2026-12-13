@@ -199,10 +199,10 @@ pnpm tauri dev
 
 ### Linux CLI (libragent-cli) — pinned install
 
-For servers and containers that only need the headless `libragent-cli` CLI, every release also ships a pinned Linux x86_64 archive with a SHA-256 file — no account or key required. Replace `v0.9.35` with the release tag you want:
+For servers and containers that only need the headless `libragent-cli`, every release also ships a pinned Linux x86_64 archive with a SHA-256 file — no account or key required. Replace `v0.9.36` with the release tag you want:
 
 ```bash
-TAG=v0.9.35
+TAG=v0.9.36
 BASE="libragent-cli-${TAG}-x86_64-unknown-linux-gnu"
 URL="https://github.com/fritzprix/libr-agent/releases/download/${TAG}"
 curl -LO "${URL}/${BASE}.tar.gz"

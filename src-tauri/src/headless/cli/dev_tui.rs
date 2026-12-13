@@ -7,7 +7,7 @@
 /// Environment variable that opens the TUI (#2861).
 ///
 /// The terminal TUI is a developer-only mode: no user-facing help advertises
-/// it and the libragent-cli CLI no longer selects it from an interactive TTY. Setting
+/// it and `libragent-cli` no longer selects it from an interactive TTY. Setting
 /// this variable to `1` keeps the whole TUI reachable for debugging.
 pub const DEV_TUI_ENV: &str = "LIBRAGENT_ENABLE_TUI";
 
