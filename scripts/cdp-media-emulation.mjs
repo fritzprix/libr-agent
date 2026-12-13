@@ -221,8 +221,12 @@ export function openCdpWebSocket(port, requestPath, options = {}) {
   });
 }
 
-// Picks the app's page target from the DevTools HTTP endpoint.
-export async function findPageTarget(port) {
+// Enumerates the app's page targets from the DevTools HTTP endpoint.
+// WebView2 can expose more than one page target; picking only the first one
+// (the old behaviour) could emulate a page nobody sees: the probe then
+// reports coarse-pointer active while the rendered page stays fine
+// (#3473 round 2, run 49070659043). Callers apply to every page target.
+export async function findPageTargets(port) {
   const response = await fetch(`http://127.0.0.1:${port}/json/list`, {
     signal: AbortSignal.timeout(5000),
   });
@@ -230,17 +234,17 @@ export async function findPageTarget(port) {
     throw new Error(`CDP /json/list returned HTTP ${response.status}`);
   }
   const targets = await response.json();
-  const page = targets.find(
+  const pages = targets.filter(
     (target) => target.type === 'page' && target.webSocketDebuggerUrl,
   );
-  if (!page) throw new Error('CDP /json/list has no page target');
-  return page;
+  if (!pages.length) throw new Error('CDP /json/list has no page target');
+  return pages;
 }
 
-// Drives one CDP session: sends a command, waits for its matching response.
-// The caller owns close(); each command keeps the socket alive for the next.
-async function cdpSession(port) {
-  const target = await findPageTarget(port);
+// Drives one CDP session against a page target: sends a command, waits for
+// its matching response. The caller owns close(); each command keeps the
+// socket alive for the next.
+async function cdpSession(port, target) {
   const socket = await openCdpWebSocket(
     port,
     new URL(target.webSocketDebuggerUrl).pathname,
@@ -269,44 +273,50 @@ async function cdpSession(port) {
 }
 
 // Applies (coarse=true) or clears (coarse=false) the touch-pointer media
-// state. Emulated media and touch emulation are both sent because they cover
-// different Blink code paths; the probe decides what actually took effect.
+// state on every page target from /json/list (see findPageTargets). Emulated
+// media and touch emulation are both sent because they cover different Blink
+// code paths; the probe decides what actually took effect, and `coerced` is
+// true when any page target accepted the emulation.
 export async function setPointerEmulation(port, coarse) {
-  const { call, close } = await cdpSession(port);
+  const pages = await findPageTargets(port);
   const errors = [];
-  const bestEffort = async (method, params) => {
+  let coerced = false;
+  for (const target of pages) {
+    const { call, close } = await cdpSession(port, target);
+    const bestEffort = async (method, params) => {
+      try {
+        await call(method, params);
+      } catch (error) {
+        errors.push(error.message);
+      }
+    };
     try {
-      await call(method, params);
-    } catch (error) {
-      errors.push(error.message);
+      if (coarse) {
+        await bestEffort('Emulation.setEmulatedMedia', {
+          features: [{ name: 'pointer', value: 'coarse' }],
+        });
+        await bestEffort('Emulation.setTouchEmulationEnabled', {
+          enabled: true,
+          maxTouchPoints: 5,
+        });
+      } else {
+        await bestEffort('Emulation.setEmulatedMedia', { features: [] });
+        await bestEffort('Emulation.setTouchEmulationEnabled', {
+          enabled: false,
+        });
+      }
+      try {
+        const probe = await call('Runtime.evaluate', {
+          expression: COARSE_POINTER_PROBE,
+          returnByValue: true,
+        });
+        if (probe.result?.value === true) coerced = true;
+      } catch (error) {
+        errors.push(`probe: ${error.message}`);
+      }
+    } finally {
+      close();
     }
-  };
-  try {
-    if (coarse) {
-      await bestEffort('Emulation.setEmulatedMedia', {
-        features: [{ name: 'pointer', value: 'coarse' }],
-      });
-      await bestEffort('Emulation.setTouchEmulationEnabled', {
-        enabled: true,
-        maxTouchPoints: 5,
-      });
-    } else {
-      await bestEffort('Emulation.setEmulatedMedia', { features: [] });
-      await bestEffort('Emulation.setTouchEmulationEnabled', {
-        enabled: false,
-      });
-    }
-    try {
-      const probe = await call('Runtime.evaluate', {
-        expression: COARSE_POINTER_PROBE,
-        returnByValue: true,
-      });
-      return { coerced: probe.result?.value === true, errors };
-    } catch (error) {
-      errors.push(`probe: ${error.message}`);
-      return { coerced: false, errors };
-    }
-  } finally {
-    close();
   }
+  return { coerced, errors };
 }

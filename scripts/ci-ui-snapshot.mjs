@@ -19,7 +19,11 @@ import {
   createMockLlmServer,
   normalizeLlmSpec,
 } from './ci-mock-llm-server.mjs';
-import { CDP_DEBUG_PORT, setPointerEmulation } from './cdp-media-emulation.mjs';
+import {
+  CDP_DEBUG_PORT,
+  findPageTargets,
+  setPointerEmulation,
+} from './cdp-media-emulation.mjs';
 
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
@@ -544,6 +548,16 @@ try {
       } catch (error) {
         failure = error.message;
       }
+      // Diagnostics: which page targets the DevTools port reported, so a
+      // probe that disagrees with the rendered pixels can be traced.
+      let targetList = '(unknown)';
+      try {
+        const pages = await findPageTargets(CDP_DEBUG_PORT);
+        targetList = pages.map((page) => page.url ?? page.id ?? '?').join(', ');
+      } catch {
+        // enumeration failure is already visible in the reply/errors below
+      }
+      summary(`emulate: page targets: ${targetList}`);
       if (!reply || !reply.coerced) {
         const detail =
           failure || reply?.errors.join('; ') || 'probe reported fine pointer';
