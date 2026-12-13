@@ -5,6 +5,9 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tauri_mcp_agent_lib::agent::concurrency::{
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
+};
 use tauri_mcp_agent_lib::agent::events::AgentEvent;
 use tauri_mcp_agent_lib::agent::llm::rust_executor::{Endpoint, ExecutorConfig, ResponseSink};
 use tauri_mcp_agent_lib::agent::llm::types::{
@@ -15,7 +18,7 @@ use tauri_mcp_agent_lib::mcp::schema::{JSONSchema, JSONSchemaType};
 use tauri_mcp_agent_lib::mcp::types::{MCPContent, MCPTool};
 use tauri_mcp_agent_lib::models::chat::Message;
 use tauri_mcp_agent_lib::repositories::{SettingsRepository, SqliteSettingsRepository};
-use tauri_mcp_agent_lib::set_settings_repository;
+use tauri_mcp_agent_lib::{init_concurrency_gate, set_settings_repository};
 use tokio::sync::Mutex as AsyncMutex;
 use warp::Filter;
 
@@ -43,8 +46,20 @@ pub(super) fn sse(chunks: &[Value]) -> warp::http::Response<String> {
         .unwrap()
 }
 
+/// The rust executor acquires the global concurrency gate on every
+/// completion. The app initializes it during setup; integration tests must
+/// do the same. Every shared setup helper calls this (idempotent — a second
+/// init only logs a warning).
+fn init_gate() {
+    init_concurrency_gate(ConcurrencyGate::new(
+        DEFAULT_MAX_ACTIVE_PROCESSES,
+        DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ));
+}
+
 /// `replies[n]` answers the n-th request; the last one repeats after that.
 pub async fn mock_provider(replies: Vec<Vec<Value>>) -> MockProvider {
+    init_gate();
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = requests.clone();
     let counter = Arc::new(AtomicUsize::new(0));
@@ -104,6 +119,7 @@ pub async fn install_settings(pairs: &[(&str, Value)]) -> SqliteSettingsReposito
 /// A loopback server that always answers POST /v1/chat/completions with
 /// `status`, and keeps the request bodies it saw.
 pub(super) async fn failing_provider(status: u16) -> (Endpoint, Arc<Mutex<Vec<Value>>>) {
+    init_gate();
     let requests = Arc::new(Mutex::new(Vec::new()));
     let seen = requests.clone();
     let route = warp::post()
@@ -263,12 +279,14 @@ pub fn request(
 }
 
 pub fn config(endpoint: Endpoint) -> ExecutorConfig {
+    init_gate();
     ExecutorConfig::new(Some(endpoint))
 }
 
 /// The delivery target a test hands to `dispatch_*` in place of the session
 /// manager that production finds in app state.
 pub fn deliver_to(sink: &Arc<RecordingSink>) -> impl FnOnce() -> Option<Arc<dyn ResponseSink>> {
+    init_gate();
     let sink: Arc<dyn ResponseSink> = sink.clone();
     move || Some(sink)
 }
