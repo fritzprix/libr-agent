@@ -494,7 +494,7 @@
       "concurrencyLimit": "请求并发限制",
       "concurrencyLimitToggle": "切换并发限制",
       "concurrencyLimitValue": "最大并发请求数",
-      "concurrencyLimitDescription": "此提供商的最大同时 LLM 请求数。关闭为无限制。",
+      "concurrencyLimitDescription": "此提供商的最大同时 LLM 请求数。关闭时无限制。",
       "unlimited": "无限制"
     },
     "chatInterface": {

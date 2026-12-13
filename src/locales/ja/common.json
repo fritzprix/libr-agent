@@ -494,7 +494,7 @@
       "concurrencyLimit": "リクエスト同時実行制限",
       "concurrencyLimitToggle": "同時実行制限の切り替え",
       "concurrencyLimitValue": "最大同時リクエスト数",
-      "concurrencyLimitDescription": "このプロバイダーへの最大同時LLMリクエスト数。無制限にするにはオフにしてください。",
+      "concurrencyLimitDescription": "このプロバイダーへの最大同時LLMリクエスト数。オフのときは無制限です。",
       "unlimited": "無制限"
     },
     "chatInterface": {

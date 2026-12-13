@@ -494,7 +494,7 @@
       "concurrencyLimit": "Límite de concurrencia de solicitudes",
       "concurrencyLimitToggle": "Alternar límite de concurrencia",
       "concurrencyLimitValue": "Solicitudes simultáneas máximas",
-      "concurrencyLimitDescription": "Solicitudes LLM simultáneas máximas a este proveedor. Desactive para ilimitado.",
+      "concurrencyLimitDescription": "Solicitudes LLM simultáneas máximas a este proveedor. Ilimitado cuando está desactivado.",
       "unlimited": "Ilimitado"
     },
     "chatInterface": {

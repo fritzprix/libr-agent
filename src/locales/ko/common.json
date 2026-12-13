@@ -494,7 +494,7 @@
       "concurrencyLimit": "요청 동시 실행 제한",
       "concurrencyLimitToggle": "동시 실행 제한 전환",
       "concurrencyLimitValue": "최대 동시 요청 수",
-      "concurrencyLimitDescription": "이 프로바이더에 대한 최대 동시 LLM 요청 수입니다. 무제한으로 설정하려면 끄세요.",
+      "concurrencyLimitDescription": "이 프로바이더에 대한 최대 동시 LLM 요청 수입니다. 끄면 무제한입니다.",
       "unlimited": "무제한"
     },
     "chatInterface": {

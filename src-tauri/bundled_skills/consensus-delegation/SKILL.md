@@ -67,7 +67,7 @@ Default pattern:
 Notes:
 
 - Prefer `waitForResult=false` on spawn so multiple children can run while the parent plans the synthesis
-- Tool calls in one turn execute sequentially; children still run in parallel once started. LLM request concurrency is capped per provider (`maxConcurrentRequests`, default 4)
+- Tool calls in one turn execute sequentially; children still run in parallel once started. LLM request concurrency is unlimited per provider unless `maxConcurrentRequests` is set
 - While `agent__checkSession(wait=true)` blocks, the parent releases its active slot so children can finish—use waits deliberately
 
 ### 5. Compare results

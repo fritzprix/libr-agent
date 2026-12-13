@@ -494,7 +494,7 @@
       "concurrencyLimit": "Anfrage-Parallelitätslimit",
       "concurrencyLimitToggle": "Parallelitätslimit umschalten",
       "concurrencyLimitValue": "Max. gleichzeitige Anfragen",
-      "concurrencyLimitDescription": "Maximale gleichzeitige LLM-Anfragen an diesen Anbieter. Ausschalten für unbegrenzt.",
+      "concurrencyLimitDescription": "Maximale gleichzeitige LLM-Anfragen an diesen Anbieter. Aus = unbegrenzt.",
       "unlimited": "Unbegrenzt"
     },
     "chatInterface": {
