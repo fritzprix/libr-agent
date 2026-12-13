@@ -142,14 +142,19 @@ validateScreens(SCREENS);
 // section; the OS may clamp this to the runner's screen.
 const WINDOW_SIZE = { width: 1000, height: 900 };
 
-// #3499: retries for a failing `waitFor` step before it fails the screen.
-// The windows runner intermittently needs longer than one waitFor poll for
-// transient UI states — all four recorded occurrences (#3473, #3484, #3488
-// x2, all `Snapshot (windows-latest)`) passed on a full-job rerun, so the
-// timeout is a runner timing flake, not a product regression. waitFor only
-// polls element visibility and has no side effects, so retrying it is safe;
-// click/input/llm/send steps are not retried because they mutate state.
-const WAIT_FOR_RETRIES = 2;
+// #3499: poll attempts for one `waitFor` step. The windows runner
+// intermittently needs longer than the old 30-attempt budget (~60-75 s)
+// for transient UI states — all four recorded occurrences (#3473, #3484,
+// #3488 x2, all `Snapshot (windows-latest)`) passed on a full-job rerun,
+// so the timeout is a runner timing flake, not a product regression.
+// 45 attempts ≈ 95-112 s: +50% headroom for a slow render while keeping a
+// truly failing waitFor's cost bounded (the workflow step limit and its
+// comment carry the worst-case numbers). Widening the poll instead of
+// wrapping it in a retry loop keeps the wait in one place: `poll` only
+// queries element visibility — no side effects — and rethrows an exited
+// app at once, so more attempts are safe where click/input/llm/send are
+// not.
+const WAIT_FOR_POLL_ATTEMPTS = 45;
 
 // #3471: absolute path of the stdio MCP mock the seed registers below.
 const mockMcpServerPath = fileURLToPath(
@@ -422,7 +427,7 @@ try {
   const runStep = {
     goto: (route) => control('ui/navigate', { path: route }),
     waitFor: (selector) =>
-      poll(`visible ${selector}`, 30, async () =>
+      poll(`visible ${selector}`, WAIT_FOR_POLL_ATTEMPTS, async () =>
         (await elements(selector)).elements.some((element) => element.visible),
       ),
     click: (selector) => control('ui/input', { action: 'click', selector }),
@@ -713,30 +718,7 @@ try {
       );
       for (const step of steps) {
         const [[kind, value]] = Object.entries(step);
-        if (kind !== 'waitFor') {
-          await runStep[kind](value, screenSessions, screenTasks);
-          continue;
-        }
-        // #3499: retry the waitFor poll with backoff before failing the
-        // screen. A timed-out poll logs its retry so a recovered flake stays
-        // visible in the run summary instead of looking like a clean pass.
-        let waitForError = null;
-        for (let attempt = 0; attempt <= WAIT_FOR_RETRIES; attempt += 1) {
-          try {
-            await runStep.waitFor(value);
-            waitForError = null;
-            break;
-          } catch (error) {
-            waitForError = error;
-            if (attempt < WAIT_FOR_RETRIES) {
-              summary(
-                `${name}: waitFor retry ${attempt + 1}/${WAIT_FOR_RETRIES} for ${value}: ${error.message}`,
-              );
-              await sleep(5000 * (attempt + 1));
-            }
-          }
-        }
-        if (waitForError) throw waitForError;
+        await runStep[kind](value, screenSessions, screenTasks);
       }
       await settleOnScreen(lastWaitForSelector(steps));
       await sleep(1500);
