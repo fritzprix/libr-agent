@@ -117,6 +117,37 @@ screens:
       - waitFor: '[data-testid="context-gauge-bar"]'
       - click: '[data-testid="metrics-badge"]'
       - waitFor: '[data-slot="tooltip-content"]'
+  # #3463: a completed assistant turn in the default document layout. On
+  # fine-pointer devices the footer (actions + timestamp) reveals together
+  # on hover, so this capture must show no lone floating timestamp under
+  # the reply; on touch devices the footer stays visible. Runs before the
+  # gauge-warning screen, which persists an 8K window setting that would
+  # fail this turn's preflight.
+  - name: chat-session-document-footer
+    steps:
+      - session: footer-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - send: Reply with one short sentence.
+      # Assistant-only footer testid: the user turn's own hidden footer
+      # (message-footer-user) would match at send time and capture mid-turn.
+      - waitFor: '[data-testid="message-footer"]'
+  # #3466 G1.1 (owner decision (a)): the focus-within half of the #3463
+  # reveal rule. A literal CSS :hover cannot be produced through the DOM
+  # bridge — it dispatches untrusted events, which never set :hover
+  # (e2e-ui-bridge.tsx:352-366) — so the screen focuses the footer instead:
+  # the bridge click calls target.focus() (e2e-ui-bridge.tsx:376) and
+  # tabIndex={-1} (AgentMessageBubble.tsx) makes the footer focusable,
+  # revealing actions and timestamp together. waitFor cannot gate on opacity
+  # (visible is size > 0, e2e-ui-bridge.tsx:179), so the PNG is the evidence.
+  - name: chat-session-document-footer-focus
+    steps:
+      - session: footer-focus-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - send: Reply with one short sentence.
+      - waitFor: '[data-testid="message-footer"]'
+      - click: '[data-testid="message-footer"]'
+      - reveal: '[data-testid="message-footer"]'
+      - waitFor: '[data-testid="message-footer"]'
   - name: planning-panel
     steps:
       - session: demo
