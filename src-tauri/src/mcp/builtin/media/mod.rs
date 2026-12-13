@@ -13,7 +13,6 @@ use crate::mcp::MCPTool;
 use crate::session::SessionManager;
 use async_trait::async_trait;
 use serde_json::Value;
-use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
 pub const NAME: &str = "media";
@@ -31,8 +30,6 @@ pub const NAME: &str = "media";
 pub struct MediaServer {
     session_id: String,
     session_manager: Arc<SessionManager>,
-    /// Successful `seeContent` loads reserved for this session instance.
-    see_content_successes: AtomicUsize,
 }
 
 impl MediaServer {
@@ -41,7 +38,6 @@ impl MediaServer {
         Self {
             session_id,
             session_manager,
-            see_content_successes: AtomicUsize::new(0),
         }
     }
 
@@ -95,15 +91,7 @@ impl BuiltinMCPServer for MediaServer {
         );
 
         match tool_name {
-            "seeContent" => {
-                handlers::handle_see_content(
-                    args,
-                    workspace_dir,
-                    session_id,
-                    &self.see_content_successes,
-                )
-                .await
-            }
+            "seeContent" => handlers::handle_see_content(args, workspace_dir, session_id).await,
             "listenContent" => {
                 handlers::handle_listen_content(args, workspace_dir, session_id).await
             }
