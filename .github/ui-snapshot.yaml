@@ -484,13 +484,16 @@ screens:
   # input; the first card's control is revealed here. Since #3496 the limit is
   # opt-in: the Switch defaults to OFF (Unlimited, no number input — captured
   # by settings-ai-models-concurrency-default-off above), so these steps click
-  # it ON first.
+  # it ON first. The waitFor before the click gates the tabpanel render: click
+  # posts ui/input immediately with no retry (scripts/ci-ui-snapshot.mjs:419),
+  # so without it the click raced tab activation and 404'd (run 49122177167).
   # Reveal the description under the number input (not the Switch): block:nearest
   # stops at the revealed edge, so revealing the Switch clipped the `4` input
   # and description below the viewport (#3484 G1.4).
   - name: settings-ai-models-concurrency
     steps:
       - goto: /settings?tab=ai-models
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
       - click: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"]'
       - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"]'
       - reveal: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"] + p'
