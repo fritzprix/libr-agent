@@ -25,8 +25,7 @@ export function StatusBarToolsControl() {
   // Failed MCP servers stay retryable for as long as the session is open, not only while the
   // loading overlay or a toast is on screen.
   const failedServers = useMemo(
-    () =>
-      runtimeState.servers.filter((server) => server.status === 'failed'),
+    () => runtimeState.servers.filter((server) => server.status === 'failed'),
     [runtimeState.servers],
   );
   const failedServerNames = useMemo(
@@ -138,6 +137,19 @@ export function StatusBarToolsControl() {
             )}
           </TooltipContent>
         </Tooltip>
+        {/* E2E gate (#3471): rendered only once external MCP tools are
+            discovered, so a snapshot can waitFor it instead of racing tool
+            discovery — the bridge's waitFor matches element bounds only
+            (src/lib/e2e-ui-bridge.tsx:179) and discovery may finish after the
+            first fetch (src/hooks/use-agent-tools.ts:18-24). Invisible on
+            purpose: a test marker, not UI. */}
+        {externalTools.length > 0 ? (
+          <span
+            data-testid="status-bar-mcp-tools-present"
+            className="sr-only"
+            aria-hidden="true"
+          />
+        ) : null}
         {sessionId && failedServerNames.length > 0 ? (
           <Tooltip>
             <TooltipTrigger asChild>

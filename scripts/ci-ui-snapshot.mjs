@@ -7,6 +7,7 @@
 // captured without an API key or any external network call.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -130,6 +131,11 @@ validateScreens(SCREENS);
 // section; the OS may clamp this to the runner's screen.
 const WINDOW_SIZE = { width: 1000, height: 900 };
 
+// #3471: absolute path of the stdio MCP mock the seed registers below.
+const mockMcpServerPath = fileURLToPath(
+  new URL('./ci-mock-mcp-server.mjs', import.meta.url),
+);
+
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 
@@ -169,6 +175,22 @@ const env = {
   LIBRAGENT_LLM_MODEL: MOCK_MODEL,
   LIBRAGENT_LLM_API_KEY: 'ci-mock-key',
   LIBRAGENT_LLM_BASE_URL: mockBaseUrl,
+  // #3471: seed one external MCP server (the stdio mock) so the status bar can
+  // show `N tools (M MCP)`; the app registers it through its own env seed
+  // (src-tauri/src/lifecycle/mcp_env_seed.rs).
+  LIBRAGENT_MCP_SEED_JSON: JSON.stringify([
+    {
+      name: 'ci-mock-mcp',
+      config: {
+        transport: {
+          type: 'stdio',
+          command: process.execPath,
+          args: [mockMcpServerPath],
+          env: {},
+        },
+      },
+    },
+  ]),
 };
 if (isWindows) {
   env.USERPROFILE = dir('profile');
