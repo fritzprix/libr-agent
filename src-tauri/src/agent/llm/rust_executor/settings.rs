@@ -52,14 +52,13 @@ pub(super) struct GenerationSettings {
     pub(super) options: GenerationOptions,
     pub(super) retry: RetryPolicy,
     pub(super) default_max_tokens: Option<u32>,
-    pub(super) max_recent_media_messages: usize,
     /// `#3314`: the user opted in to keeping the thinking effort on during
     /// compaction instead of forcing it off (#2760).
     pub(super) preserve_reasoning_during_compaction: bool,
 }
 
-/// The temperature, thinking effort, retry policy, default max tokens, and
-/// recent media retention the GUI would use.
+/// The temperature, thinking effort, retry policy, and default max tokens
+/// the GUI would use.
 pub(super) async fn generation_settings() -> GenerationSettings {
     let advanced = AdvancedSettings::load_global().await;
     let temperature = convert::temperature_override(
@@ -77,14 +76,10 @@ pub(super) async fn generation_settings() -> GenerationSettings {
     let default_max_tokens = u32::try_from(advanced.default_max_output_tokens)
         .ok()
         .filter(|tokens| *tokens > 0);
-    let max_recent_media_messages = usize::try_from(advanced.max_recent_media_messages)
-        .unwrap_or(1)
-        .max(1);
     GenerationSettings {
         options,
         retry,
         default_max_tokens,
-        max_recent_media_messages,
         preserve_reasoning_during_compaction: advanced.preserve_reasoning_during_compaction,
     }
 }

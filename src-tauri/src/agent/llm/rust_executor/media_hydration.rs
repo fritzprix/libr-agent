@@ -1,70 +1,29 @@
-//! Lazy `file://` media hydration and recent-media retention for the Rust LLM path (#3316).
+//! Lazy `file://` media hydration for the Rust LLM path (#3316).
 //!
 //! Tool results externalize inline image/audio bytes under
 //! `<workspace>/.libragent/tool-results/media/` with `data: None` and
 //! `uri: Some("file:///...")` so SQLite and IPC stay lean. Before `convert::chat_request`
-//! builds the outbound provider payload, this module:
-//! - retains live media only on the most recent `max_recent_media_messages` messages
-//!   that carry media (summarizing older media items as compact text), and
-//! - reads workspace-scoped `file://` URIs back into base64 `data` while keeping `uri`
-//!   intact for `media_assist_fallback`.
+//! builds the outbound provider payload, this module reads workspace-scoped
+//! `file://` URIs back into base64 `data` while keeping `uri` intact for
+//! `media_assist_fallback`.
+//!
+//! Hydration is append-only (#3500): every media message is hydrated on every
+//! turn and historical media is never rewritten into text summaries. Stored
+//! media is immutable (content-addressed or UUID-named under
+//! `.libragent/tool-results/media/`), so the outbound prefix stays
+//! byte-identical across turns and the provider prompt cache survives. Media
+//! leaves the prompt only when compaction rebuilds the prefix (summary +
+//! retained tail) — the single intentional cache-invalidation point.
 
-use super::media_assist_fallback::{is_multimodal_part, messages_have_multimodal_parts};
+use super::media_assist_fallback::messages_have_multimodal_parts;
 use crate::commands::workspace_commands::read_workspace_file_url_as_base64;
 use crate::mcp::types::MCPContent;
 use crate::models::chat::Message;
-use std::collections::HashSet;
 use std::path::Path;
 use std::slice;
 
 fn has_inline_data(data: &Option<String>) -> bool {
     data.as_ref().is_some_and(|value| !value.trim().is_empty())
-}
-
-fn estimate_base64_bytes(data: &str) -> usize {
-    (data.len() * 3) / 4
-}
-
-fn summarize_historical_media_part(part: &MCPContent, index: usize) -> Option<String> {
-    let (kind, mime_type, uri, data) = match part {
-        MCPContent::Image {
-            data,
-            uri,
-            mime_type,
-        } => ("image", mime_type.as_str(), uri.as_deref(), data.as_deref()),
-        MCPContent::Audio {
-            data,
-            uri,
-            mime_type,
-        } => ("audio", mime_type.as_str(), uri.as_deref(), data.as_deref()),
-        _ => return None,
-    };
-
-    let mut payload = serde_json::Map::new();
-    payload.insert("kind".to_string(), serde_json::json!(kind));
-    if !mime_type.is_empty() {
-        payload.insert("mimeType".to_string(), serde_json::json!(mime_type));
-    }
-    if let Some(uri) = uri.filter(|u| !u.trim().is_empty()) {
-        payload.insert("uri".to_string(), serde_json::json!(uri));
-    }
-    if let Some(raw) = data.filter(|d| !d.trim().is_empty()) {
-        payload.insert(
-            "embeddedBytes".to_string(),
-            serde_json::json!(estimate_base64_bytes(raw)),
-        );
-    }
-    payload.insert(
-        "note".to_string(),
-        serde_json::json!(
-            "Historical media item. Do not call attachments tools or workspace__readFile for it."
-        ),
-    );
-
-    let json = serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_string());
-    Some(format!(
-        "<historical_media_{index}>\n{json}\n</historical_media_{index}>"
-    ))
 }
 
 /// Returns the payload of a `data:` URI only when its header carries the
@@ -155,60 +114,32 @@ async fn hydrate_media_part(
     }
 }
 
-/// Hydrate workspace-scoped `file://` media URIs to base64 and summarize older
-/// media messages beyond `max_recent_media_messages`.
+/// Hydrate workspace-scoped `file://` media URIs to base64 for the outbound
+/// request. Append-only (#3500): every media message is hydrated and historical
+/// media is never summarized, so the provider prompt-cache prefix stays stable
+/// between compactions.
 pub(super) async fn hydrate_messages_media_with_workspace(
     messages: &[Message],
     workspace_dir: Option<&Path>,
     session_id: &str,
-    max_recent_media_messages: usize,
 ) -> Vec<Message> {
-    let media_indices: Vec<usize> = messages
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, message)| {
-            messages_have_multimodal_parts(slice::from_ref(message)).then_some(idx)
-        })
-        .collect();
-
-    if media_indices.is_empty() {
+    if !messages_have_multimodal_parts(messages) {
         return messages.to_vec();
     }
 
-    let keep_count = max_recent_media_messages.max(1);
-    let retained_start = media_indices.len().saturating_sub(keep_count);
-    let retained_indices: HashSet<usize> =
-        media_indices[retained_start..].iter().copied().collect();
-
     let mut result = Vec::with_capacity(messages.len());
-    for (idx, message) in messages.iter().enumerate() {
+    for message in messages {
         if !messages_have_multimodal_parts(slice::from_ref(message)) {
             result.push(message.clone());
             continue;
         }
 
         let mut next = message.clone();
-        if retained_indices.contains(&idx) {
-            let mut hydrated = Vec::with_capacity(message.content.len());
-            for part in &message.content {
-                hydrated.push(hydrate_media_part(part, workspace_dir, session_id).await);
-            }
-            next.content = hydrated;
-        } else {
-            let mut summarized = Vec::with_capacity(message.content.len());
-            let mut media_num = 0usize;
-            for part in &message.content {
-                if is_multimodal_part(part) {
-                    media_num += 1;
-                    if let Some(summary) = summarize_historical_media_part(part, media_num) {
-                        summarized.push(MCPContent::Text { text: summary });
-                    }
-                } else {
-                    summarized.push(part.clone());
-                }
-            }
-            next.content = summarized;
+        let mut hydrated = Vec::with_capacity(message.content.len());
+        for part in &message.content {
+            hydrated.push(hydrate_media_part(part, workspace_dir, session_id).await);
         }
+        next.content = hydrated;
         result.push(next);
     }
 
@@ -216,11 +147,7 @@ pub(super) async fn hydrate_messages_media_with_workspace(
 }
 
 /// Resolve the session workspace directory and hydrate outbound media messages.
-pub(super) async fn hydrate_messages_media(
-    messages: &[Message],
-    session_id: &str,
-    max_recent_media_messages: usize,
-) -> Vec<Message> {
+pub(super) async fn hydrate_messages_media(messages: &[Message], session_id: &str) -> Vec<Message> {
     if !messages_have_multimodal_parts(messages) {
         return messages.to_vec();
     }
@@ -249,13 +176,7 @@ pub(super) async fn hydrate_messages_media(
         }
     };
 
-    hydrate_messages_media_with_workspace(
-        messages,
-        workspace_dir.as_deref(),
-        session_id,
-        max_recent_media_messages,
-    )
-    .await
+    hydrate_messages_media_with_workspace(messages, workspace_dir.as_deref(), session_id).await
 }
 
 #[cfg(test)]
@@ -327,7 +248,7 @@ mod tests {
         )];
 
         let hydrated =
-            hydrate_messages_media_with_workspace(&messages, Some(workspace.path()), "s1", 1).await;
+            hydrate_messages_media_with_workspace(&messages, Some(workspace.path()), "s1").await;
 
         assert_eq!(hydrated.len(), 1);
         match &hydrated[0].content[1] {
@@ -404,7 +325,7 @@ mod tests {
         )];
 
         let hydrated =
-            hydrate_messages_media_with_workspace(&messages, Some(workspace.path()), "s1", 1).await;
+            hydrate_messages_media_with_workspace(&messages, Some(workspace.path()), "s1").await;
 
         match &hydrated[0].content[0] {
             MCPContent::Image {
@@ -436,7 +357,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn retains_only_most_recent_media_messages_and_summarizes_older_ones() {
+    async fn hydrates_every_media_message_and_never_summarizes_older_ones() {
+        // #3500: append-only hydration. The older image must stay a live,
+        // hydrated image — never a `<historical_media_N>` text rewrite — so a
+        // newly arriving image does not mutate the prompt prefix and break the
+        // provider's prompt cache.
         let workspace = tempfile::tempdir().unwrap();
         let media_dir = workspace.path().join(".libragent/tool-results/media");
         std::fs::create_dir_all(&media_dir).unwrap();
@@ -483,18 +408,26 @@ mod tests {
         ];
 
         let hydrated =
-            hydrate_messages_media_with_workspace(&messages, Some(workspace.path()), "s1", 1).await;
+            hydrate_messages_media_with_workspace(&messages, Some(workspace.path()), "s1").await;
 
         match &hydrated[0].content[0] {
             MCPContent::Text { text } => assert_eq!(text, "first shot"),
             other => panic!("expected text preserved, got {other:?}"),
         }
         match &hydrated[0].content[1] {
-            MCPContent::Text { text } => {
-                assert!(text.contains("<historical_media_1>"));
-                assert!(text.contains(&older_uri));
+            MCPContent::Image {
+                data,
+                uri,
+                mime_type,
+            } => {
+                assert_eq!(
+                    data.as_deref(),
+                    Some(general_purpose::STANDARD.encode(b"older-png").as_str())
+                );
+                assert_eq!(uri.as_deref(), Some(older_uri.as_str()));
+                assert_eq!(mime_type, "image/png");
             }
-            other => panic!("expected older media to be summarized, got {other:?}"),
+            other => panic!("expected older media hydrated live, got {other:?}"),
         }
 
         match &hydrated[2].content[0] {
@@ -526,7 +459,7 @@ mod tests {
             }],
         )];
 
-        let hydrated = hydrate_messages_media_with_workspace(&messages, None, "s1", 1).await;
+        let hydrated = hydrate_messages_media_with_workspace(&messages, None, "s1").await;
         match &hydrated[0].content[0] {
             MCPContent::Image {
                 data,
@@ -570,7 +503,7 @@ mod tests {
         }
 
         let messages = vec![make_message("t1", "tool", externalized)];
-        let hydrated = hydrate_messages_media(&messages, &session_id, 1).await;
+        let hydrated = hydrate_messages_media(&messages, &session_id).await;
         let request = convert::chat_request(
             "gpt-4o",
             None,
@@ -629,7 +562,7 @@ mod tests {
             ],
         )];
 
-        let hydrated = hydrate_messages_media_with_workspace(&messages, None, "s1", 1).await;
+        let hydrated = hydrate_messages_media_with_workspace(&messages, None, "s1").await;
 
         match &hydrated[0].content[0] {
             MCPContent::Image { data, uri, .. } => {
