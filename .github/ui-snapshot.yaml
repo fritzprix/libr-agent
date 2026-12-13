@@ -293,6 +293,45 @@ screens:
       - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
       - send: Tell me something slowly.
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
+  # stack (AgentChatInput.tsx), directly under ComposerBusyTipStrip
+  # (AgentChatView.tsx:197-199 render order). This screen clicks YOLO in the
+  # status bar (2nd button, StatusBarExecutionMode.tsx:33-34), starts a slow
+  # turn, and captures the moment both the busy tip strip and the pill are
+  # visible: the pill must sit in its own row below the strip, never over it.
+  # Execution mode is per-session (agent_set_execution_mode takes a sessionId,
+  # useAgentSessionActions.ts:237-240), so the screen saves no setting.
+  - name: chat-session-yolo-pill
+    steps:
+      - session: yolo-pill-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: '[data-testid="execution-mode-control"] button:nth-of-type(2)'
+      - waitFor: '[data-testid="execution-mode-pill"]'
+      - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
+      - send: Tell me something slowly.
+      - waitFor: '[data-testid="composer-busy-tip-strip"]'
+      - waitFor: '[data-testid="execution-mode-pill"]'
+  # #3462 G1.1: the same proof for the Full Auto pill — identical normal-flow
+  # row, indigo instead of amber (3rd status-bar button,
+  # StatusBarExecutionMode.tsx:44-45). The attached-files row above the
+  # composer is not producible through the DOM bridge: the row renders only
+  # pending files (AgentChatAttachedFiles.tsx:18), and the only ways to add
+  # one are the native file picker (FileAttachment.tsx:65 opens a hidden
+  # input[type=file] at :72-76 whose FileList DOM events cannot set) and
+  # drag-and-drop DataTransfer, which no ui/input action provides
+  # (e2e-ui-bridge.tsx:352-468). The overlap fix is positional and shared
+  # with the strip case proven above: the pill is a normal-flow sibling of
+  # the strips, so no strip row can paint over it.
+  - name: chat-session-full-auto-pill
+    steps:
+      - session: full-auto-pill-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: '[data-testid="execution-mode-control"] button:nth-of-type(3)'
+      - waitFor: '[data-testid="execution-mode-pill"]'
+      - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
+      - send: Tell me something slowly.
+      - waitFor: '[data-testid="composer-busy-tip-strip"]'
+      - waitFor: '[data-testid="execution-mode-pill"]'
   # #3399: the same scripted 401 failing send as chat-error-bubble (the mock
   # LLM seed makes an unscripted send succeed, #3426), then reopen the session
   # from History. The guide must come back from the stored summary, not
