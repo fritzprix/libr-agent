@@ -19,6 +19,7 @@ import {
   createMockLlmServer,
   normalizeLlmSpec,
 } from './ci-mock-llm-server.mjs';
+import { CDP_DEBUG_PORT, setPointerEmulation } from './cdp-media-emulation.mjs';
 
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
@@ -35,6 +36,7 @@ const STEP_KINDS = new Set([
   'input',
   'llm',
   'send',
+  'emulate',
 ]);
 
 function parseWindowSize(value) {
@@ -110,6 +112,11 @@ function validateScreens(screens) {
         if (typeof text !== 'string' || !text.trim()) {
           throw new Error(`screen "${screen.name}" send step requires text`);
         }
+      }
+      if (kind === 'emulate' && value !== 'coarse-pointer') {
+        throw new Error(
+          `screen "${screen.name}" emulate step supports only "coarse-pointer" (found ${JSON.stringify(value)})`,
+        );
       }
       lastKind = kind;
     }
@@ -199,6 +206,11 @@ if (isWindows) {
   env.USERPROFILE = dir('profile');
   env.APPDATA = dir('profile', 'AppData', 'Roaming');
   env.LOCALAPPDATA = dir('profile', 'AppData', 'Local');
+  // #3470: expose the WebView2 DevTools protocol on a fixed loopback port so
+  // the `emulate` step can force coarse-pointer media evaluation for one
+  // screen (scripts/cdp-media-emulation.mjs). CI runners are isolated, so
+  // the port cannot collide with anything else on the machine.
+  env.WEBVIEW2_ADDITIONAL_BROWSER_ARGS = `--remote-debugging-port=${CDP_DEBUG_PORT}`;
 } else {
   env.HOME = dir('home');
   // CoreFoundation resolves the home directory without reading HOME.
@@ -505,12 +517,47 @@ try {
         content: text,
       });
     },
+    // #3470: force coarse-pointer media evaluation so hover-gated UI
+    // (@media(hover:hover)_and_(pointer:fine), AgentMessageBubble.tsx:345)
+    // renders its always-visible touch state. Windows WebView2 only: the CDP
+    // port comes from WEBVIEW2_ADDITIONAL_BROWSER_ARGS at launch; WKWebView
+    // and WebKitGTK expose no remote debugging channel, so elsewhere the
+    // step records the limit and leaves the screen in its fine-pointer
+    // state instead of failing the run.
+    emulate: async (value) => {
+      if (!isWindows) {
+        summary(
+          `emulate: UI evidence: not producible on ${process.platform} — no remote media-emulation channel (WKWebView/WebKitGTK); scripts/cdp-media-emulation.mjs talks to the WebView2 CDP port only`,
+        );
+        return;
+      }
+      emulationApplied = true;
+      const result = await poll(
+        'coarse-pointer emulation',
+        3,
+        async () => {
+          const reply = await setPointerEmulation(CDP_DEBUG_PORT, true);
+          if (reply.coerced) return reply;
+          throw new Error(
+            `pointer:coarse probe still false (${reply.errors.join('; ') || 'no command errors'})`,
+          );
+        },
+      );
+      summary(
+        `emulate: coarse-pointer active (warnings: ${result.errors.join('; ') || 'none'})`,
+      );
+    },
   };
 
   // Last window resize width in logical window pixels. Used to convert
   // CSS-pixel element bounds into the viewport containment check in
   // settleOnScreen below.
   let lastWindowWidth = null;
+
+  // #3470: whether a previous screen left coarse-pointer emulation active on
+  // the shared WebView2 page. Reset at each screen start so the state never
+  // leaks into a screen that does not declare `emulate:`.
+  let emulationApplied = false;
 
   // #3365 G1.1: `waitFor` resolves as soon as an element has a size, which
   // can precede the open animation's final paint: under headless Xvfb
@@ -590,6 +637,20 @@ try {
       // #3426: a previous screen's leftover script must not leak into this
       // one; each screen queues its own `llm:` entries.
       mock.reset();
+      // #3470: clear coarse-pointer emulation left by a previous screen so
+      // only screens that declare `emulate:` capture the touch state.
+      if (
+        isWindows &&
+        emulationApplied &&
+        !steps.some((step) => step.emulate !== undefined)
+      ) {
+        try {
+          await setPointerEmulation(CDP_DEBUG_PORT, false);
+        } catch (error) {
+          summary(`${name}: pointer emulation reset failed: ${error.message}`);
+        }
+      }
+      emulationApplied = false;
       // Keep settleOnScreen's viewport reference in sync with the window
       // this screen starts from: a stale width left by a previous screen's
       // `window:` step would misjudge containment (#3365 review G2.1).

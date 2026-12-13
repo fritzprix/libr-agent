@@ -28,6 +28,15 @@
 #                        chunk. The app has no API key configured and makes no external calls.
 #   send: <text>         post a user message to the screen's last session and start the agent
 #                        turn (needs a session: step before it; e.g. send: hello)
+#   emulate: coarse-pointer
+#                        force coarse-pointer media evaluation for the rest of this screen,
+#                        so UI gated on (@media(hover:hover)_and_(pointer:fine)) renders its
+#                        always-visible touch state (e.g. the message action bar). Windows
+#                        WebView2 only, through its DevTools protocol port (WEBVIEW2_
+#                        ADDITIONAL_BROWSER_ARGS in scripts/ci-ui-snapshot.mjs); on macOS and
+#                        Linux the runner records "UI evidence: not producible" and keeps the
+#                        fine-pointer state (scripts/cdp-media-emulation.mjs). The state is
+#                        cleared at the start of every screen that does not declare it.
 #
 # The extension is never connected on CI, so the install steps list
 # ('... ol') appears once the Agent browser section has loaded its status.
@@ -194,6 +203,22 @@ screens:
       - send: Show the token speed and cache badges.
       - waitFor: '[aria-label="Regenerate"]'
       - waitFor: '[data-testid="context-gauge-speed"]'
+  # #3470: coarse-pointer (touch) state of the hover-gated message action
+  # bar. Under a fine pointer the bar is opacity-0 until hover or focus
+  # (AgentMessageBubble.tsx:345-347); under coarse-pointer emulation it is
+  # always visible. The Regenerate wait proves the assistant turn completed
+  # (the bar renders for completed messages); the PNG is the evidence of the
+  # opacity difference. On macOS and Linux the emulate step records
+  # "UI evidence: not producible" and this screen captures the fine-pointer
+  # state there.
+  - name: chat-session-touch-pointer
+    steps:
+      - session: touch-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - send: Show the touch-state action bar.
+      - waitFor: '[aria-label="Regenerate"]'
+      - emulate: coarse-pointer
+      - waitFor: '[data-testid="message-action-bar"]'
   - name: planning-panel
     steps:
       - session: demo
