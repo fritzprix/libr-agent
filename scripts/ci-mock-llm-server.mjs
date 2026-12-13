@@ -110,16 +110,27 @@ export function normalizeLlmSpec(spec) {
 
 // One SSE chunk in the OpenAI chat.completion.chunk shape the Rust executor's
 // stream parser reads (src-tauri/llm-client/src/stream.rs).
-function chunkJson(delta, finishReason = null) {
+function chunkJson(delta, finishReason = null, usage = null) {
   return JSON.stringify({
     id: 'chatcmpl-mock',
     object: 'chat.completion.chunk',
     created: Math.floor(Date.now() / 1000),
     model: MOCK_MODEL,
     choices: [{ index: 0, delta, logprobs: null, finish_reason: finishReason }],
-    usage: null,
+    usage,
   });
 }
+
+// Final usage chunk of every streamed text response (#3469): the app asks
+// for usage with stream_options.include_usage (openai.rs), so a snapshot can
+// show real speed and cache values. stream.rs usage_of reads
+// prompt_tokens_details.cached_tokens, which drives the cache badge.
+const MOCK_USAGE = {
+  prompt_tokens: 120,
+  completion_tokens: 24,
+  total_tokens: 144,
+  prompt_tokens_details: { cached_tokens: 96 },
+};
 
 function sseChunks(entry) {
   if (entry.toolCall) {
@@ -148,6 +159,7 @@ function sseChunks(entry) {
     chunkJson({ role: 'assistant', content: '' }),
     chunkJson({ content: entry.text ?? DEFAULT_TEXT }),
     chunkJson({}, 'stop'),
+    chunkJson({}, null, MOCK_USAGE),
   ];
 }
 
