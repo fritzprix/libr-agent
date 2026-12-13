@@ -86,7 +86,19 @@ jobs:
           df -h .
 
       - name: Launch in an isolated profile and capture UI
-        timeout-minutes: 10
+        # #3499: the step limit, not a retry loop, bounds a real failure. The
+        # runner catches each screen's error and keeps going, so both a passing
+        # capture (~7 min on macOS, runs 49136678895/49125896087) and a broken
+        # screen run all 38 screens before the final `screens not captured`
+        # throw prints the report. One failing `waitFor` at 45 poll attempts
+        # costs ~110 s, so the bounded case the gatekeeper named — the two
+        # "API key problem" screens broken at once — lands near ~10.5 min
+        # (~7 min passing + ~3.5 min for the two failing waitFors). 10 min
+        # kills the step just before that report; 15 min prints it with ~4.5
+        # min of slack and absorbs up to ~4 broken screens (each adds ~99 s
+        # over a passing screen). A dead app still aborts at once via `alive()`,
+        # and a truly hung runner is capped by the job-level timeout-minutes: 60.
+        timeout-minutes: 15
         run: node scripts/ci-ui-snapshot.mjs "${{ runner.temp }}/ui-snapshot"
 
       - name: Upload snapshot

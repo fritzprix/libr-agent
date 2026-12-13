@@ -142,6 +142,20 @@ validateScreens(SCREENS);
 // section; the OS may clamp this to the runner's screen.
 const WINDOW_SIZE = { width: 1000, height: 900 };
 
+// #3499: poll attempts for one `waitFor` step. The windows runner
+// intermittently needs longer than the old 30-attempt budget (~60-75 s)
+// for transient UI states — all four recorded occurrences (#3473, #3484,
+// #3488 x2, all `Snapshot (windows-latest)`) passed on a full-job rerun,
+// so the timeout is a runner timing flake, not a product regression.
+// 45 attempts ≈ 95-112 s: +50% headroom for a slow render while keeping a
+// truly failing waitFor's cost bounded (the workflow step limit and its
+// comment carry the worst-case numbers). Widening the poll instead of
+// wrapping it in a retry loop keeps the wait in one place: `poll` only
+// queries element visibility — no side effects — and rethrows an exited
+// app at once, so more attempts are safe where click/input/llm/send are
+// not.
+const WAIT_FOR_POLL_ATTEMPTS = 45;
+
 // #3471: absolute path of the stdio MCP mock the seed registers below.
 const mockMcpServerPath = fileURLToPath(
   new URL('./ci-mock-mcp-server.mjs', import.meta.url),
@@ -413,7 +427,7 @@ try {
   const runStep = {
     goto: (route) => control('ui/navigate', { path: route }),
     waitFor: (selector) =>
-      poll(`visible ${selector}`, 30, async () =>
+      poll(`visible ${selector}`, WAIT_FOR_POLL_ATTEMPTS, async () =>
         (await elements(selector)).elements.some((element) => element.visible),
       ),
     click: (selector) => control('ui/input', { action: 'click', selector }),
