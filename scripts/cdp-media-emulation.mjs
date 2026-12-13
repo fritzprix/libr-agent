@@ -1,8 +1,8 @@
 // CI only (#3470): minimal zero-dependency Chrome DevTools Protocol client
 // that forces coarse-pointer media evaluation in the snapshot runner's
-// WebView2 (Windows). The runner launches the app with
-// WEBVIEW2_ADDITIONAL_BROWSER_ARGS=--remote-debugging-port=<port>
-// (ci-ui-snapshot.mjs); this module talks to that port with plain node:net
+// WebView2 (Windows). The app's window config opens the DevTools port
+// (`additionalBrowserArgs` in src-tauri/tauri.conf.json); this module talks
+// to that port with plain node:net
 // sockets — Node 20 in CI has no global WebSocket, and the runner must stay
 // dependency-free. WKWebView (macOS) and WebKitGTK (Linux) expose no remote
 // debugging channel, so the runner skips the step there and records the
@@ -13,12 +13,36 @@
 // global WebSocket; when CI moves to Node 22+ this file can shrink to the
 // built-in WebSocket API.
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
-// Fixed loopback port for the CI WebView2 DevTools endpoint.
-export const CDP_DEBUG_PORT = 9333;
+// Fixed loopback port for the CI WebView2 DevTools endpoint. Single source
+// of truth is the window's `additionalBrowserArgs` in
+// src-tauri/tauri.conf.json: wry builds the WebView2 browser args from the
+// window config and ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGS
+// (wry 0.55.0 src/webview2/mod.rs:294-327), so a duplicated constant here
+// could silently drift from what the app actually opens.
+export const CDP_DEBUG_PORT = readCdpDebugPort();
+
+function readCdpDebugPort() {
+  // Scripts in this repo run from the repository root (see
+  // scripts/ci-ui-snapshot.mjs); import.meta.url is not a file: URL under
+  // vitest, so cwd is the only resolution that works in both.
+  const confPath = path.resolve(process.cwd(), 'src-tauri/tauri.conf.json');
+  const conf = JSON.parse(fs.readFileSync(confPath, 'utf8'));
+  for (const window of conf.app?.windows ?? []) {
+    const match = /--remote-debugging-port=(\d+)/.exec(
+      window.additionalBrowserArgs ?? '',
+    );
+    if (match) return Number(match[1]);
+  }
+  throw new Error(
+    'no --remote-debugging-port in src-tauri/tauri.conf.json windows; the emulate step needs it (#3470)',
+  );
+}
 
 // Media state the touch-pointer screen must reach: the app gates hover-only
 // affordances behind `[@media(hover:hover)_and_(pointer:fine)]`

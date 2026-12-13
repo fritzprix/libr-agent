@@ -206,11 +206,12 @@ if (isWindows) {
   env.USERPROFILE = dir('profile');
   env.APPDATA = dir('profile', 'AppData', 'Roaming');
   env.LOCALAPPDATA = dir('profile', 'AppData', 'Local');
-  // #3470: expose the WebView2 DevTools protocol on a fixed loopback port so
-  // the `emulate` step can force coarse-pointer media evaluation for one
-  // screen (scripts/cdp-media-emulation.mjs). CI runners are isolated, so
-  // the port cannot collide with anything else on the machine.
-  env.WEBVIEW2_ADDITIONAL_BROWSER_ARGS = `--remote-debugging-port=${CDP_DEBUG_PORT}`;
+  // #3470: the WebView2 DevTools protocol port is opened by the window's
+  // `additionalBrowserArgs` in src-tauri/tauri.conf.json (fixed loopback
+  // port; the runner reads the same port back via CDP_DEBUG_PORT). Not set
+  // through WEBVIEW2_ADDITIONAL_BROWSER_ARGS: wry 0.55.0 always overwrites
+  // that env with the args built from the window config
+  // (wry src/webview2/mod.rs:294-327), so the env was silently ignored.
 } else {
   env.HOME = dir('home');
   // CoreFoundation resolves the home directory without reading HOME.
@@ -520,10 +521,10 @@ try {
     // #3470: force coarse-pointer media evaluation so hover-gated UI
     // (@media(hover:hover)_and_(pointer:fine), AgentMessageBubble.tsx:345)
     // renders its always-visible touch state. Windows WebView2 only: the CDP
-    // port comes from WEBVIEW2_ADDITIONAL_BROWSER_ARGS at launch; WKWebView
-    // and WebKitGTK expose no remote debugging channel, so elsewhere the
-    // step records the limit and leaves the screen in its fine-pointer
-    // state instead of failing the run.
+    // port comes from the window's `additionalBrowserArgs` in
+    // src-tauri/tauri.conf.json; WKWebView and WebKitGTK expose no remote
+    // debugging channel, so elsewhere the step records the limit and leaves
+    // the screen in its fine-pointer state instead of failing the run.
     emulate: async (value) => {
       if (!isWindows) {
         summary(
@@ -531,11 +532,11 @@ try {
         );
         return;
       }
-      // Run 49054764176 (head 74b2880d0): the Windows runner's WebView2 never
-      // opened the DevTools port, so the emulation could not be proven there
-      // either. Per the round-1 verdict on #3473, a Windows failure records
-      // the limit in the run summary and keeps the capture instead of
-      // failing the whole job.
+      // Per the round-1 verdict on #3473, a Windows failure records the
+      // limit in the run summary and keeps the capture instead of failing
+      // the whole job. Since the port moved into the window config
+      // (`additionalBrowserArgs`), Windows is expected to apply the
+      // emulation; this fallback only fires on regressions.
       let reply = null;
       let failure = '';
       try {
@@ -547,7 +548,7 @@ try {
         const detail =
           failure || reply?.errors.join('; ') || 'probe reported fine pointer';
         summary(
-          `emulate: UI evidence: not producible on win32 — WebView2 did not accept the coarse-pointer emulation on port ${CDP_DEBUG_PORT} (${detail}); see scripts/cdp-media-emulation.mjs:236-288`,
+          `emulate: UI evidence: coarse-pointer NOT applied on win32 — WebView2 CDP port ${CDP_DEBUG_PORT} did not accept the emulation (${detail}); see scripts/cdp-media-emulation.mjs:236-288`,
         );
         return;
       }

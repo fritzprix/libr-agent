@@ -32,14 +32,12 @@
 #                        force coarse-pointer media evaluation for the rest of this screen,
 #                        so UI gated on (@media(hover:hover)_and_(pointer:fine)) renders its
 #                        always-visible touch state (e.g. the message action bar). Attempted
-#                        on Windows WebView2 through its DevTools protocol port (WEBVIEW2_
-#                        ADDITIONAL_BROWSER_ARGS in scripts/ci-ui-snapshot.mjs); WKWebView and
-#                        WebKitGTK have no remote channel. Wherever it cannot take effect the
-#                        runner records "UI evidence: not producible (reason)" in the run
-#                        summary and keeps the fine-pointer capture (scripts/cdp-media-
-#                        emulation.mjs). Status at run 49054764176: no runner platform has
-#                        produced the state yet — the Windows WebView2 did not open the
-#                        DevTools port — so every capture shows the fine-pointer state.
+#                        on Windows WebView2 through its DevTools protocol port (opened by
+#                        the window's `additionalBrowserArgs` in src-tauri/tauri.conf.json;
+#                        scripts/cdp-media-emulation.mjs reads the port from there); WKWebView
+#                        and WebKitGTK have no remote channel. Wherever it cannot take effect
+#                        the runner records "UI evidence: ... (reason)" in the run summary and
+#                        keeps the fine-pointer capture (scripts/cdp-media-emulation.mjs).
 #                        The state is cleared at the start of every screen that does not
 #                        declare it.
 #
@@ -213,10 +211,10 @@ screens:
   # (AgentMessageBubble.tsx:345-347); under coarse-pointer emulation it is
   # always visible. The Regenerate wait proves the assistant turn completed
   # (the bar renders for completed messages); the PNG is the evidence of the
-  # opacity difference. Where the emulation cannot take effect the runner
-  # records "UI evidence: not producible (reason)" and this screen captures
-  # the fine-pointer state; at run 49054764176 that covered all three
-  # platforms (Windows WebView2 did not open the DevTools port).
+  # opacity difference. Windows WebView2 applies the emulation through the
+  # DevTools port opened by `additionalBrowserArgs` in tauri.conf.json; on a
+  # regression the runner records "UI evidence: ... (reason)" and this screen
+  # captures the fine-pointer state.
   - name: chat-session-touch-pointer
     steps:
       - session: touch-demo
