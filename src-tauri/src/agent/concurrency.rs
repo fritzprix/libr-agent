@@ -219,11 +219,8 @@ impl ConcurrencyGate {
 ///  - `None`: unlimited — the field is absent, explicitly `null`, invalid,
 ///    or the settings row / provider entry is missing.
 async fn read_provider_max_concurrent_requests(provider_id: &str) -> Option<u32> {
-    let repo = match crate::state::try_get_settings_repository() {
-        Some(r) => r,
-        // No settings repository (e.g. tests): same as an unset field.
-        None => return None,
-    };
+    // No settings repository (e.g. tests): same as an unset field.
+    let repo = crate::state::try_get_settings_repository()?;
 
     if let Some(custom_id) = provider_id.strip_prefix("custom:") {
         let row = match repo.get("customProviders").await {
@@ -250,12 +247,9 @@ async fn read_provider_max_concurrent_requests(provider_id: &str) -> Option<u32>
         Ok(v) => v,
         Err(_) => return None,
     };
-    match configs.get(provider_id) {
-        Some(provider_config) => {
-            parse_max_concurrent_requests(provider_config.get("maxConcurrentRequests"))
-        }
-        None => None,
-    }
+    configs.get(provider_id).and_then(|provider_config| {
+        parse_max_concurrent_requests(provider_config.get("maxConcurrentRequests"))
+    })
 }
 
 /// Interpret the `maxConcurrentRequests` JSON value. The limit is opt-in
@@ -408,13 +402,24 @@ mod tests {
                 .await
         });
 
-        tokio::task::yield_now().await;
+        // The waiter first reads its cap from the settings repo, then parks
+        // on the full semaphore. Both slots are held, so once the in-memory
+        // settings read is done the waiter cannot finish — it is queued.
+        // Give the read time to complete, then assert the waiter is still
+        // running so the cancel lands on the queued-on-semaphore path
+        // (#3498 G1.2).
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(
+            !waiter.is_finished(),
+            "waiter must still be queued while both slots are held"
+        );
         token.cancel();
 
         let res = waiter.await.unwrap();
+        let err = res.expect_err("Cancelled queued waiter must abort without getting a permit");
         assert!(
-            res.is_err(),
-            "Cancelled queued waiter must abort without getting a permit"
+            err.contains("Cancelled while waiting"),
+            "the cancel must land on the queued (semaphore-wait) branch, got: {err}"
         );
 
         // The semaphore is still usable: drop all permits and try again.
@@ -486,7 +491,7 @@ mod tests {
     /// through (#3484 G1.3 / AC6). Since #3496 the default is unlimited, but
     /// an explicit null still documents the intent.
     #[tokio::test]
-    async fn test_unlimited_mode_allows_requests_beyond_default_cap() {
+    async fn test_unlimited_mode_allows_requests_beyond_four() {
         let _guard = crate::state::lock_test_global_state().await;
         install_settings_service_configs(serde_json::json!({
             "unlimited_prov": { "maxConcurrentRequests": null }

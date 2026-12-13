@@ -417,12 +417,7 @@ screens:
     steps:
       - session: thinking-demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - llm:
-          {
-            reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.',
-            text: 'Hello! How can I help you today?',
-            delayMs: 20000,
-          }
+      - llm: { reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.', text: 'Hello! How can I help you today?', delayMs: 20000 }
       - send: Show the thinking bubble.
       - waitFor: '[data-testid="thinking-bubble"]'
   # #3399: the same scripted 401 failing send as chat-error-bubble (the mock
@@ -436,7 +431,7 @@ screens:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { status: 401 }
-      - input: { action: type, selector: 'form textarea', text: 'hello' }
+      - input: {action: type, selector: 'form textarea', text: 'hello'}
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - goto: /history
