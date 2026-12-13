@@ -286,11 +286,14 @@ pub(super) async fn check_token_limit(
 mod tests {
     use super::*;
     use crate::agent::events::AgentEvent;
-    use crate::agent::llm::types::{CompactStateEvent, CompletionCancelRequest};
+    use crate::agent::lifecycle::creation::test_support::init_isolated_test_env;
     use crate::agent::llm::rust_executor::media_hydration::{
-        cap_media_items_to_budget, count_media_items, MAX_LIVE_MEDIA_ITEMS,
+        count_media_items, MAX_LIVE_MEDIA_ITEMS,
     };
+    use crate::agent::llm::types::{CompactStateEvent, CompletionCancelRequest};
+    use crate::agent::state::{build_test_session, CompactionKind};
     use crate::mcp::types::MCPContent;
+    use crate::models::chat::MessageSource;
 
     struct NoOpDispatcher;
 
@@ -467,11 +470,107 @@ mod tests {
         assert_eq!(result.len(), messages.len());
     }
 
-    #[test]
-    fn cap_helper_still_guards_budget_for_direct_use() {
-        // Sanity: the bounded-send helper used by both branches.
-        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS + 5);
-        let capped = cap_media_items_to_budget(&messages);
-        assert_eq!(count_media_items(&capped), MAX_LIVE_MEDIA_ITEMS);
+    /// Realistic conversation with an over-budget media load: a Ui user
+    /// message carrying inline screenshots (a real production form — see
+    /// `preserves_already_inlined_user_pasted_images`), an assistant reply,
+    /// and a follow-up user message. User/assistant messages with explicit
+    /// sources are what the compaction payload builder accepts as external
+    /// request messages (tool-only synthetic messages get filtered out).
+    fn conversation_with_media_over_budget() -> Vec<Message> {
+        let mut u1 = make_message(
+            "u1",
+            "user",
+            vec![MCPContent::Text {
+                text: "analyze these screenshots".to_string(),
+            }],
+        );
+        u1.content
+            .extend((0..MAX_LIVE_MEDIA_ITEMS + 2).map(image_part));
+        u1.source = Some(MessageSource::Ui);
+        let mut a1 = make_message(
+            "a1",
+            "assistant",
+            vec![MCPContent::Text {
+                text: "working on it".to_string(),
+            }],
+        );
+        a1.source = Some(MessageSource::Assistant);
+        let mut u2 = make_message(
+            "u2",
+            "user",
+            vec![MCPContent::Text {
+                text: "and the summary?".to_string(),
+            }],
+        );
+        u2.source = Some(MessageSource::Ui);
+        vec![u1, a1, u2]
+    }
+
+    #[tokio::test]
+    async fn compact_strategy_signals_triggered_when_compaction_is_in_flight() {
+        // Success branch of the media-triggered compaction: a live session
+        // whose compaction state is already in flight makes the preflight
+        // trigger take the reuse path (Ok(true)) without dispatching an LLM
+        // compaction, so check_token_limit surfaces COMPACTION_TRIGGERED_OK
+        // for the orchestration retry instead of sending. Global state
+        // (settings/hooks repos) is isolated like the
+        // session_manager/compact/persistence.rs tests.
+        let _lock = crate::state::lock_test_global_state().await;
+        let _env = init_isolated_test_env().await;
+
+        let session_id = "s1-trigger";
+        let session = build_test_session(session_id);
+        // Pre-arm the in-flight compaction state with a foreign tail so the
+        // same-tail guard cannot decline the trigger.
+        session
+            .compaction
+            .try_begin(
+                CompactionKind::Preflight,
+                Some("pre-existing-in-flight-tail".to_string()),
+                1_000,
+            )
+            .await;
+        let active_sessions: Arc<RwLock<HashMap<String, AgentSession>>> = Arc::new(RwLock::new(
+            HashMap::from([(session_id.to_string(), session)]),
+        ));
+
+        let messages = conversation_with_media_over_budget();
+        let dispatcher = NoOpDispatcher;
+        let result = check_token_limit(
+            messages.clone(),
+            &active_sessions,
+            &dispatcher,
+            session_id,
+            "Trigger Session",
+            &ContextManagementSettings {
+                context_strategy: "compact".to_string(),
+                window_size: 50,
+                max_input_context: 1_000_000,
+                tool_call_group_visible_count: 5,
+            },
+            0,
+            0,
+            None,
+            false,
+            &messages,
+            None,
+            0,
+        )
+        .await;
+
+        match result {
+            Err(error) => assert_eq!(
+                error
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.error_code.as_deref()),
+                Some("COMPACTION_TRIGGERED_OK"),
+                "expected the triggered-compaction signal, got {error:?}"
+            ),
+            Ok(sent) => panic!(
+                "expected COMPACTION_TRIGGERED_OK, but the request was sent with {} media items",
+                count_media_items(&sent)
+            ),
+        }
     }
 }
