@@ -169,10 +169,8 @@ pub fn run_with_sqlite_sync_and_visibility(db_url: String, show_windows: bool) {
         llm_env_seed::seed_llm_settings_from_env().await;
         crate::state::log_startup_phase("llm_env_seed", Some(seed_start.elapsed().as_millis()));
 
-        // Seed external MCP servers from env (CI snapshot runner / demo profile).
-        let mcp_seed_start = std::time::Instant::now();
-        mcp_env_seed::seed_mcp_servers_from_env(&db).await;
-        crate::state::log_startup_phase("mcp_env_seed", Some(mcp_seed_start.elapsed().as_millis()));
+        // MCP env seed runs later in app_setup, after default assistants exist,
+        // so optional `assistant` bindings in LIBRAGENT_MCP_SEED_JSON can resolve.
 
         // Global MCPServerManager initialization is intentionally skipped.
         // Session-isolated MCP architecture uses MCPServiceProxyManager initialized in repositories.

@@ -67,6 +67,37 @@ const server = (
   ...(error !== undefined ? { error } : {}),
 });
 
+describe('StatusBarToolsControl external MCP marker', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.safeInvoke.mockResolvedValue(null);
+    mocks.sessionId = 'sess-1';
+    mocks.servers = [];
+    mocks.tools = [];
+    mocks.toolsLoading = false;
+    mocks.toolsError = null;
+  });
+
+  it('omits the marker when only builtin tools are present', () => {
+    mocks.tools = [{ name: 'planning__addScratchpad' }];
+    render(<StatusBarToolsControl />);
+    expect(
+      screen.queryByTestId('status-bar-mcp-tools-present'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders the marker when at least one external tool is present', () => {
+    mocks.tools = [
+      { name: 'planning__addScratchpad' },
+      { name: 'ci-mock-mcp__echo' },
+    ];
+    render(<StatusBarToolsControl />);
+    expect(
+      screen.getByTestId('status-bar-mcp-tools-present'),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('StatusBarToolsControl retry', () => {
   beforeEach(() => {
     vi.clearAllMocks();

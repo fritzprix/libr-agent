@@ -242,6 +242,16 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         Some(assistants_start.elapsed().as_millis()),
     );
 
+    // Seed external MCP servers from env after assistants exist so an optional
+    // `assistant` field can append the server id to that assistant's mcpServerIds
+    // (CI UI snapshots / #3471).
+    let mcp_seed_start = std::time::Instant::now();
+    tauri::async_runtime::block_on(async {
+        let db = state::get_database_connection();
+        crate::lifecycle::mcp_env_seed::seed_mcp_servers_from_env(db).await;
+    });
+    crate::state::log_startup_phase("mcp_env_seed", Some(mcp_seed_start.elapsed().as_millis()));
+
     let base_data_dir = session_manager.get_base_data_dir().clone();
     let bundled_skills_start = std::time::Instant::now();
     if let Err(error) =

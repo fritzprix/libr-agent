@@ -175,12 +175,14 @@ const env = {
   LIBRAGENT_LLM_MODEL: MOCK_MODEL,
   LIBRAGENT_LLM_API_KEY: 'ci-mock-key',
   LIBRAGENT_LLM_BASE_URL: mockBaseUrl,
-  // #3471: seed one external MCP server (the stdio mock) so the status bar can
-  // show the external MCP count in its tools label; the app registers it
-  // through its own env seed (src-tauri/src/lifecycle/mcp_env_seed.rs).
+  // #3471: seed one external MCP server (the stdio mock) and bind it to the
+  // first bundled assistant (`App Wizard`, alphabetical) that `session:` uses
+  // via GET /api/assistants[0]. The app registers + binds through its own env
+  // seed (src-tauri/src/lifecycle/mcp_env_seed.rs) after assistants exist.
   LIBRAGENT_MCP_SEED_JSON: JSON.stringify([
     {
       name: 'ci-mock-mcp',
+      assistant: 'App Wizard',
       config: {
         transport: {
           type: 'stdio',

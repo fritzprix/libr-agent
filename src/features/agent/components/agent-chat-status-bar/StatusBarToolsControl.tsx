@@ -25,7 +25,8 @@ export function StatusBarToolsControl() {
   // Failed MCP servers stay retryable for as long as the session is open, not only while the
   // loading overlay or a toast is on screen.
   const failedServers = useMemo(
-    () => runtimeState.servers.filter((server) => server.status === 'failed'),
+    () =>
+      runtimeState.servers.filter((server) => server.status === 'failed'),
     [runtimeState.servers],
   );
   const failedServerNames = useMemo(
@@ -137,6 +138,13 @@ export function StatusBarToolsControl() {
             )}
           </TooltipContent>
         </Tooltip>
+        {externalTools.length > 0 ? (
+          <span
+            data-testid="status-bar-mcp-tools-present"
+            className="sr-only"
+            aria-hidden="true"
+          />
+        ) : null}
         {sessionId && failedServerNames.length > 0 ? (
           <Tooltip>
             <TooltipTrigger asChild>

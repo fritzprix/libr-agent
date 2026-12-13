@@ -108,6 +108,16 @@ screens:
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
+  - name: chat-session-mcp-tools
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      # #3471: external MCP tools are discovered asynchronously after the first
+      # tools fetch, and waitFor matches element bounds only, so gate on the
+      # marker the status bar renders once external tools exist
+      # (StatusBarToolsControl.tsx) instead of racing discovery. The capture
+      # shows `N tools (M MCP)` in the status bar.
+      - waitFor: '[data-testid="status-bar-mcp-tools-present"]'
   - name: chat-session-context-gauge-tooltip
     steps:
       - session: demo
@@ -343,7 +353,7 @@ screens:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { status: 401 }
-      - input: { action: type, selector: 'form textarea', text: 'hello' }
+      - input: {action: type, selector: 'form textarea', text: 'hello'}
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - goto: /history
