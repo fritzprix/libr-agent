@@ -7,6 +7,7 @@ pub mod database_error;
 pub mod fre4x_npx_migration;
 pub mod frontend_ready;
 pub mod llm_env_seed;
+pub mod mcp_env_seed;
 pub mod migration_verifier;
 pub mod repositories;
 pub mod retry_utils;
@@ -167,6 +168,14 @@ pub fn run_with_sqlite_sync_and_visibility(db_url: String, show_windows: bool) {
         let seed_start = std::time::Instant::now();
         llm_env_seed::seed_llm_settings_from_env().await;
         crate::state::log_startup_phase("llm_env_seed", Some(seed_start.elapsed().as_millis()));
+
+        // Seed external MCP servers from env (CI snapshot runner / demo profile).
+        let mcp_seed_start = std::time::Instant::now();
+        mcp_env_seed::seed_mcp_servers_from_env(&db).await;
+        crate::state::log_startup_phase(
+            "mcp_env_seed",
+            Some(mcp_seed_start.elapsed().as_millis()),
+        );
 
         // Global MCPServerManager initialization is intentionally skipped.
         // Session-isolated MCP architecture uses MCPServiceProxyManager initialized in repositories.
