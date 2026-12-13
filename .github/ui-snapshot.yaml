@@ -116,7 +116,8 @@ screens:
       # tools fetch, and waitFor matches element bounds only, so gate on the
       # marker the status bar renders once external tools exist
       # (StatusBarToolsControl.tsx) instead of racing discovery. The capture
-      # shows `N tools (M MCP)` in the status bar.
+      # shows the external MCP count in the status bar tools label
+      # (`N(M) available • builtin B`, en/common.json toolsCount).
       - waitFor: '[data-testid="status-bar-mcp-tools-present"]'
   - name: chat-session-context-gauge-tooltip
     steps:

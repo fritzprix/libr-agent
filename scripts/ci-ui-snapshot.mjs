@@ -176,8 +176,8 @@ const env = {
   LIBRAGENT_LLM_API_KEY: 'ci-mock-key',
   LIBRAGENT_LLM_BASE_URL: mockBaseUrl,
   // #3471: seed one external MCP server (the stdio mock) so the status bar can
-  // show `N tools (M MCP)`; the app registers it through its own env seed
-  // (src-tauri/src/lifecycle/mcp_env_seed.rs).
+  // show the external MCP count in its tools label; the app registers it
+  // through its own env seed (src-tauri/src/lifecycle/mcp_env_seed.rs).
   LIBRAGENT_MCP_SEED_JSON: JSON.stringify([
     {
       name: 'ci-mock-mcp',
