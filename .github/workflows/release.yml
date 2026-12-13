@@ -251,6 +251,11 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '20'
+          # This job only needs node for prepare-tauri-build.cjs. setup-node
+          # v5 defaults package-manager-cache to true and then looks up pnpm
+          # from package.json's packageManager field — pnpm is not on PATH
+          # here, so the step fails before cargo even starts.
+          package-manager-cache: false
 
       - name: Stage ONNX Runtime (shared build)
         # --onnx-only skips the frontend build; --appimage-ort stages the
