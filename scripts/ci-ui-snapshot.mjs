@@ -19,6 +19,11 @@ import {
   createMockLlmServer,
   normalizeLlmSpec,
 } from './ci-mock-llm-server.mjs';
+import {
+  CDP_DEBUG_PORT,
+  findPageTargets,
+  setPointerEmulation,
+} from './cdp-media-emulation.mjs';
 
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
@@ -35,6 +40,7 @@ const STEP_KINDS = new Set([
   'input',
   'llm',
   'send',
+  'emulate',
 ]);
 
 function parseWindowSize(value) {
@@ -110,6 +116,11 @@ function validateScreens(screens) {
         if (typeof text !== 'string' || !text.trim()) {
           throw new Error(`screen "${screen.name}" send step requires text`);
         }
+      }
+      if (kind === 'emulate' && value !== 'coarse-pointer') {
+        throw new Error(
+          `screen "${screen.name}" emulate step supports only "coarse-pointer" (found ${JSON.stringify(value)})`,
+        );
       }
       lastKind = kind;
     }
@@ -199,6 +210,13 @@ if (isWindows) {
   env.USERPROFILE = dir('profile');
   env.APPDATA = dir('profile', 'AppData', 'Roaming');
   env.LOCALAPPDATA = dir('profile', 'AppData', 'Local');
+  // #3470: the WebView2 DevTools protocol port is opened only for CI
+  // snapshot builds by the `--config` overlay .github/cdp-port-overlay.json
+  // merged into the window config at build time (fixed loopback port; the
+  // runner reads the same port back via CDP_DEBUG_PORT). Not set through
+  // WEBVIEW2_ADDITIONAL_BROWSER_ARGS: wry 0.55.0 always overwrites that env
+  // with the args built from the window config (wry
+  // src/webview2/mod.rs:294-327), so the env was silently ignored.
 } else {
   env.HOME = dir('home');
   // CoreFoundation resolves the home directory without reading HOME.
@@ -332,6 +350,13 @@ function killTree() {
     console.log(`cleanup: ${error.message}`);
   }
 }
+
+// #3470 round 11: cleanup handle for the CDP sessions the `emulate:` step
+// keeps open. Emulation overrides are session-scoped — closing the session
+// reverts them — so the runner holds them until the next screen's reset or
+// this shutdown path. An open socket would also keep the runner's event loop
+// alive after the screens are done.
+let emulationClose = null;
 
 try {
   const base = await poll('backend health', 120, async () => {
@@ -505,6 +530,65 @@ try {
         content: text,
       });
     },
+    // #3470: force coarse-pointer media evaluation so hover-gated UI
+    // (@media(hover:hover)_and_(pointer:fine), AgentMessageBubble.tsx:345)
+    // renders its always-visible touch state. Windows WebView2 only: the CDP
+    // port comes from the window's `additionalBrowserArgs` in
+    // src-tauri/tauri.conf.json; WKWebView and WebKitGTK expose no remote
+    // debugging channel, so elsewhere the step records the limit and leaves
+    // the screen in its fine-pointer state instead of failing the run.
+    emulate: async (value) => {
+      if (!isWindows) {
+        summary(
+          `emulate: UI evidence: not producible on ${process.platform} — no remote media-emulation channel (WKWebView/WebKitGTK); scripts/cdp-media-emulation.mjs talks to the WebView2 CDP port only`,
+        );
+        return;
+      }
+      // Per the round-1 verdict on #3473, a Windows failure records the
+      // limit in the run summary and keeps the capture instead of failing
+      // the whole job. Since the port moved into the window config
+      // (`additionalBrowserArgs`), Windows is expected to apply the
+      // emulation; this fallback only fires on regressions.
+      let reply = null;
+      let failure = '';
+      try {
+        // Drop a session held by an earlier emulate screen before applying
+        // fresh overrides so no stale session-scoped state lingers.
+        emulationClose?.();
+        emulationClose = null;
+        reply = await setPointerEmulation(CDP_DEBUG_PORT, true, WINDOW_SIZE);
+        // Hold the sessions open past this step: Blink reverts the
+        // session-scoped overrides the moment the WebSocket closes (round
+        // 11), and the screenshot capture happens after this step returns.
+        emulationClose = reply?.close ?? null;
+      } catch (error) {
+        failure = error.message;
+      }
+      // Diagnostics: which page targets the DevTools port reported, so a
+      // probe that disagrees with the rendered pixels can be traced.
+      let targetList = '(unknown)';
+      try {
+        const pages = await findPageTargets(CDP_DEBUG_PORT);
+        targetList = pages.map((page) => page.url ?? page.id ?? '?').join(', ');
+      } catch {
+        // enumeration failure is already visible in the reply/errors below
+      }
+      summary(`emulate: page targets: ${targetList}`);
+      summary(
+        `emulate: dom diagnostics: ${JSON.stringify(reply?.diagnostics ?? null)}`,
+      );
+      if (!reply || !reply.coerced) {
+        const detail =
+          failure || reply?.errors.join('; ') || 'probe reported fine pointer';
+        summary(
+          `emulate: UI evidence: coarse-pointer NOT applied on win32 — WebView2 CDP port ${CDP_DEBUG_PORT} did not accept the emulation (${detail}); see scripts/cdp-media-emulation.mjs:236-288`,
+        );
+        return;
+      }
+      summary(
+        `emulate: coarse-pointer active (warnings: ${reply.errors.join('; ') || 'none'})`,
+      );
+    },
   };
 
   // Last window resize width in logical window pixels. Used to convert
@@ -590,6 +674,23 @@ try {
       // #3426: a previous screen's leftover script must not leak into this
       // one; each screen queues its own `llm:` entries.
       mock.reset();
+      // #3470: clear coarse-pointer emulation left by a previous screen so
+      // only screens that declare `emulate:` capture the touch state.
+      // Closing the held CDP sessions reverts the overrides — Emulation.*
+      // state is session-scoped and dies with the session (round 11) — so
+      // no explicit clear commands are needed here anymore.
+      if (
+        isWindows &&
+        emulationClose !== null &&
+        !steps.some((step) => step.emulate !== undefined)
+      ) {
+        try {
+          emulationClose();
+        } catch (error) {
+          summary(`${name}: pointer emulation reset failed: ${error.message}`);
+        }
+      }
+      emulationClose = null;
       // Keep settleOnScreen's viewport reference in sync with the window
       // this screen starts from: a stale width left by a previous screen's
       // `window:` step would misjudge containment (#3365 review G2.1).
@@ -691,6 +792,15 @@ try {
     .filter((entry) => /libragent[^\\/]*$/i.test(entry))
     .filter((entry) => entry.split(/[\\/]/).length <= 5);
   summary(`libragent entries in the isolated root: ${isolated.join(', ')}`);
+  // #3470: release any CDP session the emulate step still holds before the
+  // app goes away with it.
+  try {
+    emulationClose?.();
+  } catch (error) {
+    console.log(
+      `cleanup: CDP emulation session close failed: ${error.message}`,
+    );
+  }
   killTree();
   // #3426: shut the mock LLM server down with the app; never hang the run.
   try {

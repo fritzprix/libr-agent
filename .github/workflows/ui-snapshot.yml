@@ -81,7 +81,7 @@ jobs:
           CARGO_INCREMENTAL: '0'
         run: |
           start=$(date +%s)
-          pnpm tauri build --debug --no-bundle
+          pnpm tauri build --debug --no-bundle --config .github/cdp-port-overlay.json
           echo "Build took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
           df -h .
 
