@@ -340,16 +340,19 @@ screens:
   # (the stream parser reads them into the accumulated thinking,
   # src-tauri/llm-client/src/stream.rs), so the ThinkingBubble renders with
   # real content in CI — the first screen that shows thinking UI. The bubble
-  # mounts expanded while the turn streams (ThinkingBubble.tsx
-  # useState(() => isStreaming)) and stays expanded after completion, so no
-  # delayMs hold is needed: the waitFor below resolves on the testid and the
-  # capture shows the expanded thinking panel. This screen saves no setting,
-  # so it runs before the theme-saving screen at EOF.
+  # mounts expanded only while the message is streaming
+  # (ThinkingBubble.tsx useState(() => isStreaming)); a fast unscripted turn
+  # can finish before the bubble's first render, mounting it collapsed with
+  # the 80-char preview (observed in run 49072743195). The delayMs hold
+  # (same pattern as chat-session-busy-banner) keeps the turn in flight
+  # through the thinking phase, so the bubble mounts expanded and the
+  # capture shows the full reasoning panel next to the answer. This screen
+  # saves no setting, so it runs before the theme-saving screen at EOF.
   - name: chat-session-thinking-bubble
     steps:
       - session: thinking-demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - llm: { reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.', text: 'Hello! How can I help you today?' }
+      - llm: { reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.', text: 'Hello! How can I help you today?', delayMs: 20000 }
       - send: Show the thinking bubble.
       - waitFor: '[data-testid="thinking-bubble"]'
   # #3399: the same scripted 401 failing send as chat-error-bubble (the mock
