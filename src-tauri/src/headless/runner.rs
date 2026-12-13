@@ -1,4 +1,4 @@
-//! Ephemeral session execution and monitoring for `liblet` headless mode (#2703).
+//! Ephemeral session execution and monitoring for `libragent-cli` headless mode (#2703).
 
 use crate::agent::session_manager::approvals::{
     list_pending_approvals_in, resolve_pending_tool_approval_in,

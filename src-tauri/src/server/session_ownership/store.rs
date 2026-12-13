@@ -185,7 +185,7 @@ pub async fn release_by(db: &DatabaseConnection, who: &RunIdentity, session_id: 
 
 /// Start the per-process ownership guard with `db` and a fresh run
 /// identity. Called once when the backend HTTP server starts; a process
-/// that never starts a server (headless `liblet`) never initializes
+/// that never starts a server (headless `libragent-cli`) never initializes
 /// ownership and claims nothing.
 pub fn init(db: DatabaseConnection) {
     init_with(db, current_identity());

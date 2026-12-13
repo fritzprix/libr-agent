@@ -14,7 +14,7 @@ pub const SESSION_CONTINUATION_FLAG: &str = "--session";
 
 /// Read-only CLI views that also select in-process dispatch on `libragent`
 /// (#2885): `libragent --inspect-session <id>` and `libragent --list-sessions`
-/// print and exit like `liblet` — they must never boot a second GUI on the
+/// print and exit like `libragent-cli` — they must never boot a second GUI on the
 /// profile.
 pub const INSPECT_SESSION_FLAG: &str = "--inspect-session";
 pub const LIST_SESSIONS_FLAG: &str = "--list-sessions";
@@ -87,7 +87,7 @@ pub fn wants_headless() -> bool {
 /// streams pick them up there. No parent console (e.g. a double-click launch)
 /// is not an error — the run proceeds without terminal output, like any
 /// redirected headless process. Unlike `--tui`, this cannot forward to a
-/// console-subsystem sibling: `liblet` is not bundled with the release app.
+/// console-subsystem sibling: `libragent-cli` is not bundled with the release app.
 #[cfg(windows)]
 pub fn attach_parent_console() {
     use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
@@ -101,7 +101,7 @@ pub fn attach_parent_console() {
 #[cfg(not(windows))]
 pub fn attach_parent_console() {}
 
-/// Determine whether `liblet` should read piped `stdin` before parsing CLI flags.
+/// Determine whether `libragent-cli` should read piped `stdin` before parsing CLI flags.
 pub fn should_read_piped_stdin(args: &[String], tty: TtyState) -> bool {
     if tty.stdin_is_tty {
         return false;

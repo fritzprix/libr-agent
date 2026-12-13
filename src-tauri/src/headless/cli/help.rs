@@ -1,13 +1,13 @@
-//! User-facing help and version text for `liblet` (#2889).
+//! User-facing help and version text for `libragent-cli` (#2889).
 
-/// Help text matching `docs/specs/liblet-cli-interface.md` §3.1 & §3.3.
+/// Help text matching `docs/specs/libragent-cli-interface.md` §3.1 & §3.3.
 pub fn help_text() -> String {
     concat!(
-        "liblet - LibrAgent terminal & headless runner\n\n",
+        "libragent-cli - LibrAgent terminal & headless runner\n\n",
         "USAGE:\n",
-        "  liblet [OPTIONS] [PROMPT]\n",
-        "  liblet [OPTIONS] -p, --prompt <TEXT>\n",
-        "  <command> | liblet [OPTIONS] [-p <TEXT>]\n\n",
+        "  libragent-cli [OPTIONS] [PROMPT]\n",
+        "  libragent-cli [OPTIONS] -p, --prompt <TEXT>\n",
+        "  <command> | libragent-cli [OPTIONS] [-p <TEXT>]\n\n",
         "CORE FLAGS:\n",
         "  -p, --prompt <text>           Run one prompt in headless mode and exit\n",
         "  -C, --cd <dir>                Workspace directory for a new session (default: cwd)\n",
@@ -36,7 +36,7 @@ pub fn version_text() -> String {
     let dirty = crate::build_provenance::build_dirty();
     let suffix = if dirty { " (dirty)" } else { "" };
     format!(
-        "liblet {} (build {}){}",
+        "libragent-cli {} (build {}){}",
         env!("CARGO_PKG_VERSION"),
         crate::build_provenance::BUILD_SHA,
         suffix

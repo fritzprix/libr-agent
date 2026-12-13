@@ -13,7 +13,7 @@
 //! list routes surface ownership instead — see [`open_elsewhere_ids`] and
 //! [`live_owned_ids`].
 //!
-//! Headless `liblet` (#2703) never starts the backend HTTP server and
+//! Headless `libragent-cli` (#2703) never starts the backend HTTP server and
 //! therefore never initializes this module, so every claim there is a
 //! no-op: headless code paths skip ownership entirely.
 //!

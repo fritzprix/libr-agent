@@ -54,7 +54,7 @@ pub const TUI_FLAG: &str = "--tui";
 /// Environment variable that opens the TUI (#2861).
 ///
 /// The terminal TUI is a developer-only mode: no user-facing help advertises
-/// it and the liblet CLI no longer selects it from an interactive TTY. Setting
+/// it and the libragent-cli CLI no longer selects it from an interactive TTY. Setting
 /// this variable to `1` keeps the whole TUI reachable for debugging. The flag
 /// lives in [`crate::headless::cli`] so the non-GUI parser can read it (#3348).
 pub use crate::headless::cli::DEV_TUI_ENV;

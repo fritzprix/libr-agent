@@ -1780,12 +1780,12 @@ All on one scratch profile. (When these items ran, the LLM turn went to the fron
 - [ ] **W-02 Console restore and Ctrl+C** (#2761) — Win
   - Ctrl+C inside the TUI follows §3.4 and does not end the parent shell. After any exit, including `kill`, the console mode (echo, line input, VT processing) is back to what it was.
 
-### 4.5 liblet headless
+### 4.5 libragent-cli headless
 
-Per `docs/specs/liblet-cli-interface.md` §3.2–§3.6, on the headless binary from #2772. #2701 made liblet headless only, so the TUI rows of that spec are covered by `libragent --tui` in §4.2 and §4.3, not here.
+Per `docs/specs/libragent-cli-interface.md` §3.2–§3.6, on the headless binary from #2772. #2701 made libragent-cli headless only, so the TUI rows of that spec are covered by `libragent --tui` in §4.2 and §4.3, not here.
 
 - [ ] **H-01 No Tauri or WebView** (#2772) — All · `[auto]`
-  - `cargo tree` for the liblet crate shows no `tauri`, `wry`, `webview2-com`, `webkit2gtk`, or other WebView crate. liblet runs on a machine with no WebView runtime.
+  - `cargo tree` for the `libragent-cli` binary shows no `tauri`, `wry`, `webview2-com`, `webkit2gtk`, or other WebView crate. libragent-cli runs on a machine with no WebView runtime.
 - [ ] **H-02 Mode selection** — All · `[auto]`
   - `-p "…"` and a piped prompt select headless mode. With `-p`, piped stdin is added as context.
   - No terminal and no prompt, an empty pipe, a positional prompt with redirected stdout, and `--continue` or `--resume` with `-p` each exit with code 2 and create no session.
@@ -1805,7 +1805,7 @@ Per `docs/specs/liblet-cli-interface.md` §3.2–§3.6, on the headless binary f
 
 ### 4.6 LLM client provider parity
 
-The Rust LLM client (`src-tauri/llm-client`, #2754 and #2755) is compared with the GUI's frontend providers for `openai`, `custom:<id>` (vLLM or LM Studio), `fireworks`, `openrouter`, `anthropic`, and `gemini`. Since #3094 every LLM turn runs in the Rust executor — there is no frontend LLM path left to switch between — so each scenario runs once, on the same prompt, in the GUI or the TUI. In phase 2 (#2772) also run it through liblet. Each scenario runs per provider.
+The Rust LLM client (`src-tauri/llm-client`, #2754 and #2755) is compared with the GUI's frontend providers for `openai`, `custom:<id>` (vLLM or LM Studio), `fireworks`, `openrouter`, `anthropic`, and `gemini`. Since #3094 every LLM turn runs in the Rust executor — there is no frontend LLM path left to switch between — so each scenario runs once, on the same prompt, in the GUI or the TUI. In phase 2 (#2772) also run it through libragent-cli. Each scenario runs per provider.
 
 - [ ] **L-01 Text and reasoning stream** — All · `[auto]`
   - The final text, the thinking text, and the finish reason match.
@@ -1831,5 +1831,5 @@ The Rust LLM client (`src-tauri/llm-client`, #2754 and #2755) is compared with t
 
 Not covered in this checklist:
 
-- `liblet --list-sessions` (`liblet-cli-interface.md` §3.2) reads persisted profile sessions over HTTP from a chosen backend; headless `-p` remains ephemeral. Add an explicit scenario once TUI backend selection (#2702) is settled.
+- `libragent-cli --list-sessions` (`libragent-cli-interface.md` §3.2) reads persisted profile sessions over HTTP from a chosen backend; headless `-p` remains ephemeral. Add an explicit scenario once TUI backend selection (#2702) is settled.
 - Gemini's retry without tools after `MALFORMED_FUNCTION_CALL`, because the Rust client does not have it yet (#2755).

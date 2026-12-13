@@ -30,8 +30,8 @@ test = false
 required-features = ["gui"]
 
 [[bin]]
-name = "liblet"
-path = "src/bin/liblet.rs"
+name = "libragent-cli"
+path = "src/bin/libragent_cli.rs"
 test = false
 
 # Console-subsystem TUI entry (#2761). Console subsystem on every platform so
@@ -251,7 +251,7 @@ block2 = { version = "0.6", optional = true }
 [features]
 # `gui` pulls in Tauri, the Tauri plugins, native dialogs, screen capture,
 # input simulation, and the per-OS WebView/GTK crates. Without it the lib and
-# `liblet` build headless: no Tauri, GTK, WebKit, X11, or Wayland (#3348,
+# `libragent-cli` build headless: no Tauri, GTK, WebKit, X11, or Wayland (#3348,
 # epic #3333 step 6). The default build (the GUI app) is unchanged.
 default = ["gui", "workspace-str-replace"]
 gui = [

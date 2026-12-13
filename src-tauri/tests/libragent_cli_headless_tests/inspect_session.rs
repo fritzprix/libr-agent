@@ -414,7 +414,7 @@ async fn inspect_session_errors_exit_one() {
 }
 
 /// #3347: a headless turn runs on a plain Tokio runtime — no Tauri app, no
-/// hidden WebView. These tests start the real `liblet` binary with the
+/// hidden WebView. These tests start the real `libragent-cli` binary with the
 /// display variables removed, so a Linux run without `DISPLAY` and
 /// `WAYLAND_DISPLAY` must not panic in GTK init and must complete the turn
 /// against a loopback OpenAI-compatible server. Linux only: the GTK-init
@@ -477,8 +477,8 @@ mod no_webview_turn {
     /// `tokio::process::Command`: the mock server is a task on the test's
     /// single-threaded runtime, so the child must be awaited — a blocking
     /// `.output()` would starve the server until `--timeout` fires.
-    fn liblet_command(base_url: &str, home: &TempDir) -> tokio::process::Command {
-        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_liblet"));
+    fn cli_command(base_url: &str, home: &TempDir) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_libragent-cli"));
         command
             .args([
                 "-p",
@@ -510,16 +510,16 @@ mod no_webview_turn {
         let base_url = start_mock_provider(text_reply_chunks("mock reply from the loopback")).await;
         let home = TempDir::new().unwrap();
 
-        let output = liblet_command(&base_url, &home)
+        let output = cli_command(&base_url, &home)
             .output()
             .await
-            .expect("start liblet");
+            .expect("start libragent-cli");
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();
         assert!(
             output.status.success(),
-            "liblet must exit 0; stdout: {stdout}; stderr: {stderr}"
+            "libragent-cli must exit 0; stdout: {stdout}; stderr: {stderr}"
         );
         assert!(
             !stdout.contains("Failed to initialize gtk backend")
@@ -551,10 +551,10 @@ mod no_webview_turn {
         let base_url = start_mock_provider(ask_user_tool_call_chunks()).await;
         let home = TempDir::new().unwrap();
 
-        let output = liblet_command(&base_url, &home)
+        let output = cli_command(&base_url, &home)
             .output()
             .await
-            .expect("start liblet");
+            .expect("start libragent-cli");
 
         let stdout = String::from_utf8_lossy(&output.stdout).to_string();
         let stderr = String::from_utf8_lossy(&output.stderr).to_string();

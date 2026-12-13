@@ -11,7 +11,7 @@
 //! needing a window.
 //!
 //! The HTTP calls go through the Tauri-free `llm-client` crate, which the GUI,
-//! `libragent --tui`, and `liblet` share. This module decides who answers a
+//! `libragent --tui`, and `libragent-cli` share. This module decides who answers a
 //! request, reads the provider and generation settings, and delivers results.
 //!
 //! Covered: the OpenAI-compatible providers (`openai`, `fireworks`,

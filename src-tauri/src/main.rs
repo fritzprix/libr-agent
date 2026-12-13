@@ -31,7 +31,7 @@ fn main() {
     // is fixed at link time (spike evidence in `tauri_mcp_agent_lib::tui`).
     if tauri_mcp_agent_lib::headless::wants_headless() {
         tauri_mcp_agent_lib::headless::attach_parent_console();
-        std::process::exit(tauri_mcp_agent_lib::headless::run_liblet_main());
+        std::process::exit(tauri_mcp_agent_lib::headless::run_libragent_cli_main());
     }
 
     // `libragent --tui` (#2761). The TUI is a developer-only mode (#2861):

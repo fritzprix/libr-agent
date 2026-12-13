@@ -1,10 +1,10 @@
-//! Argument model, exit codes, and usage errors for `liblet` (#2889).
+//! Argument model, exit codes, and usage errors for `libragent-cli` (#2889).
 
 use crate::execution_mode::ExecutionMode;
 use crate::models::workspace_isolation::WorkspaceIsolationMode;
 use std::path::PathBuf;
 
-/// Exit codes defined in `docs/specs/liblet-cli-interface.md` §3.6.
+/// Exit codes defined in `docs/specs/libragent-cli-interface.md` §3.6.
 pub mod exit_codes {
     pub const SUCCESS: i32 = 0;
     pub const ERROR: i32 = 1;
@@ -120,7 +120,7 @@ pub struct InspectSessionArgs {
 
 /// Top-level command resolved from CLI flags, TTY state, and piped `stdin`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LibletCommand {
+pub enum CliCommand {
     Help(String),
     Version(String),
     Headless(HeadlessArgs),
@@ -151,7 +151,7 @@ impl std::fmt::Display for CliUsageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "error: {}\n\nRun 'liblet --help' for usage information.",
+            "error: {}\n\nRun 'libragent-cli --help' for usage information.",
             self.message
         )
     }

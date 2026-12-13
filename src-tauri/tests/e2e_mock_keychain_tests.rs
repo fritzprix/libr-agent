@@ -135,7 +135,7 @@ async fn mock_keychain_unavailable_reports_false_and_errors_on_access() {
 /// is compile-time: the `e2e_mock` module declaration is gated behind a
 /// strictly conjunctive debug-only `#[cfg(...)]` attribute — either
 /// `#[cfg(debug_assertions)]` or `#[cfg(all(debug_assertions, feature =
-/// "gui"))]` in either argument order — so the headless liblet build may
+/// "gui"))]` in either argument order — so the headless libragent-cli build may
 /// stack the extra `feature = "gui"` gate, which can only further restrict
 /// what compiles. Disjunctive (`any(...)`) or negated (`not(...)`) gates
 /// would compile the mock into release builds, so the pin accepts only the

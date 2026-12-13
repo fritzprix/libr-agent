@@ -491,7 +491,7 @@ pub fn run() {
 /// Run the application; `show_windows = false` creates the WebView windows
 /// invisible. That is the `libragent --tui` form (#2761): no GUI window is
 /// presented, while the hidden WebView keeps answering LLM calls (the
-/// phase-1 allowance) exactly like the GUI and `liblet` paths do.
+/// phase-1 allowance) exactly like the GUI and `libragent-cli` paths do.
 #[cfg(feature = "gui")]
 fn run_with_visibility(show_windows: bool) {
     // Set up custom panic handler for better error reporting. It chains the
