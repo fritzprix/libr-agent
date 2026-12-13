@@ -69,7 +69,84 @@ pub(super) async fn check_token_limit(
     };
     let _ = dispatcher.emit_agent_event(event);
 
-    if total_budget_tokens < safe_input_token_limit {
+    let live_media_items =
+        crate::agent::llm::rust_executor::media_hydration::count_media_items(&final_messages);
+    let max_live_media_items =
+        crate::agent::llm::rust_executor::media_hydration::MAX_LIVE_MEDIA_ITEMS;
+    let media_over_budget = live_media_items > max_live_media_items;
+    let tokens_over_budget = total_budget_tokens >= safe_input_token_limit;
+
+    if !tokens_over_budget && !media_over_budget {
+        return Ok(final_messages);
+    }
+
+    let compact_context_record = {
+        let active = active_sessions.read().await;
+        active
+            .get(session_id)
+            .map(|session| session.compact_context.clone())
+    };
+    let compact_context_record = match compact_context_record {
+        Some(handle) => handle.read().await.clone(),
+        None => None,
+    };
+
+    let compaction_limit = effective_input_budget
+        .saturating_sub(system_prompt_tokens)
+        .saturating_sub(tools_tokens)
+        .saturating_sub(1500); // 1500 tokens for summary safety margin
+
+    // Media-budget overflow while tokens still fit (#3500): token preflight
+    // counts media as a fixed placeholder, so a media-heavy history can exceed
+    // provider image-count / payload limits without ever tripping the token
+    // gate — and those rejections are not context overflows, so they have no
+    // automatic recovery. Recover here instead: best-effort compaction folds
+    // older media into the summary. If no resume-fit target exists or the
+    // trigger declines (same-tail guard), send the request as-is: it fits
+    // token-wise, and provider media rejections remain handled downstream via
+    // the media-assist fallback / strip-retry path.
+    if media_over_budget && !tokens_over_budget {
+        log::info!(
+            "🖼️ Rust preflight media budget exceeded: session={}, live_media_items={}, max_live_media_items={}, selected_message_count={}, compact_summary_injected={} — attempting best-effort compaction",
+            session_id,
+            live_media_items,
+            max_live_media_items,
+            final_messages.len(),
+            compact_summary_injected
+        );
+        let has_compaction_target =
+            crate::agent::llm::completion::compaction::has_prompt_checkpoint_compaction_target(
+                normalized_messages,
+                compact_context_record.as_ref(),
+                compaction_limit,
+            );
+        if has_compaction_target {
+            match trigger_preflight_compaction_for_messages_or_error(
+                active_sessions,
+                dispatcher,
+                session_id,
+                session_name,
+                normalized_messages,
+                compaction_parent_request.clone(),
+                measured_output_tokens_reserve,
+            )
+            .await
+            {
+                Ok(true) => {
+                    return Err(AgentRuntimeError::new(
+                        AgentRuntimeErrorType::AiServiceError,
+                        "Compaction triggered",
+                    )
+                    .with_code("COMPACTION_TRIGGERED_OK"));
+                }
+                Ok(false) => {}
+                Err(error) => log::warn!(
+                    "Rust preflight media compaction unavailable for session {}: {}; sending request as-is",
+                    session_id,
+                    error
+                ),
+            }
+        }
         return Ok(final_messages);
     }
 
@@ -92,22 +169,6 @@ pub(super) async fn check_token_limit(
             .unwrap_or_else(|| "none".to_string()),
         selected_message_breakdown
     );
-
-    let compact_context_record = {
-        let active = active_sessions.read().await;
-        active
-            .get(session_id)
-            .map(|session| session.compact_context.clone())
-    };
-    let compact_context_record = match compact_context_record {
-        Some(handle) => handle.read().await.clone(),
-        None => None,
-    };
-
-    let compaction_limit = effective_input_budget
-        .saturating_sub(system_prompt_tokens)
-        .saturating_sub(tools_tokens)
-        .saturating_sub(1500); // 1500 tokens for summary safety margin
 
     // INVALID_CONTEXT_STATE only when no ownership-safe *resume-fit* split exists.
     // Do not hard-fail merely because a prompt-token checkpoint is missing —

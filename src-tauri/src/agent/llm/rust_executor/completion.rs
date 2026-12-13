@@ -8,7 +8,7 @@ use super::media_assist_fallback::{
     messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
     remember_strip_for_route, should_attempt_media_assist_fallback, should_strip_for_route,
 };
-use super::media_hydration::hydrate_messages_media;
+use super::media_hydration::{cap_media_items_for_compaction, hydrate_messages_media};
 use super::settings::{
     chat_is_empty, generation_settings, provider_for, read_fallback_model, runtime_error,
     GenerationSettings,
@@ -482,6 +482,14 @@ pub(super) async fn run_compaction(
         " during compaction",
     )
     .await;
+    // Bound media in the throwaway summary request (#3500): token preflight
+    // counts media as a fixed placeholder, so a media-heavy history could
+    // otherwise make the compaction call itself exceed provider media limits
+    // with no recovery. Older media becomes a text placeholder before
+    // hydration (no file reads for retired items); the summary keeps the most
+    // recent items live. Stored messages and the normal outbound prefix are
+    // untouched.
+    active_messages = cap_media_items_for_compaction(&active_messages);
     active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let provider = provider_for(provider_id, config).await?;

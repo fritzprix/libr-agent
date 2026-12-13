@@ -211,6 +211,32 @@ Example:
 
 That is why checkpoint truth must be stored on messages and persisted in the DB.
 
+### 4.4 Media budget
+
+Token preflight counts every media (image/audio) part as a fixed ~1000-token
+placeholder, so token fit alone cannot bound media-heavy histories: hosted
+providers also reject requests by image count or payload size, and those
+rejections are not context overflows with an automatic recovery path
+(`llm-client/src/provider.rs` classifies only context-size errors).
+
+Rules (#3500):
+
+1. The outbound selection keeps at most `MAX_LIVE_MEDIA_ITEMS` media parts live
+   between compactions (`rust_executor/media_hydration.rs`; count-based, a
+   proxy for payload bytes).
+2. When tokens fit but the selection exceeds the media budget, preflight runs
+   best-effort compaction under the same resume-fit split contract (§5.2). If
+   no ownership-safe split exists or the same-tail guard declines, the request
+   is sent unchanged: it fits token-wise, and provider media rejections remain
+   recoverable through the media-assist fallback / strip-retry path.
+3. The compaction-summary LLM request caps media the same way before
+   hydration: media beyond the budget becomes a text placeholder, so the
+   recovery path itself cannot be rejected for media limits.
+4. Normal-turn hydration stays append-only: the media budget never rewrites
+   historical media per turn (no sliding window). The outbound prefix changes
+   only when compaction rebuilds it. A single tool chain larger than the
+   budget self-heals at the next compaction that can fold it into the summary.
+
 ---
 
 ## 5. Compaction Trigger Rules

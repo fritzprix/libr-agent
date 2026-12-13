@@ -562,7 +562,6 @@ Source: `tabs/ChatInterfaceTab.tsx`
 | Loop and wait limits             | Runtime controls          | Loop Prevention Threshold, Hard Break Offset, Tool Wait Duration, Wait Guide Count, Wait Break Count, Thinking Loop Min Pattern Length, Thinking Loop Min Repetitions | `tabs/advanced/AdvancedRuntimeControlsSection.tsx`             |
 | Session Branching / Child Limit  | Runtime controls          | Max child depth and direct children; 0 = unlimited                                                                                                                    | same                                                           |
 | Concurrency limits               | Performance & Concurrency | Max concurrent / suspended agent sessions and shell processes; restart required                                                                                       | `tabs/advanced/AdvancedPerformanceSection.tsx`                 |
-| Recent Media Payload Messages    | Performance & Concurrency | How many recent media messages keep full data in requests                                                                                                             | same                                                           |
 | Tool Result Inline Limit (KB)    | Performance & Concurrency | 4–256, default 16; larger output goes to a workspace file                                                                                                             | same                                                           |
 | Shell Isolation Level            | Shell isolation           | Basic / Medium / High (OS sandbox)                                                                                                                                    | `tabs/advanced/AdvancedShellIsolationSection.tsx`              |
 | Shell runtime bootstrap          | Shell isolation           | Switch, default off                                                                                                                                                   | same                                                           |
@@ -1013,7 +1012,6 @@ slash commands, and each entry is classified in the table below.
 | Loop and wait limits (§1.10.6)             | direct   | P1       | numeric inputs                                                        |
 | Session Branching / Child Limit (§1.10.6)  | direct   | P1       | numeric inputs                                                        |
 | Concurrency limits (§1.10.6)               | direct   | P1       | numeric inputs                                                        |
-| Recent Media Payload Messages (§1.10.6)    | direct   | P2       | numeric input                                                         |
 | Tool Result Inline Limit (§1.10.6)         | direct   | P2       | preset list                                                           |
 | Shell Isolation Level (§1.10.6)            | direct   | P1       | choice list                                                           |
 | Shell runtime bootstrap (§1.10.6)          | direct   | P2       | toggle                                                                |
@@ -1572,7 +1570,6 @@ Every §2 row classed direct or adapted is listed here with its command or scree
 | 2.13 | Loop and wait limits (§1.10.6)             | P1       | `/settings advanced` → S3                                      |
 | 2.13 | Session Branching / Child Limit (§1.10.6)  | P1       | `/settings advanced` → S3                                      |
 | 2.13 | Concurrency limits (§1.10.6)               | P1       | `/settings advanced` → S3                                      |
-| 2.13 | Recent Media Payload Messages (§1.10.6)    | P2       | `/settings advanced` → S3                                      |
 | 2.13 | Tool Result Inline Limit (§1.10.6)         | P2       | `/settings advanced` → S3                                      |
 | 2.13 | Shell Isolation Level (§1.10.6)            | P1       | `/settings advanced` → S3                                      |
 | 2.13 | Shell runtime bootstrap (§1.10.6)          | P2       | `/settings advanced` → S3                                      |
