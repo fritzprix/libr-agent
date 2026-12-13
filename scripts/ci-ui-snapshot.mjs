@@ -7,6 +7,7 @@
 // captured without an API key or any external network call.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -130,6 +131,11 @@ validateScreens(SCREENS);
 // section; the OS may clamp this to the runner's screen.
 const WINDOW_SIZE = { width: 1000, height: 900 };
 
+// #3471: absolute path of the stdio MCP mock the seed registers below.
+const mockMcpServerPath = fileURLToPath(
+  new URL('./ci-mock-mcp-server.mjs', import.meta.url),
+);
+
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 
@@ -169,6 +175,25 @@ const env = {
   LIBRAGENT_LLM_MODEL: MOCK_MODEL,
   LIBRAGENT_LLM_API_KEY: 'ci-mock-key',
   LIBRAGENT_LLM_BASE_URL: mockBaseUrl,
+  // #3471: seed one external MCP server (the stdio mock) and bind it to
+  // App Wizard. Snapshot screens that need external tools pass
+  // `session: { name, assistant: 'App Wizard' }`; others keep assistants[0]
+  // (Master Mind under --no-bundle) so captures stay visually distinct.
+  // The app registers + binds through mcp_env_seed.rs after assistants exist.
+  LIBRAGENT_MCP_SEED_JSON: JSON.stringify([
+    {
+      name: 'ci-mock-mcp',
+      assistant: 'App Wizard',
+      config: {
+        transport: {
+          type: 'stdio',
+          command: process.execPath,
+          args: [mockMcpServerPath],
+          env: {},
+        },
+      },
+    },
+  ]),
 };
 if (isWindows) {
   env.USERPROFILE = dir('profile');
@@ -384,9 +409,34 @@ try {
         );
       }
     },
-    session: async (name, screenSessions) => {
+    session: async (value, screenSessions) => {
       const { assistants } = await api('GET', 'assistants');
-      const assistantId = assistants?.[0]?.id;
+      // String form: `session: demo` → assistants[0].
+      // Object form: `session: { name: 'mcp-demo', assistant: 'App Wizard' }`
+      // picks that assistant by name (CI MCP seed binds App Wizard).
+      const name =
+        typeof value === 'string'
+          ? value
+          : value && typeof value === 'object'
+            ? value.name
+            : undefined;
+      const wantedAssistant =
+        value && typeof value === 'object' && typeof value.assistant === 'string'
+          ? value.assistant.trim()
+          : '';
+      if (!name || !String(name).trim()) {
+        throw new Error('session step requires a name');
+      }
+      let assistantId = assistants?.[0]?.id;
+      if (wantedAssistant) {
+        const match = assistants?.find((a) => a.name === wantedAssistant);
+        if (!match?.id) {
+          throw new Error(
+            `session step: assistant '${wantedAssistant}' not found in GET /api/assistants`,
+          );
+        }
+        assistantId = match.id;
+      }
       if (!assistantId) {
         throw new Error('no assistant returned by GET /api/assistants');
       }

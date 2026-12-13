@@ -138,6 +138,13 @@ export function StatusBarToolsControl() {
             )}
           </TooltipContent>
         </Tooltip>
+        {externalTools.length > 0 ? (
+          <span
+            data-testid="status-bar-mcp-tools-present"
+            className="sr-only"
+            aria-hidden="true"
+          />
+        ) : null}
         {sessionId && failedServerNames.length > 0 ? (
           <Tooltip>
             <TooltipTrigger asChild>
