@@ -80,6 +80,24 @@ describe('ThinkingBubble', () => {
     expect(screen.queryByText(longThinking)).not.toBeInTheDocument();
   });
 
+  it('wraps long unbreakable tokens in both collapsed and expanded views', () => {
+    const token = 'C:/very/long/unbreakable/path/'.repeat(4);
+    const { container } = render(
+      <ThinkingBubble thinking={token} isStreaming={false} />,
+    );
+
+    // Collapsed preview: min-w-0 lets the flex row shrink the preview so the
+    // Expand button stays visible; wrap-anywhere breaks the space-less token
+    // instead of clipping it (#3460).
+    const preview = container.querySelector('p');
+    expect(preview?.className).toContain('min-w-0');
+    expect(preview?.className).toContain('wrap-anywhere');
+    expect(screen.getByRole('button', { name: 'Expand' })).toBeInTheDocument();
+
+    expandThinking();
+    expect(getScrollContainer(container).className).toContain('wrap-anywhere');
+  });
+
   it('expands to show full thinking content', () => {
     const longThinking = 'a'.repeat(120);
     render(<ThinkingBubble thinking={longThinking} isStreaming={false} />);
