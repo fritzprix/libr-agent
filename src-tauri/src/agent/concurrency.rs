@@ -268,7 +268,10 @@ fn parse_max_concurrent_requests(value: Option<&serde_json::Value>) -> Option<u3
         Some(v) => {
             let n = v.as_u64().unwrap_or(0);
             if n >= 1 {
-                Some(n as u32)
+                // Clamp instead of truncate: values above u32::MAX (e.g.
+                // 4294967296) would wrap to 0 and create Semaphore::new(0),
+                // deadlocking that provider forever (#3484 G1.2).
+                Some(u32::try_from(n).unwrap_or(u32::MAX))
             } else {
                 Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
             }
@@ -432,5 +435,119 @@ mod tests {
             parse_max_concurrent_requests(Some(&serde_json::json!(-1))),
             Some(DEFAULT_MAX_CONCURRENT_REQUESTS)
         );
+        // u64 values above u32::MAX clamp instead of truncating to 0
+        // (#3484 G1.2 — a truncation to 0 would deadlock the provider).
+        assert_eq!(
+            parse_max_concurrent_requests(Some(&serde_json::json!(4294967296_u64))),
+            Some(u32::MAX)
+        );
+        assert_eq!(
+            parse_max_concurrent_requests(Some(&serde_json::json!(u64::MAX))),
+            Some(u32::MAX)
+        );
+    }
+
+    /// Install a fresh in-memory settings repository holding the given
+    /// `serviceConfigs` row as the global one, so `effective_limit` exercises
+    /// the real settings path (#3484 G1.3 / AC6).
+    async fn install_settings_service_configs(value: serde_json::Value) {
+        use sea_orm::{ConnectOptions, ConnectionTrait, Database, Schema};
+        let mut opt = ConnectOptions::new("sqlite::memory:".to_string());
+        opt.max_connections(1);
+        let db = Database::connect(opt).await.expect("in-memory database");
+        let schema = Schema::new(db.get_database_backend());
+        let stmt = schema.create_table_from_entity(crate::entity::settings::Entity);
+        db.execute(db.get_database_backend().build(&stmt))
+            .await
+            .expect("settings table");
+        let repo = crate::repositories::SqliteSettingsRepository::new(db);
+        repo.set("serviceConfigs", value)
+            .await
+            .expect("set serviceConfigs row");
+        crate::state::set_settings_repository(repo);
+    }
+
+    /// Unlimited (`null`) mode: an explicit null limit lets every request
+    /// through, even far beyond the default cap of 4 (#3484 G1.3 / AC6).
+    #[tokio::test]
+    async fn test_unlimited_mode_allows_requests_beyond_default_cap() {
+        let _guard = crate::state::lock_test_global_state().await;
+        install_settings_service_configs(serde_json::json!({
+            "unlimited_prov": { "maxConcurrentRequests": null }
+        }))
+        .await;
+
+        let g = gate();
+        let mut permits = Vec::new();
+        for _ in 0..10 {
+            permits.push(
+                timeout(
+                    Duration::from_millis(30),
+                    g.try_acquire_llm_request("unlimited_prov"),
+                )
+                .await
+                .expect("unlimited acquire must not block")
+                .expect("unlimited permit"),
+            );
+        }
+        // The default cap is 4; 10 concurrent permits prove null = unlimited.
+        assert_eq!(permits.len(), 10);
+
+        crate::state::reset_state();
+    }
+
+    /// Dynamic limit updates take effect without restart: changing the stored
+    /// limit recreates the provider semaphore on the next request, while
+    /// in-flight permits on the old semaphore finish naturally (#3484 G1.3 / AC3).
+    #[tokio::test]
+    async fn test_dynamic_limit_update_without_restart() {
+        let _guard = crate::state::lock_test_global_state().await;
+        install_settings_service_configs(serde_json::json!({
+            "dynamic_prov": { "maxConcurrentRequests": 2 }
+        }))
+        .await;
+
+        let g = gate();
+        let p1 = g.acquire_llm_request("dynamic_prov").await.unwrap();
+        let p2 = g.acquire_llm_request("dynamic_prov").await.unwrap();
+        // Cap 2 is reached: the third request blocks.
+        assert!(
+            timeout(
+                Duration::from_millis(30),
+                g.acquire_llm_request("dynamic_prov")
+            )
+            .await
+            .is_err(),
+            "Third request must block at cap 2"
+        );
+
+        // Raise the cap to 4 without restart: the next request succeeds.
+        install_settings_service_configs(serde_json::json!({
+            "dynamic_prov": { "maxConcurrentRequests": 4 }
+        }))
+        .await;
+        let p3 = timeout(
+            Duration::from_millis(30),
+            g.acquire_llm_request("dynamic_prov"),
+        )
+        .await
+        .expect("raising the cap must not block")
+        .unwrap();
+
+        // Switch to unlimited: requests beyond every cap succeed.
+        install_settings_service_configs(serde_json::json!({
+            "dynamic_prov": { "maxConcurrentRequests": null }
+        }))
+        .await;
+        let p4 = timeout(
+            Duration::from_millis(30),
+            g.acquire_llm_request("dynamic_prov"),
+        )
+        .await
+        .expect("switching to unlimited must not block")
+        .unwrap();
+
+        drop((p1, p2, p3, p4));
+        crate::state::reset_state();
     }
 }

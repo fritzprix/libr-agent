@@ -279,6 +279,24 @@ async fn complete_once(
     Ok(chat)
 }
 
+/// RAII guard that clears `waitingForSlot` when the waiting future ends —
+/// on acquire success, on error, and on task abort/drop (#3484 G1.1 / AC4).
+struct WaitingForSlotGuard<'a> {
+    dispatcher: Option<&'a Arc<dyn AgentEventDispatcher>>,
+    session_id: &'a str,
+}
+
+impl Drop for WaitingForSlotGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(d) = self.dispatcher {
+            let _ = d.emit_agent_event(AgentEvent::WaitingForSlot {
+                session_id: self.session_id.to_string(),
+                waiting_for_slot: false,
+            });
+        }
+    }
+}
+
 /// Acquire a per-provider LLM request permit from the concurrency gate,
 /// announcing `waitingForSlot` only when actually queued (#3435).
 /// Cancel-while-queued uses the session cancellation token when available.
@@ -300,6 +318,13 @@ async fn acquire_provider_permit(
             waiting_for_slot: true,
         });
     }
+    // The guard clears the flag on every exit path — acquire success, error,
+    // and task abort: `JoinHandle::abort()` drops this future at its `.await`
+    // point, so an explicit emit after the await would never run (#3484 G1.1).
+    let _waiting_guard = WaitingForSlotGuard {
+        dispatcher,
+        session_id,
+    };
 
     let result = match crate::state::try_get_active_sessions() {
         Some(sessions) => {
@@ -313,14 +338,6 @@ async fn acquire_provider_permit(
         }
         None => gate.acquire_llm_request(provider_id).await,
     };
-
-    // Always clear the waiting flag whether the acquire succeeded or failed.
-    if let Some(d) = dispatcher {
-        let _ = d.emit_agent_event(AgentEvent::WaitingForSlot {
-            session_id: session_id.to_string(),
-            waiting_for_slot: false,
-        });
-    }
 
     result.map_err(|msg| {
         let code = if msg.contains("Cancelled") {

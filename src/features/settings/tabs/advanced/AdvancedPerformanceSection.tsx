@@ -22,7 +22,10 @@ function AdvancedPerformanceSectionComponent({
   return (
     <>
       <div>
-        <h4 className="text-sm font-medium text-foreground">
+        <h4
+          className="text-sm font-medium text-foreground"
+          data-testid="settings-advanced-performance-heading"
+        >
           {t('settings.advanced.performance', 'Performance & Concurrency')}
         </h4>
         <p className="mt-1 text-xs text-muted-foreground">

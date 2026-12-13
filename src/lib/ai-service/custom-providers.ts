@@ -93,9 +93,12 @@ export function normalizeCustomOpenAIProvider(
     normalized.maxConcurrentRequests = null;
   } else if (
     typeof provider.maxConcurrentRequests === 'number' &&
+    Number.isFinite(provider.maxConcurrentRequests) &&
     provider.maxConcurrentRequests >= 1
   ) {
-    normalized.maxConcurrentRequests = Math.floor(provider.maxConcurrentRequests);
+    normalized.maxConcurrentRequests = Math.floor(
+      provider.maxConcurrentRequests,
+    );
   }
   return normalized;
 }
