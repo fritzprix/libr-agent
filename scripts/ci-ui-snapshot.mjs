@@ -175,14 +175,15 @@ const env = {
   LIBRAGENT_LLM_MODEL: MOCK_MODEL,
   LIBRAGENT_LLM_API_KEY: 'ci-mock-key',
   LIBRAGENT_LLM_BASE_URL: mockBaseUrl,
-  // #3471: seed one external MCP server (the stdio mock) and bind it to the
-  // first bundled assistant (`App Wizard`, alphabetical) that `session:` uses
-  // via GET /api/assistants[0]. The app registers + binds through its own env
-  // seed (src-tauri/src/lifecycle/mcp_env_seed.rs) after assistants exist.
+  // #3471: seed one external MCP server (the stdio mock) and bind it to
+  // Master Mind — the first assistant `ensure_default_assistants_hardcoded`
+  // inserts, which is what `session:` picks via GET /api/assistants[0] on
+  // `--no-bundle` CI builds (no bundled_assistants/ next to the binary).
+  // The app registers + binds through mcp_env_seed.rs after assistants exist.
   LIBRAGENT_MCP_SEED_JSON: JSON.stringify([
     {
       name: 'ci-mock-mcp',
-      assistant: 'App Wizard',
+      assistant: 'Master Mind',
       config: {
         transport: {
           type: 'stdio',
@@ -410,26 +411,7 @@ try {
     },
     session: async (name, screenSessions) => {
       const { assistants } = await api('GET', 'assistants');
-      // Prefer the assistant that already has external MCP servers seeded via
-      // LIBRAGENT_MCP_SEED_JSON.  The seed binds to a specific assistant name
-      // (e.g. "App Wizard"), but `--no-bundle` CI builds fall back to
-      // ensure_default_assistants_hardcoded whose insertion order puts a
-      // different assistant first.  Picking the one with bound servers means
-      // the chat-session-mcp-tools screen finds external tools regardless of
-      // the insertion order.  Screens that only need built-in tools are
-      // unaffected: they still work with any assistant.
-      const assistantWithMcp = assistants?.find((a) => {
-        try {
-          const cfg =
-            typeof a.config === 'string'
-              ? JSON.parse(a.config)
-              : (a.config ?? {});
-          return Array.isArray(cfg.mcpServerIds) && cfg.mcpServerIds.length > 0;
-        } catch {
-          return false;
-        }
-      });
-      const assistantId = (assistantWithMcp ?? assistants?.[0])?.id;
+      const assistantId = assistants?.[0]?.id;
       if (!assistantId) {
         throw new Error('no assistant returned by GET /api/assistants');
       }
