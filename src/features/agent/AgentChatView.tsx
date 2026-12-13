@@ -42,7 +42,7 @@ import { getLogger } from '@/lib/logger';
 import { AgentResourceAttachmentProvider } from './hooks/useAgentResourceAttachment';
 import { useMcpDiscoveryToasts } from './hooks/useMcpDiscoveryToasts';
 import { useTranslation } from 'react-i18next';
-import { useIsMobile } from '@/hooks/use-mobile';
+import { useIsMobile, useIsPortrait } from '@/hooks/use-mobile';
 import { useSettings } from '@/hooks/use-settings';
 import {
   DOCUMENT_CONTENT_RAIL_CLASS,
@@ -86,18 +86,12 @@ function getSessionLoadingLabel(
 }
 
 interface DesktopPanelRailProps {
-  side: 'left' | 'right';
   open: boolean;
   width: number;
   children: ReactNode;
 }
 
-function DesktopPanelRail({
-  side,
-  open,
-  width,
-  children,
-}: DesktopPanelRailProps) {
+function DesktopPanelRail({ open, width, children }: DesktopPanelRailProps) {
   const railRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -121,16 +115,11 @@ function DesktopPanelRail({
       data-open={open}
       data-testid="desktop-panel-rail"
       data-panel-width={width}
-      style={{ width }}
-      className={cn(
-        'absolute inset-y-0 z-20',
-        // Open/close uses transform only — do not animate width/padding (jitter).
-        'transition-transform duration-300 ease-out',
-        !open && 'pointer-events-none',
-        side === 'left'
-          ? 'left-0 data-[open=false]:-translate-x-full'
-          : 'right-0 data-[open=false]:translate-x-full',
-      )}
+      // Push layout: the rail is a flex sibling taking real width, so the chat
+      // column narrows with it. Width changes reflow once per open/close —
+      // never per frame (Virtuoso jitter).
+      style={{ width: open ? width : 0 }}
+      className={cn('shrink-0 overflow-hidden', !open && 'pointer-events-none')}
     >
       {children}
     </aside>
@@ -178,8 +167,9 @@ function AgentChatComposer() {
   const isDocumentMode = isDocumentMessageLayout(display?.messageLayout);
 
   return (
-    // Composer ends at the side-panel rail's left edge; the inset is 0px on mobile.
-    <div className="relative shrink-0 pl-4 pr-[calc(1rem+var(--agent-side-panel-inset,0px))] pb-4 transition-[padding-right] duration-300 ease-out group-has-[[data-dragging]]/chat-body:transition-none">
+    // Standard gutter: in push mode the rail narrows the whole chat column;
+    // in overlay mode the sheet covers the composer instead.
+    <div className="relative shrink-0 pl-4 pr-4 pb-4">
       <div
         aria-hidden="true"
         style={{ height: 'var(--agent-chat-composer-overlap, 64px)' }}
@@ -222,6 +212,9 @@ function AgentChatComposer() {
 
 function AgentChatInner() {
   const isMobile = useIsMobile();
+  const isPortrait = useIsPortrait();
+  // Overlay (sheet) whenever side-by-side push does not fit: narrow or portrait.
+  const overlayPanels = isMobile || isPortrait;
   const { closeShell, openShell, isShellOpen } = useAgentPanels();
   const showSidePanel = isShellOpen();
   const { t } = useTranslation();
@@ -239,19 +232,19 @@ function AgentChatInner() {
   const { pendingUserPrompt, session } = useAgentSessionState();
   const { appendToolMessages, submit } = useAgentChatActions();
   const hasExecutedPlaybookRef = useRef(false);
-  const hasOpenedShellRef = useRef(!isMobile && showSidePanel);
+  const hasOpenedShellRef = useRef(!overlayPanels && showSidePanel);
   const [playbookLaunchPhase, setPlaybookLaunchPhase] = useState<
     'starting' | null
   >(null);
 
   useEffect(() => {
-    if (!isMobile && showSidePanel) {
+    if (!overlayPanels && showSidePanel) {
       hasOpenedShellRef.current = true;
     }
-  }, [isMobile, showSidePanel]);
+  }, [overlayPanels, showSidePanel]);
 
   const hasOpenedShellDesktop =
-    !isMobile && (showSidePanel || hasOpenedShellRef.current);
+    !overlayPanels && (showSidePanel || hasOpenedShellRef.current);
 
   const playbookId = searchParams.get('playbookId');
   const sessionId = session?.id;
@@ -357,14 +350,8 @@ function AgentChatInner() {
           ref={containerRef}
           className="group/chat-body relative flex min-h-0 flex-1 overflow-hidden"
           data-testid="agent-chat-body"
-          style={
-            {
-              '--agent-side-panel-inset':
-                !isMobile && showSidePanel ? `${panelWidth}px` : '0px',
-            } as CSSProperties
-          }
         >
-          {/* Chat keeps full width — panel is a pure overlay, never shrinks this column. */}
+          {/* Push layout: the chat column flexes against the panel rail. */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <AgentChatStatusBar />
             {playbookLaunchLabel ? (
@@ -383,12 +370,8 @@ function AgentChatInner() {
             <AgentChatComposer />
           </div>
 
-          {!isMobile && hasOpenedShellDesktop ? (
-            <DesktopPanelRail
-              side="right"
-              open={showSidePanel}
-              width={panelWidth}
-            >
+          {!overlayPanels && hasOpenedShellDesktop ? (
+            <DesktopPanelRail open={showSidePanel} width={panelWidth}>
               <PanelResizeHandle
                 panelWidth={panelWidth}
                 minWidth={MIN_PANEL_WIDTH}
@@ -404,7 +387,7 @@ function AgentChatInner() {
         </div>
       </div>
 
-      {isMobile ? (
+      {overlayPanels ? (
         <MobilePanelSheet
           open={showSidePanel}
           onOpenChange={handleSidePanelSheetOpenChange}

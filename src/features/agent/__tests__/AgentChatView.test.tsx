@@ -15,6 +15,7 @@ import { playbookStartToastId } from '../playbookStartFeedback';
 const mocks = vi.hoisted(() => ({
   agentSessionState: undefined as AgentSessionStateContextValue | undefined,
   isMobile: false,
+  isPortrait: false,
   showSidePanel: false,
   closeShell: vi.fn(),
   activeTab: 'workspace' as 'workspace' | 'planning' | 'processes',
@@ -157,6 +158,7 @@ vi.mock('@/context/AgentPanelsContext', () => ({
 
 vi.mock('@/hooks/use-mobile', () => ({
   useIsMobile: () => mocks.isMobile,
+  useIsPortrait: () => mocks.isPortrait,
 }));
 
 vi.mock('@/hooks/use-settings', () => ({
@@ -305,6 +307,7 @@ describe('AgentChatView', () => {
   beforeEach(() => {
     mocks.agentSessionState = createSessionState();
     mocks.isMobile = false;
+    mocks.isPortrait = false;
     mocks.showSidePanel = false;
     mocks.closeShell = vi.fn();
     mocks.activeTab = 'workspace';
@@ -504,7 +507,7 @@ describe('AgentChatView', () => {
     expect(screen.queryByTestId('sheet-content-right')).not.toBeInTheDocument();
   });
 
-  it('renders the composer inside the chat body with the side-panel inset gutter', () => {
+  it('renders the composer inside the chat body with a plain gutter (no inset workaround)', () => {
     mocks.agentSessionState = createSessionState({
       session: createMockSession(),
     });
@@ -520,14 +523,43 @@ describe('AgentChatView', () => {
     expect(composer).not.toBeNull();
     expect(chatBody).toContainElement(composer as HTMLElement);
     expect(chatBody).toHaveClass('group/chat-body');
-    expect(composer).toHaveClass(
-      'pl-4',
-      'pr-[calc(1rem+var(--agent-side-panel-inset,0px))]',
-      'transition-[padding-right]',
-      'duration-300',
-      'ease-out',
-      'group-has-[[data-dragging]]/chat-body:transition-none',
-    );
+    expect(composer).toHaveClass('pl-4', 'pr-4', 'pb-4');
+    expect(composer).not.toHaveClass('transition-[padding-right]');
+    expect(
+      chatBody.style.getPropertyValue('--agent-side-panel-inset'),
+    ).toBe('');
+  });
+
+  it('pushes the chat column with a flex-sibling rail in landscape', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    const chatBody = screen.getByTestId('agent-chat-body');
+    const rail = screen.getByTestId('desktop-panel-rail');
+    expect(chatBody).toContainElement(rail);
+    expect(rail).toHaveClass('shrink-0');
+    expect(rail).not.toHaveClass('absolute');
+    expect(rail.style.width).toBe('320px');
+    expect(screen.queryByTestId('sheet-content-right')).not.toBeInTheDocument();
+  });
+
+  it('overlays messages and composer with the sheet in portrait', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.isPortrait = true;
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    expect(screen.getByTestId('sheet-content-right')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('desktop-panel-rail'),
+    ).not.toBeInTheDocument();
   });
 
   it('renders the mobile side panel shell inside a right sheet', () => {

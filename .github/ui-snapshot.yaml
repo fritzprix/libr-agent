@@ -112,6 +112,16 @@ screens:
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
+  - name: chat-session-side-panel-push
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      # #3486: landscape push layout — the panel rail is a flex sibling of the
+      # chat column; open it and capture the pushed layout. The portrait
+      # overlay sheet is not producible on the landscape runner; it is covered
+      # by unit tests (AgentChatView.tsx `overlayPanels` gate).
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-testid="desktop-panel-rail"][data-open="true"]'
   - name: chat-session-mcp-tools
     steps:
       # Distinct from `session: demo` (Master Mind / assistants[0]): bind the
