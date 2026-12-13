@@ -7,6 +7,11 @@
 // dependency-free. WKWebView (macOS) and WebKitGTK (Linux) expose no remote
 // debugging channel, so the runner skips the step there and records the
 // limit instead (see .github/ui-snapshot.yaml header).
+//
+// The hand-rolled framing below exists only because the workflow pins
+// Node 20 (.github/workflows/ui-snapshot.yml setup-node), which has no
+// global WebSocket; when CI moves to Node 22+ this file can shrink to the
+// built-in WebSocket API.
 import crypto from 'node:crypto';
 import net from 'node:net';
 
@@ -226,12 +231,7 @@ async function cdpSession(port) {
       if (Date.now() > deadline) {
         throw new Error(`CDP timeout waiting for ${method} reply`);
       }
-      let reply;
-      try {
-        reply = JSON.parse(await socket.nextMessage(2000));
-      } catch (error) {
-        throw error;
-      }
+      const reply = JSON.parse(await socket.nextMessage(2000));
       if (reply.id !== id) continue; // skip events and earlier responses
       if (reply.error) {
         throw new Error(
