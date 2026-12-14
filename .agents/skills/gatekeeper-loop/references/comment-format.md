@@ -99,7 +99,7 @@ The worker posts one `response` for each `changes-requested` verdict, after its 
 | `gatekeeper:changes-requested` | The latest verdict requests changes.                                                          |
 | `gatekeeper:review-clean`      | Review is clean at the head. Adding it starts PR CI. The gatekeeper removes and adds it again for each clean verdict. |
 | `gatekeeper:approved`          | Approved at the head. A human merges.                                                         |
-| `gatekeeper:needs-human`       | Loop-skill or security-sensitive PR. A human checks it before the merge.                      |
+| `gatekeeper:needs-human`       | Loop-skill, security-sensitive PR, or approved with verified `UI evidence: not producible`. A human checks it before the merge. |
 | `gatekeeper:escalated`         | The owner decides. The owner's next comment makes the PR `review`.                            |
 | `worker:done`                  | The worker pushed or answered after the last verdict. The gatekeeper removes it with every verdict. |
 
