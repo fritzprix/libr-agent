@@ -29,6 +29,7 @@ import type {
   ServiceConfig,
 } from '@/lib/services/settings-service';
 import { cn } from '@/lib/utils';
+import { STATUS_BAR_PILL_CLASS } from '@/features/agent/components/agent-chat-status-bar/statusBarChrome';
 import { useSettings } from '@/hooks/use-settings';
 import { ThinkingEffortControl } from '@/features/settings/components/ThinkingEffortControl';
 import { useGroupedAgentModels } from '../hooks/useGroupedAgentModels';
@@ -244,13 +245,13 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
   return (
     <div
       className={cn(
-        // Soft-pill chrome shared with status bar (#3532 Option C).
-        'inline-flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-lg border border-border/40 bg-muted/50 px-2 font-mono text-xs',
+        STATUS_BAR_PILL_CLASS,
+        'font-mono',
         disabled && 'pointer-events-none opacity-50',
         className,
       )}
     >
-      <div className="h-2 w-2 shrink-0 rounded-full bg-success" />
+      <div className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/50" />
 
       <Select
         value={selectedModelChoice}

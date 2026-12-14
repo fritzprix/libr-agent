@@ -52,4 +52,25 @@ describe('StatusBarExecutionMode', () => {
     fireEvent.click(screen.getByText('agent.statusBar.executionModeUnsafe'));
     expect(onExecutionModeChange).toHaveBeenCalledWith('unsafe');
   });
+
+  it('uses soft-pill chrome and Unlock for Full Auto (#3532)', () => {
+    const { container } = render(
+      <StatusBarExecutionMode
+        executionMode="unsafe"
+        onExecutionModeChange={vi.fn()}
+      />,
+    );
+
+    const control = screen.getByTestId('execution-mode-control');
+    expect(control.className).toContain('rounded-lg');
+    expect(control.className).toContain('bg-muted/50');
+    expect(control.className).toContain('border-border/40');
+    // Narrow viewports must not clip a wrapped second row (G1.3).
+    expect(control.className).toContain('h-auto');
+    expect(control.className).toContain('min-h-7');
+
+    // lucide `Unlock` ships as `lucide-lock-open`; DatabaseZap must be gone.
+    expect(container.querySelector('.lucide-lock-open')).toBeTruthy();
+    expect(container.querySelector('.lucide-database-zap')).toBeNull();
+  });
 });

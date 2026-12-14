@@ -526,4 +526,27 @@ describe('TokenMetricsBadge', () => {
     openTooltip();
     expectTooltipLacks(/Prefill|TTFT/);
   });
+
+  it('uses soft-pill chrome and muted cache/speed colors (#3532)', () => {
+    render(
+      <TokenMetricsBadge
+        usage={usageWithCache}
+        preflight={makePreflight()}
+        showSpeed
+      />,
+    );
+
+    const badge = screen.getByTestId('metrics-badge');
+    expect(badge.className).toContain('rounded-lg');
+    expect(badge.className).toContain('bg-muted/50');
+    expect(badge.className).toContain('border-border/40');
+
+    const cache = screen.getByTestId('context-gauge-cache');
+    expect(cache.className).toContain('text-muted-foreground');
+    expect(cache.className).not.toContain('text-cyan-400');
+
+    const speed = screen.getByTestId('context-gauge-speed');
+    expect(speed.className).toContain('text-muted-foreground');
+    expect(speed.className).not.toContain('text-warning');
+  });
 });

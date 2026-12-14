@@ -261,4 +261,17 @@ describe('StatusBarToolsControl count label', () => {
     expect(toolsTooltip.textContent).toContain('backend unavailable');
     expect(toolsTooltip.textContent).not.toContain('toolsBreakdown');
   });
+
+  it('uses soft-pill chrome and muted tool count by default (#3532)', () => {
+    mocks.tools = [{ name: 'planning__addScratchpad' }];
+    render(<StatusBarToolsControl />);
+
+    const button = screen.getByTestId('tools-count-button');
+    const pill = button.closest('div');
+    expect(pill?.className).toContain('rounded-lg');
+    expect(pill?.className).toContain('bg-muted/50');
+    expect(pill?.className).toContain('border-border/40');
+    expect(button.className).toContain('text-muted-foreground');
+    expect(button.className).not.toContain('text-success');
+  });
 });

@@ -60,7 +60,11 @@ export function StatusBarExecutionMode({
 
   return (
     <div
-      className={cn(STATUS_BAR_PILL_CLASS, 'flex-wrap sm:flex-nowrap')}
+      className={cn(
+        STATUS_BAR_PILL_CLASS,
+        // h-7 + overflow-hidden would clip a wrapped second row on narrow viewports.
+        'h-auto min-h-7 flex-wrap py-0.5 sm:h-7 sm:flex-nowrap sm:py-0',
+      )}
       data-testid="execution-mode-control"
     >
       <span className="shrink-0 text-[11px] text-muted-foreground sm:text-xs">
