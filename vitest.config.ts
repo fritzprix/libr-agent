@@ -21,6 +21,8 @@ export default mergeConfig(
         'jobs/**',
         '.libragent/**',
         '.agents/**',
+        // node:test file (not vitest); run via `pnpm worker:preflight:test`.
+        'scripts/worker-preflight.test.mjs',
       ],
       fileParallelism: !lowMemoryValidate,
       maxWorkers: lowMemoryValidate ? 1 : undefined,
