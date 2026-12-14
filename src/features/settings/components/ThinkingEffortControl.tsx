@@ -11,30 +11,12 @@ import {
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui';
 import {
+  THINKING_EFFORT_DEFAULT_LABELS,
+  THINKING_EFFORT_LABEL_KEYS,
   THINKING_EFFORT_VALUES,
   type ThinkingEffort,
 } from '@/lib/ai-service/thinking-effort-mapping';
 import { cn } from '@/lib/utils';
-
-const THINKING_EFFORT_LABEL_KEYS: Record<ThinkingEffort, string> = {
-  off: 'settings.aiModels.thinkingEffortOff',
-  low: 'settings.aiModels.thinkingEffortLow',
-  medium: 'settings.aiModels.thinkingEffortMedium',
-  high: 'settings.aiModels.thinkingEffortHigh',
-  xhigh: 'settings.aiModels.thinkingEffortXhigh',
-  max: 'settings.aiModels.thinkingEffortMax',
-  auto: 'settings.aiModels.thinkingEffortAuto',
-};
-
-const THINKING_EFFORT_DEFAULT_LABELS: Record<ThinkingEffort, string> = {
-  off: 'Off',
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
-  xhigh: 'XHigh',
-  max: 'Max',
-  auto: 'Auto',
-};
 
 export interface ThinkingEffortControlProps {
   thinkingEffort: ThinkingEffort;

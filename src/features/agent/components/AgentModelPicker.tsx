@@ -23,12 +23,16 @@ import {
   decodeModelChoice,
   encodeModelChoice,
 } from '@/lib/ai-service/model-choice-encoding';
-import type { ThinkingEffort } from '@/lib/ai-service/thinking-effort-mapping';
+import {
+  THINKING_EFFORT_DEFAULT_LABELS,
+  THINKING_EFFORT_LABEL_KEYS,
+  type ThinkingEffort,
+} from '@/lib/ai-service/thinking-effort-mapping';
 import type {
   CustomOpenAIProvider,
   ServiceConfig,
 } from '@/lib/services/settings-service';
-import { cn } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 import { STATUS_BAR_PILL_CLASS } from '@/features/agent/components/agent-chat-status-bar/statusBarChrome';
 import { useSettings } from '@/hooks/use-settings';
 import { ThinkingEffortControl } from '@/features/settings/components/ThinkingEffortControl';
@@ -93,8 +97,6 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
   } = useSettings();
 
   const effectiveThinkingEffort = thinkingEffort ?? advanced.thinkingEffort;
-
-  const formatTokens = (n: number) => n.toLocaleString();
 
   const {
     groupedModels,
@@ -275,32 +277,31 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
                 <span className="truncate">{triggerLabel}</span>
               </SelectTrigger>
             </TooltipTrigger>
-            <TooltipContent side="top" className="max-w-xs space-y-1 p-2.5">
+            <TooltipContent side="bottom" className="max-w-xs space-y-1 p-2.5">
               <p className="font-semibold leading-tight">{triggerLabel}</p>
               {selectedModelInfo != null &&
                 selectedModelInfo.name !== currentModel && (
-                  <p className="opacity-70 text-xs">
-                    ID: {currentModel}
-                  </p>
+                  <p className="opacity-70 text-xs">ID: {currentModel}</p>
                 )}
               <div className="mt-1 space-y-0.5 border-t border-primary-foreground/20 pt-1 text-xs">
                 <p>
                   {t('agent.modelPicker.tooltip.maxInputContext')}:{' '}
-                  {formatTokens(maxInputContext)}
-                  {selectedModelInfo?.contextWindow != null && (
-                    <>
-                      {' '}
-                      (
-                      {t('agent.modelPicker.tooltip.nativeContext', {
-                        tokens: formatTokens(selectedModelInfo.contextWindow),
-                      })}
-                      )
-                    </>
-                  )}
+                  {formatNumber(maxInputContext)}
+                  {selectedModelInfo?.contextWindow != null &&
+                    selectedModelInfo.contextWindow > 0 && (
+                      <>
+                        {' '}
+                        (
+                        {t('agent.modelPicker.tooltip.nativeContext', {
+                          tokens: formatNumber(selectedModelInfo.contextWindow),
+                        })}
+                        )
+                      </>
+                    )}
                 </p>
                 <p>
                   {t('agent.modelPicker.tooltip.maxOutputTokens')}:{' '}
-                  {formatTokens(advanced.defaultMaxOutputTokens)}
+                  {formatNumber(advanced.defaultMaxOutputTokens)}
                 </p>
                 <p>
                   {t('agent.modelPicker.tooltip.temperature')}:{' '}
@@ -310,7 +311,10 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
                 </p>
                 <p>
                   {t('agent.modelPicker.tooltip.thinkingEffort')}:{' '}
-                  {effectiveThinkingEffort}
+                  {t(
+                    THINKING_EFFORT_LABEL_KEYS[effectiveThinkingEffort],
+                    THINKING_EFFORT_DEFAULT_LABELS[effectiveThinkingEffort],
+                  )}
                 </p>
                 <p>
                   {t('agent.modelPicker.tooltip.contextStrategy')}:{' '}
