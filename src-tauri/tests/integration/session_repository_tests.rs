@@ -1,7 +1,10 @@
 use crate::common;
 
 use sea_orm::{ActiveModelTrait, ConnectionTrait, DatabaseBackend, Set, Statement};
-use sea_orm_migration::{prelude::SchemaManager, MigratorTrait};
+use sea_orm_migration::{
+    prelude::{MigrationName, SchemaManager},
+    MigratorTrait,
+};
 use std::str::FromStr;
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::entity::session;
@@ -622,10 +625,15 @@ async fn last_error_migration_adds_column_to_a_pre_change_database() {
     let db = common::setup_test_db().await;
     let manager = SchemaManager::new(&db);
 
-    // Simulate the pre-change database: every earlier migration ran.
+    // Simulate the pre-change database: every migration before `last_error`
+    // ran. Find it by name — a later migration makes "the last one" wrong.
     let all = Migrator::migrations();
     assert!(all.len() > 1, "expected earlier migrations to exist");
-    for migration in &all[..all.len() - 1] {
+    let last_error = all
+        .iter()
+        .position(|migration| migration.name().contains("last_error"))
+        .expect("the last_error migration must be registered");
+    for migration in &all[..last_error] {
         migration.up(&manager).await.expect("earlier migration");
     }
     assert_eq!(
@@ -634,7 +642,7 @@ async fn last_error_migration_adds_column_to_a_pre_change_database() {
         "the column must not exist before this migration"
     );
 
-    let latest = &all[all.len() - 1];
+    let latest = &all[last_error];
     latest.up(&manager).await.expect("add last_error");
     assert_eq!(sessions_column_count(&db, "last_error").await, 1);
 
