@@ -144,6 +144,7 @@ pub async fn agent_list_sessions(
         search: None,
         bookmarked_only: None,
         status: None,
+        scheduled_only: None,
     });
     let limit = request
         .limit
@@ -160,6 +161,7 @@ pub async fn agent_list_sessions(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
+    let scheduled_only = request.scheduled_only.unwrap_or(false);
 
     let mut response: AgentSessionListResponse = manager
         .list_sessions(
@@ -168,6 +170,7 @@ pub async fn agent_list_sessions(
             search,
             bookmarked_only,
             status,
+            scheduled_only,
         )
         .await
         .map(Into::into)?;
@@ -180,10 +183,48 @@ pub async fn agent_list_sessions(
         .map(|item| item.session.id.clone())
         .collect();
     let elsewhere = session_ownership::open_elsewhere_ids(&ids).await;
+    // #3435: the waiting-for-slot flag is this process's in-memory runtime
+    // state, enriched next to the ownership view.
+    let waiting = crate::agent::state::waiting_for_slot_ids(&manager.active_sessions_arc()).await;
     for item in &mut response.items {
         item.open_elsewhere = elsewhere.contains(&item.session.id);
+        item.waiting_for_slot = waiting.contains(&item.session.id);
     }
     Ok(response)
+}
+
+/// Count sessions matching the search/bookmark/status filters, across all pages.
+/// Takes the same optional request as `agent_list_sessions`; `cursor` and `limit`
+/// are ignored (#3353).
+#[command]
+pub async fn agent_count_sessions(
+    manager: State<'_, AgentSessionManager>,
+    request: Option<ListAgentSessionsRequest>,
+) -> Result<u64, String> {
+    let request = request.unwrap_or(ListAgentSessionsRequest {
+        cursor: None,
+        limit: None,
+        search: None,
+        bookmarked_only: None,
+        status: None,
+        scheduled_only: None,
+    });
+    let search = request
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let bookmarked_only = request.bookmarked_only.unwrap_or(false);
+    let status = request
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let scheduled_only = request.scheduled_only.unwrap_or(false);
+
+    manager
+        .count_sessions(search, bookmarked_only, status, scheduled_only)
+        .await
 }
 
 /// List sessions with unread attention for the notifications UI.
@@ -339,7 +380,7 @@ pub async fn agent_update_session_name(
     }
     drop(active);
 
-    crate::agent::tauri_events::emit_resource_updated("session", "update", Some(session_id));
+    crate::agent::events::emit_resource_updated("session", "update", Some(session_id));
 
     Ok(())
 }

@@ -1,15 +1,17 @@
 use super::config::ExecutorConfig;
 use super::convert::{self, GenerationOptions};
 use super::events::{
-    effort_omitted_event, fallback_notice_event, stream_delta_event, stream_reset_event,
-    ResponseSink,
+    effort_omitted_event, fallback_notice_event, retrying_event, stream_delta_event,
+    stream_reset_event, ResponseSink,
 };
 use super::media_assist_fallback::{
     messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
     remember_strip_for_route, should_attempt_media_assist_fallback, should_strip_for_route,
 };
+use super::media_hydration::{cap_media_items_to_budget, hydrate_messages_media};
 use super::settings::{
     chat_is_empty, generation_settings, provider_for, read_fallback_model, runtime_error,
+    GenerationSettings,
 };
 use crate::agent::llm::types::{
     AgentRuntimeError, AgentRuntimeErrorType, CompactRequest, CompletionRequest,
@@ -19,6 +21,10 @@ use crate::mcp::types::{MCPContent, MCPTool};
 use crate::models::chat::Message;
 use llm_client::{CompletedChat, RetryPolicy, ThinkingEffort};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::agent::concurrency::ConcurrencyGate;
+use crate::agent::events::{AgentEvent, AgentEventDispatcher};
+use std::sync::Arc;
 
 /// The assistant message the agent loop expects back for `request`.
 pub(super) fn assistant_message(request: &CompletionRequest, chat: CompletedChat) -> Message {
@@ -146,6 +152,7 @@ async fn complete_once(
         "",
     )
     .await;
+    active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let build_chat_request = |messages: &[Message]| {
         convert::chat_request(
@@ -167,11 +174,14 @@ async fn complete_once(
         has_yielded.store(true, Ordering::Relaxed);
         sink.llm_stream_delta(stream_delta_event(request, delta));
     };
-    let mut chat = match llm_client::complete_with_deltas(
+    let mut chat = match llm_client::complete_with_observer(
         provider.as_ref(),
         &chat_request,
         retry,
         &emit,
+        // The client retries the failed call on its own: show a neutral
+        // "reconnecting" line while each retry waits (#3398).
+        &mut |notice| sink.llm_retrying(retrying_event(request, notice)),
     )
     .await
     {
@@ -263,14 +273,102 @@ async fn complete_once(
     Ok(chat)
 }
 
+/// RAII guard that clears `waitingForSlot` when the waiting future ends —
+/// on acquire success, on error, and on task abort/drop (#3484 G1.1 / AC4).
+struct WaitingForSlotGuard<'a> {
+    dispatcher: Option<&'a Arc<dyn AgentEventDispatcher>>,
+    session_id: &'a str,
+}
+
+impl Drop for WaitingForSlotGuard<'_> {
+    fn drop(&mut self) {
+        if let Some(d) = self.dispatcher {
+            let _ = d.emit_agent_event(AgentEvent::WaitingForSlot {
+                session_id: self.session_id.to_string(),
+                waiting_for_slot: false,
+            });
+        }
+    }
+}
+
+/// Acquire a per-provider LLM request permit from the concurrency gate,
+/// announcing `waitingForSlot` only when actually queued (#3435).
+/// Cancel-while-queued uses the session cancellation token when available.
+async fn acquire_provider_permit(
+    gate: &ConcurrencyGate,
+    provider_id: &str,
+    session_id: &str,
+    dispatcher: Option<&Arc<dyn AgentEventDispatcher>>,
+) -> Result<crate::agent::concurrency::LlmRequestPermit, Box<AgentRuntimeError>> {
+    // Fast path: try without blocking.
+    if let Some(permit) = gate.try_acquire_llm_request(provider_id).await {
+        return Ok(permit);
+    }
+
+    // Slow path: announce waiting and block (cancellable when the session exists).
+    if let Some(d) = dispatcher {
+        let _ = d.emit_agent_event(AgentEvent::WaitingForSlot {
+            session_id: session_id.to_string(),
+            waiting_for_slot: true,
+        });
+    }
+    // The guard clears the flag on every exit path — acquire success, error,
+    // and task abort: `JoinHandle::abort()` drops this future at its `.await`
+    // point, so an explicit emit after the await would never run (#3484 G1.1).
+    let _waiting_guard = WaitingForSlotGuard {
+        dispatcher,
+        session_id,
+    };
+
+    let result = match crate::state::try_get_active_sessions() {
+        Some(sessions) => {
+            match crate::agent::concurrency::session_cancel_token(sessions, session_id).await {
+                Some(token) => {
+                    gate.acquire_llm_request_cancellable(provider_id, &token)
+                        .await
+                }
+                None => gate.acquire_llm_request(provider_id).await,
+            }
+        }
+        None => gate.acquire_llm_request(provider_id).await,
+    };
+
+    result.map_err(|msg| {
+        let code = if msg.contains("Cancelled") {
+            "CONCURRENCY_GATE_CANCELLED"
+        } else {
+            "CONCURRENCY_GATE_CLOSED"
+        };
+        Box::new(AgentRuntimeError::new(AgentRuntimeErrorType::AiServiceError, msg).with_code(code))
+    })
+}
+
 pub(super) async fn run_completion(
     request: &CompletionRequest,
     config: &ExecutorConfig,
     sink: &dyn ResponseSink,
 ) -> Result<Message, Box<AgentRuntimeError>> {
-    let (options, retry, default_max_tokens) = generation_settings().await;
+    let GenerationSettings {
+        options,
+        retry,
+        default_max_tokens,
+        preserve_reasoning_during_compaction: _,
+    } = generation_settings().await;
     let max_tokens = request.max_tokens.or(default_max_tokens);
     let request_tools = request.available_tools.as_deref().unwrap_or(&[]);
+
+    let gate = crate::state::get_concurrency_gate();
+    let dispatcher = crate::state::try_get_event_dispatcher();
+
+    // Primary call: acquire permit for the primary provider.
+    let _primary_permit = acquire_provider_permit(
+        gate,
+        &request.provider,
+        &request.session_id,
+        dispatcher.as_ref(),
+    )
+    .await?;
+
     let primary = complete_once(
         &request.provider,
         &request.model,
@@ -283,6 +381,10 @@ pub(super) async fn run_completion(
         request_tools,
     )
     .await;
+
+    // Drop the primary permit before attempting fallback.
+    drop(_primary_permit);
+
     let chat = match primary {
         Ok(chat) => chat,
         Err(primary_error) => {
@@ -305,6 +407,16 @@ pub(super) async fn run_completion(
             );
             // Tell the chat before the retry, so the switch is not silent (#2961).
             sink.llm_fallback_notice(fallback_notice_event(request, &primary_error, &fallback));
+
+            // Acquire permit for the fallback provider (may differ from primary).
+            let _fallback_permit = acquire_provider_permit(
+                gate,
+                &fallback.provider,
+                &request.session_id,
+                dispatcher.as_ref(),
+            )
+            .await?;
+
             complete_once(
                 &fallback.provider,
                 &fallback.model,
@@ -339,9 +451,26 @@ pub(super) async fn run_compaction(
     available_tools: Option<&[MCPTool]>,
     config: &ExecutorConfig,
 ) -> Result<(String, CompactStreamMeta), Box<AgentRuntimeError>> {
-    let (mut options, retry, default_max_tokens) = generation_settings().await;
-    // Compaction summaries must not spend a thinking budget (#2760).
-    options.thinking_effort = ThinkingEffort::Off;
+    // Acquire per-provider LLM request permit for compaction.
+    let gate = crate::state::get_concurrency_gate();
+    let dispatcher = crate::state::try_get_event_dispatcher();
+    let _permit =
+        acquire_provider_permit(gate, provider_id, &request.session_id, dispatcher.as_ref())
+            .await?;
+
+    let GenerationSettings {
+        mut options,
+        retry,
+        default_max_tokens,
+        preserve_reasoning_during_compaction,
+    } = generation_settings().await;
+    // Compaction summaries keep the thinking budget by default (#3381), so
+    // the provider's prompt-cache prefix stays valid across compaction.
+    // Turning the setting off restores the #2760 behavior of omitting the
+    // effort to save summary tokens.
+    if !preserve_reasoning_during_compaction {
+        options.thinking_effort = ThinkingEffort::Off;
+    }
 
     // Same media recovery as completions (#3090): a history with rejected
     // media must not fail compaction on the Rust path.
@@ -353,6 +482,15 @@ pub(super) async fn run_compaction(
         " during compaction",
     )
     .await;
+    // Bound media in the throwaway summary request (#3500): token preflight
+    // counts media as a fixed placeholder, so a media-heavy history could
+    // otherwise make the compaction call itself exceed provider media limits
+    // with no recovery. Older media becomes a text placeholder before
+    // hydration (no file reads for retired items); the summary keeps the most
+    // recent items live. Stored messages and the normal outbound prefix are
+    // untouched.
+    active_messages = cap_media_items_to_budget(&active_messages);
+    active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let provider = provider_for(provider_id, config).await?;
     // The parent tool declarations ride along so the provider's prompt-cache

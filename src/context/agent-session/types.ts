@@ -150,6 +150,16 @@ export type AgentEventPayload =
       applied?: string;
     }
   | {
+      /** A failed call is being retried on its own; the status bar shows a
+       * neutral "reconnecting" line while the retry runs (#3398). */
+      type: 'llmRetrying';
+      sessionId: string;
+      /** Which retry is about to run, 1-based. */
+      attempt: number;
+      /** How many retries the policy allows. */
+      maxRetries: number;
+    }
+  | {
       /** The executor threw away the streamed attempt and will answer again
        * under the same `responseMessageId` (#3089). */
       type: 'llmStreamReset';
@@ -204,6 +214,13 @@ export {
 
 export type PendingApproval = PendingApprovalSnapshot;
 
+/** The automatic-retry notice the status bar shows while a failed call
+ * retries itself (#3398). */
+export interface LlmRetryState {
+  attempt: number;
+  maxRetries: number;
+}
+
 export interface AgentSessionStateContextValue {
   session: AgentSession | null;
   messages: Message[];
@@ -213,6 +230,10 @@ export interface AgentSessionStateContextValue {
   hasOlderMessages: boolean;
   error: MessageError | null;
   llmError: MessageError | null;
+  /** #3397: true when the model changed while an error was showing. */
+  retryAfterModelChange: boolean;
+  /** #3398: the automatic-retry notice while a failed call retries itself. */
+  llmRetry: LlmRetryState | null;
   workflowStatus: SessionWorkflowStatus;
   workflowPhase: WorkflowPhase;
   runtimeState: SessionRuntimeState;
@@ -233,6 +254,8 @@ export interface AgentSessionActionsContextValue {
   clearSessionHistory: () => void;
   applyExecutionMode: (mode: ExecutionMode) => void;
   setError: (error: string | AgentRuntimeError | null) => void;
+  /** #3397: marks that the model changed while an error was showing. */
+  markModelChangedSinceError: () => void;
   addMessage: (message: Message) => void;
   loadOlderMessages: () => Promise<void>;
   resumeSession: () => Promise<void>;

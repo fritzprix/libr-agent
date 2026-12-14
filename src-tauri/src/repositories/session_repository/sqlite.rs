@@ -3,11 +3,12 @@
 use async_trait::async_trait;
 use sea_orm::sea_query::Expr;
 use sea_orm::{
-    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, QueryFilter,
-    QueryOrder, QuerySelect, Set,
+    ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, PaginatorTrait,
+    QueryFilter, QueryOrder, QuerySelect, Set,
 };
 use std::str::FromStr;
 
+use crate::agent::llm::types::SessionLastError;
 use crate::entity::{prelude::*, session};
 use crate::execution_mode::ExecutionMode;
 use crate::repositories::error::DbError;
@@ -45,6 +46,42 @@ const SESSION_UPSERT_COLUMNS: [session::Column; 25] = [
     session::Column::DockerContainerName,
     session::Column::DockerHostWorkspacePath,
 ];
+
+/// Shared filter condition for `list_sessions` and `count_sessions` (#3353):
+/// search, bookmark, status, and scheduled must stay equal between the two queries.
+fn session_filter_condition(
+    search: Option<&str>,
+    bookmarked_only: bool,
+    status: Option<&str>,
+    scheduled_only: bool,
+) -> Result<Condition, DbError> {
+    let mut condition = Condition::all();
+
+    if let Some(search_condition) = session_search_condition(search) {
+        condition = condition.add(search_condition);
+    }
+
+    if bookmarked_only {
+        condition = condition.add(session::Column::IsBookmarked.eq(true));
+    }
+
+    if let Some(status) = status.map(str::trim).filter(|value| !value.is_empty()) {
+        // Reject unknown statuses rather than matching a literal no-row value.
+        SessionStatus::from_str(status)?;
+        condition = condition.add(session::Column::Status.eq(status));
+    }
+
+    if scheduled_only {
+        // A session is task-owned while a `GLOBAL` task stores its id in
+        // `scheduled_tasks.session_id` (populated after the first run, #3340).
+        // The subquery mirrors the assistant-name search pattern in search.rs.
+        condition = condition.add(Expr::cust(
+            "id IN (SELECT session_id FROM scheduled_tasks WHERE task_category = 'GLOBAL' AND session_id IS NOT NULL)",
+        ));
+    }
+
+    Ok(condition)
+}
 
 /// SQLite implementation of SessionRepository using SeaORM
 #[derive(Debug, Clone)]
@@ -109,6 +146,10 @@ impl SqliteSessionRepository {
             docker_host_workspace_path: Set(session.docker_host_workspace_path.clone()),
             status_reason: Set(session.status_reason.clone()),
             forked_from: Set(session.forked_from.clone()),
+            // `last_error` is owned by `set_last_error`/`update_status` (#3399):
+            // never write it from a metadata copy, or a stale `upsert_session`
+            // would clear or resurrect a stored summary.
+            last_error: sea_orm::ActiveValue::NotSet,
             // `sessions.version` is owned by the message-change triggers
             // (#2878): never write it from application code.
             version: sea_orm::ActiveValue::NotSet,
@@ -163,6 +204,8 @@ impl SessionRepository for SqliteSessionRepository {
             id: Set(session_id.to_string()),
             status: Set(status.as_str().to_string()),
             status_reason: Set(reason.map(str::to_string)),
+            // Any later status change ends the stored error summary (#3399).
+            last_error: Set(None),
             updated_at: Set(now),
             ..Default::default()
         }
@@ -170,6 +213,35 @@ impl SessionRepository for SqliteSessionRepository {
         .await?;
 
         Ok(())
+    }
+
+    async fn set_last_error(
+        &self,
+        session_id: &str,
+        value: Option<&SessionLastError>,
+    ) -> Result<(), DbError> {
+        let stored = value
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| DbError::SerializationError(e.to_string()))?;
+
+        session::ActiveModel {
+            id: Set(session_id.to_string()),
+            last_error: Set(stored),
+            ..Default::default()
+        }
+        .update(&self.db)
+        .await?;
+
+        Ok(())
+    }
+
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
+        let model = Session::find_by_id(session_id).one(&self.db).await?;
+        // Stored text that is not valid JSON reads as no summary (#3399).
+        Ok(model
+            .and_then(|row| row.last_error)
+            .and_then(|text| serde_json::from_str::<SessionLastError>(&text).ok()))
     }
 
     async fn update_session_config(
@@ -259,9 +331,11 @@ impl SessionRepository for SqliteSessionRepository {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<SessionListPage, DbError> {
         let normalized_limit = limit.clamp(1, 200);
-        let mut condition = Condition::all();
+        let mut condition =
+            session_filter_condition(search, bookmarked_only, status, scheduled_only)?;
 
         if let Some(cursor) = cursor {
             condition = condition.add(
@@ -273,20 +347,6 @@ impl SessionRepository for SqliteSessionRepository {
                             .add(session::Column::Id.lt(cursor.id)),
                     ),
             );
-        }
-
-        if let Some(search_condition) = session_search_condition(search) {
-            condition = condition.add(search_condition);
-        }
-
-        if bookmarked_only {
-            condition = condition.add(session::Column::IsBookmarked.eq(true));
-        }
-
-        if let Some(status) = status.map(str::trim).filter(|value| !value.is_empty()) {
-            // Reject unknown statuses rather than matching a literal no-row value.
-            SessionStatus::from_str(status)?;
-            condition = condition.add(session::Column::Status.eq(status));
         }
 
         let mut models = Session::find()
@@ -313,6 +373,18 @@ impl SessionRepository for SqliteSessionRepository {
             .collect::<Result<Vec<_>, _>>()?;
 
         Ok(SessionListPage { items, next_cursor })
+    }
+
+    async fn count_sessions(
+        &self,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+        scheduled_only: bool,
+    ) -> Result<u64, DbError> {
+        let condition = session_filter_condition(search, bookmarked_only, status, scheduled_only)?;
+        let count = Session::find().filter(condition).count(&self.db).await?;
+        Ok(count)
     }
 
     async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, DbError> {

@@ -2,6 +2,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 import {
   hasToolCallError,
   hasUIResource,
+  getToolErrorText,
   getToolStructuredContent,
   isBuiltinTool,
   parseBuiltinToolName,
@@ -9,6 +10,7 @@ import {
   parseToolArguments,
   formatExecutionTime,
   formatToolArgumentsSummary,
+  splitToolErrorText,
 } from '../tool-call-utils';
 import type { Message } from '@/models/chat';
 
@@ -346,5 +348,53 @@ describe('tool-call-utils', () => {
         parseSpy.mockRestore();
       }
     });
+  });
+});
+// #3402: error summary split + text extraction helpers.
+describe('splitToolErrorText', () => {
+  it('splits the first paragraph from the model guidance', () => {
+    const { summary, rest } = splitToolErrorText(
+      '✗ Failed to read file\n\n💡 Suggested Recovery:\n1. Check the path',
+    );
+    expect(summary).toBe('✗ Failed to read file');
+    expect(rest).toBe('💡 Suggested Recovery:\n1. Check the path');
+  });
+
+  it('returns an empty rest when the text has no blank line', () => {
+    expect(splitToolErrorText('✗ Something failed')).toEqual({
+      summary: '✗ Something failed',
+      rest: '',
+    });
+  });
+
+  it('handles CRLF blank lines', () => {
+    const { summary, rest } = splitToolErrorText('Command failed\r\n\r\nStderr:\r\nx');
+    expect(summary).toBe('Command failed');
+    expect(rest).toBe('Stderr:\r\nx');
+  });
+
+  it('treats a spaces-only line as a blank line', () => {
+    expect(splitToolErrorText('head\n  \ntail')).toEqual({
+      summary: 'head',
+      rest: 'tail',
+    });
+  });
+});
+
+describe('getToolErrorText', () => {
+  it('joins text items and ignores non-text content', () => {
+    const message = {
+      content: [
+        { type: 'text', text: '✗ Failed' },
+        { type: 'image', data: 'x', mimeType: 'image/png' },
+        { type: 'text', text: '\n\nRecovery:' },
+      ],
+    } as unknown as Message;
+    expect(getToolErrorText(message)).toBe('✗ Failed\n\nRecovery:');
+  });
+
+  it('returns an empty string without text content', () => {
+    expect(getToolErrorText(undefined)).toBe('');
+    expect(getToolErrorText({ content: [] } as unknown as Message)).toBe('');
   });
 });

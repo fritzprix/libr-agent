@@ -162,10 +162,7 @@
     "playbooks": "Playbooks",
     "extensions": "Extensions",
     "recentSessions": "Recent Sessions",
-    "scheduled": "Scheduled",
     "scheduledPaused": "Paused",
-    "expandScheduled": "Expand Scheduled group",
-    "collapseScheduled": "Collapse Scheduled group",
     "seeAllSessions": "See all sessions →",
     "settings": "Settings",
     "history": "History",
@@ -199,7 +196,6 @@
     "clearLineageFocus": "Clear lineage focus",
     "noSessionsMatching": "No sessions found matching \"{{query}}\"",
     "clearSearch": "Clear search",
-    "bookmarkedCountSummary": "{{count}} bookmarked sessions",
     "bookmarkedSection": {
       "heading": "Bookmarked Sessions",
       "description": "Pinned sessions stay here for quick access while the full history remains below.",
@@ -219,6 +215,7 @@
     "tabs": {
       "all": "All",
       "bookmarked": "Bookmarked",
+      "scheduled": "Scheduled",
       "busy": "Busy",
       "idle": "Idle",
       "paused": "Paused",
@@ -233,6 +230,10 @@
       "focused": "Showing bookmarked sessions",
       "clear": "Show all sessions",
       "empty": "No bookmarked sessions yet"
+    },
+    "scheduledFilter": {
+      "empty": "No scheduled sessions",
+      "clear": "Show all sessions"
     },
     "sort": {
       "label": "Sort sessions",
@@ -319,8 +320,7 @@
       "subtitle": "Start a conversation to create your first session"
     },
     "loadMore": "Load more",
-    "loadingMore": "Loading more...",
-    "moreAvailable": "more available"
+    "loadingMore": "Loading more..."
   },
   "orgHistory": {
     "heading": "Org View",
@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "e.g., 50",
     "maxInputContext": "Max Input Context",
     "maxInputContextDescription": "Maximum token limit before summarizing older messages. Higher values keep more detail but increase cost.",
+    "contextWindow": {
+      "title": "Context Window",
+      "inputLegend": "Input (up to {{value}})",
+      "responseLegend": "Response ({{value}})",
+      "total": "Total {{value}} ({{label}})",
+      "windowSize": "Window size",
+      "maxResponseTokens": "Max Response Tokens",
+      "maxResponseTokensNote": "Default. An assistant can set its own.",
+      "summaryAt": "Older messages are summarized when the input reaches {{value}}."
+    },
     "toolCallGroupVisibleCount": "Tool Calls Visible Count",
     "toolCallGroupVisibleCountDescription": "Number of tool calls to show in collapsed group view",
     "toolCallGroupVisibleCountPlaceholder": "e.g., 4",
@@ -480,7 +490,12 @@
       "baseUrl": "Base URL",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (optional proxy)",
-      "openaiBaseUrlHint": "For vLLM, LM Studio, LocalAI, and other OpenAI-compatible servers, add a Custom OpenAI Provider below."
+      "openaiBaseUrlHint": "For vLLM, LM Studio, LocalAI, and other OpenAI-compatible servers, add a Custom OpenAI Provider below.",
+      "concurrencyLimit": "Request Concurrency Limit",
+      "concurrencyLimitToggle": "Toggle concurrency limit",
+      "concurrencyLimitValue": "Max concurrent requests",
+      "concurrencyLimitDescription": "Maximum simultaneous LLM requests to this provider. Unlimited when off.",
+      "unlimited": "Unlimited"
     },
     "chatInterface": {
       "diffContextLines": "Code Diff Context Lines",
@@ -550,12 +565,6 @@
       "defaultSessionMaxFanout": "Session Child Limit (Advanced)",
       "defaultSessionMaxFanoutDescription": "Controls how many direct child sessions each parent can create by default. Set 0 for unlimited. Most users can leave this as-is.",
       "defaultSessionMaxFanoutPlaceholder": "0 = unlimited",
-      "maxConcurrentActiveSessions": "Max Concurrent Agent Sessions",
-      "maxConcurrentActiveSessionsDescription": "Maximum number of agent sessions running their LLM loop simultaneously. Higher values use more API quota and memory.",
-      "maxConcurrentActiveSessionsPlaceholder": "e.g., 4",
-      "maxSuspendedSessions": "Max Suspended Agent Sessions",
-      "maxSuspendedSessionsDescription": "Maximum number of agent sessions that can be paused waiting for a child agent to complete. Should be ≥ active sessions.",
-      "maxSuspendedSessionsPlaceholder": "e.g., 8",
       "maxConcurrentActiveProcesses": "Max Concurrent Shell Processes",
       "maxConcurrentActiveProcessesDescription": "Maximum number of shell/code processes running simultaneously across all agent sessions.",
       "maxConcurrentActiveProcessesPlaceholder": "e.g., 10",
@@ -583,6 +592,8 @@
       "allowLinkedWorktreesDescription": "When the workspace is a git repository, file tools can also read and edit files, and shell commands can run, in the other working folders of the same repository (git worktrees). Turn off to allow the workspace folder only.",
       "performance": "Performance & Concurrency",
       "performanceDescription": "These runtime limits control how many agents and workspace processes can run at once.",
+      "preserveReasoningDuringCompaction": "Keep thinking during auto-summarize",
+      "preserveReasoningDuringCompactionDescription": "Auto-summarize keeps the thinking step on by default. Long conversations can then reuse cached context and respond faster. Summaries may use more tokens and can be cut short by the output limit. Turn this off to save tokens on summaries, but the app then rebuilds the full context from scratch, so replies become slower.",
       "title": "Advanced Runtime Controls",
       "summary": "These settings change runtime safety rails, multi-agent limits, and shell isolation. Most users should leave them alone.",
       "loopPreventionThreshold": "Loop Prevention Threshold",
@@ -1481,6 +1492,8 @@
       "openInDefaultApp": "Open in Default App",
       "copyContent": "Copy Content",
       "contentCopied": "Content copied to clipboard",
+      "contentCopyFailed": "Failed to copy content to clipboard",
+      "pathCopyFailed": "Failed to copy file path to clipboard",
       "unsupportedEncoding": "Binary or unsupported encoding. Please open with default application.",
       "fileTooLarge": "File is too large for inline preview.",
       "syntaxHighlightDisabled": "Large file (>200KB) - syntax highlighting disabled for performance"
@@ -1506,18 +1519,38 @@
       "submitNotReady": "The session was not ready yet. Please submit again in a moment.",
       "duplicateSubmit": "Your answer is already being submitted."
     },
+    "contextGauge": {
+      "cache": "Cache {{value}}",
+      "compactingShort": "Summarizing…",
+      "tooltip": {
+        "title": "Context {{percent}}%",
+        "compacting": "Compacting earlier conversation…",
+        "noData": "Shown after the next message.",
+        "input": "Input: {{value}}",
+        "reserve": "Output reserve: {{value}}",
+        "window": "Context window: {{value}}",
+        "cached": "Cached tokens: {{value}}",
+        "lastReply": "Last reply: {{value}}",
+        "summaryAtFull": "At 100%, the earlier conversation is summarized.",
+        "nearFull": "Summarizing starts soon. Your work continues."
+      }
+    },
     "statusBar": {
       "retryError": "Failed to retry message",
       "resumeError": "Failed to resume session",
       "loadingTools": "Loading tools...",
       "toolsError": "Tools error",
-      "toolsCount": "{{totalCount}}({{mcpCount}}) available • builtin {{builtinCount}}",
+      "toolsCount_one": "{{count}} tool",
+      "toolsCount_other": "{{count}} tools",
+      "toolsCountWithMcp_one": "{{count}} tool ({{mcpCount}} MCP)",
+      "toolsCountWithMcp_other": "{{count}} tools ({{mcpCount}} MCP)",
+      "toolsBreakdown": "Built-in tools: {{builtinCount}} · External MCP tools: {{mcpCount}}",
       "statusCompacting": "Compressing conversation context in background...",
       "statusAwaitingCompact": "Waiting for context compression to complete...",
       "statusAwaitingApproval": "Awaiting approval — review pending tool actions.",
-      "statusError": "An error occurred: {{error}}",
       "statusIdle": "Ready for input. Type a message to start.",
       "statusBusy": "Processing your request... Agent is thinking and using tools.",
+      "statusReconnecting": "Reconnecting to the AI service… (try {{attempt}} of {{maxRetries}})",
       "statusPaused": "Workflow paused. Click Continue to resume processing.",
       "statusWorkflowError": "Workflow encountered an error.",
       "statusUnknown": "Status: {{status}}",
@@ -1532,21 +1565,22 @@
       "toolsLabel": "Tools:",
       "viewToolsTitle": "Click to view available tools",
       "statusQueued": "Queued (Waiting for available agent slot...)",
-      "mcpServerTimeout": "MCP server '{{serverName}}' timed out ({{transport}})",
-      "mcpServerFailed": "MCP server '{{serverName}}' failed to load ({{transport}})",
-      "mcpServerTimeoutDescription": "{{error}}",
-      "mcpServerFailedDescription": "{{error}}",
       "mcpServerConnecting": "Connecting…",
       "mcpServerDiscovering": "Discovering tools…",
       "mcpServerReadyTools": "{{count}} tools",
       "mcpServerTimedOut": "Timed out",
       "mcpServerStarting": "Still starting",
       "mcpServerFailedShort": "Failed",
+      "executionModeLabel": "Execution",
+      "executionModeNormal": "Normal",
+      "executionModeYolo": "YOLO",
+      "executionModeUnsafe": "Full Auto",
       "executionModeNormalTitle": "Normal mode. Policy blocks and approval rules are enforced.",
       "executionModeYoloTitle": "YOLO mode. Standard approvals are auto-approved, but hard approvals still require manual approval.",
       "executionModeUnsafeTitle": "Full Auto mode. All tool executions are automatically approved for uninterrupted workflow.",
       "mcpResultSuccess": "MCP servers ready",
-      "mcpResultPartial": "Some MCP servers failed or timed out",
+      "mcpServersFailed_one": "{{count}} tool server did not start",
+      "mcpServersFailed_other": "{{count}} tool servers did not start",
       "mcpResultFailed": "MCP servers failed to load",
       "mcpResultDismiss": "Dismiss",
       "batchModelUpdate": {
@@ -1600,10 +1634,16 @@
       "errorDetails": "Error Details",
       "result": "Result",
       "executing": "Executing tool...",
-      "calling": "Calling tool..."
+      "calling": "Calling tool...",
+      "moreDetails": "Details",
+      "copyDetails": "Copy details"
     },
     "toolCalling": "Tool calling...",
     "toolExecuting": "Tool executing...",
+    "compact": {
+      "failed": "Could not compact the conversation",
+      "succeeded": "Context compacted"
+    },
     "compactDivider": {
       "label": "Context compressed above",
       "ariaLabel": "Context compressed at this point"
@@ -1730,7 +1770,7 @@
       "more": "+{{count}} more"
     },
     "bubble": {
-      "toolError": "Tool Execution Error",
+      "toolError": "Tool call did not finish",
       "fallbackNoticeLabel": "Model fallback",
       "fallbackNotice": "The server rejected the request (HTTP {{status}}). Retrying with fallback model {{model}}.",
       "fallbackNoticeNoStatus": "The primary model failed. Retrying with fallback model {{model}}.",
@@ -1821,7 +1861,11 @@
       "effortOmittedNotice": "This server does not support {{effort}}. The default is applied.",
       "sessionNotFoundOrFailed": "Session not found or failed to load.",
       "yoloModeActive": "YOLO Mode Active",
-      "fullAutoModeActive": "Full Auto Active"
+      "fullAutoModeActive": "Full Auto Active",
+      "firstInputTooLarge": "First input is too large to start this session. Split it up or raise Max Input Context in Settings.",
+      "fileUploadFailed": "Failed to upload files. Please try again.",
+      "commandFailed": "Command failed",
+      "commandExecutionFailed": "Command execution failed"
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",
@@ -1996,6 +2040,7 @@
     "goToSettings": "Configure API Key in Settings",
     "invalidContextState": "This session needs a larger context limit. Open Settings, raise Max Input Context, then try again.",
     "openContextSettings": "Open Context Settings",
+    "openSettings": "Open settings",
     "reasoningStop": {
       "budgetReason": "The model spent its output budget on reasoning without giving an answer or calling a tool, so the turn was stopped.",
       "budgetNumbers": "Used about {{used}} tokens. The cutoff is {{budget}} tokens, which is 90% of Max Output Tokens.",
@@ -2014,7 +2059,44 @@
       "autoRetries": "Automatic retries already used: {{retries}}.",
       "openOutputTokenSettings": "Open Max Output Tokens Settings",
       "openLoopSettings": "Open Advanced Settings"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "API key problem",
+        "body": "Your API key is missing or the service did not accept it. Open Settings, check the key for this assistant, and try again."
+      },
+      "quota": {
+        "title": "Usage limit reached",
+        "body": "The usage limit of this account is used up. Wait for the new period, raise the limit, or use another account, and try again."
+      },
+      "contextLimit": {
+        "title": "Request too large",
+        "body": "This request is larger than the context limit of the session. Remove some content, raise Max Input Context in Settings, and try again."
+      },
+      "requestRejected": {
+        "title": "Request rejected",
+        "body": "The service did not accept this request. Check the request and try again."
+      },
+      "rateLimit": {
+        "title": "Too many requests",
+        "body": "The service has too many requests right now. Wait a moment and try again. Waiting helps."
+      },
+      "network": {
+        "title": "Connection problem",
+        "body": "The connection to the service failed. Check your network and try again."
+      },
+      "serverFault": {
+        "title": "Service problem",
+        "body": "The AI service had a problem. This is not your fault. Wait a moment and try again."
+      },
+      "generic": {
+        "title": "Error",
+        "body": "The request failed and we do not know the reason yet. Open Details for the raw text, and try again."
+      }
+    },
+    "details": "Details",
+    "changeModel": "Change model",
+    "copyDetails": "Copy details"
   },
   "knowledge": {
     "untitledEntry": "Untitled knowledge entry",
@@ -2202,6 +2284,21 @@
         "title": "Manage add-ons from Plugins",
         "body": "The Extensions panel is now plugin-first: every plugin row counts the skills, agents, servers, and hooks it brings, and removing one shows exactly what will be deleted.",
         "cta": "Open Extensions"
+      },
+      "preserveReasoningCompaction": {
+        "title": "Make long conversations respond faster",
+        "body": "A new option under Settings → Advanced keeps thinking on during auto-summarize, so long conversations reuse cached context and reply faster.",
+        "cta": "Open Advanced settings"
+      },
+      "providerRequestLimit": {
+        "title": "Cap simultaneous AI requests per provider",
+        "body": "Running multiple chats or sub-agents at once? Turn on an optional per-provider request limit under Settings → AI & Models to avoid rate-limit errors.",
+        "cta": "Open AI & Models settings"
+      },
+      "contextGauge": {
+        "title": "See chat memory at a glance",
+        "body": "The new context gauge in the chat header shows how much conversation space is used, and Settings → General now groups context-window options into one card.",
+        "cta": "Open General settings"
       }
     }
   }

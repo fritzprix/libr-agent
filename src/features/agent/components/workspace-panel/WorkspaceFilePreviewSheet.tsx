@@ -171,7 +171,12 @@ export const WorkspaceFilePreviewSheet = ({
       if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
       copyTimeoutRef.current = setTimeout(() => setIsCopied(false), 2000);
     } catch {
-      toast.error('Failed to copy content to clipboard');
+      toast.error(
+        t(
+          'agent.workspace.contentCopyFailed',
+          'Failed to copy content to clipboard',
+        ),
+      );
     }
   }, [content?.content, t]);
 
@@ -189,7 +194,12 @@ export const WorkspaceFilePreviewSheet = ({
         2000,
       );
     } catch {
-      toast.error('Failed to copy file path to clipboard');
+      toast.error(
+        t(
+          'agent.workspace.pathCopyFailed',
+          'Failed to copy file path to clipboard',
+        ),
+      );
     }
   }, [activeFile?.path, t]);
 

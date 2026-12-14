@@ -16,6 +16,7 @@ interface BaseBubbleProps {
   children: React.ReactNode;
   className?: string;
   toggleAriaLabel?: string;
+  testId?: string;
 }
 
 export const BaseBubble: React.FC<BaseBubbleProps> = ({
@@ -28,6 +29,7 @@ export const BaseBubble: React.FC<BaseBubbleProps> = ({
   children,
   className = '',
   toggleAriaLabel,
+  testId,
 }) => {
   const { t } = useTranslation('common');
   const [copied, setCopied] = useState(false);
@@ -48,6 +50,7 @@ export const BaseBubble: React.FC<BaseBubbleProps> = ({
 
   return (
     <div
+      data-testid={testId}
       className={cn(
         'mt-4 overflow-hidden rounded-lg border border-border bg-background shadow-sm',
         className,

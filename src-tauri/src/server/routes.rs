@@ -336,7 +336,7 @@ pub fn get_routes(
     // The full guard chain lives in `e2e_control_guarded_routes` so the
     // integration tests pin the exact production wiring.
     // `.boxed()` keeps the merged `core.or(e2e_routes)` filter type shallow.
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, feature = "gui"))]
     let e2e_routes =
         crate::server::e2e_control::e2e_control_guarded_routes(agent_manager.clone()).boxed();
 
@@ -379,7 +379,7 @@ pub fn get_routes(
 
     let core = core.boxed();
 
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, feature = "gui"))]
     let core = core.or(e2e_routes).boxed();
 
     access_guard(expose).and(core).recover(handle_rejection)

@@ -17,6 +17,7 @@ import {
 } from '@/context/agent-session-list/mappings';
 import { dedupeSessionsById } from '@/context/agent-session-list/collections';
 import { sortSessionsByLatestActivity } from '@/lib/session-metadata';
+import { applyWaitingForSlotSnapshot } from '@/lib/waiting-slot';
 import { SESSION_LIST_PAGE_SIZE } from '@/context/agent-session-list/startup-cache';
 import type { SessionStatus } from '@/lib/session-utils';
 
@@ -27,6 +28,8 @@ interface UseSessionHistorySearchArgs {
   searchQuery: string;
   bookmarkedOnly?: boolean;
   statusFilter?: 'all' | SessionStatus;
+  /** Show only sessions owned by a `GLOBAL` scheduled task (#3340). */
+  scheduledOnly?: boolean;
   browseSessions: AgentSession[];
   browseHasMore: boolean;
   browseLoading: boolean;
@@ -53,6 +56,12 @@ interface UseSessionHistorySearchResult {
   removeSearchSessionOnly: (sessionId: string) => void;
   /** Optimistically update bookmark flag in search results. */
   setSearchSessionBookmarked: (sessionId: string, bookmarked: boolean) => void;
+  /**
+   * Ids of the sessions the server list pages returned (#3353), excluding
+   * children merged by `ensureSearchChildrenLoaded`. `undefined` when the
+   * server query is not active.
+   */
+  listPageSessionIds?: ReadonlySet<string>;
 }
 
 function collectSubtreeIds(
@@ -82,11 +91,13 @@ function buildSearchRequest({
   cursor,
   bookmarkedOnly,
   statusFilter,
+  scheduledOnly,
 }: {
   search: string;
   cursor?: AgentSessionListCursor;
   bookmarkedOnly: boolean;
   statusFilter: 'all' | SessionStatus;
+  scheduledOnly: boolean;
 }): AgentSessionListRequest {
   const request: AgentSessionListRequest = {
     limit: SESSION_LIST_PAGE_SIZE,
@@ -101,6 +112,9 @@ function buildSearchRequest({
   if (statusFilter !== 'all') {
     request.status = statusFilter;
   }
+  if (scheduledOnly) {
+    request.scheduledOnly = true;
+  }
   return request;
 }
 
@@ -108,6 +122,7 @@ export function useSessionHistorySearch({
   searchQuery,
   bookmarkedOnly = false,
   statusFilter = 'all',
+  scheduledOnly = false,
   browseSessions,
   browseHasMore,
   browseLoading,
@@ -124,9 +139,17 @@ export function useSessionHistorySearch({
   const isDebouncing = trimmedInput !== trimmedDebounced;
   /** True once the user typed a query — even before debounce settles. */
   const wantsServerSearch = trimmedInput.length > 0;
-  const isServerSearchActive = trimmedDebounced.length > 0;
+  /** Server query runs for search text and/or an enabled result filter. */
+  const isServerSearchActive =
+    trimmedDebounced.length > 0 ||
+    bookmarkedOnly ||
+    statusFilter !== 'all' ||
+    scheduledOnly;
 
   const [searchSessions, setSearchSessions] = useState<AgentSession[]>([]);
+  const [listPageSessionIds, setListPageSessionIds] = useState<
+    ReadonlySet<string>
+  >(new Set());
   const [searchCursor, setSearchCursor] = useState<
     AgentSessionListCursor | undefined
   >(undefined);
@@ -134,6 +157,12 @@ export function useSessionHistorySearch({
   const [isSearchLoading, setIsSearchLoading] = useState(false);
   const [isSearchLoadingMore, setIsSearchLoadingMore] = useState(false);
   const [activeSearchQuery, setActiveSearchQuery] = useState('');
+  /** bookmarkedOnly/statusFilter/scheduledOnly the committed `searchSessions` rows were loaded with. */
+  const [resultFilters, setResultFilters] = useState<{
+    bookmarkedOnly: boolean;
+    statusFilter: 'all' | SessionStatus;
+    scheduledOnly: boolean;
+  }>({ bookmarkedOnly: false, statusFilter: 'all', scheduledOnly: false });
 
   const requestGenerationRef = useRef(0);
   const searchCursorRef = useRef<AgentSessionListCursor | undefined>(undefined);
@@ -152,17 +181,23 @@ export function useSessionHistorySearch({
   }, []);
 
   useEffect(() => {
-    if (!trimmedDebounced) {
+    if (!isServerSearchActive) {
       requestGenerationRef.current += 1;
       assistantsByIdRef.current = new Map();
       childrenLoadCompletedRef.current = new Set();
       childrenLoadInflightRef.current = new Map();
       setSearchSessions([]);
+      setListPageSessionIds(new Set());
       setSearchCursor(undefined);
       setSearchHasMore(false);
       setIsSearchLoading(false);
       resetSearchLoadingMore();
       setActiveSearchQuery('');
+      setResultFilters({
+        bookmarkedOnly: false,
+        statusFilter: 'all',
+        scheduledOnly: false,
+      });
       return;
     }
 
@@ -177,6 +212,7 @@ export function useSessionHistorySearch({
       search: trimmedDebounced,
       bookmarkedOnly,
       statusFilter,
+      scheduledOnly,
     });
 
     void (async () => {
@@ -201,9 +237,17 @@ export function useSessionHistorySearch({
         }
 
         assistantsByIdRef.current = assistantsById;
-        setSearchSessions(
-          mapSessionMetadataList(normalized.items, new Map(), assistantsById),
+        // #3435: the searched list is fetched here without subscribing to
+        // `agent:event`, so mirror the flag from this fresh payload.
+        applyWaitingForSlotSnapshot(normalized.items);
+        const mapped = mapSessionMetadataList(
+          normalized.items,
+          new Map(),
+          assistantsById,
         );
+        setSearchSessions(mapped);
+        setListPageSessionIds(new Set(mapped.map((session) => session.id)));
+        setResultFilters({ bookmarkedOnly, statusFilter, scheduledOnly });
         setSearchCursor(normalized.nextCursor);
         setSearchHasMore(Boolean(normalized.nextCursor));
       } catch (error) {
@@ -212,6 +256,8 @@ export function useSessionHistorySearch({
         }
         logger.error('Failed to search sessions', error);
         setSearchSessions([]);
+        setListPageSessionIds(new Set());
+        setResultFilters({ bookmarkedOnly, statusFilter, scheduledOnly });
         setSearchCursor(undefined);
         setSearchHasMore(false);
       } finally {
@@ -221,9 +267,11 @@ export function useSessionHistorySearch({
       }
     })();
   }, [
+    isServerSearchActive,
     trimmedDebounced,
     bookmarkedOnly,
     statusFilter,
+    scheduledOnly,
     refreshToken,
     resetSearchLoadingMore,
   ]);
@@ -231,7 +279,7 @@ export function useSessionHistorySearch({
   const loadMoreSearch = useCallback(async () => {
     const cursor = searchCursorRef.current;
     const query = activeSearchQuery;
-    if (!cursor || !query || isSearchLoadingMoreRef.current) {
+    if (!cursor || !isServerSearchActive || isSearchLoadingMoreRef.current) {
       return;
     }
 
@@ -248,6 +296,7 @@ export function useSessionHistorySearch({
             cursor,
             bookmarkedOnly,
             statusFilter,
+            scheduledOnly,
           }),
         },
       );
@@ -256,6 +305,8 @@ export function useSessionHistorySearch({
       }
 
       const normalized = normalizeSessionListResponse(response);
+      // #3435: mirror the flag from this fresh search page.
+      applyWaitingForSlotSnapshot(normalized.items);
       let assistantsById = assistantsByIdRef.current;
       if (assistantsById.size === 0) {
         assistantsById = new Map(
@@ -281,6 +332,10 @@ export function useSessionHistorySearch({
           dedupeSessionsById([...previous, ...incoming]),
         ),
       );
+      setListPageSessionIds(
+        (previous) =>
+          new Set([...previous, ...incoming.map((session) => session.id)]),
+      );
       setSearchCursor(normalized.nextCursor);
       setSearchHasMore(Boolean(normalized.nextCursor));
     } catch (error) {
@@ -290,7 +345,13 @@ export function useSessionHistorySearch({
       isSearchLoadingMoreRef.current = false;
       setIsSearchLoadingMore(false);
     }
-  }, [activeSearchQuery, bookmarkedOnly, statusFilter]);
+  }, [
+    activeSearchQuery,
+    bookmarkedOnly,
+    statusFilter,
+    scheduledOnly,
+    isServerSearchActive,
+  ]);
 
   const ensureSearchChildrenLoaded = useCallback(
     async (parentSessionId: string) => {
@@ -410,6 +471,7 @@ export function useSessionHistorySearch({
       isLoadingMore: false,
       clientSearchQuery: '',
       isServerSearchActive: false,
+      listPageSessionIds: undefined,
       loadMore: onBrowseLoadMore,
       ...idleMutations,
     };
@@ -423,7 +485,31 @@ export function useSessionHistorySearch({
       isLoadingMore: browseLoadingMore,
       clientSearchQuery: searchQuery,
       isServerSearchActive: false,
+      listPageSessionIds: undefined,
       loadMore: onBrowseLoadMore,
+      ...idleMutations,
+    };
+  }
+
+  // The committed rows were loaded with `resultFilters`. While the current
+  // filters differ, show the loading state instead of the old rows (the panel
+  // re-filters rows in memory and can drop all of them, showing the empty
+  // state) or the empty state before the first page of the new filter.
+  const filtersAreCurrent =
+    resultFilters.bookmarkedOnly === bookmarkedOnly &&
+    resultFilters.statusFilter === statusFilter &&
+    resultFilters.scheduledOnly === scheduledOnly;
+
+  if (!filtersAreCurrent) {
+    return {
+      displaySessions: [],
+      hasMoreSessions: false,
+      isLoading: true,
+      isLoadingMore: false,
+      clientSearchQuery: '',
+      isServerSearchActive: true,
+      listPageSessionIds,
+      loadMore: loadMoreSearch,
       ...idleMutations,
     };
   }
@@ -435,6 +521,7 @@ export function useSessionHistorySearch({
     isLoadingMore: isSearchLoadingMore,
     clientSearchQuery: '',
     isServerSearchActive: true,
+    listPageSessionIds,
     loadMore: loadMoreSearch,
     ...idleMutations,
   };

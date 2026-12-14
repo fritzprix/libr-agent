@@ -18,7 +18,7 @@ impl MCPServiceProxyManager {
             session_id.to_string(),
             ProxyReadinessEntry {
                 ready_tx: tx.clone(),
-                app_handle: None,
+                dispatcher: None,
             },
         );
         tx
@@ -48,5 +48,18 @@ impl MCPServiceProxyManager {
     /// Whether a per-session creation guard remains registered.
     pub(crate) async fn has_creation_guard_for_test(&self, session_id: &str) -> bool {
         self.creation_guards.lock().await.contains_key(session_id)
+    }
+
+    /// Insert a pre-built proxy so tests can exercise manager-level read
+    /// paths (e.g. `collect_available_tools`) without the full creation flow.
+    pub(crate) async fn insert_proxy_for_test(
+        &self,
+        session_id: &str,
+        proxy: Arc<super::super::service_proxy::MCPServiceProxy>,
+    ) {
+        self.proxies
+            .write()
+            .await
+            .insert(session_id.to_string(), proxy);
     }
 }

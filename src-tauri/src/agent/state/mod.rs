@@ -21,7 +21,7 @@ pub use pending::{
 };
 #[cfg(test)]
 pub(crate) use session::build_test_session;
-pub use session::{AgentSession, SessionStatusTransition};
+pub use session::{waiting_for_slot_ids, AgentSession, SessionStatusTransition};
 pub use user_prompt::{
     admit_user_prompt, await_user_prompt, await_user_prompt_with_timeout, new_user_prompt_slot,
     pending_user_prompt_summary, secret_outcome_message, take_any_pending_user_prompt,

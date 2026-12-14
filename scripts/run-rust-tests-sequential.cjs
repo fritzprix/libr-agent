@@ -49,6 +49,85 @@ function shouldSkipTarget(name) {
   return false;
 }
 
+/** Feature names enabled by the passthrough args, per cargo metadata's map. */
+function enabledFeatureSet(passthrough, featureMap) {
+  if (hasFlag(passthrough, ['--all-features'])) {
+    return new Set(Object.keys(featureMap));
+  }
+  const noDefault = hasFlag(passthrough, ['--no-default-features']);
+  const enabled = new Set(noDefault ? [] : (featureMap.default ?? []));
+  for (let i = 0; i < passthrough.length; i += 1) {
+    const arg = passthrough[i];
+    const values = [];
+    if (arg === '--features') {
+      if (passthrough[i + 1]) {
+        values.push(passthrough[i + 1]);
+      }
+    } else if (arg.startsWith('--features=')) {
+      values.push(arg.slice('--features='.length));
+    }
+    for (const value of values) {
+      for (const feature of value.split(',')) {
+        if (feature) {
+          enabled.add(feature);
+        }
+      }
+    }
+  }
+  return enabled;
+}
+
+/**
+ * Cargo refuses `--test <name>` for targets whose `required-features` are not
+ * enabled, so the fan-out has to skip them up front. Headless test profiles
+ * (for example `--no-default-features --features workspace-edit-file`) run
+ * without `gui`, which gates the e2e control plane tests (#3405).
+ */
+function featureGatedTargets(passthrough, cargoTestTargets, featureMap) {
+  const enabled = enabledFeatureSet(passthrough, featureMap);
+  return cargoTestTargets
+    .map((target) => ({
+      name: target.name,
+      // cargo metadata spells this key with a hyphen.
+      required: target['required-features'] ?? target.required_features ?? [],
+    }))
+    .filter(
+      (target) =>
+        target.required.length > 0 &&
+        !target.required.every((feature) => enabled.has(feature)),
+    );
+}
+
+function loadCargoPackageMetadata() {
+  const result = spawnSync(
+    'cargo',
+    ['metadata', '--no-deps', '--format-version', '1'],
+    // The Rust workspace lives in src-tauri/, not at the repo root.
+    { cwd: path.join(ROOT, 'src-tauri'), encoding: 'utf8' },
+  );
+  if (result.status !== 0 || !result.stdout) {
+    return null;
+  }
+  try {
+    const meta = JSON.parse(result.stdout);
+    const pkg = meta.packages.find((entry) => entry.name === 'libragent');
+    if (!pkg) {
+      return null;
+    }
+    return {
+      features: pkg.features ?? {},
+      // cargo metadata reports absolute src_path values.
+      testTargets: (pkg.targets ?? []).filter(
+        (target) =>
+          (target.kind ?? []).includes('test') &&
+          (target.src_path ?? '').startsWith(TESTS_DIR + path.sep),
+      ),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function sleepMs(ms) {
   spawnSync(
     process.execPath,
@@ -191,8 +270,19 @@ function main() {
     process.exit(runCargoTestWithRetries(passthrough, passthrough.join(' ')));
   }
 
+  const metadata = loadCargoPackageMetadata();
+  const gated = metadata
+    ? featureGatedTargets(passthrough, metadata.testTargets, metadata.features)
+    : [];
+  const gatedNames = new Set(gated.map((entry) => entry.name));
+  for (const entry of gated) {
+    console.error(
+      `[rust-test-sequential] skip ${entry.name} (requires features: ${entry.required.join(', ')})`,
+    );
+  }
+
   const targets = listIntegrationTestTargets().filter(
-    (name) => !shouldSkipTarget(name),
+    (name) => !shouldSkipTarget(name) && !gatedNames.has(name),
   );
 
   if (targets.length === 0) {
@@ -266,6 +356,8 @@ if (require.main === module) {
 }
 
 module.exports = {
+  enabledFeatureSet,
+  featureGatedTargets,
   isTransientWindowsExecFailure,
   maxAttemptsFor,
   runCargoTestWithRetries,

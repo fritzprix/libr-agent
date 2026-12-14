@@ -92,7 +92,6 @@ pub fn calculate_context_safety_margin(effective_limit: usize) -> usize {
 }
 
 const CONSERVATIVE_DELTA_SAFETY_MULTIPLIER: f64 = 1.05;
-const OUTPUT_RESERVE_FALLBACK_CAP: usize = 8_192;
 // Cross-tokenizer providers like Gemini can legitimately report promptTokens
 // around ~0.63 of the equivalent cl100k_base estimate, so the acceptance band
 // must stay wide enough to preserve those grounded anchors.
@@ -445,34 +444,34 @@ pub fn calculate_conservative_preflight_prompt_tokens(
     (full_estimate as f64 * CONSERVATIVE_DELTA_SAFETY_MULTIPLIER).ceil() as usize
 }
 
-pub fn derive_measured_output_tokens_reserve(
-    messages: &[Message],
+/// The max output tokens `M` that a completion request will send (#3374).
+///
+/// `configured_max_output_tokens` is the assistant/session override for this
+/// request. When it is unset, the request sends the configured
+/// `defaultMaxOutputTokens` instead, so that value becomes the reserve.
+///
+/// The previous completion-measured path (reserve = largest recently observed
+/// completion, capped at 8192) under-reserved whenever the model answered
+/// below its cap, leaving no room for the request's output (#3374).
+pub async fn derive_measured_output_tokens_reserve(
     configured_max_output_tokens: Option<u32>,
 ) -> usize {
-    let latest_external_request_cycle_max = messages
-        .iter()
-        .rposition(Message::is_external_request_message)
-        .and_then(|latest_external_idx| {
-            messages[latest_external_idx..]
-                .iter()
-                .filter(|message| message.role == "assistant")
-                .filter_map(Message::completion_tokens_value)
-                .max()
-        });
-    let latest_observed_completion_tokens = messages
-        .iter()
-        .rev()
-        .filter(|message| message.role == "assistant")
-        .find_map(Message::completion_tokens_value);
-    let configured_reserve = configured_max_output_tokens
-        .map(|value| value as usize)
-        .unwrap_or(0)
-        .min(OUTPUT_RESERVE_FALLBACK_CAP);
+    match configured_max_output_tokens {
+        Some(tokens) => tokens as usize,
+        None => configured_default_max_output_tokens().await as usize,
+    }
+}
 
-    latest_external_request_cycle_max
-        .or(latest_observed_completion_tokens)
-        .unwrap_or(configured_reserve)
-        .min(OUTPUT_RESERVE_FALLBACK_CAP)
+/// The `defaultMaxOutputTokens` advanced setting, or 0 when unset or unusable
+/// — the request then sends no `max_tokens` at all and nothing needs reserving.
+///
+/// Conversion mirrors `rust_executor::settings::generation_settings`.
+pub async fn configured_default_max_output_tokens() -> u32 {
+    let advanced = crate::models::advanced_settings::AdvancedSettings::load_global().await;
+    u32::try_from(advanced.default_max_output_tokens)
+        .ok()
+        .filter(|tokens| *tokens > 0)
+        .unwrap_or(0)
 }
 
 pub fn calculate_effective_input_budget(

@@ -1,13 +1,13 @@
-//! Flag loop and mode decisions for `liblet` CLI parsing (#2889).
+//! Flag loop and mode decisions for `libragent-cli` parsing (#2889).
 //!
 //! [`parse_cli`] reads the hidden developer TUI gate and hands the rest to
 //! [`parse_cli_with_tui_gate`], whose `collect_flags` pass fills
 //! [`ParsedFlags`] and whose `resolve_command` pass turns those flags, the TTY
-//! state, and any piped `stdin` into one [`LibletCommand`].
+//! state, and any piped `stdin` into one [`CliCommand`].
 
 use super::help::{help_text, version_text};
 use super::types::{
-    CliUsageError, HeadlessArgs, InspectSessionArgs, LibletCommand, ListSessionsArgs, OutputFormat,
+    CliCommand, CliUsageError, HeadlessArgs, InspectSessionArgs, ListSessionsArgs, OutputFormat,
     TtyState, TuiArgs, TuiResumeTarget,
 };
 use crate::execution_mode::ExecutionMode;
@@ -90,6 +90,34 @@ fn parse_timeout(value: &str) -> Result<u64, CliUsageError> {
         })
 }
 
+fn parse_context_window(value: &str) -> Result<u64, CliUsageError> {
+    value
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|&tokens| tokens > 0)
+        .ok_or_else(|| {
+            CliUsageError::new(format!(
+                "invalid --context-window value '{}' (expected a positive integer number of tokens)",
+                value.trim()
+            ))
+        })
+}
+
+fn parse_max_output_tokens(value: &str) -> Result<u32, CliUsageError> {
+    value
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|&tokens| tokens > 0)
+        .ok_or_else(|| {
+            CliUsageError::new(format!(
+                "invalid --max-output-tokens value '{}' (expected a positive integer number of tokens)",
+                value.trim()
+            ))
+        })
+}
+
 /// Parse CLI arguments (excluding `argv[0]`), TTY state, and optional piped `stdin`.
 ///
 /// The terminal TUI is a developer-only mode after #2861, so this reads the
@@ -99,8 +127,13 @@ pub fn parse_cli(
     args: &[String],
     tty: TtyState,
     piped_stdin: Option<&str>,
-) -> Result<LibletCommand, CliUsageError> {
-    parse_cli_with_tui_gate(args, tty, piped_stdin, crate::tui::dev_tui_enabled())
+) -> Result<CliCommand, CliUsageError> {
+    parse_cli_with_tui_gate(
+        args,
+        tty,
+        piped_stdin,
+        crate::headless::cli::dev_tui_enabled(),
+    )
 }
 
 /// [`parse_cli`] with the developer TUI gate passed in, so tests never touch
@@ -110,7 +143,7 @@ pub fn parse_cli_with_tui_gate(
     tty: TtyState,
     piped_stdin: Option<&str>,
     dev_tui: bool,
-) -> Result<LibletCommand, CliUsageError> {
+) -> Result<CliCommand, CliUsageError> {
     match collect_flags(args)? {
         Collected::Command(command) => Ok(command),
         Collected::Flags(flags) => resolve_command(flags, tty, piped_stdin, dev_tui),
@@ -131,6 +164,8 @@ struct ParsedFlags {
     execution_mode: Option<ExecutionMode>,
     output_format: Option<OutputFormat>,
     timeout_secs: Option<u64>,
+    context_window: Option<u64>,
+    max_output_tokens: Option<u32>,
     list_sessions: bool,
     inspect_session: Option<String>,
     turn: Option<usize>,
@@ -142,7 +177,7 @@ struct ParsedFlags {
 
 /// Either the command the flags decide on their own, or the flags to resolve.
 enum Collected {
-    Command(LibletCommand),
+    Command(CliCommand),
     Flags(ParsedFlags),
 }
 
@@ -163,6 +198,8 @@ fn collect_flags(args: &[String]) -> Result<Collected, CliUsageError> {
     let mut execution_mode: Option<ExecutionMode> = None;
     let mut output_format: Option<OutputFormat> = None;
     let mut timeout_secs: Option<u64> = None;
+    let mut context_window: Option<u64> = None;
+    let mut max_output_tokens: Option<u32> = None;
     let mut list_sessions = false;
     let mut inspect_session: Option<String> = None;
     let mut turn_flag: Option<usize> = None;
@@ -185,11 +222,11 @@ fn collect_flags(args: &[String]) -> Result<Collected, CliUsageError> {
         }
 
         if raw_arg == "-h" || raw_arg == "--help" {
-            return Ok(Collected::Command(LibletCommand::Help(help_text())));
+            return Ok(Collected::Command(CliCommand::Help(help_text())));
         }
 
         if raw_arg == "-V" || raw_arg == "--version" {
-            return Ok(Collected::Command(LibletCommand::Version(version_text())));
+            return Ok(Collected::Command(CliCommand::Version(version_text())));
         }
 
         if raw_arg == "--hook" || raw_arg.starts_with("--hook=") {
@@ -286,6 +323,16 @@ fn collect_flags(args: &[String]) -> Result<Collected, CliUsageError> {
                     flag, inline_val, &mut iter,
                 )?)?);
             }
+            "--context-window" => {
+                context_window = Some(parse_context_window(&take_option_value(
+                    flag, inline_val, &mut iter,
+                )?)?);
+            }
+            "--max-output-tokens" => {
+                max_output_tokens = Some(parse_max_output_tokens(&take_option_value(
+                    flag, inline_val, &mut iter,
+                )?)?);
+            }
             "--list-sessions" => {
                 reject_inline_value(flag, inline_val)?;
                 list_sessions = true;
@@ -358,6 +405,8 @@ fn collect_flags(args: &[String]) -> Result<Collected, CliUsageError> {
         execution_mode,
         output_format,
         timeout_secs,
+        context_window,
+        max_output_tokens,
         list_sessions,
         inspect_session,
         turn: turn_flag,
@@ -374,7 +423,7 @@ fn resolve_command(
     tty: TtyState,
     piped_stdin: Option<&str>,
     dev_tui: bool,
-) -> Result<LibletCommand, CliUsageError> {
+) -> Result<CliCommand, CliUsageError> {
     let ParsedFlags {
         prompt: prompt_flag,
         continue_latest: continue_flag,
@@ -388,6 +437,8 @@ fn resolve_command(
         execution_mode,
         output_format,
         timeout_secs,
+        context_window,
+        max_output_tokens,
         list_sessions,
         inspect_session,
         turn: turn_flag,
@@ -433,15 +484,18 @@ fn resolve_command(
     // enter it by accident.
     if (continue_flag || resume_flag.is_some() || name_flag.is_some()) && !dev_tui {
         return Err(CliUsageError::new(
-            "--continue, --resume, and --name drive the terminal TUI, which is not available from liblet; \
+            "--continue, --resume, and --name drive the terminal TUI, which is not available from libragent-cli; \
              pass -p / --prompt <text> for headless execution",
         ));
     }
 
     let has_tui_only_flags =
         continue_flag || resume_flag.is_some() || name_flag.is_some() || list_sessions;
-    let has_headless_only_flags =
-        output_format.is_some() || timeout_secs.is_some() || session_flag.is_some();
+    let has_headless_only_flags = output_format.is_some()
+        || timeout_secs.is_some()
+        || session_flag.is_some()
+        || context_window.is_some()
+        || max_output_tokens.is_some();
 
     // `--inspect-session` is a read-only view (#2874): it never runs a prompt
     // and never combines with run or TUI flags. Checked before the
@@ -469,6 +523,8 @@ fn resolve_command(
             || list_sessions
             || session_flag.is_some()
             || timeout_secs.is_some()
+            || context_window.is_some()
+            || max_output_tokens.is_some()
         {
             return Err(CliUsageError::new(
                 "--inspect-session cannot be combined with prompts, resume flags, or run options",
@@ -479,7 +535,7 @@ fn resolve_command(
                 "--inspect-session supports --output-format text or json",
             ));
         }
-        return Ok(LibletCommand::InspectSession(InspectSessionArgs {
+        return Ok(CliCommand::InspectSession(InspectSessionArgs {
             session_id,
             turn: turn_flag,
             message: message_flag,
@@ -499,9 +555,7 @@ fn resolve_command(
                 "--list-sessions cannot be combined with prompts, resume flags, or headless options",
             ));
         }
-        return Ok(LibletCommand::ListSessions(ListSessionsArgs {
-            cd: cd_flag,
-        }));
+        return Ok(CliCommand::ListSessions(ListSessionsArgs { cd: cd_flag }));
     }
 
     let non_empty_piped_stdin = if !tty.stdin_is_tty {
@@ -536,7 +590,7 @@ fn resolve_command(
             }
         };
 
-        return Ok(LibletCommand::Headless(HeadlessArgs {
+        return Ok(CliCommand::Headless(HeadlessArgs {
             prompt: combined_prompt,
             cd: cd_flag,
             assistant: assistant_flag,
@@ -546,6 +600,8 @@ fn resolve_command(
             execution_mode,
             output_format: output_format.unwrap_or_default(),
             timeout_secs,
+            context_window,
+            max_output_tokens,
             session: session_flag.clone(),
         }));
     }
@@ -559,7 +615,7 @@ fn resolve_command(
         }
         if has_headless_only_flags {
             return Err(CliUsageError::new(
-                "--output-format, --timeout, and --session are only valid in headless mode (use -p / --prompt)",
+                "--output-format, --timeout, --session, --context-window, and --max-output-tokens are only valid in headless mode (use -p / --prompt)",
             ));
         }
         if pos_prompt.trim().is_empty() {
@@ -567,7 +623,7 @@ fn resolve_command(
         }
         if !dev_tui {
             return Err(CliUsageError::new(
-                "a positional prompt opens the terminal TUI, which is not available from liblet; \
+                "a positional prompt opens the terminal TUI, which is not available from libragent-cli; \
                  pass -p / --prompt <text> for headless execution",
             ));
         }
@@ -581,7 +637,7 @@ fn resolve_command(
             })
         };
 
-        return Ok(LibletCommand::Tui(TuiArgs {
+        return Ok(CliCommand::Tui(TuiArgs {
             initial_prompt: Some(pos_prompt),
             resume,
             name: name_flag,
@@ -602,7 +658,7 @@ fn resolve_command(
                     "--continue, --resume, and --name require an interactive TTY and cannot be used with piped headless stdin",
                 ));
             }
-            return Ok(LibletCommand::Headless(HeadlessArgs {
+            return Ok(CliCommand::Headless(HeadlessArgs {
                 prompt: piped.to_string(),
                 cd: cd_flag,
                 assistant: assistant_flag,
@@ -612,6 +668,8 @@ fn resolve_command(
                 execution_mode,
                 output_format: output_format.unwrap_or_default(),
                 timeout_secs,
+                context_window,
+                max_output_tokens,
                 session: session_flag.clone(),
             }));
         }
@@ -629,13 +687,13 @@ fn resolve_command(
 
     if has_headless_only_flags || headless_flag {
         return Err(CliUsageError::new(
-            "--output-format, --timeout, and --session are only valid in headless mode (use -p / --prompt)",
+            "--output-format, --timeout, --session, --context-window, and --max-output-tokens are only valid in headless mode (use -p / --prompt)",
         ));
     }
 
     if !dev_tui {
         return Err(CliUsageError::new(
-            "stdin is a TTY and no prompt was provided; the terminal TUI is not available from liblet; \
+            "stdin is a TTY and no prompt was provided; the terminal TUI is not available from libragent-cli; \
              pass -p / --prompt <text> for headless execution",
         ));
     }
@@ -649,7 +707,7 @@ fn resolve_command(
         })
     };
 
-    Ok(LibletCommand::Tui(TuiArgs {
+    Ok(CliCommand::Tui(TuiArgs {
         initial_prompt: None,
         resume,
         name: name_flag,

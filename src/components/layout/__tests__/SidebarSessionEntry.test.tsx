@@ -1,10 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import type { AgentSession } from '@/models/agent';
 import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
+import {
+  resetWaitingForSlotRegistry,
+  setWaitingForSlot,
+} from '@/lib/waiting-slot';
 import { SidebarSessionEntry } from '../SidebarSessionEntry';
 
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
@@ -79,6 +83,10 @@ function createScheduledTask(
 }
 
 describe('SidebarSessionEntry', () => {
+  afterEach(() => {
+    resetWaitingForSlotRegistry();
+  });
+
   it('links to the session when it is not open elsewhere', () => {
     renderEntry(createSession());
 
@@ -98,7 +106,7 @@ describe('SidebarSessionEntry', () => {
     expect(button).toBeDisabled();
   });
 
-  it('shows a monochrome calendar icon for a task-owned session', () => {
+  it('shows a monochrome calendar icon next to the status dot for a task-owned session', () => {
     const { container } = renderEntry(
       createSession(),
       createScheduledTask(),
@@ -108,8 +116,9 @@ describe('SidebarSessionEntry', () => {
     expect(icon).toBeInTheDocument();
     expect(icon).toHaveClass('text-muted-foreground');
     expect(icon).not.toHaveClass('opacity-50');
-    // The status dot is replaced, not shown alongside the icon
-    expect(container.querySelector('.lucide-circle')).not.toBeInTheDocument();
+    // #3326: the status dot stays visible next to the icon so busy, queued,
+    // and error states are never hidden by the scheduled marker.
+    expect(container.querySelector('.lucide-circle')).toBeInTheDocument();
   });
 
   it('dims the calendar icon when the task is paused', () => {
@@ -130,5 +139,43 @@ describe('SidebarSessionEntry', () => {
       container.querySelector('.lucide-calendar-clock'),
     ).not.toBeInTheDocument();
     expect(container.querySelector('.lucide-circle')).toBeInTheDocument();
+  });
+
+  // #3435: display-only queued state for the sidebar dot — the stored
+  // status stays busy, only the dot changes while the wait runs.
+  it('shows the queued dot while a stored-busy session waits for an active slot', () => {
+    const { container } = renderEntry(createSession({ status: 'busy' }));
+    expect(container.querySelector('.lucide-circle')).toHaveClass(
+      'fill-primary',
+    );
+
+    act(() => {
+      setWaitingForSlot('session-1234567890', true);
+    });
+    const waitingDot = container.querySelector('.lucide-circle');
+    expect(waitingDot).toHaveClass('fill-warning');
+    expect(waitingDot).toHaveClass('animate-pulse');
+    expect(waitingDot).not.toHaveClass('fill-primary');
+
+    act(() => {
+      setWaitingForSlot('session-1234567890', false);
+    });
+    expect(container.querySelector('.lucide-circle')).toHaveClass(
+      'fill-primary',
+    );
+  });
+
+  it('keeps the entry a live link while the waiting flag is set', () => {
+    setWaitingForSlot('session-1234567890', true);
+
+    renderEntry(createSession({ status: 'busy' }));
+
+    // The stored status stays busy: the entry is still actionable and
+    // never picks up the openElsewhere refusal.
+    expect(screen.getByRole('link')).toHaveAttribute(
+      'href',
+      '/agent/session-1234567890',
+    );
+    expect(screen.queryByText('Open elsewhere')).not.toBeInTheDocument();
   });
 });

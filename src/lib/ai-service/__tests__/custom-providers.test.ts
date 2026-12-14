@@ -4,6 +4,7 @@ import {
   createCustomOpenAIProvider,
   isCustomOpenAIProviderId,
   migrateLegacyOpenAICompatibleSettings,
+  normalizeCustomOpenAIProvider,
   parseCustomProviderId,
   resolveDefaultModelForProviderChange,
   resolveProviderRuntimeConfig,
@@ -271,5 +272,60 @@ describe('custom provider helpers', () => {
         'gpt-4o',
       ),
     ).toBe('llama-3.1-70b');
+  });
+});
+
+describe('normalizeCustomOpenAIProvider concurrency limits (#3484 G1.3)', () => {
+  const base = {
+    id: 'abc123',
+    name: 'Local vLLM',
+    baseUrl: 'http://192.168.1.10:8000/v1',
+    apiKey: 'local-key',
+    models: ['llama-3.1-70b'],
+  };
+
+  it('keeps null as unlimited', () => {
+    expect(
+      normalizeCustomOpenAIProvider({ ...base, maxConcurrentRequests: null })
+        .maxConcurrentRequests,
+    ).toBeNull();
+  });
+
+  it('floors a positive fractional cap', () => {
+    expect(
+      normalizeCustomOpenAIProvider({ ...base, maxConcurrentRequests: 3.7 })
+        .maxConcurrentRequests,
+    ).toBe(3);
+  });
+
+  it('keeps a positive integer cap', () => {
+    expect(
+      normalizeCustomOpenAIProvider({ ...base, maxConcurrentRequests: 8 })
+        .maxConcurrentRequests,
+    ).toBe(8);
+  });
+
+  it('omits the field when it is unset', () => {
+    expect('maxConcurrentRequests' in normalizeCustomOpenAIProvider(base)).toBe(
+      false,
+    );
+  });
+
+  it('omits Infinity (S1.1) and values below 1', () => {
+    expect(
+      'maxConcurrentRequests' in
+        normalizeCustomOpenAIProvider({
+          ...base,
+          maxConcurrentRequests: Infinity,
+        }),
+    ).toBe(false);
+    expect(
+      'maxConcurrentRequests' in
+        normalizeCustomOpenAIProvider({ ...base, maxConcurrentRequests: 0 }),
+    ).toBe(false);
+    expect(
+      'maxConcurrentRequests' in
+        normalizeCustomOpenAIProvider({ ...base, maxConcurrentRequests: -2 }),
+    ).toBe(false);
   });
 });

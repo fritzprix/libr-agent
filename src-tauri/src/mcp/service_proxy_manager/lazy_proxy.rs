@@ -2,6 +2,7 @@ use super::super::service_proxy::MCPServiceProxy;
 use super::super::session_isolation::{HttpSessionManager, SessionMCPManager};
 use super::super::session_isolation_config::SessionIsolationConfig;
 use super::MCPServiceProxyManager;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::runtime_state::SessionRuntimeState;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,7 +17,7 @@ impl MCPServiceProxyManager {
     pub async fn ensure_configured_proxy(
         &self,
         session_id: &str,
-        app_handle: Option<tauri::AppHandle>,
+        dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     ) -> Result<Arc<MCPServiceProxy>, String> {
         use crate::repositories::session_repository::SessionRepository;
 
@@ -29,7 +30,7 @@ impl MCPServiceProxyManager {
         let (tool_ids, mcp_server_ids) =
             crate::agent::resolve_session_mcp_bindings(&session).await?;
 
-        self.create_proxy(session_id.to_string(), tool_ids, mcp_server_ids, app_handle)
+        self.create_proxy(session_id.to_string(), tool_ids, mcp_server_ids, dispatcher)
             .await
     }
 

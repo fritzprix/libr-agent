@@ -11,6 +11,7 @@ import { MessageActionBar } from './MessageActionBar';
 import { computeDisplayContent } from '@/features/agent/lib/chat-utils';
 import {
   DOCUMENT_CONTENT_RAIL_CLASS,
+  DOCUMENT_FOOTER_REVEAL_CLASS,
   isDocumentMessageLayout,
 } from '@/features/agent/lib/message-layout';
 import { getFallbackNoticeMetadata } from '@/context/agent-session/fallback-notice';
@@ -137,7 +138,7 @@ function AgentMessageBubbleImpl({
                     : isStandardUserMessage
                       ? 'border-l-2 border-primary bg-muted/15 px-4 py-2.5 text-foreground'
                       : toolErrorGroup
-                        ? 'border-l-4 border-l-destructive bg-destructive/5 px-4 py-2.5 text-secondary-foreground'
+                        ? 'border-l-4 border-l-muted-foreground/30 bg-muted/50 px-4 py-2.5 text-secondary-foreground'
                         : 'bg-transparent px-0 py-1 text-secondary-foreground',
                   // Tighter code chrome: avoid bubble padding stacking on pre blocks.
                   '[&_pre]:my-2 [&_pre]:p-2',
@@ -156,7 +157,7 @@ function AgentMessageBubbleImpl({
                     : msg.role === 'user'
                       ? 'bg-primary text-primary-foreground'
                       : toolErrorGroup
-                        ? 'border border-destructive/20 border-l-4 border-l-destructive bg-destructive/5 text-secondary-foreground'
+                        ? 'border border-muted-foreground/30 border-l-4 border-l-muted-foreground/30 bg-muted/50 text-secondary-foreground'
                         : 'bg-secondary text-secondary-foreground',
                 ),
             // Add custom utility to ensure links inside are visible
@@ -173,14 +174,14 @@ function AgentMessageBubbleImpl({
                 setUserToggledError((prev) => !(prev ?? !isSimpleMode))
               }
               className={cn(
-                'w-full flex items-center justify-between gap-2 text-left select-none text-xs font-semibold text-destructive dark:text-destructive/90 transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded',
+                'w-full flex items-center justify-between gap-2 text-left select-none text-xs font-semibold text-muted-foreground transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded',
                 isToolErrorExpanded ? 'mb-2' : '',
               )}
             >
               <div className="flex items-center gap-1.5 min-w-0">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-destructive" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">
-                  {t('agent.bubble.toolError', 'Tool Execution Error')}
+                  {t('agent.bubble.toolError', 'Tool call did not finish')}
                 </span>
                 {groupedMessages && groupedMessages.length > 1 ? (
                   <span className="opacity-80 font-normal">
@@ -277,10 +278,10 @@ function AgentMessageBubbleImpl({
               {fallbackNotice ? (
                 <div
                   data-testid="llm-fallback-notice"
-                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-secondary-foreground"
+                  className="rounded-md border border-muted-foreground/30 bg-muted/50 px-3 py-2 text-sm text-secondary-foreground"
                 >
                   <div className="flex items-start gap-1.5">
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-muted-foreground" />
                     <span>
                       {typeof fallbackNotice.statusCode === 'number'
                         ? t('agent.bubble.fallbackNotice', {
@@ -336,28 +337,37 @@ function AgentMessageBubbleImpl({
             (msg.tool_calls && msg.tool_calls.length > 0) ||
             (msg.attachments && msg.attachments.length > 0)) ? (
             isDocumentMode ? (
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <div
-                  className={cn(
-                    // Touch / coarse pointers: always visible.
-                    // Fine hover devices: reveal on hover or keyboard focus.
-                    'transition-opacity',
-                    '[@media(hover:hover)_and_(pointer:fine)]:opacity-0',
-                    '[@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100',
-                    '[@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100',
-                  )}
-                >
-                  <MessageActionBar
-                    message={msg}
-                    displayContent={displayContent}
-                    toolResultsMap={toolResultsMap}
-                    tone="assistant"
-                    canRegenerate={canRegenerate}
-                    onRegenerate={onRegenerate}
-                  />
-                </div>
+              <div
+                data-testid={
+                  isStandardUserMessage
+                    ? 'message-footer-user'
+                    : 'message-footer'
+                }
+                // Programmatically focusable so the E2E runner can reveal the
+                // footer through the focus-within half of the reveal rule
+                // without firing any handler (#3466 G1.1, owner decision).
+                tabIndex={-1}
+                className={cn(
+                  'mt-2 flex items-center justify-between gap-2',
+                  // Touch / coarse pointers: always visible.
+                  // Fine hover devices: reveal actions and timestamp
+                  // together on hover or keyboard focus (#3463).
+                  DOCUMENT_FOOTER_REVEAL_CLASS,
+                )}
+              >
+                <MessageActionBar
+                  message={msg}
+                  displayContent={displayContent}
+                  toolResultsMap={toolResultsMap}
+                  tone="assistant"
+                  canRegenerate={canRegenerate}
+                  onRegenerate={onRegenerate}
+                />
                 {msg.createdAt ? (
-                  <span className="text-[10px] select-none text-muted-foreground/80 opacity-70">
+                  <span
+                    data-testid="message-timestamp"
+                    className="text-[10px] select-none text-muted-foreground/80 opacity-70"
+                  >
                     {formatMessageTime(
                       msg.createdAt,
                       new Date(),
@@ -368,6 +378,11 @@ function AgentMessageBubbleImpl({
               </div>
             ) : (
               <div
+                data-testid={
+                  isStandardUserMessage
+                    ? 'message-footer-user'
+                    : 'message-footer'
+                }
                 className={cn(
                   'mt-2 flex items-center justify-between gap-1 border-t pt-2',
                   isStandardUserMessage
@@ -385,6 +400,7 @@ function AgentMessageBubbleImpl({
                 />
                 {msg.createdAt && (
                   <span
+                    data-testid="message-timestamp"
                     className={cn(
                       'text-[10px] select-none opacity-70',
                       isStandardUserMessage
@@ -407,13 +423,24 @@ function AgentMessageBubbleImpl({
             msg.isStreaming && (
               <div
                 className={cn(
-                  'mt-1 select-none self-end text-[10px] opacity-70',
-                  isStandardUserMessage && !isDocumentMode
-                    ? 'text-primary-foreground/80'
-                    : 'text-muted-foreground/80',
+                  'self-end',
+                  // Same reveal as the completed document footer (#3463):
+                  // the timestamp must not float alone on fine-pointer
+                  // devices while streaming; touch stays always visible.
+                  isDocumentMode && DOCUMENT_FOOTER_REVEAL_CLASS,
                 )}
               >
-                {formatMessageTime(msg.createdAt, new Date(), i18n.language)}
+                <div
+                  data-testid="message-timestamp"
+                  className={cn(
+                    'mt-1 select-none text-[10px] opacity-70',
+                    isStandardUserMessage && !isDocumentMode
+                      ? 'text-primary-foreground/80'
+                      : 'text-muted-foreground/80',
+                  )}
+                >
+                  {formatMessageTime(msg.createdAt, new Date(), i18n.language)}
+                </div>
               </div>
             )}
         </div>

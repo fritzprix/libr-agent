@@ -89,6 +89,15 @@ pub enum AgentEvent {
         status_reason: Option<String>,
     },
 
+    /// A Busy session's LLM-turn guard started or ended waiting for an active
+    /// concurrency slot (#3435). Display state only: the stored status stays
+    /// `busy`, and the UI derives its queued visuals from this flag.
+    #[serde(rename_all = "camelCase")]
+    WaitingForSlot {
+        session_id: String,
+        waiting_for_slot: bool,
+    },
+
     /// Message added to session (includes full message for immediate UI update)
     #[serde(rename_all = "camelCase")]
     MessageAdded {
@@ -268,6 +277,17 @@ pub enum AgentEvent {
         applied: Option<String>,
     },
 
+    /// A failed call is being retried on its own and waits before the retry
+    /// (#3398). `attempt` is 1-based; `max_retries` is the retry count the
+    /// policy allows. The UI shows a neutral "reconnecting" line while the
+    /// retries run and clears it when the answer starts or the turn ends.
+    #[serde(rename_all = "camelCase")]
+    LlmRetrying {
+        session_id: String,
+        attempt: u32,
+        max_retries: u32,
+    },
+
     /// The Rust LLM executor threw away the attempt it was streaming and
     /// will answer again under the same `responseMessageId` (#3089).
     ///
@@ -317,6 +337,7 @@ pub trait AgentEventDispatcher: Send + Sync {
             awaiting_compact,
             phase: CompactStatePhase::Started,
             error: None,
+            recovering: false,
         })
     }
 
@@ -336,6 +357,9 @@ pub trait AgentEventDispatcher: Send + Sync {
             awaiting_compact: false,
             phase,
             error,
+            // Trait helpers never advance a recovery step (#3400); the ladder
+            // emits its own event with `recovering: true`.
+            recovering: false,
         })
     }
 }
@@ -363,6 +387,12 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
         } => {
             format!("StatusChanged(session={session_id}, status={status:?})")
         }
+        AgentEvent::WaitingForSlot {
+            session_id,
+            waiting_for_slot,
+        } => format!(
+            "WaitingForSlot(session={session_id}, waiting={waiting_for_slot})"
+        ),
         AgentEvent::MessageAdded { session_id, message } => {
             let media_items = message
                 .content
@@ -508,6 +538,11 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
                 "LlmEffortOmitted(session={session_id}, effort={effort}, applied={applied:?})"
             )
         }
+        AgentEvent::LlmRetrying {
+            session_id,
+            attempt,
+            max_retries,
+        } => format!("LlmRetrying(session={session_id}, attempt={attempt}/{max_retries})"),
         AgentEvent::LlmStreamReset {
             session_id,
             response_message_id,
@@ -519,6 +554,30 @@ pub(crate) fn summarize_agent_event(event: &AgentEvent) -> String {
         } => format!(
             "LlmStreamCancelled(session={session_id}, response={response_message_id})"
         ),
+    }
+}
+
+/// Emit a resource update event through the global event dispatcher (#3345).
+///
+/// This is a shorthand for emitting `ResourceUpdated` events from builtin tools
+/// and services. Falls back silently if no dispatcher is registered (e.g., during tests).
+pub fn emit_resource_updated(resource_type: &str, action: &str, resource_id: Option<String>) {
+    if let Some(dispatcher) = crate::state::try_get_event_dispatcher() {
+        let event = AgentEvent::ResourceUpdated {
+            resource_type: resource_type.to_string(),
+            action: action.to_string(),
+            resource_id,
+        };
+
+        if let Err(error) = dispatcher.emit_agent_event(event) {
+            log::warn!("Failed to emit resource update event: {}", error);
+        }
+    } else {
+        log::debug!(
+            "EventDispatcher not available, skipping resource update event (resource_type: {}, action: {})",
+            resource_type,
+            action
+        );
     }
 }
 

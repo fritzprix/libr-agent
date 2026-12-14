@@ -35,7 +35,7 @@ The Divide-Conquer pattern splits a complex task into independent subtasks, dele
 1. **Decomposition**: Divide the task into non-overlapping, independent units. See [decomposition-rules.md](references/decomposition-rules.md).
 2. **Assignment**: Assign subtasks to suitable assistants (homogeneous or heterogeneous). Before creating a child, inspect `agent__listAgents(type="sessions")` and reuse an Idle child with the same assistant ID when its workspace contract is compatible.
 3. **Workspace Strategy**: Decide whether children share the parent workspace (`workspaceOverride`) or use isolated workspaces (**default: isolated** for plain `spawnSession`; org members inherit the org root unless overridden).
-4. **Spawn & Monitor**: Spawn sessions in batches respecting the concurrency limit (default: `maxConcurrentActiveSessions` is 4).
+4. **Spawn & Monitor**: Spawn sessions in batches; each provider allows unlimited concurrent LLM requests unless `maxConcurrentRequests` is set.
 5. **Merge**: Assemble output artifacts based on merge patterns. See [merge-patterns.md](references/merge-patterns.md).
 6. **Verify**: Run build/tests to ensure integration integrity. Retries failed subtasks if needed. For strict proof-before-done (path invariants, reject/re-steer), follow **`delegation-eval-loop`** after `delegate` mechanics.
 

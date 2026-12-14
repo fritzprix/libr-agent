@@ -1,6 +1,5 @@
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
-import { ScrollArea } from '@/components/ui';
 import {
   Tooltip,
   TooltipContent,
@@ -15,7 +14,6 @@ import {
   PanelEyebrow,
   PanelListFrame,
   PanelLoadingState,
-  PanelSummaryPill,
 } from './panel-chrome';
 import { ProcessListItem } from './process-panel/ProcessListItem';
 import { ProcessOutputDialog } from './process-panel/ProcessOutputDialog';
@@ -39,7 +37,6 @@ export function AgentProcessPanel({
   const { t } = useTranslation();
   const {
     processes,
-    total,
     running,
     finished,
     loading,
@@ -56,105 +53,80 @@ export function AgentProcessPanel({
     closeOutput,
   } = useProcesses({ enabled: isVisible });
 
+  const refreshButton = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
+          disabled={loading}
+          onClick={() => {
+            void refresh();
+          }}
+          aria-label={t('agent.processes.refreshAria', 'Refresh process list')}
+        >
+          {loading ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5" />
+          )}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{t('agent.processes.refresh', 'Refresh')}</TooltipContent>
+    </Tooltip>
+  );
+
+  const summary = (
+    <div
+      className="flex items-center gap-3 text-[11px] text-muted-foreground"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <span>
+        {t('agent.processes.summaryRunning', '{{count}} running', {
+          count: running,
+        })}
+      </span>
+      <span>
+        {t('agent.processes.summaryFinished', '{{count}} finished', {
+          count: finished,
+        })}
+      </span>
+    </div>
+  );
+
   const toolbar = (
     <div className="flex shrink-0 flex-col gap-2 border-b border-border/40 px-4 py-3">
-      {variant !== 'tab' ? (
+      {variant === 'tab' ? (
         <div className="flex items-center justify-between gap-2">
-          <PanelEyebrow icon={<Terminal className="h-3.5 w-3.5" />}>
-            {t('agent.processes.title', 'Background Processes')}
-          </PanelEyebrow>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                disabled={loading}
-                onClick={() => {
-                  void refresh();
-                }}
-                aria-label={t(
-                  'agent.processes.refreshAria',
-                  'Refresh process list',
-                )}
-              >
-                {loading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {t('agent.processes.refresh', 'Refresh')}
-            </TooltipContent>
-          </Tooltip>
+          {summary}
+          {refreshButton}
         </div>
       ) : (
-        <div className="flex items-center justify-end">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 w-7 p-0 text-muted-foreground hover:text-foreground"
-                disabled={loading}
-                onClick={() => {
-                  void refresh();
-                }}
-                aria-label={t(
-                  'agent.processes.refreshAria',
-                  'Refresh process list',
-                )}
-              >
-                {loading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {t('agent.processes.refresh', 'Refresh')}
-            </TooltipContent>
-          </Tooltip>
-        </div>
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <PanelEyebrow icon={<Terminal className="h-3.5 w-3.5" />}>
+              {t('agent.processes.title', 'Background Processes')}
+            </PanelEyebrow>
+            {refreshButton}
+          </div>
+          {summary}
+        </>
       )}
-
-      <div
-        className="flex flex-wrap gap-2"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        <PanelSummaryPill>
-          {t('agent.processes.summaryTotal', '{{count}} total', {
-            count: total,
-          })}
-        </PanelSummaryPill>
-        <PanelSummaryPill>
-          {t('agent.processes.summaryRunning', '{{count}} running', {
-            count: running,
-          })}
-        </PanelSummaryPill>
-        <PanelSummaryPill>
-          {t('agent.processes.summaryFinished', '{{count}} finished', {
-            count: finished,
-          })}
-        </PanelSummaryPill>
-      </div>
     </div>
   );
 
   const body = (
     <div
-      className="flex min-h-0 flex-1 flex-col gap-3 p-4"
+      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
       aria-live="polite"
       aria-relevant="additions text"
     >
       {error ? (
         <PanelErrorState
+          className="flex-none justify-start pt-8"
           message={error}
           retryLabel={t('agent.processes.retry', 'Retry')}
           onRetry={() => {
@@ -162,11 +134,12 @@ export function AgentProcessPanel({
           }}
         />
       ) : loading && processes.length === 0 ? (
-        <PanelLoadingState>
+        <PanelLoadingState className="flex-none justify-start pt-8">
           {t('agent.processes.loading', 'Loading processes…')}
         </PanelLoadingState>
       ) : processes.length === 0 ? (
         <PanelEmptyState
+          className="flex-none justify-start pt-8"
           icon={
             <Terminal
               className="h-5 w-5 text-muted-foreground/60"
@@ -180,27 +153,26 @@ export function AgentProcessPanel({
           )}
         </PanelEmptyState>
       ) : (
-        <PanelListFrame>
-          <ScrollArea className="h-full">
-            <div>
-              {processes.map((process) => (
-                <ProcessListItem
-                  key={process.process_id}
-                  process={process}
-                  isBusy={actionProcessId === process.process_id}
-                  onReadOutput={(item) => {
-                    void readOutput(item);
-                  }}
-                  onPoll={(item) => {
-                    void pollProcess(item);
-                  }}
-                  onStop={(item) => {
-                    void stopProcess(item);
-                  }}
-                />
-              ))}
-            </div>
-          </ScrollArea>
+        // flex-none keeps the frame at content height so the body scrolls.
+        <PanelListFrame className="flex-none">
+          <div>
+            {processes.map((process) => (
+              <ProcessListItem
+                key={process.process_id}
+                process={process}
+                isBusy={actionProcessId === process.process_id}
+                onReadOutput={(item) => {
+                  void readOutput(item);
+                }}
+                onPoll={(item) => {
+                  void pollProcess(item);
+                }}
+                onStop={(item) => {
+                  void stopProcess(item);
+                }}
+              />
+            ))}
+          </div>
         </PanelListFrame>
       )}
     </div>

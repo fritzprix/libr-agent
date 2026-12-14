@@ -15,7 +15,9 @@ import { playbookStartToastId } from '../playbookStartFeedback';
 const mocks = vi.hoisted(() => ({
   agentSessionState: undefined as AgentSessionStateContextValue | undefined,
   isMobile: false,
+  isPortrait: false,
   showSidePanel: false,
+  closeShell: vi.fn(),
   activeTab: 'workspace' as 'workspace' | 'planning' | 'processes',
   searchParams: new URLSearchParams(),
   setSearchParams: vi.fn(),
@@ -51,6 +53,8 @@ function createBaseSessionState(): AgentSessionStateContextValue {
     hasOlderMessages: false,
     error: null,
     llmError: null,
+    retryAfterModelChange: false,
+    llmRetry: null,
     workflowStatus: 'idle',
     workflowPhase: 'idle',
     runtimeState: createBaseRuntimeState(),
@@ -135,7 +139,7 @@ vi.mock('@/context/AgentPanelsContext', () => ({
   useAgentPanels: () => ({
     isShellOpen: () => mocks.showSidePanel,
     openShell: vi.fn(),
-    closeShell: vi.fn(),
+    closeShell: mocks.closeShell,
     toggleShell: vi.fn(),
     activeTab: mocks.activeTab,
     setActiveTab: vi.fn(),
@@ -154,6 +158,7 @@ vi.mock('@/context/AgentPanelsContext', () => ({
 
 vi.mock('@/hooks/use-mobile', () => ({
   useIsMobile: () => mocks.isMobile,
+  useIsPortrait: () => mocks.isPortrait,
 }));
 
 vi.mock('@/hooks/use-settings', () => ({
@@ -203,9 +208,26 @@ vi.mock('../components/ComposerBusyTipStrip', () => ({
   ComposerBusyTipStrip: () => null,
 }));
 
-vi.mock('../components/AgentSidePanelShell', () => ({
-  AgentSidePanelShell: () => <div>mock-side-panel-shell</div>,
-}));
+vi.mock('../components/AgentSidePanelShell', async () => {
+  const { useAgentPanels } = await import('@/context/AgentPanelsContext');
+  return {
+    AgentSidePanelShell: () => {
+      const { closeShell } = useAgentPanels();
+      return (
+        <div>
+          <div>mock-side-panel-shell</div>
+          <button
+            type="button"
+            aria-label="Close agent panels"
+            onClick={closeShell}
+          >
+            mock-shell-close
+          </button>
+        </div>
+      );
+    },
+  };
+});
 
 vi.mock('../components/AgentPlanningUpdates', () => ({
   AgentPlanningUpdates: () => <div>mock-planning-updates</div>,
@@ -227,11 +249,16 @@ vi.mock('@/components/ui/sheet', () => ({
   SheetContent: ({
     children,
     side,
+    className,
   }: {
     children: ReactNode;
     side: string;
     className?: string;
-  }) => <div data-testid={`sheet-content-${side}`}>{children}</div>,
+  }) => (
+    <div data-testid={`sheet-content-${side}`} className={className}>
+      {children}
+    </div>
+  ),
   SheetHeader: ({ children }: { children: ReactNode }) => <>{children}</>,
   SheetTitle: ({ children }: { children: ReactNode }) => <>{children}</>,
   SheetDescription: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -280,7 +307,9 @@ describe('AgentChatView', () => {
   beforeEach(() => {
     mocks.agentSessionState = createSessionState();
     mocks.isMobile = false;
+    mocks.isPortrait = false;
     mocks.showSidePanel = false;
+    mocks.closeShell = vi.fn();
     mocks.activeTab = 'workspace';
     mocks.searchParams = new URLSearchParams();
     mocks.setSearchParams = vi.fn();
@@ -420,13 +449,13 @@ describe('AgentChatView', () => {
     render(<AgentChatView />);
 
     expect(screen.getByText('mock-messages')).toBeInTheDocument();
-    expect(
-      screen.queryByText('Some MCP servers failed or timed out'),
-    ).not.toBeInTheDocument();
     expect(toast.warning).toHaveBeenCalledWith(
-      'Some MCP servers failed or timed out',
-      expect.objectContaining({ duration: 5000 }),
+      '1 tool server did not start',
+      expect.objectContaining({ duration: 8000 }),
     );
+    expect(
+      screen.queryByText('1 tool server did not start'),
+    ).not.toBeInTheDocument();
   });
 
   it('shows success discovery toast when MCP is ready', () => {
@@ -478,6 +507,61 @@ describe('AgentChatView', () => {
     expect(screen.queryByTestId('sheet-content-right')).not.toBeInTheDocument();
   });
 
+  it('renders the composer inside the chat body with a plain gutter (no inset workaround)', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    const chatBody = screen.getByTestId('agent-chat-body');
+    const composer = screen
+      .getByText('mock-input')
+      .closest<HTMLElement>('div.pl-4');
+
+    expect(composer).not.toBeNull();
+    expect(chatBody).toContainElement(composer as HTMLElement);
+    expect(chatBody).toHaveClass('group/chat-body');
+    expect(composer).toHaveClass('pl-4', 'pr-4', 'pb-4');
+    expect(composer).not.toHaveClass('transition-[padding-right]');
+    expect(
+      chatBody.style.getPropertyValue('--agent-side-panel-inset'),
+    ).toBe('');
+  });
+
+  it('pushes the chat column with a flex-sibling rail in landscape', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    const chatBody = screen.getByTestId('agent-chat-body');
+    const rail = screen.getByTestId('desktop-panel-rail');
+    expect(chatBody).toContainElement(rail);
+    expect(rail).toHaveClass('shrink-0');
+    expect(rail).not.toHaveClass('absolute');
+    expect(rail.style.width).toBe('320px');
+    expect(screen.queryByTestId('sheet-content-right')).not.toBeInTheDocument();
+  });
+
+  it('overlays messages and composer with the sheet in portrait', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.isPortrait = true;
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    expect(screen.getByTestId('sheet-content-right')).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('desktop-panel-rail'),
+    ).not.toBeInTheDocument();
+  });
+
   it('renders the mobile side panel shell inside a right sheet', () => {
     mocks.agentSessionState = createSessionState({
       session: createMockSession(),
@@ -491,6 +575,22 @@ describe('AgentChatView', () => {
     expect(screen.queryByTestId('sheet-content-left')).not.toBeInTheDocument();
     expect(screen.getByText('mock-side-panel-shell')).toBeInTheDocument();
   });
+
+  it('hides the sheet built-in close button and drops the top padding band on mobile', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.isMobile = true;
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    const sheetContent = screen.getByTestId('sheet-content-right');
+    expect(sheetContent).toHaveClass('[&>button]:hidden');
+    expect(sheetContent.querySelector('.pt-12')).toBeNull();
+  });
+
+
 
   it('records selectPlaybook then submits to start the LLM turn', async () => {
     const playbookId = 'playbook-1';

@@ -151,10 +151,10 @@ Download the latest installer from the **[Releases page](https://github.com/frit
 
 <!-- RELEASE_DOWNLOADS_START -->
 
-- **Windows:** [`LibrAgent_0.9.34_x64-setup.exe`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_x64-setup.exe) · [`LibrAgent_0.9.34_x64_en-US.msi`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_x64_en-US.msi)
-- **macOS (Apple Silicon):** [`LibrAgent_0.9.34_aarch64.dmg`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_aarch64.dmg)
-- **Linux:** [`LibrAgent_0.9.34_amd64.AppImage`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_amd64.AppImage) · [`LibrAgent_0.9.34_amd64.deb`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_amd64.deb) · [`LibrAgent-0.9.34-1.x86_64.rpm`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent-0.9.34-1.x86_64.rpm)
-- **All release assets:** [Releases page](https://github.com/fritzprix/libr-agent/releases/tag/v0.9.34)
+- **Windows:** [`LibrAgent_0.9.37_x64-setup.exe`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_x64-setup.exe) · [`LibrAgent_0.9.37_x64_en-US.msi`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_x64_en-US.msi)
+- **macOS (Apple Silicon):** [`LibrAgent_0.9.37_aarch64.dmg`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_aarch64.dmg)
+- **Linux:** [`LibrAgent_0.9.37_amd64.AppImage`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_amd64.AppImage) · [`LibrAgent_0.9.37_amd64.deb`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_amd64.deb) · [`LibrAgent-0.9.37-1.x86_64.rpm`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent-0.9.37-1.x86_64.rpm)
+- **All release assets:** [Releases page](https://github.com/fritzprix/libr-agent/releases/tag/v0.9.37)
 <!-- RELEASE_DOWNLOADS_END -->
 
 ### The 5-minute onboarding path
@@ -196,6 +196,23 @@ cd libr-agent
 pnpm install
 pnpm tauri dev
 ```
+
+### Linux CLI (libragent-cli) — pinned install
+
+For servers and containers that only need the headless `libragent-cli`, every release also ships a pinned Linux x86_64 archive with a SHA-256 file — no account or key required. Replace `v0.9.36` with the release tag you want:
+
+```bash
+TAG=v0.9.36
+BASE="libragent-cli-${TAG}-x86_64-unknown-linux-gnu"
+URL="https://github.com/fritzprix/libr-agent/releases/download/${TAG}"
+curl -LO "${URL}/${BASE}.tar.gz"
+curl -LO "${URL}/${BASE}.tar.gz.sha256"
+sha256sum -c "${BASE}.tar.gz.sha256"
+tar xzf "${BASE}.tar.gz"
+"./${BASE}/bin/libragent-cli" --version
+```
+
+Requires glibc 2.35 or newer (Ubuntu 22.04+). Keep `bin/` and `lib/` together after extracting — the binary resolves its bundled ONNX Runtime through a relative rpath.
 
 ---
 

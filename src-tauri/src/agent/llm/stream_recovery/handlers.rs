@@ -4,11 +4,9 @@ use super::types::{
     NonProductiveCompletionAction, NonProductiveCompletionReason, RecoveryContext,
     StreamingIssueAction, StreamingIssueOutcome,
 };
-use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::completion::request_llm_completion_with_recovery;
 use crate::agent::llm::response::finalize_workflow_error_with_dispatcher;
 use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
-use crate::agent::tauri_events::TauriEventDispatcher;
 
 pub fn evaluate_non_productive_completion_action(
     retry_count: u32,
@@ -144,7 +142,7 @@ pub(super) async fn handle_non_productive_completion(
                 context.session_repo,
                 context.active_sessions,
                 context.proxy_manager,
-                context.app_handle,
+                context.dispatcher,
                 session_id.clone(),
             )
             .await?;
@@ -257,7 +255,7 @@ pub(super) async fn handle_non_productive_completion(
             finalize_workflow_error_with_dispatcher(
                 context.session_repo,
                 context.active_sessions,
-                context.app_handle,
+                context.dispatcher,
                 session_id,
                 AgentRuntimeError::new(AgentRuntimeErrorType::AiServiceError, message)
                     .with_code(code)
@@ -295,7 +293,8 @@ async fn append_recovery_note(
         .insert(&note)
         .await
         .map_err(|error| format!("Failed to save recovery note: {error}"))?;
-    TauriEventDispatcher::from_handle(context.app_handle)
+    context
+        .dispatcher
         .emit_agent_event(crate::agent::events::AgentEvent::MessageAdded {
             session_id: session_id.to_string(),
             message: Box::new(note),

@@ -3,10 +3,12 @@ use super::config::{
     no_compaction_parent, no_session_manager, route, route_for, unavailable, Route,
 };
 use super::convert;
-use super::events::{effort_omitted_event, fallback_notice_event, stream_delta_event};
+use super::events::{
+    effort_omitted_event, fallback_notice_event, retrying_event, stream_delta_event,
+};
 use super::settings::{runtime_error, FallbackModel};
 use super::tasks::{cancel, spawn_tracked, IN_FLIGHT};
-use crate::agent::llm::types::{AgentRuntimeErrorType, CompletionRequest};
+use crate::agent::llm::types::{AgentRuntimeErrorClass, AgentRuntimeErrorType, CompletionRequest};
 use llm_client::{CompletedChat, ErrorKind, LlmError, StreamDelta};
 use serde_json::json;
 use tokio::sync::oneshot;
@@ -55,27 +57,88 @@ fn the_removed_executor_env_var_changes_nothing() {
 
 #[test]
 fn client_errors_keep_their_kind_and_code() {
+    // #3394: the class table and `recoverable` from `LlmError::is_retryable`,
+    // next to the user-visible type. (kind, status, type, class, recoverable)
     let cases = [
-        (ErrorKind::Network, AgentRuntimeErrorType::NetworkError),
+        (
+            ErrorKind::Network,
+            None,
+            AgentRuntimeErrorType::NetworkError,
+            AgentRuntimeErrorClass::Transient,
+            true,
+        ),
         (
             ErrorKind::Authentication,
+            None,
             AgentRuntimeErrorType::AuthenticationError,
+            AgentRuntimeErrorClass::UserFixable,
+            false,
         ),
-        (ErrorKind::RateLimit, AgentRuntimeErrorType::RateLimitError),
-        (ErrorKind::Service, AgentRuntimeErrorType::AiServiceError),
+        (
+            ErrorKind::RateLimit,
+            None,
+            AgentRuntimeErrorType::RateLimitError,
+            AgentRuntimeErrorClass::Transient,
+            true,
+        ),
+        (
+            ErrorKind::SpendingCap,
+            None,
+            AgentRuntimeErrorType::RateLimitError,
+            AgentRuntimeErrorClass::UserFixable,
+            false,
+        ),
+        (
+            ErrorKind::Service,
+            Some(400),
+            AgentRuntimeErrorType::AiServiceError,
+            AgentRuntimeErrorClass::UserFixable,
+            false,
+        ),
+        (
+            ErrorKind::Service,
+            Some(503),
+            AgentRuntimeErrorType::AiServiceError,
+            AgentRuntimeErrorClass::ServerFault,
+            true,
+        ),
+        // A Service error with no status is not retryable on purpose.
+        (
+            ErrorKind::Service,
+            None,
+            AgentRuntimeErrorType::AiServiceError,
+            AgentRuntimeErrorClass::ServerFault,
+            false,
+        ),
+        (
+            ErrorKind::ContextOverflow,
+            None,
+            AgentRuntimeErrorType::ContextLimitError,
+            AgentRuntimeErrorClass::UserFixable,
+            false,
+        ),
+        (
+            ErrorKind::Timeout,
+            None,
+            AgentRuntimeErrorType::NetworkError,
+            AgentRuntimeErrorClass::ServerFault,
+            true,
+        ),
     ];
-    for (kind, expected) in cases {
+    for (kind, status, expected, expected_class, expected_recoverable) in cases {
         let error = runtime_error(LlmError {
             kind,
             code: "RUST_EXECUTOR_HTTP",
             message: "boom".to_string(),
-            status: None,
+            status,
             provider_error: None,
         });
         assert_eq!(
             std::mem::discriminant(&error.error_type),
             std::mem::discriminant(&expected)
         );
+        assert_eq!(error.error_class, Some(expected_class));
+        assert_eq!(error.recoverable, expected_recoverable);
         let code = error
             .details
             .as_ref()
@@ -208,6 +271,37 @@ fn an_effort_omitted_notice_names_the_session_and_the_sent_level() {
             "type": "llmEffortOmitted",
             "sessionId": "s1",
             "effort": "medium",
+        })
+    );
+}
+
+#[test]
+fn a_retrying_notice_names_the_session_and_the_attempt() {
+    let request = CompletionRequest {
+        session_id: "s1".to_string(),
+        response_message_id: "resp-1".to_string(),
+        messages: Vec::new(),
+        model: "gpt-5".to_string(),
+        provider: "openai".to_string(),
+        system_prompt: None,
+        max_tokens: None,
+        available_tools: None,
+    };
+
+    let notice = llm_client::RetryNotice {
+        attempt: 1,
+        max_retries: 1,
+        delay: std::time::Duration::from_secs(2),
+    };
+    let event = serde_json::to_value(retrying_event(&request, notice)).unwrap();
+
+    assert_eq!(
+        event,
+        json!({
+            "type": "llmRetrying",
+            "sessionId": "s1",
+            "attempt": 1,
+            "maxRetries": 1,
         })
     );
 }

@@ -178,7 +178,7 @@ pub(super) fn detect_dynamic_shell_evaluation(command: &str) -> Option<String> {
 
 fn app_database_block_reason(path: &Path) -> String {
     format!(
-        "LibrAgent's own database ('{}') is protected: shell access to it (read, copy, link, replace) is not allowed by any method. Change MCP servers, agents, skills, and settings with the tool__* / agent__* tools instead",
+        "LibrAgent's own database ('{}') is protected: shell commands that name this path directly as a command word are blocked. Change MCP servers, agents, skills, and settings with the tool__* / agent__* tools instead",
         path.display()
     )
 }

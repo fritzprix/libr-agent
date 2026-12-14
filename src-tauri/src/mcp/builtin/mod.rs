@@ -7,10 +7,12 @@ use serde_json::Value;
 use tracing::info;
 
 pub mod agent;
+#[cfg(feature = "gui")]
 pub mod app_control;
 pub mod attachments;
 pub mod browser;
 pub mod browser_content_store;
+#[cfg(feature = "gui")]
 pub mod desktop;
 pub mod error_guidance;
 pub mod history;

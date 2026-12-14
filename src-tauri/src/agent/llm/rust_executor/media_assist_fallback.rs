@@ -35,10 +35,6 @@ static MULTIMODAL_CAPABILITY_REJECT_HINT: LazyLock<Regex> = LazyLock::new(|| {
     .expect("valid multimodal capability reject regex")
 });
 
-static CONTEXT_LIMIT_HINT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bcontext\b.*\b(length|window|exceed)").expect("valid context limit regex")
-});
-
 static RATE_LIMIT_HINT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(429|rate\s*limit|quota\s*exceeded)\b").expect("valid rate limit regex")
 });
@@ -185,7 +181,11 @@ pub fn should_attempt_media_assist_fallback(error: &LlmError, messages: &[Messag
     }
 
     let blob = &error.message;
-    if CONTEXT_LIMIT_HINT.is_match(blob) {
+    // A provider context overflow steps the compaction ladder (#3377), not
+    // media assist. The typed kind is the signal: the old text regex could
+    // not tell a context-limit message that mentions media from a multimodal
+    // rejection (#3380).
+    if error.kind == ErrorKind::ContextOverflow {
         return false;
     }
 
@@ -380,6 +380,18 @@ pub async fn prepare_messages_for_media_assist_retry(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use llm_client::{ChatProvider, CustomOpenAi, Endpoint};
+
+    /// A provider using every trait default, so `http_error` classifies with
+    /// the same rules the client uses (#3380).
+    fn default_test_provider() -> CustomOpenAi {
+        CustomOpenAi {
+            endpoint: Endpoint {
+                base_url: "http://127.0.0.1:1".to_string(),
+                api_key: None,
+            },
+        }
+    }
 
     fn msg_with_content(content: Vec<MCPContent>) -> Message {
         Message {
@@ -486,11 +498,13 @@ mod tests {
             &LlmError::from_http_status(429, "rate limit exceeded for image"),
             &msgs
         ));
-        // Context limit -> false
-        assert!(!should_attempt_media_assist_fallback(
-            &LlmError::from_http_status(400, "maximum context length exceeded with image"),
-            &msgs
-        ));
+        // Context limit -> false, by the typed kind the default `http_error`
+        // sets (#3380): this message mentions "image", which the old text
+        // regex could not tell from a multimodal rejection.
+        let overflow =
+            default_test_provider().http_error(400, "maximum context length exceeded with image");
+        assert_eq!(overflow.kind, ErrorKind::ContextOverflow);
+        assert!(!should_attempt_media_assist_fallback(&overflow, &msgs));
         // No multimodal parts -> false
         assert!(!should_attempt_media_assist_fallback(
             &LlmError::from_http_status(400, "model does not support image input"),

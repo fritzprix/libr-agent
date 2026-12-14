@@ -42,10 +42,7 @@ import { useKnownDirectChildCounts } from '@/features/agent/components/use-known
 import { getLogger } from '@/lib/logger';
 import { cn } from '@/lib/utils';
 import { SidebarSessionEntry } from './SidebarSessionEntry';
-import {
-  buildSidebarSessionRows,
-  partitionScheduledSessions,
-} from './sidebar-recent-sessions';
+import { buildSidebarSessionRows } from './sidebar-recent-sessions';
 import { useScheduledTasks } from '@/features/scheduled-tasks/hooks/useScheduledTasks';
 import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 
@@ -73,11 +70,10 @@ export default function AppSidebar() {
   const [expandedSessionIds, setExpandedSessionIds] = useState<Set<string>>(
     () => new Set(),
   );
-  // #3265: task-owned sessions live in their own collapsible group, collapsed
-  // by default.
-  const [scheduledGroupExpanded, setScheduledGroupExpanded] = useState(false);
   const { tasks: scheduledTasks } = useScheduledTasks();
 
+  // #3326: task-owned sessions stay in the single session list; the map only
+  // feeds the scheduled marker on each entry.
   const taskBySessionId = useMemo(() => {
     const map = new Map<string, ScheduledTask>();
     for (const task of scheduledTasks) {
@@ -87,13 +83,6 @@ export default function AppSidebar() {
     }
     return map;
   }, [scheduledTasks]);
-
-  const { recent: recentSessionList, scheduled: scheduledSessionList } =
-    useMemo(
-      () =>
-        partitionScheduledSessions(sessions, new Set(taskBySessionId.keys())),
-      [sessions, taskBySessionId],
-    );
 
   const knownDirectChildCountByParentId = useKnownDirectChildCounts(
     sessions,
@@ -108,11 +97,11 @@ export default function AppSidebar() {
   const recentSessions = useMemo(
     () =>
       buildSidebarSessionRows(
-        recentSessionList,
+        sessions,
         expandedSessionIds,
         knownDirectChildCountByParentId,
       ),
-    [recentSessionList, expandedSessionIds, knownDirectChildCountByParentId],
+    [sessions, expandedSessionIds, knownDirectChildCountByParentId],
   );
 
   const handleLoadMore = useCallback(() => {
@@ -356,7 +345,7 @@ export default function AppSidebar() {
         </SidebarGroup>
 
         {/* Recent Sessions – only visible when sidebar is expanded */}
-        {!isCollapsed && recentSessionList.length > 0 && (
+        {!isCollapsed && sessions.length > 0 && (
           <SidebarGroup className="flex min-h-0 flex-1 flex-col">
             <SidebarGroupLabel className="mb-2 shrink-0 text-sm font-semibold uppercase tracking-wide">
               {t('sidebar.recentSessions')}
@@ -435,6 +424,7 @@ export default function AppSidebar() {
                               isActive={
                                 location.pathname === `/agent/${session.id}`
                               }
+                              scheduledTask={taskBySessionId.get(session.id)}
                             />
                           </div>
                         </SidebarMenuItem>
@@ -470,53 +460,6 @@ export default function AppSidebar() {
                 ) : null}
               </div>
             </div>
-          </SidebarGroup>
-        )}
-
-        {/* Scheduled – sessions owned by a global scheduled task (#3265),
-            collapsed by default */}
-        {!isCollapsed && scheduledSessionList.length > 0 && (
-          <SidebarGroup className="shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setScheduledGroupExpanded((previous) => !previous);
-              }}
-              aria-expanded={scheduledGroupExpanded}
-              aria-label={
-                scheduledGroupExpanded
-                  ? t('sidebar.collapseScheduled', 'Collapse Scheduled group')
-                  : t('sidebar.expandScheduled', 'Expand Scheduled group')
-              }
-              className="mb-2 flex w-full items-center gap-1 text-sm font-semibold uppercase tracking-wide text-foreground"
-            >
-              {scheduledGroupExpanded ? (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span className="truncate">
-                {t('sidebar.scheduled', 'Scheduled')}
-              </span>
-              <Badge variant="secondary" className="h-5 shrink-0 px-1.5">
-                {scheduledSessionList.length}
-              </Badge>
-            </button>
-            {scheduledGroupExpanded && (
-              <SidebarGroupContent className="max-h-48 overflow-y-auto no-scrollbar">
-                <SidebarMenu>
-                  {scheduledSessionList.map((session) => (
-                    <SidebarMenuItem key={session.id}>
-                      <SidebarSessionEntry
-                        session={session}
-                        isActive={location.pathname === `/agent/${session.id}`}
-                        scheduledTask={taskBySessionId.get(session.id)}
-                      />
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            )}
           </SidebarGroup>
         )}
       </SidebarContent>

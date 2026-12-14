@@ -122,6 +122,7 @@ pub async fn handle_pairing_request(
     }
 
     // Emit Tauri event to frontends
+    #[cfg(feature = "gui")]
     if let Some(app_handle) = crate::state::get_app_handle() {
         use tauri::Emitter;
         let _ = app_handle.emit(

@@ -162,10 +162,7 @@
     "playbooks": "Guías (Playbooks)",
     "extensions": "Extensiones",
     "recentSessions": "Sesiones recientes",
-    "scheduled": "Programado",
     "scheduledPaused": "En pausa",
-    "expandScheduled": "Expandir el grupo Programado",
-    "collapseScheduled": "Contraer el grupo Programado",
     "seeAllSessions": "Ver todas las sesiones →",
     "settings": "Configuración",
     "history": "Historial",
@@ -199,7 +196,6 @@
     "clearLineageFocus": "Limpiar enfoque de linaje",
     "noSessionsMatching": "No se encontraron sesiones que coincidan con \"{{query}}\"",
     "clearSearch": "Limpiar búsqueda",
-    "bookmarkedCountSummary": "{{count}} sesiones guardadas en marcadores",
     "bookmarkedSection": {
       "heading": "Sesiones favoritas",
       "description": "Las sesiones fijadas permanecen aquí para acceso rápido mientras el historial completo sigue debajo.",
@@ -219,6 +215,7 @@
     "tabs": {
       "all": "Todas",
       "bookmarked": "Favoritas",
+      "scheduled": "Programadas",
       "busy": "Ocupado",
       "idle": "Inactivo",
       "paused": "En pausa",
@@ -233,6 +230,10 @@
       "focused": "Mostrando sesiones favoritas",
       "clear": "Mostrar todas las sesiones",
       "empty": "Todavía no hay sesiones favoritas"
+    },
+    "scheduledFilter": {
+      "empty": "No hay sesiones programadas",
+      "clear": "Mostrar todas las sesiones"
     },
     "sort": {
       "label": "Ordenar sesiones",
@@ -319,8 +320,7 @@
       "subtitle": "Inicie una conversación para crear su primera sesión"
     },
     "loadMore": "Cargar más",
-    "loadingMore": "Cargando más...",
-    "moreAvailable": "más disponibles"
+    "loadingMore": "Cargando más..."
   },
   "orgHistory": {
     "heading": "Vista de la organización",
@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "ej., 50",
     "maxInputContext": "Contexto de entrada máx.",
     "maxInputContextDescription": "Límite máximo de tokens antes de resumir los mensajes anteriores.",
+    "contextWindow": {
+      "title": "Ventana de contexto",
+      "inputLegend": "Entrada (hasta {{value}})",
+      "responseLegend": "Salida ({{value}})",
+      "total": "Total {{value}} ({{label}})",
+      "windowSize": "Tamaño de ventana",
+      "maxResponseTokens": "Tokens de salida máx.",
+      "maxResponseTokensNote": "Predeterminado. Un asistente puede usar los propios.",
+      "summaryAt": "Los mensajes anteriores se resumen cuando la entrada alcanza {{value}}."
+    },
     "toolCallGroupVisibleCount": "Cantidad de llamadas a herramientas visibles",
     "toolCallGroupVisibleCountDescription": "Número de llamadas a herramientas que se muestran en la vista de grupo contraída",
     "toolCallGroupVisibleCountPlaceholder": "ej., 4",
@@ -480,7 +490,12 @@
       "baseUrl": "URL base",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (proxy opcional)",
-      "openaiBaseUrlHint": "Para vLLM, LM Studio, LocalAI y otros servidores compatibles con OpenAI, agregue un proveedor personalizado de OpenAI a continuación."
+      "openaiBaseUrlHint": "Para vLLM, LM Studio, LocalAI y otros servidores compatibles con OpenAI, agregue un proveedor personalizado de OpenAI a continuación.",
+      "concurrencyLimit": "Límite de concurrencia de solicitudes",
+      "concurrencyLimitToggle": "Alternar límite de concurrencia",
+      "concurrencyLimitValue": "Solicitudes simultáneas máximas",
+      "concurrencyLimitDescription": "Solicitudes LLM simultáneas máximas a este proveedor. Ilimitado cuando está desactivado.",
+      "unlimited": "Ilimitado"
     },
     "chatInterface": {
       "diffContextLines": "Líneas de contexto (comparación de código)",
@@ -550,12 +565,6 @@
       "defaultSessionMaxFanout": "Límite de hijos de sesión (Avanzado)",
       "defaultSessionMaxFanoutDescription": "Controla cuántas sesiones secundarias directas puede crear cada padre de forma predeterminada. Establezca 0 para ilimitado. La mayoría de los usuarios pueden dejar esto como está.",
       "defaultSessionMaxFanoutPlaceholder": "0 = ilimitado",
-      "maxConcurrentActiveSessions": "Máximo de sesiones de agentes simultáneas",
-      "maxConcurrentActiveSessionsDescription": "Número máximo de sesiones de agentes que ejecutan su bucle LLM simultáneamente. Los valores más altos consumen más cuota de API y memoria.",
-      "maxConcurrentActiveSessionsPlaceholder": "p. ej., 4",
-      "maxSuspendedSessions": "Máximo de sesiones de agentes suspendidas",
-      "maxSuspendedSessionsDescription": "Número máximo de sesiones de agentes que pueden pausarse esperando a que se complete un agente secundario. Debe ser ≥ que las sesiones activas.",
-      "maxSuspendedSessionsPlaceholder": "p. ej., 8",
       "maxConcurrentActiveProcesses": "Máximo de procesos de Shell simultáneos",
       "maxConcurrentActiveProcessesDescription": "Número máximo de procesos de shell/código que se ejecutan simultáneamente en todas las sesiones de agentes.",
       "maxConcurrentActiveProcessesPlaceholder": "p. ej., 10",
@@ -583,6 +592,8 @@
       "allowLinkedWorktreesDescription": "Si el espacio de trabajo es un repositorio git, las herramientas de archivos también pueden leer y editar archivos en las otras carpetas de trabajo del mismo repositorio (worktrees de git). Desactívelo para permitir solo la carpeta del espacio de trabajo.",
       "performance": "Rendimiento y concurrencia",
       "performanceDescription": "Estos límites de ejecución controlan cuántos agentes y procesos del espacio de trabajo pueden ejecutarse al mismo tiempo.",
+      "preserveReasoningDuringCompaction": "Mantener el razonamiento durante el resumen automático",
+      "preserveReasoningDuringCompactionDescription": "El resumen automático mantiene el razonamiento del modelo activado de forma predeterminada. El proveedor puede entonces reutilizar el contexto en caché y responder más rápido en conversaciones largas. Los resúmenes consumen más tokens y pueden cortarse al acercarse al límite de salida. Desactive esta opción para ahorrar tokens en los resúmenes, pero el proveedor reconstruirá todo el contexto desde cero, lo que ralentiza las respuestas.",
       "title": "Controles avanzados de ejecución",
       "summary": "Esta configuración cambia las barreras de seguridad en tiempo de ejecución, los límites multiagente y el aislamiento del shell. La mayoría de los usuarios debería dejarla como está.",
       "loopPreventionThreshold": "Umbral de prevención de bucles",
@@ -1481,6 +1492,8 @@
       "openInDefaultApp": "Abrir en aplicación predeterminada",
       "copyContent": "Copiar contenido",
       "contentCopied": "Contenido copiado al portapapeles",
+      "contentCopyFailed": "No se pudo copiar el contenido al portapapeles",
+      "pathCopyFailed": "No se pudo copiar la ruta del archivo al portapapeles",
       "unsupportedEncoding": "Archivo binario o codificación no admitida. Ábralo con la aplicación predeterminada.",
       "fileTooLarge": "El archivo es demasiado grande para la vista previa integrada.",
       "syntaxHighlightDisabled": "Archivo grande (>200 KB) - resaltado de sintaxis desactivado por rendimiento"
@@ -1506,18 +1519,38 @@
       "submitNotReady": "La sesión aún no estaba lista. Vuelva a enviar en un momento.",
       "duplicateSubmit": "Su respuesta ya se está enviando."
     },
+    "contextGauge": {
+      "cache": "Caché {{value}}",
+      "compactingShort": "Resumiendo…",
+      "tooltip": {
+        "title": "Contexto {{percent}}%",
+        "compacting": "Resumiendo la conversación anterior…",
+        "noData": "Se mostrará después del próximo mensaje.",
+        "input": "Entrada: {{value}}",
+        "reserve": "Reserva de salida: {{value}}",
+        "window": "Ventana de contexto: {{value}}",
+        "cached": "Tokens en caché: {{value}}",
+        "lastReply": "Última respuesta: {{value}}",
+        "summaryAtFull": "Al 100 %, la conversación anterior se resume.",
+        "nearFull": "El resumen comenzará pronto. Su trabajo continúa."
+      }
+    },
     "statusBar": {
       "retryError": "Error al reintentar el mensaje",
       "resumeError": "Error al reanudar la sesión",
       "loadingTools": "Cargando herramientas...",
       "toolsError": "Error de herramientas",
-      "toolsCount": "{{totalCount}}({{mcpCount}}) disponibles • integradas {{builtinCount}}",
+      "toolsCount_one": "{{count}} herramienta",
+      "toolsCount_other": "{{count}} herramientas",
+      "toolsCountWithMcp_one": "{{count}} herramienta ({{mcpCount}} MCP)",
+      "toolsCountWithMcp_other": "{{count}} herramientas ({{mcpCount}} MCP)",
+      "toolsBreakdown": "Herramientas integradas: {{builtinCount}} · Herramientas MCP externas: {{mcpCount}}",
       "statusCompacting": "Comprimiendo el contexto de la conversación en segundo plano...",
       "statusAwaitingCompact": "Esperando a que se complete la compresión del contexto...",
       "statusAwaitingApproval": "Esperando aprobación: revise las acciones de herramientas pendientes.",
-      "statusError": "Ocurrió un error: {{error}}",
       "statusIdle": "Listo para la entrada. Escriba un mensaje para comenzar.",
       "statusBusy": "Procesando su solicitud... El agente está pensando y usando herramientas.",
+      "statusReconnecting": "Reconectando al servicio de IA… (intento {{attempt}} de {{maxRetries}})",
       "statusPaused": "Flujo de trabajo pausado. Haga clic en Continuar para reanudar el procesamiento.",
       "statusWorkflowError": "El flujo de trabajo encontró un error.",
       "statusUnknown": "Estado: {{status}}",
@@ -1532,21 +1565,22 @@
       "toolsLabel": "Herramientas:",
       "viewToolsTitle": "Haga clic para ver las herramientas disponibles",
       "statusQueued": "En cola (esperando ranura de agente disponible...)",
-      "mcpServerTimeout": "El servidor MCP «{{serverName}}» agotó el tiempo de espera ({{transport}})",
-      "mcpServerFailed": "Error al cargar el servidor MCP «{{serverName}}» ({{transport}})",
-      "mcpServerTimeoutDescription": "{{error}}",
-      "mcpServerFailedDescription": "{{error}}",
       "mcpServerConnecting": "Conectando…",
       "mcpServerDiscovering": "Descubriendo herramientas…",
       "mcpServerReadyTools": "{{count}} herramientas",
       "mcpServerTimedOut": "Tiempo agotado",
       "mcpServerStarting": "Aún iniciando",
       "mcpServerFailedShort": "Error",
+      "executionModeLabel": "Ejecución",
+      "executionModeNormal": "Normal",
+      "executionModeYolo": "YOLO",
+      "executionModeUnsafe": "Auto completo",
       "executionModeNormalTitle": "Modo normal. Se aplican las políticas de bloqueo y las reglas de aprobación.",
       "executionModeYoloTitle": "Modo YOLO. Las acciones estándar se aprueban automáticamente, pero las críticas requieren aprobación manual.",
       "executionModeUnsafeTitle": "Modo automático total. Todas las ejecuciones de herramientas se aprueban automáticamente para un flujo ininterrumpido.",
       "mcpResultSuccess": "Servidores MCP listos",
-      "mcpResultPartial": "Algunos servidores MCP fallaron o agotaron el tiempo",
+      "mcpServersFailed_one": "{{count}} servidor de herramientas no se inició",
+      "mcpServersFailed_other": "{{count}} servidores de herramientas no se iniciaron",
       "mcpResultFailed": "Error al cargar servidores MCP",
       "mcpResultDismiss": "Cerrar",
       "batchModelUpdate": {
@@ -1600,10 +1634,16 @@
       "errorDetails": "Detalles del error",
       "result": "Resultado",
       "executing": "Ejecutando herramienta...",
-      "calling": "Llamando a la herramienta..."
+      "calling": "Llamando a la herramienta...",
+      "moreDetails": "Detalles",
+      "copyDetails": "Copiar detalles"
     },
     "toolCalling": "Llamando a la herramienta...",
     "toolExecuting": "Ejecutando herramienta...",
+    "compact": {
+      "failed": "No se pudo comprimir la conversación",
+      "succeeded": "Contexto comprimido"
+    },
     "compactDivider": {
       "label": "Contexto comprimido arriba",
       "ariaLabel": "Contexto comprimido en este punto"
@@ -1730,7 +1770,7 @@
       "more": "+{{count}} más"
     },
     "bubble": {
-      "toolError": "Error de ejecución de herramienta",
+      "toolError": "La llamada a la herramienta no se completó",
       "fallbackNoticeLabel": "Modelo de reserva",
       "fallbackNotice": "El servidor rechazó la solicitud (HTTP {{status}}). Reintentando con el modelo de reserva {{model}}.",
       "fallbackNoticeNoStatus": "El modelo principal falló. Reintentando con el modelo de reserva {{model}}.",
@@ -1821,7 +1861,11 @@
       "effortOmittedNotice": "Este servidor no admite {{effort}}. Se aplicará el valor predeterminado.",
       "sessionNotFoundOrFailed": "No se encontró la sesión o no se pudo cargar.",
       "yoloModeActive": "Modo YOLO activado",
-      "fullAutoModeActive": "Modo Full Auto activado"
+      "fullAutoModeActive": "Modo Full Auto activado",
+      "firstInputTooLarge": "La primera entrada es demasiado grande para iniciar esta sesión. Divídela o aumenta Max Input Context en Ajustes.",
+      "fileUploadFailed": "No se pudieron subir los archivos. Inténtalo de nuevo.",
+      "commandFailed": "El comando ha fallado",
+      "commandExecutionFailed": "La ejecución del comando ha fallado"
     },
     "mediaRenderer": {
       "failedToLoadImage": "No se pudo cargar la imagen",
@@ -1996,6 +2040,7 @@
     "goToSettings": "Configurar clave API en Configuración",
     "invalidContextState": "Esta sesión necesita un límite de contexto mayor. En Ajustes, sube el contexto de entrada máx. y vuelve a intentarlo.",
     "openContextSettings": "Abrir ajustes de contexto",
+    "openSettings": "Abrir configuración",
     "reasoningStop": {
       "budgetReason": "El modelo gastó su presupuesto de salida en razonar sin dar una respuesta ni llamar a una herramienta, así que el turno se detuvo.",
       "budgetNumbers": "Usó unos {{used}} tokens. El límite es de {{budget}} tokens, el 90 % de los tokens de salida máximos.",
@@ -2014,7 +2059,44 @@
       "autoRetries": "Reintentos automáticos ya usados: {{retries}}.",
       "openOutputTokenSettings": "Abrir ajustes de tokens de salida máx.",
       "openLoopSettings": "Abrir ajustes avanzados"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "Problema con la clave API",
+        "body": "Falta la clave API o el servicio no la aceptó. Abre Ajustes, revisa la clave de este asistente e inténtalo de nuevo."
+      },
+      "quota": {
+        "title": "Límite de uso alcanzado",
+        "body": "El límite de uso de esta cuenta está agotado. Espera al nuevo período, sube el límite o usa otra cuenta, e inténtalo de nuevo."
+      },
+      "contextLimit": {
+        "title": "Solicitud demasiado grande",
+        "body": "Esta solicitud es mayor que el límite de contexto de la sesión. Quita contenido, sube Max Input Context en Ajustes e inténtalo de nuevo."
+      },
+      "requestRejected": {
+        "title": "Solicitud rechazada",
+        "body": "El servicio no aceptó esta solicitud. Revisa la solicitud e inténtalo de nuevo."
+      },
+      "rateLimit": {
+        "title": "Demasiadas solicitudes",
+        "body": "El servicio tiene demasiadas solicitudes ahora. Espera un momento e inténtalo de nuevo. Esperar ayuda."
+      },
+      "network": {
+        "title": "Problema de conexión",
+        "body": "La conexión con el servicio falló. Revisa tu red e inténtalo de nuevo."
+      },
+      "serverFault": {
+        "title": "Problema del servicio",
+        "body": "El servicio de IA tuvo un problema. No es tu culpa. Espera un momento e inténtalo de nuevo."
+      },
+      "generic": {
+        "title": "Error",
+        "body": "La solicitud falló y aún no conocemos la razón. Abre Detalles para ver el texto original e inténtalo de nuevo."
+      }
+    },
+    "details": "Detalles",
+    "changeModel": "Cambiar modelo",
+    "copyDetails": "Copiar detalles"
   },
   "knowledge": {
     "untitledEntry": "Entrada de conocimiento sin título",
@@ -2202,6 +2284,21 @@
         "title": "Gestiona los complementos desde Plugins",
         "body": "El panel de Extensiones ahora es plugin-first: cada fila cuenta skills, subagentes, servidores y hooks, y al eliminar se lista exactamente qué se borrará.",
         "cta": "Abrir Extensiones"
+      },
+      "preserveReasoningCompaction": {
+        "title": "Respuestas más rápidas en conversaciones largas",
+        "body": "La nueva opción en Configuración → Avanzado mantiene el razonamiento durante el resumen automático — las conversaciones largas reutilizan el contexto en caché y responden más rápido.",
+        "cta": "Abrir configuración avanzada"
+      },
+      "providerRequestLimit": {
+        "title": "Limita las solicitudes de IA simultáneas por proveedor",
+        "body": "Si ejecutas varios chats o subagentes a la vez, activa un límite opcional por proveedor en Configuración → IA y modelos para evitar errores de límite de tasa.",
+        "cta": "Abrir configuración de IA y modelos"
+      },
+      "contextGauge": {
+        "title": "Ve el uso de memoria del chat de un vistazo",
+        "body": "El nuevo indicador de contexto en la cabecera muestra el espacio usado, y Configuración → General agrupa las opciones de ventana de contexto en una sola tarjeta.",
+        "cta": "Abrir configuración general"
       }
     }
   }

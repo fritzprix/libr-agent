@@ -3,9 +3,10 @@
 
 use super::super::retry_policy::RetryTrigger;
 use super::MCPServiceProxyManager;
+use crate::agent::events::AgentEventDispatcher;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
 
 impl MCPServiceProxyManager {
     /// Manually retry a failed MCP server in an active session. A server that is not `Failed`
@@ -14,7 +15,7 @@ impl MCPServiceProxyManager {
         &self,
         session_id: &str,
         server_name: &str,
-        app_handle: Option<&AppHandle>,
+        dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     ) -> Result<(), String> {
         let state = self.get_runtime_state(session_id).await;
         let Some(server) = state.servers.iter().find(|s| s.name == server_name) else {
@@ -30,7 +31,7 @@ impl MCPServiceProxyManager {
             session_id,
             Some(server_name),
             RetryTrigger::Manual,
-            app_handle,
+            dispatcher,
         )
         .await
         .map(|_| ())
@@ -49,7 +50,7 @@ impl MCPServiceProxyManager {
         session_id: &str,
         only: Option<&str>,
         trigger: RetryTrigger,
-        app_handle: Option<&AppHandle>,
+        dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     ) -> Result<usize, String> {
         let proxy = self
             .proxies
@@ -125,7 +126,7 @@ impl MCPServiceProxyManager {
         super::super::runtime_updates::update_runtime_state_store(
             &self.runtime_states,
             session_id,
-            app_handle,
+            dispatcher.as_deref(),
             |state| {
                 claimed =
                     super::super::runtime_updates::claim_failed_servers_for_retry(state, |name| {
@@ -182,7 +183,7 @@ impl MCPServiceProxyManager {
                 server_name_to_id: loaded.server_name_to_id.clone(),
                 secret_values: loaded.secret_values.clone(),
                 tool_discovery_timeout,
-                app_handle: app_handle.cloned(),
+                dispatcher: dispatcher.clone(),
             },
         )
         .await;

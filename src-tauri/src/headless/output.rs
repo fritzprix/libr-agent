@@ -1,6 +1,6 @@
-//! Stdout formatting (`text`, `json`, `stream-json`) for `liblet` headless runs (#2703).
+//! Stdout formatting (`text`, `json`, `stream-json`) for `libragent-cli` headless runs (#2703).
 //!
-//! Matches `docs/specs/liblet-cli-interface.md` §3.4.
+//! Matches `docs/specs/libragent-cli-interface.md` §3.4.
 
 use crate::agent::session_manager::PendingApprovalSummary;
 use crate::agent::state::{
@@ -13,7 +13,7 @@ use crate::models::chat::Message;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 
-/// Terminal status of a headless run (`docs/specs/liblet-cli-interface.md` §3.4).
+/// Terminal status of a headless run (`docs/specs/libragent-cli-interface.md` §3.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HeadlessStatus {

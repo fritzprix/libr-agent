@@ -60,7 +60,7 @@ describe('useSettingsPageController handleSave toast', () => {
     });
 
     act(() => {
-      result.current.updateAdvanced('maxConcurrentActiveSessions', 99);
+      result.current.updateAdvanced('maxConcurrentActiveProcesses', 99);
     });
     expect(result.current.restartRequiredSettingsChanged).toBe(true);
 

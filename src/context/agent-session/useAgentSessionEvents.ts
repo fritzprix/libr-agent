@@ -8,6 +8,8 @@ import { getAssistant } from '@/lib/backend/assistants';
 import { getLogger } from '@/lib/logger';
 import i18n from '@/lib/i18n';
 import { mapSessionMetadataToAgentSession } from '@/lib/session-metadata';
+import { messageErrorFromLastError } from '@/lib/session-last-error';
+import { setWaitingForSlot } from '@/lib/waiting-slot';
 import {
   rustMessageToMessage,
   type Assistant,
@@ -25,7 +27,6 @@ import type {
   AgentOpenSessionResponse,
   SessionRuntimeState,
 } from '@/models/agent-ipc';
-import { notifyRuntimeStateErrors } from './notifyRuntimeStateErrors';
 import { hookStoppedTurnNotice } from './workflowStopNotice';
 import {
   getOpenSessionView,
@@ -87,7 +88,6 @@ function applyOpenSessionPayload(
   options: {
     assistant?: Assistant;
     clearStreamingOnInactive: () => void;
-    sessionIdForErrors: string;
     /** When true, preserve event-arrived rows that the open snapshot missed. */
     mergeWithLiveState?: boolean;
   },
@@ -128,6 +128,16 @@ function applyOpenSessionPayload(
     setters.setPendingUserPrompt(incomingUserPrompt);
   }
 
+  // A session reopened in `error` status rebuilds its guide from the stored
+  // summary (#3399). A merged open must not replace a live error: events that
+  // arrived while open() was in flight already own the error state.
+  if (!options.mergeWithLiveState && sessionData.status === 'error') {
+    const storedError = messageErrorFromLastError(response.lastError);
+    if (storedError) {
+      setters.setError(storedError);
+    }
+  }
+
   if (isInactiveWorkflowStatus(sessionData.status)) {
     options.clearStreamingOnInactive();
   }
@@ -137,23 +147,12 @@ function applyOpenSessionPayload(
   const nextRuntimeState = response.runtimeState ?? HYDRATING_RUNTIME_STATE;
   // useState updaters run synchronously — capture the reconciled value for the
   // open-view cache so remounts paint Ready when events already advanced past open().
-  let previousRuntimeState: SessionRuntimeState | null = null;
   let appliedRuntimeState = nextRuntimeState;
   setters.setRuntimeState((currentState) => {
     const picked = pickRuntimeState(currentState, nextRuntimeState);
-    if (picked === nextRuntimeState) {
-      previousRuntimeState = currentState;
-    }
     appliedRuntimeState = picked;
     return picked;
   });
-  if (previousRuntimeState) {
-    notifyRuntimeStateErrors(
-      previousRuntimeState,
-      nextRuntimeState,
-      options.sessionIdForErrors,
-    );
-  }
   return appliedRuntimeState;
 }
 
@@ -197,6 +196,7 @@ export function useAgentSessionEvents(
     const initSession = async () => {
       logger.info('Initializing agent session', { sessionId });
       setters.setError(null);
+      setters.setLlmRetry(null);
       setters.setPreflightTokenMetrics(null);
 
       const cachedView = getOpenSessionView(sessionId);
@@ -204,7 +204,6 @@ export function useAgentSessionEvents(
         // Paint last-known ready UI immediately; openAgentSession reconciles below.
         applyOpenSessionPayload(cachedView, setters, {
           clearStreamingOnInactive,
-          sessionIdForErrors: sessionId,
         });
       } else {
         setters.setRuntimeState(HYDRATING_RUNTIME_STATE);
@@ -229,17 +228,9 @@ export function useAgentSessionEvents(
             switch (payload.type) {
               case 'sessionRuntimeStateUpdated': {
                 const nextState = payload.runtimeState;
-                let previousState: SessionRuntimeState | null = null;
-                setters.setRuntimeState((currentState) => {
-                  const picked = pickRuntimeState(currentState, nextState);
-                  if (picked === nextState && currentState !== nextState) {
-                    previousState = currentState;
-                  }
-                  return picked;
-                });
-                if (previousState) {
-                  notifyRuntimeStateErrors(previousState, nextState, sessionId);
-                }
+                setters.setRuntimeState((currentState) =>
+                  pickRuntimeState(currentState, nextState),
+                );
                 break;
               }
 
@@ -258,6 +249,8 @@ export function useAgentSessionEvents(
               case 'statusChanged': {
                 const newStatus = payload.status;
                 setters.setWorkflowStatus(newStatus);
+                // The turn moved on: the reconnecting line clears (#3398).
+                setters.setLlmRetry(null);
                 const statusReason = payload.statusReason ?? undefined;
                 setters.setSession((prev) =>
                   prev ? { ...prev, status: newStatus, statusReason } : null,
@@ -283,6 +276,9 @@ export function useAgentSessionEvents(
 
               case 'workflowError': {
                 setters.setWorkflowStatus('error');
+                // The turn ended in an error: the reconnecting line clears
+                // and the error shows instead (#3398).
+                setters.setLlmRetry(null);
                 const nextError = buildMessageError(payload.error);
 
                 if (
@@ -301,6 +297,8 @@ export function useAgentSessionEvents(
 
               case 'messageAdded': {
                 liveMutationEpoch += 1;
+                // The answer arrived: the reconnecting line clears (#3398).
+                setters.setLlmRetry(null);
                 const rustMessage = payload.message;
                 const newMessage = rustMessageToMessage(rustMessage);
 
@@ -418,6 +416,24 @@ export function useAgentSessionEvents(
                 break;
               }
 
+              case 'llmRetrying': {
+                // The client retries the failed call on its own: show the
+                // neutral reconnecting line while the retry runs (#3398).
+                setters.setLlmRetry({
+                  attempt: payload.attempt,
+                  maxRetries: payload.maxRetries,
+                });
+                break;
+              }
+
+              case 'llmStreamDelta': {
+                // The answer started streaming: the reconnecting line clears
+                // (#3398). The live message itself is handled by
+                // useRustStreamListener on this same channel.
+                setters.setLlmRetry(null);
+                break;
+              }
+
               case 'toolExecutionApprovalResolved': {
                 liveMutationEpoch += 1;
                 setters.setPendingApprovals((prev) =>
@@ -532,6 +548,8 @@ export function useAgentSessionEvents(
                 const nextStatus =
                   payload.reason === 'cancelled' ? 'paused' : 'idle';
                 setters.setWorkflowStatus(nextStatus);
+                // The turn ended: the reconnecting line clears (#3398).
+                setters.setLlmRetry(null);
                 setters.setSession((prev) =>
                   prev ? { ...prev, status: nextStatus } : null,
                 );
@@ -583,6 +601,11 @@ export function useAgentSessionEvents(
 
         if (!isMounted) return;
 
+        // #3435: the fresh open response carries the live waiting-for-slot
+        // flag. Warm-cache paints above must never write here: a stale
+        // cached `true` could resurrect a wait that already ended.
+        setWaitingForSlot(sessionId, response.waitingForSlot === true);
+
         const assistant = response.session.assistantId
           ? await getAssistant(response.session.assistantId)
           : undefined;
@@ -591,7 +614,6 @@ export function useAgentSessionEvents(
         const appliedRuntimeState = applyOpenSessionPayload(response, setters, {
           assistant,
           clearStreamingOnInactive,
-          sessionIdForErrors: sessionId,
           // Only merge when agent:event mutated transcript/approvals during open;
           // otherwise replace so warm-cache paint can be fully reconciled from DB.
           mergeWithLiveState: liveMutationEpoch !== mutationEpochAtOpen,

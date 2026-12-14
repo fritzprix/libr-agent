@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom';
 
 import { AgentChatHeader } from '../AgentChatHeader';
+import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 
 const mockRenameSession = vi.fn();
 const mockToggleBookmark = vi.fn();
@@ -125,6 +126,12 @@ vi.mock('sonner', () => ({
   },
 }));
 
+const scheduledTasksState = vi.hoisted(() => ({ tasks: [] as ScheduledTask[] }));
+
+vi.mock('@/features/scheduled-tasks/hooks/useScheduledTasks', () => ({
+  useScheduledTasks: () => ({ tasks: scheduledTasksState.tasks }),
+}));
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (
@@ -212,6 +219,7 @@ describe('AgentChatHeader', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     shellOpen = false;
+    scheduledTasksState.tasks = [];
     mockHasPanelAttention.mockReturnValue(false);
     mockIsPanelOpen.mockReturnValue(false);
   });
@@ -307,5 +315,41 @@ describe('AgentChatHeader', () => {
     expect(
       within(header).getByRole('button', { name: 'Export session' }),
     ).toBeInTheDocument();
+  });
+
+  it('shows the scheduled marker when a global task owns the open session', () => {
+    scheduledTasksState.tasks = [
+      {
+        id: 'task-1',
+        name: 'Daily report',
+        cronExpression: '0 9 * * *',
+        scheduleTimezone: 'local',
+        assistantId: 'assistant-1',
+        message: 'Run',
+        executionMode: 'normal',
+        createdBySessionId: null,
+        sessionId: 'session-123',
+        taskCategory: 'GLOBAL',
+        workspaceOverride: null,
+        resetPlanningState: false,
+        enabled: true,
+        lastRunAt: null,
+        nextRunAt: new Date('2026-12-10T09:00:00Z').getTime(),
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ];
+
+    render(<AgentChatHeader />);
+
+    expect(screen.getByTestId('scheduled-session-marker')).toBeInTheDocument();
+  });
+
+  it('hides the scheduled marker when no global task owns the session', () => {
+    render(<AgentChatHeader />);
+
+    expect(
+      screen.queryByTestId('scheduled-session-marker'),
+    ).not.toBeInTheDocument();
   });
 });

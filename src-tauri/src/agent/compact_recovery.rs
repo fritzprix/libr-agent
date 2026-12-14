@@ -129,6 +129,8 @@ pub async fn handle_compact_error_state_with_raw_output(
         awaiting_compact: false,
         phase: CompactStatePhase::Failed,
         error: Some(error.display_message.clone()),
+        // Final failure: no further recovery step follows (#3400).
+        recovering: false,
     };
 
     dispatcher.emit_compact_state(state_event)?;

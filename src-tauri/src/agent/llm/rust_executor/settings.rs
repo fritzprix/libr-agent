@@ -1,6 +1,6 @@
 use super::config::ExecutorConfig;
 use super::convert::{self, GenerationOptions};
-use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
+use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorClass, AgentRuntimeErrorType};
 use crate::models::advanced_settings::AdvancedSettings;
 use crate::repositories::settings_repository::SettingsRepository;
 use llm_client::{ChatProvider, CompletedChat, ErrorKind, LlmError, RetryPolicy};
@@ -48,9 +48,18 @@ pub(super) async fn provider_for(
     })
 }
 
-/// The temperature, thinking effort, retry policy, and default max tokens the
-/// GUI would use.
-pub(super) async fn generation_settings() -> (GenerationOptions, RetryPolicy, Option<u32>) {
+pub(super) struct GenerationSettings {
+    pub(super) options: GenerationOptions,
+    pub(super) retry: RetryPolicy,
+    pub(super) default_max_tokens: Option<u32>,
+    /// `#3314`: the user opted in to keeping the thinking effort on during
+    /// compaction instead of forcing it off (#2760).
+    pub(super) preserve_reasoning_during_compaction: bool,
+}
+
+/// The temperature, thinking effort, retry policy, and default max tokens
+/// the GUI would use.
+pub(super) async fn generation_settings() -> GenerationSettings {
     let advanced = AdvancedSettings::load_global().await;
     let temperature = convert::temperature_override(
         read_setting("temperatureOverrideEnabled").await.as_ref(),
@@ -67,7 +76,12 @@ pub(super) async fn generation_settings() -> (GenerationOptions, RetryPolicy, Op
     let default_max_tokens = u32::try_from(advanced.default_max_output_tokens)
         .ok()
         .filter(|tokens| *tokens > 0);
-    (options, retry, default_max_tokens)
+    GenerationSettings {
+        options,
+        retry,
+        default_max_tokens,
+        preserve_reasoning_during_compaction: advanced.preserve_reasoning_during_compaction,
+    }
 }
 
 pub(super) fn chat_is_empty(chat: &CompletedChat) -> bool {
@@ -102,10 +116,38 @@ pub(super) fn runtime_error(error: LlmError) -> Box<AgentRuntimeError> {
         ErrorKind::Network => AgentRuntimeErrorType::NetworkError,
         ErrorKind::Authentication => AgentRuntimeErrorType::AuthenticationError,
         ErrorKind::RateLimit => AgentRuntimeErrorType::RateLimitError,
+        // A used-up spending cap is the rate limit the user waits out; the
+        // user-visible error type does not change (#3380).
+        ErrorKind::SpendingCap => AgentRuntimeErrorType::RateLimitError,
         ErrorKind::Service => AgentRuntimeErrorType::AiServiceError,
+        // A provider context overflow steps the compaction ladder, the same
+        // way the local preflight limit does (#3377).
+        ErrorKind::ContextOverflow => AgentRuntimeErrorType::ContextLimitError,
+        // A timeout is a transport failure, like a broken connection.
+        ErrorKind::Timeout => AgentRuntimeErrorType::NetworkError,
     };
+    // The class tells the UI what kind of fix the error needs (#3394).
+    let error_class = match error.kind {
+        ErrorKind::Authentication | ErrorKind::SpendingCap | ErrorKind::ContextOverflow => {
+            AgentRuntimeErrorClass::UserFixable
+        }
+        ErrorKind::RateLimit | ErrorKind::Network => AgentRuntimeErrorClass::Transient,
+        ErrorKind::Timeout => AgentRuntimeErrorClass::ServerFault,
+        ErrorKind::Service => match error.status {
+            // The provider answered with a client error: the request, not
+            // the server, is at fault.
+            Some(status) if status < 500 => AgentRuntimeErrorClass::UserFixable,
+            // A 5xx, or a failure with no status at all, is the server's.
+            _ => AgentRuntimeErrorClass::ServerFault,
+        },
+    };
+    // The same rule that drives the retry loop decides `recoverable` (#3394).
+    let recoverable = error.is_retryable();
     let http_status = error.status;
-    let mut error = AgentRuntimeError::new(error_type, error.message).with_code(error.code);
+    let mut error = AgentRuntimeError::new(error_type, error.message)
+        .with_code(error.code)
+        .with_class(error_class)
+        .with_recoverable(recoverable);
     if let Some(status) = http_status {
         // The fallback notice (#2961) reads the HTTP status back from here.
         let mut context = serde_json::Map::new();

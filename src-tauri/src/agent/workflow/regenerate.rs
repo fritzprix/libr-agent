@@ -1,13 +1,11 @@
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::{MessageRepository, SessionStatus};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Result of truncating the last completed assistant turn.
@@ -56,11 +54,11 @@ pub fn plan_truncate_last_turn(messages: &[Message]) -> Result<TruncateLastTurnP
 }
 
 /// Discard the last completed assistant turn (idle only) and re-trigger LLM completion.
-pub async fn regenerate_last_turn<R: tauri::Runtime>(
+pub async fn regenerate_last_turn(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
+    dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: String,
 ) -> Result<TruncateLastTurnPlan, String> {
     {
@@ -92,9 +90,6 @@ pub async fn regenerate_last_turn<R: tauri::Runtime>(
     }
 
     crate::agent::lifecycle::ensure_cache_initialized(active_sessions, &session_id).await?;
-
-    let app_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-        .ok_or_else(|| "regenerate_last_turn requires the Wry runtime".to_string())?;
 
     let plan = {
         let active = active_sessions.read().await;
@@ -155,8 +150,7 @@ pub async fn regenerate_last_turn<R: tauri::Runtime>(
         session_id: session_id.clone(),
         message_ids: plan.deleted_message_ids.clone(),
     };
-    if let Err(error) = TauriEventDispatcher::from_handle(app_handle).emit_agent_event(remove_event)
-    {
+    if let Err(error) = dispatcher.emit_agent_event(remove_event) {
         log::warn!(
             "Failed to emit MessagesRemoved for session {}: {}",
             session_id,
@@ -175,7 +169,7 @@ pub async fn regenerate_last_turn<R: tauri::Runtime>(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         session_id,
     )
     .await?;

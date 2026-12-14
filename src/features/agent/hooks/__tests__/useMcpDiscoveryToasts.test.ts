@@ -1,9 +1,13 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from 'sonner';
 
 import type { SessionRuntimeServerState } from '@/models/agent-ipc';
 import { useMcpDiscoveryToasts } from '../useMcpDiscoveryToasts';
+
+const mocks = vi.hoisted(() => ({
+  safeInvoke: vi.fn(),
+}));
 
 vi.mock('sonner', () => ({
   toast: {
@@ -15,9 +19,19 @@ vi.mock('sonner', () => ({
   },
 }));
 
+vi.mock('@/lib/backend/core', () => ({
+  safeInvoke: mocks.safeInvoke,
+}));
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: Record<string, unknown>) => {
+      // Mirror i18next plural selection so tests can pin _one vs _other.
+      if (options && typeof options.count === 'number') {
+        return options.count === 1 ? `${key}_one` : `${key}_other`;
+      }
+      return key;
+    },
   }),
 }));
 
@@ -30,9 +44,21 @@ const readyServers: SessionRuntimeServerState[] = [
   },
 ];
 
+type WarningOptions = {
+  id?: string;
+  duration?: number;
+  action?: { label?: string; onClick?: () => void };
+};
+
+function warningCalls(): Array<[string, WarningOptions?]> {
+  return vi.mocked(toast.warning).mock
+    .calls as unknown as Array<[string, WarningOptions?]>;
+}
+
 describe('useMcpDiscoveryToasts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.safeInvoke.mockResolvedValue(null);
   });
 
   it('shows loading toast immediately while external MCP is initializing', () => {
@@ -117,7 +143,189 @@ describe('useMcpDiscoveryToasts', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('shows warning toast with deterministic ID for partial discovery', () => {
+  it('shows one merged warning with the count when two servers fail', () => {
+    renderHook(() =>
+      useMcpDiscoveryToasts({
+        hasSession: true,
+        isProxyReady: true,
+        phase: 'failed',
+        initResult: 'failed',
+        servers: [
+          {
+            name: 'broken-a',
+            transport: 'stdio',
+            status: 'failed',
+            toolCount: 0,
+            error: 'boom a',
+          },
+          {
+            name: 'broken-b',
+            transport: 'http',
+            status: 'failed',
+            toolCount: 0,
+            error: 'boom b',
+          },
+        ],
+        sessionId: 's-two-fail',
+      }),
+    );
+
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const [text, options] = warningCalls()[0] ?? [];
+    expect(text).toBe('agent.statusBar.mcpServersFailed_other');
+    expect(options).toEqual(
+      expect.objectContaining({
+        id: 'mcp-discovery:s-two-fail',
+        duration: 8000,
+      }),
+    );
+    expect(JSON.stringify([text, options])).not.toContain('boom');
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('shows singular text without raw error when one server fails', () => {
+    renderHook(() =>
+      useMcpDiscoveryToasts({
+        hasSession: true,
+        isProxyReady: true,
+        phase: 'degraded',
+        initResult: 'partial',
+        servers: [
+          {
+            name: 'broken',
+            transport: 'stdio',
+            status: 'failed',
+            toolCount: 0,
+            error: 'connection refused',
+          },
+          { name: 'http-ok', transport: 'http', status: 'ready', toolCount: 3 },
+        ],
+        sessionId: 's-one-fail',
+      }),
+    );
+
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const [text, options] = warningCalls()[0] ?? [];
+    expect(text).toBe('agent.statusBar.mcpServersFailed_one');
+    expect(JSON.stringify([text, options])).not.toContain('connection refused');
+  });
+
+  it('retries every failed server once from the toast action and toasts again when the retry fails', async () => {
+    const servers: SessionRuntimeServerState[] = [
+      {
+        name: 'broken-a',
+        transport: 'stdio',
+        status: 'failed',
+        toolCount: 0,
+        error: 'boom a',
+      },
+      {
+        name: 'broken-b',
+        transport: 'http',
+        status: 'failed',
+        toolCount: 0,
+        error: 'boom b',
+      },
+    ];
+    const props = {
+      hasSession: true,
+      isProxyReady: true,
+      phase: 'failed' as const,
+      initResult: 'failed' as const,
+      servers,
+      sessionId: 's-retry',
+    };
+
+    const { rerender } = renderHook(() => useMcpDiscoveryToasts(props));
+
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const action = warningCalls()[0]?.[1]?.action;
+    expect(action?.label).toBe('common.retry');
+    expect(typeof action?.onClick).toBe('function');
+
+    await act(async () => {
+      action?.onClick?.();
+    });
+
+    expect(mocks.safeInvoke).toHaveBeenCalledTimes(2);
+    expect(mocks.safeInvoke).toHaveBeenCalledWith('retry_session_mcp_server', {
+      sessionId: 's-retry',
+      serverName: 'broken-a',
+    });
+    expect(mocks.safeInvoke).toHaveBeenCalledWith('retry_session_mcp_server', {
+      sessionId: 's-retry',
+      serverName: 'broken-b',
+    });
+
+    // The retry did not fix the servers: the same failure toasts again.
+    rerender({ ...props, servers: [...servers] });
+    expect(toast.warning).toHaveBeenCalledTimes(2);
+  });
+
+  it('toasts again when another server fails after the first failure toast', () => {
+    type Props = {
+      phase: 'degraded' | 'failed';
+      initResult: 'partial' | 'failed';
+      servers: SessionRuntimeServerState[];
+    };
+    const initialProps: Props = {
+      phase: 'degraded',
+      initResult: 'partial',
+      servers: [
+        {
+          name: 'broken',
+          transport: 'stdio',
+          status: 'failed',
+          toolCount: 0,
+          error: 'boom',
+        },
+        { name: 'http-ok', transport: 'http', status: 'ready', toolCount: 3 },
+      ],
+    };
+
+    const { rerender } = renderHook(
+      ({ phase, initResult, servers }: Props) =>
+        useMcpDiscoveryToasts({
+          hasSession: true,
+          isProxyReady: true,
+          phase,
+          initResult,
+          servers,
+          sessionId: 's-later',
+        }),
+      { initialProps },
+    );
+
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(warningCalls()[0]?.[0]).toBe('agent.statusBar.mcpServersFailed_one');
+
+    rerender({
+      phase: 'failed',
+      initResult: 'failed',
+      servers: [
+        {
+          name: 'broken',
+          transport: 'stdio',
+          status: 'failed',
+          toolCount: 0,
+          error: 'boom',
+        },
+        {
+          name: 'http-ok',
+          transport: 'http',
+          status: 'failed',
+          toolCount: 0,
+          error: 'HTTP 503',
+        },
+      ],
+    });
+
+    expect(toast.warning).toHaveBeenCalledTimes(2);
+    expect(warningCalls()[1]?.[0]).toBe('agent.statusBar.mcpServersFailed_other');
+  });
+
+  it('shows no failure toast for partial discovery without failed servers', () => {
     renderHook(() =>
       useMcpDiscoveryToasts({
         hasSession: true,
@@ -143,61 +351,33 @@ describe('useMcpDiscoveryToasts', () => {
       }),
     );
 
-    expect(toast.warning).toHaveBeenCalledWith(
-      'agent.statusBar.mcpResultPartial',
-      expect.objectContaining({ id: 'mcp-discovery:s-timeout', duration: 5000 }),
-    );
-  });
-
-  it('skips failed summary toast when per-server feedback exists', () => {
-    renderHook(() =>
-      useMcpDiscoveryToasts({
-        hasSession: true,
-        isProxyReady: true,
-        phase: 'failed',
-        initResult: 'failed',
-        servers: [
-          {
-            name: 'broken',
-            transport: 'stdio',
-            status: 'failed',
-            toolCount: 0,
-            error: 'boom',
-          },
-        ],
-        sessionId: 's-fail',
-      }),
-    );
-
+    expect(toast.warning).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('shows failed summary toast with deterministic ID when no per-server feedback exists', () => {
+  it('shows one generic warning without Retry when initialization fails with no server rows', () => {
     renderHook(() =>
       useMcpDiscoveryToasts({
         hasSession: true,
-        isProxyReady: true,
+        isProxyReady: false,
         phase: 'failed',
         initResult: 'failed',
-        servers: [
-          {
-            name: 'configured-stdio',
-            transport: 'stdio',
-            status: 'ready',
-            toolCount: 0,
-          },
-        ],
+        servers: [],
         sessionId: 's-fail-summary',
       }),
     );
 
-    expect(toast.error).toHaveBeenCalledWith(
-      'agent.statusBar.mcpResultFailed',
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    const [text, options] = warningCalls()[0] ?? [];
+    expect(text).toBe('agent.statusBar.mcpResultFailed');
+    expect(options).toEqual(
       expect.objectContaining({
         id: 'mcp-discovery:s-fail-summary',
         duration: 8000,
       }),
     );
+    expect(options?.action).toBeUndefined();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('dismisses discovery toast on unmount', () => {

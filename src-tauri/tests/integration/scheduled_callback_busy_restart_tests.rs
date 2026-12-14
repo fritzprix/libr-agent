@@ -99,12 +99,8 @@ impl Harness {
         set_scheduled_task_repository(SqliteScheduledTaskRepository::new(db.clone()));
 
         init_session_bus(SessionBus::new());
-        // Zero active-agent permits: a started workflow "starts" (execution id
-        // bumped, WorkflowStarted, status Queued) and then parks forever at
-        // permit acquisition, so no real LLM request is ever made.
+        // Process concurrency gate only (#3482); session agent permits removed.
         init_concurrency_gate(ConcurrencyGate::new(
-            1,
-            0,
             DEFAULT_MAX_ACTIVE_PROCESSES,
             DEFAULT_MAX_SUSPENDED_PROCESSES,
         ));
@@ -231,7 +227,7 @@ fn build_agent_session(session_id: &str, status: SessionStatus) -> AgentSession 
         metadata: build_session_metadata(session_id, status),
         // Nothing runs this session — the crash-marker state #3210 repairs.
         is_running: false,
-        active_permit: None,
+        waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
@@ -256,11 +252,11 @@ fn build_agent_session(session_id: &str, status: SessionStatus) -> AgentSession 
         cached_stable_prompt: Arc::new(RwLock::new(None)),
         last_completion_request: Arc::new(RwLock::new(None)),
         last_submitted_input_message_id: Arc::new(RwLock::new(None)),
-        last_session_context_snapshot: Arc::new(RwLock::new(None)),
-        session_context_turns_since_force_fresh: Arc::new(RwLock::new(0)),
+        session_context_epoch: Arc::new(RwLock::new(None)),
         tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
+        max_output_tokens_override: None,
     }
 }
 

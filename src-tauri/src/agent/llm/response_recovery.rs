@@ -1,24 +1,24 @@
 //! Recovery helpers used when a completion ends in malformed tool markup or
 //! repeats a streaming recovery.
 
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// A final turn that is only text-formatted tool-call markup for a registered
 /// tool, with nothing else queued: the message is discarded (it was not cached
 /// or persisted yet) and a corrective retry is started. Returns `true` when a
 /// retry was started; `false` leaves the turn to end as it does today.
-pub(super) async fn recover_malformed_tool_markup<R: tauri::Runtime>(
+pub(super) async fn recover_malformed_tool_markup(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     assistant_message: &Message,
 ) -> Result<bool, String> {
@@ -47,13 +47,11 @@ pub(super) async fn recover_malformed_tool_markup<R: tauri::Runtime>(
         return Ok(false);
     }
 
-    let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-        .ok_or_else(|| "recover_malformed_tool_markup requires the Wry runtime".to_string())?;
     let outcome = crate::agent::llm::stream_recovery::handle_malformed_tool_markup_completion(
         session_repo,
         active_sessions,
         proxy_manager,
-        wry_handle,
+        dispatcher,
         session_id.to_string(),
         assistant_message.id.clone(),
         tool_name,

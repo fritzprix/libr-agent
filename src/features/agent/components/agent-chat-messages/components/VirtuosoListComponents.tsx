@@ -100,6 +100,8 @@ export function AgentChatMessagesFooter({
           <ErrorBubble
             error={context.agentError}
             onRetry={context.retryMessage}
+            onChangeModel={context.requestOpenModelPicker}
+            retryAfterModelChange={context.retryAfterModelChange}
           />
         </div>
       )}
@@ -109,6 +111,8 @@ export function AgentChatMessagesFooter({
           <ErrorBubble
             error={context.agentLlmError}
             onRetry={context.retryMessage}
+            onChangeModel={context.requestOpenModelPicker}
+            retryAfterModelChange={context.retryAfterModelChange}
           />
         </div>
       )}

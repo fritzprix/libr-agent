@@ -1,6 +1,6 @@
 //! LLM client with no Tauri or WebView dependency (#2754).
 //!
-//! The GUI, `libragent --tui`, and `liblet` share this one client. A provider
+//! The GUI, `libragent --tui`, and `libragent-cli` share this one client. A provider
 //! implements [`ChatProvider`]; the trait's default methods are the
 //! OpenAI-compatible behaviour (request body, streaming parse, tool-call
 //! mapping, error classification), so an OpenAI-compatible provider overrides
@@ -25,7 +25,9 @@ mod stream;
 mod types;
 
 pub use anthropic::{Anthropic, AnthropicStream};
-pub use client::{complete, complete_with_deltas, RetryPolicy};
+pub use client::{
+    complete, complete_with_deltas, complete_with_observer, RetryNotice, RetryPolicy,
+};
 pub use error::{ErrorKind, LlmError};
 pub use gemini::{Gemini, GeminiStream};
 pub use models::{has_model_list_api, list_models, ListedModel, ModelCost};

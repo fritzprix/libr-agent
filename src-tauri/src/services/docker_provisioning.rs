@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::runtime_state::{
     SessionRuntimeDockerState, SessionRuntimeInitResult, SessionRuntimePhase,
 };
@@ -13,14 +14,13 @@ use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::{SessionMetadata, SessionStatus};
 use crate::services::message_service::MessageService;
 use crate::services::workspace_runtime_manager::{DockerStepReporter, WorkspaceRuntimeManager};
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
-/// Injectable runtime effects for Docker provisioning so production uses Tauri
-/// `AppHandle` while tests can drive the real path without optional skip branches.
+/// Injectable runtime effects for Docker provisioning so production drives the
+/// real path through an injected `AgentEventDispatcher` while tests can drive
+/// the real path without optional skip branches.
 #[async_trait::async_trait]
 pub trait DockerProvisioningRuntime: Send + Sync {
-    fn app_handle_for_runtime_state(&self) -> Option<&AppHandle>;
     async fn start_workflow(
         &self,
         session_id: String,
@@ -38,19 +38,15 @@ pub trait DockerProvisioningRuntime: Send + Sync {
     );
 }
 
-struct TauriDockerProvisioningRuntime {
+struct ProductionDockerProvisioningRuntime {
     session_repo: Arc<dyn SessionRepository>,
     active_sessions: Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: Arc<MCPServiceProxyManager>,
-    app_handle: AppHandle,
+    events: Arc<dyn AgentEventDispatcher>,
 }
 
 #[async_trait::async_trait]
-impl DockerProvisioningRuntime for TauriDockerProvisioningRuntime {
-    fn app_handle_for_runtime_state(&self) -> Option<&AppHandle> {
-        Some(&self.app_handle)
-    }
-
+impl DockerProvisioningRuntime for ProductionDockerProvisioningRuntime {
     async fn start_workflow(
         &self,
         session_id: String,
@@ -60,7 +56,7 @@ impl DockerProvisioningRuntime for TauriDockerProvisioningRuntime {
             &self.session_repo,
             &self.active_sessions,
             &self.proxy_manager,
-            &self.app_handle,
+            &self.events,
             session_id,
             message,
         )
@@ -72,9 +68,10 @@ impl DockerProvisioningRuntime for TauriDockerProvisioningRuntime {
         session_id: &str,
         message: &crate::models::chat::Message,
     ) -> Result<(), String> {
+        // The injected dispatcher emits events for the queued message (#3344).
         MessageService::queue_user_message(
             &self.active_sessions,
-            &self.app_handle,
+            self.events.as_ref(),
             session_id,
             message,
         )
@@ -89,34 +86,11 @@ impl DockerProvisioningRuntime for TauriDockerProvisioningRuntime {
         let _ = crate::agent::workflow::finish::finalize_session_error(
             &self.session_repo,
             &self.active_sessions,
-            &self.app_handle,
+            self.events.as_ref(),
             session_id,
             error,
         )
         .await;
-    }
-}
-
-impl crate::agent::events::AgentEventDispatcher for TauriDockerProvisioningRuntime {
-    fn emit_agent_event(&self, event: crate::agent::events::AgentEvent) -> Result<(), String> {
-        crate::agent::tauri_events::TauriEventDispatcher::new(&self.app_handle)
-            .emit_agent_event(event)
-    }
-
-    fn emit_compact_state(
-        &self,
-        event: crate::agent::llm::types::CompactStateEvent,
-    ) -> Result<(), String> {
-        crate::agent::tauri_events::TauriEventDispatcher::new(&self.app_handle)
-            .emit_compact_state(event)
-    }
-
-    fn emit_completion_cancel(
-        &self,
-        request: crate::agent::llm::types::CompletionCancelRequest,
-    ) -> Result<(), String> {
-        crate::agent::tauri_events::TauriEventDispatcher::new(&self.app_handle)
-            .emit_completion_cancel(request)
     }
 }
 
@@ -130,23 +104,21 @@ pub struct DockerProvisioningDeps {
 }
 
 impl DockerProvisioningDeps {
-    pub fn tauri(
+    pub fn production(
         session_repo: Arc<dyn SessionRepository>,
         active_sessions: Arc<RwLock<HashMap<String, AgentSession>>>,
         proxy_manager: Arc<MCPServiceProxyManager>,
-        app_handle: AppHandle,
+        event_dispatcher: Arc<dyn AgentEventDispatcher>,
     ) -> Self {
-        let tauri_runtime = Arc::new(TauriDockerProvisioningRuntime {
-            session_repo: Arc::clone(&session_repo),
-            active_sessions: Arc::clone(&active_sessions),
-            proxy_manager: Arc::clone(&proxy_manager),
-            app_handle,
-        });
-        let event_dispatcher: Arc<dyn crate::agent::events::AgentEventDispatcher> =
-            Arc::clone(&tauri_runtime) as Arc<dyn crate::agent::events::AgentEventDispatcher>;
+        let runtime: Arc<dyn DockerProvisioningRuntime> =
+            Arc::new(ProductionDockerProvisioningRuntime {
+                session_repo: Arc::clone(&session_repo),
+                active_sessions: Arc::clone(&active_sessions),
+                proxy_manager: Arc::clone(&proxy_manager),
+                events: Arc::clone(&event_dispatcher),
+            });
         let hook_dispatcher: Arc<dyn crate::services::hooks::execute::HookDispatcher> =
             Arc::new(crate::services::hooks::execute::DefaultHookDispatcher);
-        let runtime: Arc<dyn DockerProvisioningRuntime> = tauri_runtime;
         Self {
             session_repo,
             active_sessions,
@@ -291,7 +263,7 @@ async fn run_docker_provisioning(
 
     emit_docker_runtime_step(
         &deps.proxy_manager,
-        deps.runtime.app_handle_for_runtime_state(),
+        deps.event_dispatcher.as_ref(),
         DockerRuntimeStepParams {
             session_id: &session.id,
             image: image.as_deref(),
@@ -305,19 +277,19 @@ async fn run_docker_provisioning(
 
     let session_id = session.id.clone();
     let proxy_manager = Arc::clone(&deps.proxy_manager);
-    let runtime = Arc::clone(&deps.runtime);
+    let event_dispatcher = Arc::clone(&deps.event_dispatcher);
     let image_for_reporter = image.clone();
 
     let reporter: DockerStepReporter = Arc::new(move |step: &str| {
         let proxy_manager = Arc::clone(&proxy_manager);
-        let runtime = Arc::clone(&runtime);
+        let event_dispatcher = Arc::clone(&event_dispatcher);
         let session_id = session_id.clone();
         let image = image_for_reporter.clone();
         let step = step.to_string();
         tokio::spawn(async move {
             emit_docker_runtime_step(
                 &proxy_manager,
-                runtime.app_handle_for_runtime_state(),
+                event_dispatcher.as_ref(),
                 DockerRuntimeStepParams {
                     session_id: &session_id,
                     image: image.as_deref(),
@@ -350,7 +322,7 @@ async fn complete_docker_provisioning(
 
     emit_docker_runtime_step(
         &deps.proxy_manager,
-        deps.runtime.app_handle_for_runtime_state(),
+        deps.event_dispatcher.as_ref(),
         DockerRuntimeStepParams {
             session_id,
             image: image.as_deref(),
@@ -416,7 +388,7 @@ async fn fail_docker_provisioning(
 
     emit_docker_runtime_step(
         &deps.proxy_manager,
-        deps.runtime.app_handle_for_runtime_state(),
+        deps.event_dispatcher.as_ref(),
         DockerRuntimeStepParams {
             session_id: &session.id,
             image: image.as_deref(),
@@ -491,7 +463,7 @@ pub(crate) fn failure_reason(session: &SessionMetadata, error: &str) -> String {
 
 async fn emit_docker_runtime_step(
     proxy_manager: &MCPServiceProxyManager,
-    app_handle: Option<&AppHandle>,
+    dispatcher: &dyn AgentEventDispatcher,
     params: DockerRuntimeStepParams<'_>,
 ) {
     let DockerRuntimeStepParams {
@@ -507,7 +479,7 @@ async fn emit_docker_runtime_step(
     let error = error.map(str::to_string);
 
     let _ = proxy_manager
-        .update_runtime_state(session_id, app_handle, move |state| {
+        .update_runtime_state(session_id, Some(dispatcher), move |state| {
             state.phase = if failed {
                 SessionRuntimePhase::Failed
             } else if is_final {
@@ -686,10 +658,6 @@ mod tests {
 
     #[async_trait::async_trait]
     impl DockerProvisioningRuntime for RecordingDockerRuntime {
-        fn app_handle_for_runtime_state(&self) -> Option<&AppHandle> {
-            None
-        }
-
         async fn start_workflow(
             &self,
             session_id: String,
@@ -766,7 +734,7 @@ mod tests {
 
         complete_docker_provisioning(&deps, &child_id)
             .await
-            .expect("complete_docker_provisioning should succeed without AppHandle");
+            .expect("complete_docker_provisioning should succeed through the injected dispatcher");
 
         assert!(
             !events.agent_events.lock().expect("agent_events").is_empty(),

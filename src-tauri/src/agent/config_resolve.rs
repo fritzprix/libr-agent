@@ -43,6 +43,21 @@ pub fn apply_session_lineage(config: &mut AgentConfig, session: &SessionMetadata
         .or(config.org_root_session_id.clone());
 }
 
+/// Overlay a session-scoped max-output-tokens override onto a resolved config (#3342).
+///
+/// Mutates only the passed config — never the assistant row or the settings
+/// repository. Every request-building path that resolves the config from the
+/// assistant row applies this, so a per-run override (headless
+/// `--max-output-tokens`) reaches the LLM request.
+pub fn apply_session_max_output_tokens_override(
+    config: &mut AgentConfig,
+    override_tokens: Option<u32>,
+) {
+    if let Some(tokens) = override_tokens.filter(|value| *value > 0) {
+        config.max_tokens = Some(tokens);
+    }
+}
+
 async fn load_assistant_by_id(assistant_id: &str) -> Result<Option<AssistantModel>, String> {
     use crate::repositories::assistant_repository::AssistantRepository;
 
@@ -248,6 +263,25 @@ mod tests {
             stable_prompt_source_key(&first),
             stable_prompt_source_key(&second)
         );
+    }
+
+    // #3342: the per-run override replaces the assistant's `max_tokens` on the
+    // resolved config; `None` / `Some(0)` leave it untouched.
+    #[test]
+    fn max_output_tokens_override_replaces_config_value() {
+        let mut config = AgentConfig {
+            max_tokens: Some(8192),
+            ..AgentConfig::default()
+        };
+
+        apply_session_max_output_tokens_override(&mut config, Some(32_000));
+        assert_eq!(config.max_tokens, Some(32_000));
+
+        apply_session_max_output_tokens_override(&mut config, None);
+        assert_eq!(config.max_tokens, Some(32_000));
+
+        apply_session_max_output_tokens_override(&mut config, Some(0));
+        assert_eq!(config.max_tokens, Some(32_000));
     }
 
     // #2923 (D1/D2, gatekeeper G1.3): session resolution of a plugin-owned

@@ -121,7 +121,7 @@ fn build_active_session(session_id: &str, messages: Vec<Message>) -> AgentSessio
     AgentSession {
         metadata: build_session_metadata(session_id),
         is_running: false,
-        active_permit: None,
+        waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(Mutex::new(())),
         cancellation_token: CancellationToken::new(),
@@ -146,11 +146,11 @@ fn build_active_session(session_id: &str, messages: Vec<Message>) -> AgentSessio
         cached_stable_prompt: Arc::new(RwLock::new(None)),
         last_completion_request: Arc::new(RwLock::new(None)),
         last_submitted_input_message_id: Arc::new(RwLock::new(None)),
-        last_session_context_snapshot: Arc::new(RwLock::new(None)),
-        session_context_turns_since_force_fresh: Arc::new(RwLock::new(0)),
+        session_context_epoch: Arc::new(RwLock::new(None)),
         tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
+        max_output_tokens_override: None,
     }
 }
 

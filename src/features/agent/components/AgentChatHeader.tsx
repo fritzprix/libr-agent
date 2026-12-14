@@ -21,6 +21,7 @@ import { KeyRound, PanelRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import { getAgentIntegrationInstruction } from '../lib/pairingInstruction';
+import { useScheduledTasks } from '@/features/scheduled-tasks/hooks/useScheduledTasks';
 import { HeaderStatusBadges } from './HeaderStatusBadges';
 import { PanelAttentionDot } from './PanelAttentionDot';
 import { SessionExportMenu } from './SessionExportMenu';
@@ -51,6 +52,7 @@ export function AgentChatHeader({
   const { renameSession } = useAgentSessionActions();
   const { toggleBookmark } = useAgentSessionListActions();
   const { sessions, notificationSessions } = useAgentSessionListState();
+  const { tasks: scheduledTasks } = useScheduledTasks();
   const { isShellOpen, toggleShell, hasPanelAttention } = useAgentPanels();
   const shellOpen = isShellOpen();
   const shellAttention = AGENT_PANEL_IDS.some((id) => hasPanelAttention(id));
@@ -71,6 +73,17 @@ export function AgentChatHeader({
     bookmarkOverride ??
     activeSessionMetadata?.isBookmarked ??
     session?.isBookmarked;
+
+  // #3326: a global scheduled task owns its pinned session; mark the header
+  // while that session is open.
+  const sessionId = session?.id;
+  const scheduledTask = useMemo(
+    () =>
+      sessionId
+        ? scheduledTasks.find((task) => task.sessionId === sessionId)
+        : undefined,
+    [scheduledTasks, sessionId],
+  );
 
   useEffect(() => {
     setBookmarkOverride(undefined);
@@ -117,6 +130,7 @@ export function AgentChatHeader({
       assistantName={assistantName}
       onRenameSession={renameSession}
       isBookmarked={isBookmarked ?? false}
+      scheduledTask={scheduledTask}
       onToggleBookmark={() => {
         void handleToggleBookmark();
       }}
@@ -137,7 +151,7 @@ export function AgentChatHeader({
               'agent.header.integrateExternalAgentAria',
               'Integrate into Agent Session (copy instructions)',
             )}
-            className="h-6 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-7 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <KeyRound className="h-4 w-4" />
           </Button>
@@ -171,7 +185,7 @@ export function AgentChatHeader({
             }
             aria-controls="agent-side-panel-shell"
             aria-expanded={shellOpen}
-            className="relative h-6 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="relative h-7 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <PanelRight
               className={`h-4 w-4 ${shellOpen ? 'text-primary' : ''}`}

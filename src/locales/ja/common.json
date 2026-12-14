@@ -162,10 +162,7 @@
     "playbooks": "プレイブック",
     "extensions": "拡張機能",
     "recentSessions": "最近のセッション",
-    "scheduled": "スケジュール",
     "scheduledPaused": "一時停止中",
-    "expandScheduled": "スケジュールグループを展開",
-    "collapseScheduled": "スケジュールグループを折りたたむ",
     "seeAllSessions": "すべてのセッションを見る →",
     "settings": "設定",
     "history": "履歴",
@@ -199,7 +196,6 @@
     "clearLineageFocus": "系統のフォーカスをクリア",
     "noSessionsMatching": "\"{{query}}\" に一致するセッションは見つかりませんでした",
     "clearSearch": "検索をクリア",
-    "bookmarkedCountSummary": "{{count}} 件のブックマークされたセッション",
     "bookmarkedSection": {
       "heading": "ブックマークしたセッション",
       "description": "固定したセッションへここからすぐ戻れます。完全な履歴は下にそのまま表示されます。",
@@ -219,6 +215,7 @@
     "tabs": {
       "all": "すべて",
       "bookmarked": "ブックマーク",
+      "scheduled": "スケジュール済み",
       "busy": "実行中",
       "idle": "待機中",
       "paused": "一時停止中",
@@ -233,6 +230,10 @@
       "focused": "ブックマークしたセッションを表示中",
       "clear": "すべてのセッションを表示",
       "empty": "ブックマークしたセッションはまだありません"
+    },
+    "scheduledFilter": {
+      "empty": "スケジュール済みのセッションはありません",
+      "clear": "すべてのセッションを表示"
     },
     "sort": {
       "label": "セッションを並び替え",
@@ -319,8 +320,7 @@
       "subtitle": "会話を開始して最初のセッションを作成してください"
     },
     "loadMore": "さらに読み込む",
-    "loadingMore": "読み込み中...",
-    "moreAvailable": "さらにあり"
+    "loadingMore": "読み込み中..."
   },
   "orgHistory": {
     "heading": "Org ビュー",
@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "例: 50",
     "maxInputContext": "最大入力コンテキスト",
     "maxInputContextDescription": "古いメッセージを要約するまでの最大トークン数です。値を大きくすると詳細が保持されますが、コストが増加する場合があります。",
+    "contextWindow": {
+      "title": "コンテキストウィンドウ",
+      "inputLegend": "入力 (最大 {{value}})",
+      "responseLegend": "出力 ({{value}})",
+      "total": "合計 {{value}} ({{label}})",
+      "windowSize": "ウィンドウサイズ",
+      "maxResponseTokens": "最大出力トークン",
+      "maxResponseTokensNote": "デフォルト。アシスタントが独自に設定できます。",
+      "summaryAt": "入力が {{value}} に達すると、古いメッセージが要約されます。"
+    },
     "toolCallGroupVisibleCount": "ツール呼び出し表示数",
     "toolCallGroupVisibleCountDescription": "折りたたまれたグループビューに表示するツール呼び出し数",
     "toolCallGroupVisibleCountPlaceholder": "例: 4",
@@ -480,7 +490,12 @@
       "baseUrl": "ベースURL",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1（オプションのプロキシ）",
-      "openaiBaseUrlHint": "vLLM、LM Studio、LocalAI、その他のOpenAI互換サーバーの場合は、以下にカスタムOpenAIプロバイダーを追加してください。"
+      "openaiBaseUrlHint": "vLLM、LM Studio、LocalAI、その他のOpenAI互換サーバーの場合は、以下にカスタムOpenAIプロバイダーを追加してください。",
+      "concurrencyLimit": "リクエスト同時実行制限",
+      "concurrencyLimitToggle": "同時実行制限の切り替え",
+      "concurrencyLimitValue": "最大同時リクエスト数",
+      "concurrencyLimitDescription": "このプロバイダーへの最大同時LLMリクエスト数。オフのときは無制限です。",
+      "unlimited": "無制限"
     },
     "chatInterface": {
       "diffContextLines": "コード比較の表示行数",
@@ -550,12 +565,6 @@
       "defaultSessionMaxFanout": "セッション子要素制限（高度）",
       "defaultSessionMaxFanoutDescription": "各親セッションがデフォルトで作成できる直接の子セッション数を制御します。無制限にするには0を設定してください。ほとんどのユーザーはデフォルトのままで問題ありません。",
       "defaultSessionMaxFanoutPlaceholder": "0 = 無制限",
-      "maxConcurrentActiveSessions": "最大同時アクティブエージェントセッション数",
-      "maxConcurrentActiveSessionsDescription": "LLMループを同時に実行するエージェントセッションの最大数。値を大きくすると、より多くのAPIクォータとメモリを使用します。",
-      "maxConcurrentActiveSessionsPlaceholder": "例: 4",
-      "maxSuspendedSessions": "最大サスペンドエージェントセッション数",
-      "maxSuspendedSessionsDescription": "子エージェントの完了を待機して一時停止できるエージェントセッションの最大数。アクティブセッション数以上にする必要があります。",
-      "maxSuspendedSessionsPlaceholder": "例: 8",
       "maxConcurrentActiveProcesses": "最大同時アクティブシェルプロセス数",
       "maxConcurrentActiveProcessesDescription": "すべてのエージェントセッションで同時に実行されるシェル/コードプロセスの最大数。",
       "maxConcurrentActiveProcessesPlaceholder": "例: 10",
@@ -583,6 +592,8 @@
       "allowLinkedWorktreesDescription": "ワークスペースが git リポジトリの場合、ファイルツールは同じリポジトリの他の作業フォルダー（git worktree）のファイルも読み取り・編集できます。オフにするとワークスペースフォルダーのみ使用できます。",
       "performance": "パフォーマンスと並行実行",
       "performanceDescription": "これらの実行時制限は、同時に実行できるエージェント数とワークスペースプロセス数を制御します。",
+      "preserveReasoningDuringCompaction": "自動要約中に思考を維持",
+      "preserveReasoningDuringCompactionDescription": "自動要約では、デフォルトで思考ステップをオンにしたままにします。プロバイダーは以前キャッシュされたコンテキストを再利用でき、長い会話でより迅速に回答できます。ただし、要約のトークン使用量が増え、出力制限に近づくと要約が途中で切れる可能性があります。このオプションをオフにすると要約のトークンを節約できますが、プロバイダーがコンテキスト全体を最初から再構築するため、回答が遅くなります。",
       "title": "高度な実行時制御",
       "summary": "これらの設定は、実行時の安全策、マルチエージェントの制限、シェル分離を変更します。ほとんどのユーザーは変更しないままで構いません。",
       "loopPreventionThreshold": "ループ防止しきい値",
@@ -1481,6 +1492,8 @@
       "openInDefaultApp": "既定のアプリで開く",
       "copyContent": "内容をコピー",
       "contentCopied": "内容をクリップボードにコピーしました",
+      "contentCopyFailed": "内容をクリップボードにコピーできませんでした",
+      "pathCopyFailed": "ファイルパスをクリップボードにコピーできませんでした",
       "unsupportedEncoding": "バイナリまたはサポートされていないエンコーディングです。既定のアプリで開いてください。",
       "fileTooLarge": "ファイルが大きすぎるため、インラインプレビューを表示できません。",
       "syntaxHighlightDisabled": "大容量ファイル (>200KB) - パフォーマンスのため構文ハイライトが無効化されています"
@@ -1506,18 +1519,38 @@
       "submitNotReady": "セッションの準備がまだできていませんでした。少し待ってからもう一度送信してください。",
       "duplicateSubmit": "回答はすでに送信中です。"
     },
+    "contextGauge": {
+      "cache": "キャッシュ {{value}}",
+      "compactingShort": "要約中…",
+      "tooltip": {
+        "title": "コンテキスト {{percent}}%",
+        "compacting": "以前の会話を要約しています…",
+        "noData": "次のメッセージ後に表示されます。",
+        "input": "入力: {{value}}",
+        "reserve": "出力予約: {{value}}",
+        "window": "コンテキストウィンドウ: {{value}}",
+        "cached": "キャッシュトークン: {{value}}",
+        "lastReply": "前回の返信: {{value}}",
+        "summaryAtFull": "100%になると、以前の会話が要約されます。",
+        "nearFull": "まもなく要約が始まります。作業は続行されます。"
+      }
+    },
     "statusBar": {
       "retryError": "メッセージの再試行に失敗しました",
       "resumeError": "セッションの再開に失敗しました",
       "loadingTools": "ツールを読み込み中...",
       "toolsError": "ツールエラー",
-      "toolsCount": "利用可能 {{totalCount}}({{mcpCount}}) • 組み込み {{builtinCount}}",
+      "toolsCount_one": "{{count}} 個のツール",
+      "toolsCount_other": "{{count}} 個のツール",
+      "toolsCountWithMcp_one": "{{count}} 個のツール（MCP {{mcpCount}} 個）",
+      "toolsCountWithMcp_other": "{{count}} 個のツール（MCP {{mcpCount}} 個）",
+      "toolsBreakdown": "組み込みツール: {{builtinCount}} 個 · 外部 MCP ツール: {{mcpCount}} 個",
       "statusCompacting": "バックグラウンドで会話コンテキストを圧縮中...",
       "statusAwaitingCompact": "コンテキストの圧縮完了を待機中...",
       "statusAwaitingApproval": "承認待ち — 保留中のツールアクションを確認してください。",
-      "statusError": "エラーが発生しました: {{error}}",
       "statusIdle": "入力準備完了。メッセージを入力して開始してください。",
       "statusBusy": "リクエストを処理中... エージェントが思考しツールを使用しています。",
+      "statusReconnecting": "AIサービスに再接続しています…（試行 {{attempt}}/{{maxRetries}}）",
       "statusPaused": "ワークフローが一時停止しました。処理を続行するには「続行」をクリックしてください。",
       "statusWorkflowError": "ワークフローでエラーが発生しました。",
       "statusUnknown": "ステータス: {{status}}",
@@ -1532,21 +1565,22 @@
       "toolsLabel": "ツール:",
       "viewToolsTitle": "クリックして利用可能なツールを表示",
       "statusQueued": "待機中 (利用可能なエージェントスロットを待っています...)",
-      "mcpServerTimeout": "MCPサーバー「{{serverName}}」がタイムアウトしました ({{transport}})",
-      "mcpServerFailed": "MCPサーバー「{{serverName}}」の読み込みに失敗しました ({{transport}})",
-      "mcpServerTimeoutDescription": "{{error}}",
-      "mcpServerFailedDescription": "{{error}}",
       "mcpServerConnecting": "接続中…",
       "mcpServerDiscovering": "ツールを検出中…",
       "mcpServerReadyTools": "{{count}} ツール",
       "mcpServerTimedOut": "タイムアウト",
       "mcpServerStarting": "起動中",
       "mcpServerFailedShort": "失敗",
+      "executionModeLabel": "実行",
+      "executionModeNormal": "標準",
+      "executionModeYolo": "YOLO",
+      "executionModeUnsafe": "フルオート",
       "executionModeNormalTitle": "通常モード。ポリシー制限と承認ルールが適用されます。",
       "executionModeYoloTitle": "YOLO モード。標準的な承認は自動化されますが、重要なアクションは手動承認が必要です。",
       "executionModeUnsafeTitle": "フルオートモード。中断のないワークフローのため、すべてのツール実行が自動承認されます。",
       "mcpResultSuccess": "MCPサーバーの準備完了",
-      "mcpResultPartial": "一部のMCPサーバーの読み込みに失敗またはタイムアウト",
+      "mcpServersFailed_one": "{{count}} 個のツールサーバーが開始されませんでした",
+      "mcpServersFailed_other": "{{count}} 個のツールサーバーが開始されませんでした",
       "mcpResultFailed": "MCPサーバーの読み込みに失敗",
       "mcpResultDismiss": "閉じる",
       "batchModelUpdate": {
@@ -1600,10 +1634,16 @@
       "errorDetails": "エラー詳細",
       "result": "結果",
       "executing": "ツールを実行中...",
-      "calling": "ツールを呼び出しています..."
+      "calling": "ツールを呼び出しています...",
+      "moreDetails": "詳細",
+      "copyDetails": "詳細をコピー"
     },
     "toolCalling": "ツールを呼び出しています...",
     "toolExecuting": "ツールを実行しています...",
+    "compact": {
+      "failed": "会話のコンテキストを圧縮できませんでした",
+      "succeeded": "会話のコンテキストを圧縮しました"
+    },
     "compactDivider": {
       "label": "コンテキストは上記で圧縮されました",
       "ariaLabel": "コンテキストはこの時点で圧縮されました"
@@ -1730,7 +1770,7 @@
       "more": "他 {{count}} 件"
     },
     "bubble": {
-      "toolError": "ツール実行エラー",
+      "toolError": "ツール呼び出しが完了しませんでした",
       "fallbackNoticeLabel": "モデルフォールバック",
       "fallbackNotice": "サーバーがリクエストを拒否しました (HTTP {{status}})。フォールバックモデル {{model}} で再試行しています。",
       "fallbackNoticeNoStatus": "プライマリモデルが失敗しました。フォールバックモデル {{model}} で再試行しています。",
@@ -1821,7 +1861,11 @@
       "effortOmittedNotice": "このサーバーは {{effort}} をサポートしていません。デフォルトが適用されます。",
       "sessionNotFoundOrFailed": "セッションが見つからないか、読み込みに失敗しました。",
       "yoloModeActive": "YOLO モードが有効です",
-      "fullAutoModeActive": "Full Auto モードが有効です"
+      "fullAutoModeActive": "Full Auto モードが有効です",
+      "firstInputTooLarge": "最初の入力が大きすぎて、このセッションを開始できません。分割するか、設定でMax Input Contextを大きくしてください。",
+      "fileUploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。",
+      "commandFailed": "コマンドが失敗しました",
+      "commandExecutionFailed": "コマンドの実行に失敗しました"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",
@@ -1996,6 +2040,7 @@
     "goToSettings": "設定でAPIキーを設定",
     "invalidContextState": "このセッションにはより大きなコンテキスト上限が必要です。設定で最大入力コンテキストを上げてから再試行してください。",
     "openContextSettings": "コンテキスト設定を開く",
+    "openSettings": "設定を開く",
     "reasoningStop": {
       "budgetReason": "モデルが回答もツール呼び出しもしないまま、出力予算を推論に使い切ったため、ターンを停止しました。",
       "budgetNumbers": "約 {{used}} トークンを使用しました。打ち切りの基準は {{budget}} トークンで、最大出力トークンの 90% です。",
@@ -2014,7 +2059,44 @@
       "autoRetries": "使用済みの自動再試行回数：{{retries}}。",
       "openOutputTokenSettings": "最大出力トークンの設定を開く",
       "openLoopSettings": "高度な設定を開く"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "API キーの問題",
+        "body": "API キーがないか、サービスが受け取りませんでした。設定を開いて、このアシスタントのキーを確認してから、もう一度お試しください。"
+      },
+      "quota": {
+        "title": "使用上限に達しました",
+        "body": "このアカウントの使用上限を使い切りました。新しい期間まで待つか、上限を引き上げるか、別のアカウントで、もう一度お試しください。"
+      },
+      "contextLimit": {
+        "title": "リクエストが大きすぎます",
+        "body": "このリクエストはセッションのコンテキスト上限より大きいです。内容を減らすか、設定で Max Input Context を引き上げて、もう一度お試しください。"
+      },
+      "requestRejected": {
+        "title": "リクエストが拒否されました",
+        "body": "サービスがこのリクエストを受け取りませんでした。リクエストを確認してもう一度お試しください。"
+      },
+      "rateLimit": {
+        "title": "リクエストが多すぎます",
+        "body": "現在、サービスへのリクエストが多すぎます。少し待ってからもう一度お試しください。待つことが有効です。"
+      },
+      "network": {
+        "title": "接続の問題",
+        "body": "サービスへの接続に失敗しました。ネットワークを確認してもう一度お試しください。"
+      },
+      "serverFault": {
+        "title": "サービスの問題",
+        "body": "AI サービスに問題が発生しました。あなたのせいではありません。少し待ってからもう一度お試しください。"
+      },
+      "generic": {
+        "title": "エラー",
+        "body": "リクエストは失敗しましたが、原因はまだ分かりません。詳細を開いて元のテキストを確認し、もう一度お試しください。"
+      }
+    },
+    "details": "詳細",
+    "changeModel": "モデルを変更",
+    "copyDetails": "詳細をコピー"
   },
   "knowledge": {
     "untitledEntry": "無題のナレッジエントリ",
@@ -2202,6 +2284,21 @@
         "title": "プラグインを一元管理できます",
         "body": "拡張機能画面がプラグイン中心になりました。各プラグイン行にスキル・エージェント・サーバー・フックの数が表示され、削除する内容は確認画面に一覧表示されます。",
         "cta": "拡張機能を開く"
+      },
+      "preserveReasoningCompaction": {
+        "title": "長い会話でもより迅速に",
+        "body": "設定 → 高度な設定の新しいオプション「自動要約中に思考を維持」をオンにすると、長い会話でキャッシュ済みコンテキストを再利用でき、より迅速に回答できます。",
+        "cta": "高度な設定を開く"
+      },
+      "providerRequestLimit": {
+        "title": "プロバイダーごとの同時リクエスト数を制限",
+        "body": "複数のチャットやサブエージェントを同時に動かす場合、設定 → AI & モデルでプロバイダー別の同時リクエスト上限を有効にしてレート制限を防げます。",
+        "cta": "AI & モデル設定を開く"
+      },
+      "contextGauge": {
+        "title": "会話の残り容量を一目で確認",
+        "body": "チャット上部の新しいコンテキストゲージで使用状況を確認でき、設定 → 一般の統合されたコンテキストウィンドウカードからまとめて調整できます。",
+        "cta": "一般設定を開く"
       }
     }
   }

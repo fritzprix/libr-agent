@@ -49,18 +49,14 @@ pub(crate) async fn reload_session(
     manager.proxy_manager.destroy_proxy(session_id).await;
     manager
         .proxy_manager
-        .ensure_configured_proxy(session_id, Some(manager.app_handle.clone()))
+        .ensure_configured_proxy(session_id, Some(manager.event_dispatcher()))
         .await?;
 
     // 4. Invalidate skills scan cache so disk changes are picked up on revalidation
     crate::services::skill_service::invalidate_skill_scan_cache();
 
     // 5. Emit session resource update to trigger skills / tool discovery revalidation on frontend
-    crate::agent::tauri_events::emit_resource_updated(
-        "session",
-        "update",
-        Some(session_id.to_string()),
-    );
+    crate::agent::events::emit_resource_updated("session", "update", Some(session_id.to_string()));
 
     Ok(())
 }

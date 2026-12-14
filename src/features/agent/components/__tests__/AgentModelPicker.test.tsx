@@ -64,12 +64,20 @@ vi.mock('@/components/ui/select', () => ({
     children,
     value,
     onValueChange,
+    open,
+    onOpenChange,
   }: {
     children: ReactNode;
     value?: string;
     onValueChange?: (value: string) => void;
+    open?: boolean;
+    onOpenChange?: (open: boolean) => void;
   }) => (
-    <div data-testid="model-select" data-value={value ?? ''}>
+    <div
+      data-testid="model-select"
+      data-value={value ?? ''}
+      data-open={open ? 'true' : 'false'}
+    >
       <button
         type="button"
         data-testid="model-select-trigger"
@@ -98,6 +106,15 @@ vi.mock('@/components/ui/select', () => ({
           onClick={() => onValueChange('')}
         >
           emit-empty
+        </button>
+      ) : null}
+      {onOpenChange ? (
+        <button
+          type="button"
+          data-testid="model-select-close"
+          onClick={() => onOpenChange(false)}
+        >
+          close
         </button>
       ) : null}
     </div>
@@ -347,5 +364,110 @@ describe('AgentModelPicker', () => {
       screen.queryByRole('button', { name: 'Configure AI Model' }),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId('model-select')).toBeInTheDocument();
+  });
+
+  it('opens the list when openRequest increases and reopens after the user closes it', () => {
+    const { rerender } = render(
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        openRequest={0}
+      />,
+    );
+
+    expect(screen.getByTestId('model-select')).toHaveAttribute(
+      'data-open',
+      'false',
+    );
+
+    rerender(
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        openRequest={1}
+      />,
+    );
+    expect(screen.getByTestId('model-select')).toHaveAttribute(
+      'data-open',
+      'true',
+    );
+
+    fireEvent.click(screen.getByTestId('model-select-close'));
+    expect(screen.getByTestId('model-select')).toHaveAttribute(
+      'data-open',
+      'false',
+    );
+
+    rerender(
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        openRequest={2}
+      />,
+    );
+    expect(screen.getByTestId('model-select')).toHaveAttribute(
+      'data-open',
+      'true',
+    );
+  });
+
+  it('behaves as today when openRequest is not provided', () => {
+    const onConfigUpdate = vi.fn();
+
+    render(
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        onConfigUpdate={onConfigUpdate}
+      />,
+    );
+
+    expect(screen.getByTestId('model-select')).toHaveAttribute(
+      'data-open',
+      'false',
+    );
+
+    fireEvent.click(screen.getByTestId('model-select-pick-custom'));
+    expect(onConfigUpdate).toHaveBeenCalledWith('local-model', 'custom:local1');
+  });
+
+  it('does not open the list when mounting with openRequest above 0', () => {
+    render(
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        openRequest={1}
+      />,
+    );
+
+    expect(screen.getByTestId('model-select')).toHaveAttribute(
+      'data-open',
+      'false',
+    );
+  });
+
+  it('does not open the list when disabled', () => {
+    const { rerender } = render(
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+        openRequest={0}
+      />,
+    );
+
+    rerender(
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+        openRequest={1}
+      />,
+    );
+
+    expect(screen.getByTestId('model-select')).toHaveAttribute(
+      'data-open',
+      'false',
+    );
   });
 });

@@ -95,4 +95,14 @@ describe('AgentMessageBubble - fallback model notice (#2961)', () => {
     expect(screen.queryByTestId('llm-fallback-notice')).not.toBeInTheDocument();
     expect(screen.getByTestId('agent-message-renderer')).toBeInTheDocument();
   });
+
+  it('styles the notice neutrally without warning colors (#3401)', () => {
+    render(<AgentMessageBubble message={createNoticeMessage()} />);
+
+    const notice = screen.getByTestId('llm-fallback-notice');
+    expect(notice.className).not.toContain('amber');
+    expect(notice.className).toContain('bg-muted/50');
+    const icon = notice.querySelector('svg');
+    expect(icon?.getAttribute('class')).not.toContain('amber');
+  });
 });

@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   onTokenInputChange: vi.fn(),
   handleSubmit: vi.fn((e?: Event) => e?.preventDefault?.()),
   workflowStatus: 'idle' as SessionWorkflowStatus,
+  executionMode: 'safe' as 'safe' | 'yolo' | 'unsafe',
   isSubmitting: false,
   isSessionLoading: false,
   isProxyReady: true,
@@ -63,6 +64,7 @@ vi.mock('@/context/AgentSessionContext', () => ({
       },
     },
     messages: [],
+    executionMode: mocks.executionMode,
     isProxyReady: mocks.isProxyReady,
     pendingApprovals: mocks.pendingApprovals,
     pendingUserPrompt: mocks.pendingUserPrompt,
@@ -199,6 +201,7 @@ describe('AgentChatInput', () => {
     vi.clearAllMocks();
     fileAttachmentProps.current = null;
     mocks.workflowStatus = 'idle';
+    mocks.executionMode = 'safe';
     mocks.isSubmitting = false;
     mocks.isSessionLoading = false;
     mocks.pendingApprovals = [];
@@ -469,5 +472,27 @@ describe('AgentChatInput', () => {
     fireEvent(textarea, pasteEvent);
 
     expect(mocks.attachFiles).toHaveBeenCalledWith([imageFile]);
+  });
+
+  it('renders the YOLO pill in normal flow so it cannot overlap the strips above', () => {
+    mocks.executionMode = 'yolo';
+
+    render(<AgentChatInput />);
+
+    const pill = screen.getByText(/agent\.chat\.yoloModeActive/);
+    expect(pill.className).not.toMatch(/absolute|-top-\d/);
+    expect(pill.className).toContain('animate-pulse');
+    expect(pill.className).toContain('bg-amber-500/10');
+  });
+
+  it('renders the Full Auto pill in normal flow so it cannot overlap the strips above', () => {
+    mocks.executionMode = 'unsafe';
+
+    render(<AgentChatInput />);
+
+    const pill = screen.getByText(/agent\.chat\.fullAutoModeActive/);
+    expect(pill.className).not.toMatch(/absolute|-top-\d/);
+    expect(pill.className).toContain('animate-pulse');
+    expect(pill.className).toContain('bg-indigo-500/10');
   });
 });

@@ -7,8 +7,7 @@ use std::time::SystemTime;
 
 use tauri_mcp_agent_lib::agent::compact_recovery::handle_compact_error_state;
 use tauri_mcp_agent_lib::agent::concurrency::{
-    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
 use tauri_mcp_agent_lib::agent::events::AgentEventDispatcher;
@@ -63,8 +62,6 @@ impl AgentEventDispatcher for NoopDispatcher {
 fn init_runtime_primitives() {
     init_session_bus(SessionBus::new());
     init_concurrency_gate(ConcurrencyGate::new(
-        DEFAULT_MAX_ACTIVE_AGENTS,
-        DEFAULT_MAX_SUSPENDED_AGENTS,
         DEFAULT_MAX_ACTIVE_PROCESSES,
         DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -143,7 +140,7 @@ fn build_agent_session(
     AgentSession {
         metadata,
         is_running: true,
-        active_permit: None,
+        waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
@@ -168,11 +165,11 @@ fn build_agent_session(
         cached_stable_prompt: Arc::new(RwLock::new(None)),
         last_completion_request: Arc::new(RwLock::new(None)),
         last_submitted_input_message_id: Arc::new(RwLock::new(None)),
-        last_session_context_snapshot: Arc::new(RwLock::new(None)),
-        session_context_turns_since_force_fresh: Arc::new(RwLock::new(0)),
+        session_context_epoch: Arc::new(RwLock::new(None)),
         tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
+        max_output_tokens_override: None,
     }
 }
 
@@ -281,8 +278,7 @@ async fn resume_workflow_rejects_while_compaction_in_flight() {
         ),
     )])));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -300,7 +296,7 @@ async fn resume_workflow_rejects_while_compaction_in_flight() {
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
     )
     .await
@@ -349,8 +345,7 @@ async fn resume_workflow_is_noop_for_idle_completed_session() {
         session,
     )])));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -368,7 +363,7 @@ async fn resume_workflow_is_noop_for_idle_completed_session() {
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
     )
     .await
@@ -433,8 +428,7 @@ async fn resume_workflow_is_noop_for_cold_idle_completed_session() {
         .store(false, std::sync::atomic::Ordering::SeqCst);
     let active_sessions = Arc::new(RwLock::new(HashMap::from([(session_id.clone(), session)])));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -451,7 +445,7 @@ async fn resume_workflow_is_noop_for_cold_idle_completed_session() {
         &session_repo_dyn,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.clone(),
     )
     .await
@@ -501,8 +495,7 @@ async fn user_message_during_manual_compaction_is_enqueued_without_clearing_infl
         ),
     );
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -521,7 +514,7 @@ async fn user_message_during_manual_compaction_is_enqueued_without_clearing_infl
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.clone(),
         user_message.clone(),
     )

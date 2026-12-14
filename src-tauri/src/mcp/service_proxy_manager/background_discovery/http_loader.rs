@@ -33,7 +33,7 @@ pub(super) async fn load_http_tools(
         let update_result = update_runtime_state_store(
             &context.runtime_states,
             &context.session_id,
-            context.app_handle.as_ref(),
+            context.dispatcher.as_deref(),
             |state| {
                 for server_name in http_configs.keys() {
                     apply_server_connecting(state, server_name, SessionRuntimeTransport::Http);
@@ -70,7 +70,7 @@ pub(super) async fn load_http_tools(
                     let update_result = update_runtime_state_store(
                         &task_context.runtime_states,
                         &task_context.session_id,
-                        task_context.app_handle.as_ref(),
+                        task_context.dispatcher.as_deref(),
                         |state| {
                             apply_server_ready(
                                 state,
@@ -92,7 +92,7 @@ pub(super) async fn load_http_tools(
                 let update_result = update_runtime_state_store(
                     &task_context.runtime_states,
                     &task_context.session_id,
-                    task_context.app_handle.as_ref(),
+                    task_context.dispatcher.as_deref(),
                     |state| {
                         apply_server_discovering(
                             state,
@@ -163,7 +163,7 @@ pub(super) async fn load_http_tools(
                         let update_result = update_runtime_state_store(
                             &task_context.runtime_states,
                             &task_context.session_id,
-                            task_context.app_handle.as_ref(),
+                            task_context.dispatcher.as_deref(),
                             |state| {
                                 apply_server_ready(
                                     state,

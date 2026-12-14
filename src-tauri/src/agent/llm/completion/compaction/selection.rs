@@ -374,10 +374,17 @@ pub(super) fn select_resume_fit_compaction_split(
     tools_tokens: usize,
     effective_input_budget: usize,
     compaction_limit: Option<usize>,
+    output_reserve_tokens: usize,
 ) -> Option<ResumeFitSplitSelection> {
     if messages.is_empty() {
         return None;
     }
+
+    // The injected summary can be as large as the request's max output tokens
+    // M, so project the resume with `max(placeholder, M)`; the flat 1500-token
+    // placeholder under-projected the next epoch's resume whenever M was
+    // larger (#3374).
+    let summary_placeholder_tokens = COMPACT_SUMMARY_PLACEHOLDER_TOKENS.max(output_reserve_tokens);
 
     let checkpoint_seed_split_idx = compaction_limit.and_then(|limit| {
         find_prompt_checkpoint_compactable_end_exclusive(messages, compact_context_record, limit)
@@ -399,7 +406,7 @@ pub(super) fn select_resume_fit_compaction_split(
         system_prompt_tokens,
         tools_tokens,
         effective_input_budget,
-        COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
+        summary_placeholder_tokens,
     )
     .or_else(|| {
         // Deepest candidate that still preserves the latest external request when possible.
@@ -417,7 +424,7 @@ pub(super) fn select_resume_fit_compaction_split(
         chosen_split_idx,
         system_prompt_tokens,
         tools_tokens,
-        COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
+        summary_placeholder_tokens,
     );
 
     Some(ResumeFitSplitSelection {
@@ -435,6 +442,7 @@ pub fn select_resume_fit_compaction_split_for_testing(
     tools_tokens: usize,
     effective_input_budget: usize,
     compaction_limit: Option<usize>,
+    output_reserve_tokens: usize,
 ) -> Option<ResumeFitSplitSelection> {
     select_resume_fit_compaction_split(
         messages,
@@ -443,6 +451,7 @@ pub fn select_resume_fit_compaction_split_for_testing(
         tools_tokens,
         effective_input_budget,
         compaction_limit,
+        output_reserve_tokens,
     )
 }
 
@@ -503,6 +512,9 @@ pub fn has_prompt_checkpoint_compaction_target(
         0,
         current_context_limit.saturating_add(COMPACT_SUMMARY_PLACEHOLDER_TOKENS),
         Some(current_context_limit),
+        // Advisory gate: the budget above re-adds the flat placeholder, so the
+        // projection must use the same flat placeholder (no output reserve).
+        0,
     )
     .is_some_and(|selection| {
         selection.projected_resume_tokens < selection.effective_input_budget
@@ -530,6 +542,8 @@ pub(super) fn find_preflight_compactable_end_exclusive(
             0,
             limit.saturating_add(COMPACT_SUMMARY_PLACEHOLDER_TOKENS),
             Some(limit),
+            // Advisory boundary estimate: mirrors the re-added flat placeholder.
+            0,
         ) {
             return selection.chosen_split_idx;
         }

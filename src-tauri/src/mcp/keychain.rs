@@ -86,7 +86,7 @@ impl KeychainSecretStore {
 /// credential store must start, and a read must not fail with a platform or access
 /// error (for example Linux with no Secret Service running, or WSL).
 fn keychain_available() -> bool {
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, feature = "gui"))]
     if let Some(available) = e2e_mock::mock_available() {
         return available;
     }
@@ -116,7 +116,7 @@ fn keychain_available() -> bool {
 #[async_trait::async_trait]
 impl crate::mcp::secret_templates::SecretStore for KeychainSecretStore {
     async fn get(&self, server_id: &str, name: &str) -> Result<Option<String>, String> {
-        #[cfg(debug_assertions)]
+        #[cfg(all(debug_assertions, feature = "gui"))]
         if let Some(result) = e2e_mock::mock_get(server_id, name) {
             return result;
         }
@@ -134,7 +134,7 @@ impl crate::mcp::secret_templates::SecretStore for KeychainSecretStore {
         name: &str,
         value: &str,
     ) -> Result<Option<String>, String> {
-        #[cfg(debug_assertions)]
+        #[cfg(all(debug_assertions, feature = "gui"))]
         if let Some(result) = e2e_mock::mock_set(server_id, name, value) {
             return result;
         }
@@ -146,7 +146,7 @@ impl crate::mcp::secret_templates::SecretStore for KeychainSecretStore {
     }
 
     async fn delete(&self, server_id: &str, name: &str) -> Result<(), String> {
-        #[cfg(debug_assertions)]
+        #[cfg(all(debug_assertions, feature = "gui"))]
         if let Some(result) = e2e_mock::mock_delete(server_id, name) {
             return result;
         }
@@ -173,7 +173,7 @@ impl crate::mcp::secret_templates::SecretStore for KeychainSecretStore {
 /// explicit data dir the mock is inactive and the real keychain is used, so a
 /// developer's debug build never writes plaintext secrets to a predictable
 /// path. Never compiled into release builds and never logs secret values.
-#[cfg(debug_assertions)]
+#[cfg(all(debug_assertions, feature = "gui"))]
 mod e2e_mock {
     use std::collections::BTreeMap;
     use std::fs::{self, OpenOptions};

@@ -50,9 +50,9 @@ LibrAgent provides a robust HTTP API for remote management of AI agents, session
 
 - **OAuth / deep links with multiple GUIs**: each GUI registers the `libr-agent://` deep-link handler and MCP OAuth may bind a fixed loopback callback port. With more than one GUI on the same profile, the OS may deliver a custom-scheme callback to any instance, and two concurrent loopback OAuth flows can collide on the callback port. Prefer a single GUI for custom-scheme or loopback OAuth, or run concurrent flows only after ensuring distinct callback ports.
 
-### Headless `liblet` (not this HTTP server)
+### Headless `libragent-cli` (not this HTTP server)
 
-One-shot `liblet -p` / `libragent -p` runs use an **ephemeral** SQLite copy of the profile (session tables cleared, then `VACUUM`), not this per-process HTTP API. Output is stdout (`text`, `json`, or `stream-json`). That path is **exempt** from [Session Ownership](#session-ownership) and starts no scheduler. **Merge-or-fork write-back** into the profile DB with secret redaction and no JSONL history — insert a new session, or merge into `--session <id>` when its version is unchanged and no live GUI owns it, else insert a fork with `forked_from` — is planned (#2859 / #2860) and is **not** implemented yet.
+One-shot `libragent-cli -p` / `libragent -p` runs use an **ephemeral** SQLite copy of the profile (session tables cleared, then `VACUUM`), not this per-process HTTP API. Output is stdout (`text`, `json`, or `stream-json`). That path is **exempt** from [Session Ownership](#session-ownership) and starts no scheduler. **Merge-or-fork write-back** into the profile DB with secret redaction and no JSONL history — insert a new session, or merge into `--session <id>` when its version is unchanged and no live GUI owns it, else insert a fork with `forked_from` — is planned (#2859 / #2860) and is **not** implemented yet.
 
 ---
 
@@ -388,7 +388,7 @@ Loads a paused/crashed session into active memory and resumes the workflow.
 
 Each `libragent` GUI process hosts its own Session API backend (#2855). A profile may run several backends at once (each with its own `http_port.<pid>` and `.backend.<pid>.json` record). They share the profile SQLite file for persisted data, but session **execution** and ownership are scoped to **one backend process**.
 
-Ownership lives in the profile database and belongs to the backend **process**, not to a window: a GUI refuses to open a session a live sibling backend holds (`409` on its own open path) and lists it as `openElsewhere` until the owner's process is proven dead or its ownership row goes stale (#2856). A process that runs no HTTP server (headless `liblet` / `libragent -p`) never participates in ownership.
+Ownership lives in the profile database and belongs to the backend **process**, not to a window: a GUI refuses to open a session a live sibling backend holds (`409` on its own open path) and lists it as `openElsewhere` until the owner's process is proven dead or its ownership row goes stale (#2856). A process that runs no HTTP server (headless `libragent-cli` / `libragent -p`) never participates in ownership.
 
 - **Header**: do not send `x-frontend-attachment`. Any value returns `400`; the attachment registry, its heartbeats, and `POST /api/frontends` were removed (#2854).
 - **Claiming routes** (`POST /api/sessions/:id/open`, `POST /api/sessions/:id/resume`, `POST /api/sessions/:id/messages`, and `POST /api/sessions`): an HTTP caller neither claims a session nor is refused for ownership. Process ownership applies to the GUI that opened the session.
@@ -402,7 +402,7 @@ Ownership lives in the profile database and belongs to the backend **process**, 
 
 **Exempt (no ownership checks on claiming routes):**
 
-- **Headless `liblet` / `libragent -p`**: ephemeral runtime only; it never participates in the ownership guard and runs no scheduler (see `docs/specs/liblet-cli-interface.md` §3.1).
+- **Headless `libragent-cli` / `libragent -p`**: ephemeral runtime only; it never participates in the ownership guard and runs no scheduler (see `docs/specs/libragent-cli-interface.md` §3.1).
 - **External scripts** without `x-frontend-attachment`: they neither claim a session nor receive `409` for ownership (pre-#2759 automation behavior).
 
 ---

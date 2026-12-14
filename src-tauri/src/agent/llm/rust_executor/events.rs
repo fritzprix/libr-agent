@@ -1,13 +1,11 @@
 use super::settings::{FallbackModel, HTTP_STATUS_CONTEXT_KEY};
-use crate::agent::events::{AgentEvent, AgentEventDispatcher};
+use crate::agent::events::AgentEvent;
 use crate::agent::llm::types::{AgentRuntimeError, CompactRequest, CompletionRequest};
 use crate::agent::session_manager::CompactStreamMeta;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::agent::AgentSessionManager;
 use crate::models::chat::Message;
 use llm_client::StreamDelta;
 use std::sync::Arc;
-use tauri::{AppHandle, Manager};
 
 /// The event that carries `delta` of the call answering `request`.
 pub(super) fn stream_delta_event(request: &CompletionRequest, delta: StreamDelta) -> AgentEvent {
@@ -71,6 +69,21 @@ pub(super) fn effort_omitted_event(
     }
 }
 
+/// The notice that a failed call is retried on its own after a wait (#3398).
+///
+/// `notice` carries the 1-based `attempt` and the policy's `max_retries`.
+/// The UI shows a neutral "reconnecting" line while the retries run.
+pub(super) fn retrying_event(
+    request: &CompletionRequest,
+    notice: llm_client::RetryNotice,
+) -> AgentEvent {
+    AgentEvent::LlmRetrying {
+        session_id: request.session_id.clone(),
+        attempt: notice.attempt,
+        max_retries: notice.max_retries,
+    }
+}
+
 /// Where an executor result is delivered: the session manager in the app.
 ///
 /// A trait so a test can deliver through the real session handlers without a
@@ -103,6 +116,11 @@ pub trait ResponseSink: Send + Sync {
     /// the toast; the answer arrives with the model default.
     fn llm_effort_omitted(&self, _event: AgentEvent) {}
 
+    /// A failed call is being retried on its own and waits before the retry
+    /// (#3398). Best effort like the other notices: a lost notice only hides
+    /// the "reconnecting" line; the answer still arrives.
+    fn llm_retrying(&self, _event: AgentEvent) {}
+
     async fn llm_response(&self, session_id: String, message: Message) -> Result<(), String>;
     async fn llm_error(&self, session_id: String, error: AgentRuntimeError) -> Result<(), String>;
     async fn compact_response(
@@ -122,30 +140,37 @@ pub trait ResponseSink: Send + Sync {
 #[async_trait::async_trait]
 impl ResponseSink for AgentSessionManager {
     fn llm_stream_delta(&self, event: AgentEvent) {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit a stream delta: {error}");
         }
     }
 
     fn llm_stream_reset(&self, event: AgentEvent) {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit a stream reset: {error}");
         }
     }
 
     fn llm_fallback_notice(&self, event: AgentEvent) {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit the fallback notice: {error}");
         }
     }
 
     fn llm_effort_omitted(&self, event: AgentEvent) {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle());
+        let dispatcher = self.event_dispatcher();
         if let Err(error) = dispatcher.emit_agent_event(event) {
             log::debug!("Rust LLM executor: could not emit the effort-omitted notice: {error}");
+        }
+    }
+
+    fn llm_retrying(&self, event: AgentEvent) {
+        let dispatcher = self.event_dispatcher();
+        if let Err(error) = dispatcher.emit_agent_event(event) {
+            log::debug!("Rust LLM executor: could not emit the retrying notice: {error}");
         }
     }
 
@@ -184,9 +209,8 @@ impl ResponseSink for AgentSessionManager {
     }
 }
 
-/// The session manager kept in the app's managed state, as a delivery target.
-pub(super) fn manager_sink(app_handle: &AppHandle) -> Option<Arc<dyn ResponseSink>> {
-    app_handle
-        .try_state::<AgentSessionManager>()
-        .map(|manager| Arc::new(manager.inner().clone_for_task()) as Arc<dyn ResponseSink>)
+/// The process-wide session manager, as a delivery target (#3345).
+pub(crate) fn channel_manager_sink() -> Option<Arc<dyn ResponseSink>> {
+    crate::state::try_get_channel_dispatch_agent()
+        .map(|manager| Arc::new(manager.clone_for_task()) as Arc<dyn ResponseSink>)
 }

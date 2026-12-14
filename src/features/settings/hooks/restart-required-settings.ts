@@ -11,8 +11,6 @@ const RESTART_REQUIRED_SYSTEM_KEYS = [
   'webActionTimeoutSeconds',
 ] as const;
 const RESTART_REQUIRED_ADVANCED_KEYS = [
-  'maxConcurrentActiveSessions',
-  'maxSuspendedSessions',
   'maxConcurrentActiveProcesses',
   'maxSuspendedProcesses',
 ] as const;

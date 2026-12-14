@@ -10,6 +10,7 @@ use std::sync::{atomic::AtomicBool, Arc};
 
 use sea_orm::Database;
 use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
+use tauri_mcp_agent_lib::agent::events::AgentEventDispatcher;
 use tauri_mcp_agent_lib::agent::llm::{
     apply_invalid_tool_args_policy_for_testing, handle_llm_response, InvalidToolArgsOutcome,
     INVALID_TOOL_ARGS_MAX_RESAMPLES,
@@ -26,6 +27,33 @@ use tauri_mcp_agent_lib::repositories::{
 };
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
+
+/// No-op dispatcher: resample tests assert on resample outcomes, not on events.
+#[derive(Default)]
+struct NoopDispatcher;
+
+impl AgentEventDispatcher for NoopDispatcher {
+    fn emit_agent_event(
+        &self,
+        _event: tauri_mcp_agent_lib::agent::events::AgentEvent,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_compact_state(
+        &self,
+        _event: tauri_mcp_agent_lib::agent::llm::types::CompactStateEvent,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_completion_cancel(
+        &self,
+        _request: tauri_mcp_agent_lib::agent::llm::types::CompletionCancelRequest,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
 
 fn message(id: &str, role: &str, tool_calls: Option<Vec<ToolCall>>, text: &str) -> Message {
     Message {
@@ -104,7 +132,7 @@ fn build_active_session(session_id: &str, messages: Vec<Message>) -> AgentSessio
     AgentSession {
         metadata: build_session_metadata(session_id),
         is_running: false,
-        active_permit: None,
+        waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(Mutex::new(())),
         cancellation_token: CancellationToken::new(),
@@ -129,11 +157,11 @@ fn build_active_session(session_id: &str, messages: Vec<Message>) -> AgentSessio
         cached_stable_prompt: Arc::new(RwLock::new(None)),
         last_completion_request: Arc::new(RwLock::new(None)),
         last_submitted_input_message_id: Arc::new(RwLock::new(None)),
-        last_session_context_snapshot: Arc::new(RwLock::new(None)),
-        session_context_turns_since_force_fresh: Arc::new(RwLock::new(0)),
+        session_context_epoch: Arc::new(RwLock::new(None)),
         tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
+        max_output_tokens_override: None,
     }
 }
 
@@ -418,14 +446,13 @@ async fn cancelled_session_with_invalid_tool_args_is_not_resampled() {
         .expect("session manager"),
     );
     let proxy_manager = Arc::new(MCPServiceProxyManager::new(Arc::new(db), session_manager));
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     let result = handle_llm_response(
         &session_repo,
         &sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
         reply("assistant-cancelled", &truncated_arguments()),
     )
@@ -464,8 +491,7 @@ async fn duplicate_reply_on_a_settled_session_is_skipped_without_side_effect() {
         .expect("session manager"),
     );
     let proxy_manager = Arc::new(MCPServiceProxyManager::new(Arc::new(db), session_manager));
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
 
     // Same signature as the last cached message, different id: a redelivery
     // to a turn that already finished.
@@ -474,7 +500,7 @@ async fn duplicate_reply_on_a_settled_session_is_skipped_without_side_effect() {
         &session_repo,
         &sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
         duplicate,
     )

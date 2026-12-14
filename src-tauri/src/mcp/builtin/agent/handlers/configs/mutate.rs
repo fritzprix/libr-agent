@@ -228,11 +228,7 @@ pub async fn create_agent(server: &AgentServer, args: Value) -> Result<MCPResult
                 create_agent_follow_ups(&id, needs_tools),
             );
 
-            crate::agent::tauri_events::emit_resource_updated(
-                "assistant",
-                "create",
-                Some(id.clone()),
-            );
+            crate::agent::events::emit_resource_updated("assistant", "create", Some(id.clone()));
 
             Ok(normalize_agent_config_result(
                 hint.to_mcp_result_with_data(Some(build_agent_config_response_data(
@@ -393,7 +389,7 @@ pub async fn update_agent(
                 ],
             );
 
-            crate::agent::tauri_events::emit_resource_updated(
+            crate::agent::events::emit_resource_updated(
                 "assistant",
                 "update",
                 Some(request.id.clone()),

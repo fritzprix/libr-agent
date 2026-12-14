@@ -25,13 +25,13 @@ pub(in super::super) async fn spawn_background_tool_loading(
         plan.session_id.clone(),
         ProxyReadinessEntry {
             ready_tx: ready_tx.clone(),
-            app_handle: plan.app_handle.clone(),
+            dispatcher: plan.dispatcher.clone(),
         },
     );
 
     let context = DiscoveryContext {
         session_id: plan.session_id,
-        app_handle: plan.app_handle,
+        dispatcher: plan.dispatcher,
         runtime_states: manager.runtime_states.clone(),
         server_name_to_id: Arc::new(plan.server_name_to_id),
         secret_values: Arc::new(plan.secret_values),
@@ -109,7 +109,7 @@ pub(in super::super) async fn spawn_background_tool_loading(
                         let update_result = update_runtime_state_store(
                             &context.runtime_states,
                             &context.session_id,
-                            context.app_handle.as_ref(),
+                            context.dispatcher.as_deref(),
                             |state| {
                                 // The task is dead: its servers failed, they are not
                                 // "still starting" (which `TimedOut` would claim).
@@ -141,7 +141,7 @@ pub(in super::super) async fn spawn_background_tool_loading(
                 let update_result = update_runtime_state_store(
                     &context.runtime_states,
                     &context.session_id,
-                    context.app_handle.as_ref(),
+                    context.dispatcher.as_deref(),
                     |state| {
                         apply_discovery_timeout_finalize(state, &reason);
                     },
@@ -180,7 +180,7 @@ pub(in super::super) async fn spawn_background_tool_loading(
                         let update_result = update_runtime_state_store(
                             &context.runtime_states,
                             &context.session_id,
-                            context.app_handle.as_ref(),
+                            context.dispatcher.as_deref(),
                             |state| {
                                 apply_discovery_task_failed(
                                     state,
@@ -217,7 +217,7 @@ pub(super) async fn finish_background_discovery(
     let update_result = update_runtime_state_store(
         &context.runtime_states,
         &context.session_id,
-        context.app_handle.as_ref(),
+        context.dispatcher.as_deref(),
         apply_initialization_complete,
     )
     .await;
@@ -245,7 +245,7 @@ pub(in super::super) async fn spawn_retry_failed_servers(
 ) {
     let context = DiscoveryContext {
         session_id: session_id.clone(),
-        app_handle: params.app_handle,
+        dispatcher: params.dispatcher,
         runtime_states: manager.runtime_states.clone(),
         server_name_to_id: Arc::new(params.server_name_to_id),
         secret_values: Arc::new(params.secret_values),
@@ -273,7 +273,7 @@ pub(in super::super) async fn spawn_retry_failed_servers(
         update_runtime_state_store(
             &context.runtime_states,
             &context.session_id,
-            context.app_handle.as_ref(),
+            context.dispatcher.as_deref(),
             |state| {
                 state.recompute_summary();
             },

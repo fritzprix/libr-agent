@@ -3,6 +3,7 @@ use super::session_repository::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionRepository,
     SessionStatus,
 };
+use crate::agent::llm::types::SessionLastError;
 use crate::execution_mode::ExecutionMode;
 use async_trait::async_trait;
 use std::collections::HashMap;
@@ -28,6 +29,10 @@ use tokio::sync::RwLock;
 #[derive(Debug, Clone)]
 pub struct InMemorySessionRepository {
     sessions: Arc<RwLock<HashMap<String, SessionMetadata>>>,
+    /// Serialized `SessionLastError` per session (#3399). Kept out of
+    /// `SessionMetadata` so `upsert_session` cannot write the column back
+    /// from a stale copy.
+    last_errors: Arc<RwLock<HashMap<String, String>>>,
 }
 
 impl InMemorySessionRepository {
@@ -41,6 +46,7 @@ impl InMemorySessionRepository {
     pub fn new() -> Self {
         Self {
             sessions: Arc::new(RwLock::new(HashMap::new())),
+            last_errors: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -58,6 +64,39 @@ impl InMemorySessionRepository {
     pub async fn clear(&self) {
         let mut sessions = self.sessions.write().await;
         sessions.clear();
+    }
+
+    /// Applies the search, bookmark, and status filters shared by
+    /// `list_sessions` and `count_sessions` (#3353), so the two stay equal.
+    fn retain_filtered(
+        result: &mut Vec<SessionMetadata>,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+    ) -> Result<(), DbError> {
+        if let Some(query) = search.map(str::trim).filter(|value| !value.is_empty()) {
+            let lower_query = query.to_lowercase();
+            result.retain(|session| {
+                session
+                    .name
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains(&lower_query)
+                    || session.id.to_lowercase().contains(&lower_query)
+            });
+        }
+
+        if bookmarked_only {
+            result.retain(|session| session.is_bookmarked);
+        }
+
+        if let Some(status) = status.map(str::trim).filter(|value| !value.is_empty()) {
+            let parsed = SessionStatus::from_str(status)?;
+            result.retain(|session| session.status == parsed);
+        }
+
+        Ok(())
     }
 }
 
@@ -123,7 +162,38 @@ impl SessionRepository for InMemorySessionRepository {
                 session_id
             );
         }
+        // Any later status change ends the stored error summary (#3399),
+        // in the same write that replaces `status_reason`.
+        self.last_errors.write().await.remove(session_id);
         Ok(())
+    }
+
+    /// Store the summary of the error that ended the last turn (#3399)
+    async fn set_last_error(
+        &self,
+        session_id: &str,
+        value: Option<&SessionLastError>,
+    ) -> Result<(), DbError> {
+        let mut last_errors = self.last_errors.write().await;
+        match value {
+            Some(summary) => {
+                let stored = serde_json::to_string(summary)
+                    .map_err(|e| DbError::SerializationError(e.to_string()))?;
+                last_errors.insert(session_id.to_string(), stored);
+            }
+            None => {
+                last_errors.remove(session_id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the stored error summary; `None` when absent or not valid JSON
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
+        let last_errors = self.last_errors.read().await;
+        Ok(last_errors
+            .get(session_id)
+            .and_then(|text| serde_json::from_str::<SessionLastError>(text).ok()))
     }
 
     /// Update agent configuration
@@ -209,7 +279,16 @@ impl SessionRepository for InMemorySessionRepository {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<SessionListPage, DbError> {
+        // This repository stores sessions only; `scheduled_tasks.session_id`
+        // ownership (#3340) is never recorded here, so no session is task-owned.
+        if scheduled_only {
+            return Ok(SessionListPage {
+                items: vec![],
+                next_cursor: None,
+            });
+        }
         let sessions = self.sessions.read().await;
         let normalized_limit = limit.clamp(1, 200) as usize;
         let mut result: Vec<SessionMetadata> = sessions.values().cloned().collect();
@@ -228,27 +307,7 @@ impl SessionRepository for InMemorySessionRepository {
             });
         }
 
-        if let Some(query) = search.map(str::trim).filter(|value| !value.is_empty()) {
-            let lower_query = query.to_lowercase();
-            result.retain(|session| {
-                session
-                    .name
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_lowercase()
-                    .contains(&lower_query)
-                    || session.id.to_lowercase().contains(&lower_query)
-            });
-        }
-
-        if bookmarked_only {
-            result.retain(|session| session.is_bookmarked);
-        }
-
-        if let Some(status) = status.map(str::trim).filter(|value| !value.is_empty()) {
-            let parsed = SessionStatus::from_str(status)?;
-            result.retain(|session| session.status == parsed);
-        }
+        Self::retain_filtered(&mut result, search, bookmarked_only, status)?;
 
         let next_cursor = if result.len() > normalized_limit {
             let cursor_source = result[normalized_limit - 1].clone();
@@ -265,6 +324,23 @@ impl SessionRepository for InMemorySessionRepository {
             items: result,
             next_cursor,
         })
+    }
+
+    async fn count_sessions(
+        &self,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+        scheduled_only: bool,
+    ) -> Result<u64, DbError> {
+        // No task ownership is recorded here (#3340), so the count is zero.
+        if scheduled_only {
+            return Ok(0);
+        }
+        let sessions = self.sessions.read().await;
+        let mut result: Vec<SessionMetadata> = sessions.values().cloned().collect();
+        Self::retain_filtered(&mut result, search, bookmarked_only, status)?;
+        Ok(result.len() as u64)
     }
 
     async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, DbError> {

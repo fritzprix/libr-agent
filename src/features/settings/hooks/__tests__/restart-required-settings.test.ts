@@ -13,8 +13,6 @@ describe('restartRequiredSettingsChanged', () => {
     ['system', 'httpServerExpose', !saved.system.httpServerExpose],
     ['system', 'searchIndexFrequencyMinutes', 99],
     ['system', 'webActionTimeoutSeconds', 99],
-    ['advanced', 'maxConcurrentActiveSessions', 99],
-    ['advanced', 'maxSuspendedSessions', 99],
     ['advanced', 'maxConcurrentActiveProcesses', 99],
     ['advanced', 'maxSuspendedProcesses', 99],
   ] as const)('is true when %s.%s changes', (section, key, value) => {

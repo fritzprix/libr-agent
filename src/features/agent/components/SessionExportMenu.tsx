@@ -116,7 +116,7 @@ export function SessionExportMenu({
               disabled={isBusy}
               aria-label={t('agent.sessionExport.menuAria')}
               className={cn(
-                'h-6 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'h-7 px-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 className,
               )}
             >

@@ -1,4 +1,4 @@
-import type { MessageError, RustMessage } from './chat';
+import type { MessageError, MessageErrorType, RustMessage } from './chat';
 import { MCPContent } from '@/lib/mcp';
 import type { ExecutionMode } from '@/lib/generated/execution-mode';
 
@@ -342,6 +342,12 @@ export interface AgentSessionMetadata {
    * such a session is refused by the backend.
    */
   openElsewhere?: boolean;
+  /**
+   * True while the session waits for an active concurrency slot before its
+   * next LLM turn (#3435). Display state only — the stored `status` stays
+   * `busy`.
+   */
+  waitingForSlot?: boolean;
 }
 
 export interface AgentSessionListCursor {
@@ -355,6 +361,8 @@ export interface AgentSessionListRequest {
   search?: string;
   bookmarkedOnly?: boolean;
   status?: AgentSessionMetadata['status'];
+  /** When true, only sessions owned by a `GLOBAL` scheduled task (#3340). */
+  scheduledOnly?: boolean;
 }
 
 export interface AgentSessionListResponse {
@@ -434,5 +442,14 @@ export interface AgentOpenSessionResponse {
   pendingApprovals: PendingApprovalSnapshot[];
   /** The prompt still waiting when this session was opened (#2543). */
   pendingUserPrompt?: PendingUserPromptSummary | null;
+  /** True while the session waits for an active concurrency slot (#3435). */
+  waitingForSlot?: boolean;
   runtimeState: SessionRuntimeState;
+  /** Summary of the error that ended the last turn (#3399); never raw text. */
+  lastError?: {
+    errorType: MessageErrorType;
+    errorClass?: 'userFixable' | 'transient' | 'serverFault' | null;
+    errorCode?: string | null;
+    recoverable?: boolean;
+  } | null;
 }

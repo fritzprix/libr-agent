@@ -1,4 +1,5 @@
 pub mod alias_migration;
+#[cfg(feature = "gui")]
 pub mod app_setup;
 pub mod database;
 pub mod database_backup;
@@ -6,15 +7,20 @@ pub mod database_error;
 pub mod fre4x_npx_migration;
 pub mod frontend_ready;
 pub mod llm_env_seed;
+pub mod mcp_env_seed;
 pub mod migration_verifier;
 pub mod repositories;
 pub mod retry_utils;
 pub mod schema_version; // Schema version tracking (matches migration #10 table layout)
+#[cfg(feature = "gui")]
 pub mod windows_taskbar;
 
+#[cfg(feature = "gui")]
 use crate::session::get_session_manager;
+#[cfg(feature = "gui")]
 use crate::state::{set_sqlite_db_url, start_startup_timer};
 use database_error::DatabaseError;
+#[cfg(feature = "gui")]
 use log::info;
 
 /// Only structural failures of *this build's* schema justify quarantining the
@@ -36,6 +42,7 @@ pub fn should_quarantine_on_init_failure(error: &DatabaseError) -> bool {
 /// and macOS/Linux desktop launches have no terminal either, so stderr alone is
 /// invisible — the app would just fail to open with no message (issue #2618).
 /// The native message box is blocking on purpose: startup exits right after.
+#[cfg(feature = "gui")]
 fn show_fatal_database_error(title: &str, guidance: &str, error: &DatabaseError) {
     log::error!("❌ {title}: {error}");
     crate::tui::restore_terminal();
@@ -48,6 +55,7 @@ fn show_fatal_database_error(title: &str, guidance: &str, error: &DatabaseError)
 }
 
 /// A synchronous wrapper to initialize and run the application with SQLite support.
+#[cfg(feature = "gui")]
 pub fn run_with_sqlite_sync(db_url: String) {
     run_with_sqlite_sync_and_visibility(db_url, true);
 }
@@ -56,6 +64,7 @@ pub fn run_with_sqlite_sync(db_url: String) {
 /// bootstrap, migrations, and event loop, with the WebView window created
 /// invisible so no GUI window is presented while the hidden WebView still
 /// answers LLM calls (the phase-1 allowance).
+#[cfg(feature = "gui")]
 pub fn run_with_sqlite_sync_and_visibility(db_url: String, show_windows: bool) {
     start_startup_timer();
     // Set the SQLite URL
@@ -159,6 +168,9 @@ pub fn run_with_sqlite_sync_and_visibility(db_url: String, show_windows: bool) {
         let seed_start = std::time::Instant::now();
         llm_env_seed::seed_llm_settings_from_env().await;
         crate::state::log_startup_phase("llm_env_seed", Some(seed_start.elapsed().as_millis()));
+
+        // MCP env seed runs later in app_setup, after default assistants exist,
+        // so optional `assistant` bindings in LIBRAGENT_MCP_SEED_JSON can resolve.
 
         // Global MCPServerManager initialization is intentionally skipped.
         // Session-isolated MCP architecture uses MCPServiceProxyManager initialized in repositories.
