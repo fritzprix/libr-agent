@@ -244,12 +244,13 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
   return (
     <div
       className={cn(
-        'flex max-w-full items-center gap-1.5 overflow-hidden rounded-lg border border-primary/20 bg-muted/50 px-2 py-1 font-mono text-xs',
+        // Soft-pill chrome shared with status bar (#3532 Option C).
+        'inline-flex h-7 max-w-full items-center gap-1.5 overflow-hidden rounded-lg border border-border/40 bg-muted/50 px-2 font-mono text-xs',
         disabled && 'pointer-events-none opacity-50',
         className,
       )}
     >
-      <div className="h-2 w-2 shrink-0 rounded-full bg-primary/40" />
+      <div className="h-2 w-2 shrink-0 rounded-full bg-success" />
 
       <Select
         value={selectedModelChoice}

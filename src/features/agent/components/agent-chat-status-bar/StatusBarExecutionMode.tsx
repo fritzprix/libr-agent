@@ -1,9 +1,10 @@
 import { Button } from '@/components/ui/button';
 import type { ExecutionMode } from '@/context/agent-session/types';
 import { cn } from '@/lib/utils';
-import { DatabaseZap, Shield, Zap } from 'lucide-react';
+import { Shield, Unlock, Zap } from 'lucide-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { STATUS_BAR_PILL_CLASS } from './statusBarChrome';
 
 export interface StatusBarExecutionModeProps {
   executionMode: ExecutionMode;
@@ -26,7 +27,7 @@ export function StatusBarExecutionMode({
           'agent.statusBar.executionModeNormalTitle',
           'Normal mode. Policy blocks and approval rules are enforced.',
         ),
-        activeClass: 'bg-secondary text-foreground',
+        activeClass: 'bg-background/80 text-foreground',
         iconClass: 'text-foreground',
       },
       {
@@ -37,19 +38,21 @@ export function StatusBarExecutionMode({
           'agent.statusBar.executionModeYoloTitle',
           'YOLO mode. Standard approvals are auto-approved, but hard approvals still require manual approval.',
         ),
-        activeClass: 'bg-primary/10 text-primary',
-        iconClass: 'fill-primary text-primary',
+        activeClass: 'bg-background/80 text-foreground',
+        iconClass: 'text-foreground',
       },
       {
         mode: 'unsafe' as const,
         label: t('agent.statusBar.executionModeUnsafe', 'Full Auto'),
-        icon: DatabaseZap,
+        // Unlock = approval gate open (#3532). DatabaseZap read as storage.
+        icon: Unlock,
         title: t(
           'agent.statusBar.executionModeUnsafeTitle',
           'Full Auto mode. All tool executions are automatically approved for uninterrupted workflow.',
         ),
-        activeClass: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
-        iconClass: 'fill-indigo-500 text-indigo-600 dark:text-indigo-400',
+        // Caution tone — not a premium indigo highlight.
+        activeClass: 'bg-warning/15 text-warning-foreground dark:text-warning',
+        iconClass: 'text-warning',
       },
     ],
     [t],
@@ -57,13 +60,13 @@ export function StatusBarExecutionMode({
 
   return (
     <div
-      className="flex flex-wrap items-center gap-1.5 sm:gap-2"
+      className={cn(STATUS_BAR_PILL_CLASS, 'flex-wrap sm:flex-nowrap')}
       data-testid="execution-mode-control"
     >
       <span className="shrink-0 text-[11px] text-muted-foreground sm:text-xs">
         {t('agent.statusBar.executionModeLabel', 'Execution')}
       </span>
-      <div className="inline-flex shrink-0 items-center rounded-md border border-border/70 bg-background/60 p-0.5">
+      <div className="inline-flex shrink-0 items-center gap-0.5">
         {executionModeOptions.map((option) => {
           const Icon = option.icon;
           const isActive = executionMode === option.mode;
@@ -75,10 +78,10 @@ export function StatusBarExecutionMode({
               size="sm"
               onClick={() => onExecutionModeChange(option.mode)}
               className={cn(
-                'flex h-6 items-center gap-1 rounded-sm px-1.5 text-[11px] sm:px-2 sm:text-xs',
+                'flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] sm:px-2 sm:text-xs',
                 isActive
                   ? option.activeClass
-                  : 'text-muted-foreground hover:bg-muted',
+                  : 'text-muted-foreground hover:bg-background/60',
               )}
               title={option.title}
             >

@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/tooltip';
 import { cn, formatNumber } from '@/lib/utils';
 import { formatTokenValue } from '@/features/settings/tabs/tokenSlider';
+import { STATUS_BAR_PILL_CLASS } from './agent-chat-status-bar/statusBarChrome';
 import {
   calculateCacheHitPercent,
   calculateContextGauge,
@@ -92,10 +93,10 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
   // Show the cache slot value only when we have explicit cache metadata
   // (even if 0 during pre-calculation), otherwise the count is unknown.
   const isCacheActive = usage
-    ? (usage.cachedPromptTokens !== undefined ||
+    ? usage.cachedPromptTokens !== undefined ||
       usage.details?.cacheReadInputTokens !== undefined ||
       usage.details?.cachedContentTokenCount !== undefined ||
-      usage.details?.prompt_cache_hit_tokens !== undefined)
+      usage.details?.prompt_cache_hit_tokens !== undefined
     : false;
   const cacheHitPercent = isCacheActive
     ? calculateCacheHitPercent(cachedTokens, usage?.promptTokens ?? 0)
@@ -144,7 +145,8 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
           aria-busy={compacting || undefined}
           onClick={() => setTooltipOpen((open) => !open)}
           className={cn(
-            'flex cursor-pointer flex-col text-xs font-mono tabular-nums',
+            STATUS_BAR_PILL_CLASS,
+            'cursor-pointer font-mono tabular-nums text-muted-foreground',
             className,
           )}
         >
@@ -183,7 +185,10 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
             {/* Percent, or the compacting spinner while a value is pending. */}
             <span
               data-testid="context-gauge-percent"
-              className="min-w-10 shrink-0 whitespace-nowrap text-right"
+              className={cn(
+                'min-w-10 shrink-0 whitespace-nowrap text-right text-foreground',
+                showWarning && 'text-warning',
+              )}
             >
               {pending ? (
                 <span className="inline-flex items-center gap-1">
@@ -206,7 +211,7 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
             <span
               data-testid="context-gauge-cache"
               className={cn(
-                'grid shrink-0 whitespace-nowrap text-[10px] font-bold text-cyan-400',
+                'grid min-w-[5.5rem] shrink-0 whitespace-nowrap text-[10px] font-medium text-muted-foreground',
                 pending && 'opacity-50',
               )}
             >
@@ -215,11 +220,11 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
                 aria-hidden="true"
                 className="invisible col-start-1 row-start-1 flex items-center gap-0.5"
               >
-                <Zap size={10} className="shrink-0 fill-current" />
+                <Zap size={10} className="shrink-0" />
                 {t('agent.contextGauge.cache', { value: CACHE_SIZER_VALUE })}
               </span>
               <span className="col-start-1 row-start-1 flex items-center gap-0.5">
-                <Zap size={10} className="shrink-0 fill-current" />
+                <Zap size={10} className="shrink-0" />
                 {t('agent.contextGauge.cache', {
                   value: isCacheActive ? `${cacheHitPercent}%` : EMPTY_LABEL,
                 })}
@@ -231,7 +236,7 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
               <span
                 data-testid="context-gauge-speed"
                 className={cn(
-                  'flex min-w-20 shrink-0 whitespace-nowrap items-center gap-0.5 text-warning',
+                  'flex min-w-20 shrink-0 whitespace-nowrap items-center gap-0.5 text-muted-foreground',
                   pending && 'opacity-50',
                 )}
               >

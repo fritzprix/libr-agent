@@ -10,6 +10,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import AgentToolsModal from '../AgentToolsModal';
+import { STATUS_BAR_PILL_CLASS } from './statusBarChrome';
 
 // Each failed-server error line in the Retry tooltip is cut at this length so
 // one verbose backend error cannot push the rest out of the tooltip.
@@ -25,8 +26,7 @@ export function StatusBarToolsControl() {
   // Failed MCP servers stay retryable for as long as the session is open, not only while the
   // loading overlay or a toast is on screen.
   const failedServers = useMemo(
-    () =>
-      runtimeState.servers.filter((server) => server.status === 'failed'),
+    () => runtimeState.servers.filter((server) => server.status === 'failed'),
     [runtimeState.servers],
   );
   const failedServerNames = useMemo(
@@ -80,9 +80,10 @@ export function StatusBarToolsControl() {
   };
 
   const getToolsColor = () => {
+    // Soft-pill status bar (#3532): muted by default; color only for state.
     if (toolsLoading) return 'text-warning';
     if (toolsError) return 'text-destructive';
-    return availableTools.length > 0 ? 'text-success' : 'text-muted-foreground';
+    return 'text-muted-foreground';
   };
 
   const getToolsIcon = () => {
@@ -93,8 +94,10 @@ export function StatusBarToolsControl() {
 
   return (
     <>
-      <div className="flex items-center gap-2">
-        <span className="text-xs">{t('agent.statusBar.toolsLabel')}</span>
+      <div className={cn(STATUS_BAR_PILL_CLASS, 'gap-2')}>
+        <span className="text-xs text-muted-foreground">
+          {t('agent.statusBar.toolsLabel')}
+        </span>
         <Tooltip>
           <TooltipTrigger asChild>
             <span
@@ -108,7 +111,7 @@ export function StatusBarToolsControl() {
                 data-testid="tools-count-button"
                 onClick={() => setShowToolsModal(true)}
                 className={cn(
-                  'text-xs flex items-center gap-1 cursor-pointer rounded-sm transition-colors hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                  'text-xs flex items-center gap-1 cursor-pointer rounded-sm transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                   getToolsColor(),
                   toolsLoading && 'opacity-50',
                 )}
