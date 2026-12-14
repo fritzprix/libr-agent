@@ -1,6 +1,16 @@
 # Local checks
 
-Run from `$WT`, through `LR`. Run the tests that cover your change. CI runs the full suite.
+Run from `$WT`, through `LR`. Before `worker:done`, run the deterministic preflight:
+
+```bash
+LR pnpm worker:preflight
+# optional: LR pnpm worker:preflight -- --base origin/<base>
+# optional: LR pnpm worker:preflight -- --dry-run
+```
+
+`scripts/worker-preflight.mjs` inspects `git diff --name-only <base>...HEAD` and runs only matching checks (TS lint/tsc/prettier, docs prettier, i18n, bundled skills, `pnpm rust:*`, four loop suites). Never invoke raw `cargo`.
+
+Also run the tests that cover your change when preflight's filters are too broad or too narrow. CI still runs the full suite.
 
 - Rust: `pnpm rust:test --lib <filter>` or `pnpm rust:test --test <name>`, `pnpm rust:fmt:check`. Add `pnpm rust:clippy` for wide changes. Never run raw `cargo`.
 - TypeScript: `pnpm vitest run <path>`, `pnpm lint`, `pnpm tsc --noEmit` when types change. Never run bare `pnpm test`.
