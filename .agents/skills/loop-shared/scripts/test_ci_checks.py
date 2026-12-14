@@ -17,6 +17,7 @@ from ci_checks import (  # noqa: E402
     check_run_ts,
     check_state,
     effective_checks,
+    per_target_checks,
     workflow_run_id,
 )
 
@@ -191,6 +192,55 @@ class EffectiveChecksTests(unittest.TestCase):
         self.assertEqual(len(eff), 1)
         self.assertEqual(eff[0]["context"], "lint")
         self.assertEqual(check_state(eff[0]), "SUCCESS")
+
+
+class PerTargetChecksTests(unittest.TestCase):
+    """`Build check` runs one OS per dispatch: the latest check per name wins,
+    an all-skipped run is not a result, and one OS cannot shadow another."""
+
+    def test_older_failed_run_does_not_shadow_a_newer_passed_run(self) -> None:
+        checks = [
+            run("Check (windows-latest)", "FAILURE", started="2026-11-27T01:00:00Z",
+                run_id=41, workflow="Build check"),
+            run("Check (windows-latest)", "SUCCESS", started="2026-11-27T02:00:00Z",
+                run_id=42, workflow="Build check"),
+        ]
+        eff = per_target_checks(checks)
+        self.assertEqual([(c["name"], check_state(c)) for c in eff],
+                         [("Check (windows-latest)", "SUCCESS")])
+
+    def test_separate_os_dispatches_are_all_kept(self) -> None:
+        checks = [
+            run("Check (windows-latest)", "FAILURE", started="2026-11-27T01:00:00Z",
+                run_id=41, workflow="Build check"),
+            run("Check (macos-15)", "SUCCESS", started="2026-11-27T01:10:00Z",
+                run_id=42, workflow="Build check"),
+        ]
+        eff = per_target_checks(checks)
+        self.assertEqual(sorted((c["name"], check_state(c)) for c in eff),
+                         [("Check (macos-15)", "SUCCESS"), ("Check (windows-latest)", "FAILURE")])
+
+    def test_all_skipped_run_is_not_a_result(self) -> None:
+        checks = [
+            run("Check (ubuntu-latest)", "SUCCESS", started="2026-11-27T01:00:00Z",
+                run_id=41, workflow="Build check"),
+            run("Check (ubuntu-latest)", "SKIPPED", started="2026-11-27T02:00:00Z",
+                run_id=42, workflow="Build check"),
+        ]
+        eff = per_target_checks(checks)
+        self.assertEqual([(c["name"], check_state(c)) for c in eff],
+                         [("Check (ubuntu-latest)", "SUCCESS")])
+
+    def test_newer_in_progress_dispatch_is_pending(self) -> None:
+        checks = [
+            run("Check (windows-latest)", "SUCCESS", started="2026-11-27T01:00:00Z",
+                run_id=41, workflow="Build check"),
+            run("Check (windows-latest)", status="IN_PROGRESS", started="2026-11-27T02:00:00Z",
+                run_id=42, workflow="Build check"),
+        ]
+        eff = per_target_checks(checks)
+        self.assertEqual(len(eff), 1)
+        self.assertEqual(check_state(eff[0]), "IN_PROGRESS")
 
 
 if __name__ == "__main__":

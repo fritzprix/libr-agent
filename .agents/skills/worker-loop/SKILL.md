@@ -12,7 +12,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 
 ## Procedure
 
-1. Look at PRs. Fix failing CI at once. Also do the work when the last gatekeeper verdict requests changes at the head and the PR does not have `worker:done`, or when a PR has a merge conflict. CI that still runs does not stop you: a `changes-requested` verdict replaces the `clean` verdict that started it.
+1. Look at PRs. Fix failing CI at once. Also do the work when the last gatekeeper verdict is `changes-requested` and the PR does not have `worker:done` — at the head and across further pushes — or when a PR has a merge conflict. CI that still runs does not stop you: a `changes-requested` verdict replaces the `clean` verdict that started it.
 2. When no PR has work, work on issues (`approved`, blockers closed).
 3. Escalate security-sensitive parts or unclear intent with `needs-owner`, then go to the next item. Escalation is not idle.
 4. Each time you push to a PR or answer on it, run `LR pnpm worker:preflight` (see [references/verification.md](references/verification.md)), then add `worker:done`: `gh pr edit N --add-label worker:done`.
@@ -36,8 +36,8 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 ## Items
 
 - **PR** (`python3 $L/pr_state.py --pr N` has the details): `worker_worktree.py switch --worker NAME --token TOKEN --wt $WT --branch <head>`.
-  - `fix-ci`: read `gh run view <id> --log-failed` for each check in `ciFailing` first. Fix the cause, run that check locally if you can, push, and add `worker:done`. The new head goes to the gatekeeper.
-  - `address-gatekeeper`: read the owner comments after the verdict and follow them. Fix or decline each `G` item with a reason from the code. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`. Then add `worker:done`. Without it, the PR stays with you.
+  - `fix-ci`: read `gh run view <id> --log-failed` for each check in `ciFailing` first (main CI, `UI snapshot`, or `Build check`). Fix the cause, run that check locally if you can, push, and add `worker:done`. The new head goes to the gatekeeper.
+  - `address-gatekeeper`: read the owner comments after the verdict and follow them. Fix or decline each `G` item with a reason from the code. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`. Then add `worker:done`. Without it, the PR stays with you, also across further pushes.
   - `resolve-conflict`: bring the branch up to date (see **Base**) and add `worker:done`.
 - **Issue**: `gh issue edit N --add-assignee @me`. If `ownerAnswer` is set, remove `needs-owner` and follow it.
   - `BASE` = `$B show`.

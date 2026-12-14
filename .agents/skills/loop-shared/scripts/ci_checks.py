@@ -136,3 +136,24 @@ def effective_checks(checks: list[dict]) -> list[dict]:
         kept.update(_latest_by_name(items, lambda c: c.get("name") or c.get("context") or ""))
 
     return [kept[idx] for idx in sorted(kept)]
+
+
+def per_target_checks(checks: list[dict]) -> list[dict]:
+    """Keep the latest check per name across runs; all-skipped runs are not results.
+
+    For a workflow dispatched once per target — `Build check` runs one OS per
+    dispatch and every dispatch is its own run — the latest-run selection of
+    `effective_checks` would keep only the newest dispatch and hide the other
+    targets. Keep the latest result per check name instead, so an older failed
+    run for one OS does not shadow a newer passed run for that OS, and one OS
+    dispatch does not shadow another.
+    """
+    by_run: dict[str, list[tuple[int, dict]]] = defaultdict(list)
+    for idx, check in enumerate(checks):
+        by_run[workflow_run_id(check) or f"no-id-{idx}"].append((idx, check))
+    items = [item
+             for members in by_run.values()
+             if not _is_all_skipped([c for _, c in members])
+             for item in members]
+    kept = _latest_by_name(items, lambda c: c.get("name") or c.get("context") or "")
+    return [kept[idx] for idx in sorted(kept)]
