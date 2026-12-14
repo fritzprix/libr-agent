@@ -182,7 +182,7 @@ cairo = { package = "cairo-rs", version = "0.18", features = ["png"] }
 winreg = "0.56"
 # WebView2 CapturePreview (#3124). `windows` matches webview2-com-sys 0.38's
 # dependency (0.61) so IStream and the COM interfaces unify into one crate.
-webview2-com = "0.38"
+webview2-com = "0.39"
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_Com",

@@ -4852,7 +4852,7 @@ dependencies = [
  "walkdir",
  "warp",
  "webkit2gtk",
- "webview2-com 0.38.2",
+ "webview2-com 0.39.1",
  "windows 0.61.3",
  "windows-sys 0.59.0",
  "winreg 0.56.0",
