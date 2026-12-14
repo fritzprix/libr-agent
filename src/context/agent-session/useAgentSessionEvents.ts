@@ -25,6 +25,7 @@ import { buildFallbackNoticeMessage } from './fallback-notice';
 import type { useAgentSessionState } from './useAgentSessionState';
 import type {
   AgentOpenSessionResponse,
+  PreflightTokenMetrics,
   SessionRuntimeState,
 } from '@/models/agent-ipc';
 import { hookStoppedTurnNotice } from './workflowStopNotice';
@@ -138,6 +139,19 @@ function applyOpenSessionPayload(
     }
   }
 
+  // The context gauge is restored from the stored preflight numbers (#3526), so
+  // a switch or restart shows the last usage instead of `—`. A merged open keeps
+  // a live `preflightTokenMetricsUpdated` that arrived while open() was in
+  // flight: that event is newer than the stored snapshot.
+  const restoredPreflight = response.preflightTokenMetrics ?? null;
+  if (options.mergeWithLiveState) {
+    setters.setPreflightTokenMetrics(
+      (current: PreflightTokenMetrics | null) => current ?? restoredPreflight,
+    );
+  } else {
+    setters.setPreflightTokenMetrics(restoredPreflight);
+  }
+
   if (isInactiveWorkflowStatus(sessionData.status)) {
     options.clearStreamingOnInactive();
   }
@@ -235,7 +249,19 @@ export function useAgentSessionEvents(
               }
 
               case 'preflightTokenMetricsUpdated': {
+                // A live preflight outranks the stored snapshot an in-flight
+                // open() would apply (#3526).
+                liveMutationEpoch += 1;
                 setters.setPreflightTokenMetrics(payload.metrics);
+                // Keep the warm-switch cache in step, so leaving and returning
+                // paints this usage without a backend round trip.
+                const cachedView = getOpenSessionView(sessionId);
+                if (cachedView) {
+                  putOpenSessionView(sessionId, {
+                    ...cachedView,
+                    preflightTokenMetrics: payload.metrics,
+                  });
+                }
                 break;
               }
 
@@ -408,11 +434,14 @@ export function useAgentSessionEvents(
                       }),
                   { id: `effort-omitted:${sessionId}` },
                 );
-                logger.info('Completion fell back from a rejected reasoning effort', {
-                  sessionId,
-                  effort: payload.effort,
-                  applied: payload.applied,
-                });
+                logger.info(
+                  'Completion fell back from a rejected reasoning effort',
+                  {
+                    sessionId,
+                    effort: payload.effort,
+                    applied: payload.applied,
+                  },
+                );
                 break;
               }
 

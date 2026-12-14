@@ -184,6 +184,25 @@ impl SessionRepository for StatusWriteFailingRepository {
         self.inner.get_last_error(session_id).await
     }
 
+    async fn set_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+        value: Option<&crate::agent::events::PreflightTokenMetrics>,
+    ) -> Result<(), DbError> {
+        self.inner
+            .set_last_preflight_token_metrics(session_id, value)
+            .await
+    }
+
+    async fn get_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<crate::agent::events::PreflightTokenMetrics>, DbError> {
+        self.inner
+            .get_last_preflight_token_metrics(session_id)
+            .await
+    }
+
     async fn update_session_config(
         &self,
         session_id: &str,

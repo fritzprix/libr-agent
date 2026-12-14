@@ -205,6 +205,24 @@ async fn build_open_session_response(
         }
     };
 
+    // The last context-gauge numbers survive a switch or restart (#3526).
+    // Auxiliary metadata: a failed read logs and degrades to no metrics so the
+    // session still opens.
+    let preflight_token_metrics = match crate::state::get_session_repository()
+        .get_last_preflight_token_metrics(session_id)
+        .await
+    {
+        Ok(value) => value,
+        Err(e) => {
+            log::error!(
+                "Session {}: could not load the last preflight token metrics: {}",
+                session_id,
+                e
+            );
+            None
+        }
+    };
+
     Ok(AgentOpenSessionResponse {
         session,
         messages: message_slice.into(),
@@ -213,6 +231,7 @@ async fn build_open_session_response(
         waiting_for_slot,
         runtime_state,
         last_error,
+        preflight_token_metrics,
     })
 }
 
@@ -235,7 +254,6 @@ mod tests {
     /// the in-memory session state, and clears when the guard clears it.
     #[tokio::test]
     async fn open_response_surfaces_waiting_for_slot() {
-        let _lock = crate::state::lock_test_global_state().await;
         let session_id = "open-waiting-slot".to_string();
         let env = init_isolated_test_env().await;
         let db = env.db.as_ref().clone();
@@ -277,6 +295,67 @@ mod tests {
         assert!(
             !response.waiting_for_slot,
             "cleared flag must clear the open response"
+        );
+    }
+
+    /// #3526: the open response restores the stored context-gauge numbers, so a
+    /// reopened session paints the last usage instead of `—`.
+    #[tokio::test]
+    async fn open_response_restores_stored_preflight_token_metrics() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let session_id = "open-preflight-metrics".to_string();
+        let env = init_isolated_test_env().await;
+        let db = env.db.as_ref().clone();
+        crate::state::set_message_repository(SqliteMessageRepository::new(db.clone()));
+        crate::state::set_pending_queue_repository(SqlitePendingQueueRepository::new(db.clone()));
+        crate::state::set_session_repository(SqliteSessionRepository::new(db.clone()));
+
+        let active_session = build_test_session(&session_id);
+        let metadata = active_session.metadata.clone();
+        let mut active_map = HashMap::new();
+        active_map.insert(session_id.clone(), active_session);
+
+        let manager = AgentSessionManager::new_with_repositories(
+            Arc::new(RecordingEventDispatcher::default()) as Arc<dyn AgentEventDispatcher>,
+            Arc::clone(&env.proxy_manager),
+            AgentRepositories::new(Arc::new(SqliteSessionRepository::new(db))),
+            Arc::new(tokio::sync::RwLock::new(active_map)),
+        );
+
+        // No stored metrics: the response says so instead of inventing numbers.
+        let response = build_open_session_response(&manager, metadata.clone(), &session_id, 100)
+            .await
+            .expect("build open response");
+        assert!(response.preflight_token_metrics.is_none());
+
+        let metrics = crate::agent::events::PreflightTokenMetrics {
+            conservative_prompt_tokens: 10_000,
+            prompt_anchored_total_tokens: 12_000,
+            safe_input_token_limit: 100_000,
+            measured_output_tokens_reserve: 4_000,
+            effective_input_budget: 96_000,
+            total_budget_tokens: 14_000,
+            system_prompt_tokens: 3_000,
+            tools_tokens: 1_500,
+            selected_message_count: 12,
+            compact_summary_injected: false,
+            preserved_calibration_ratio: None,
+        };
+        let repo = crate::state::get_session_repository();
+        repo.upsert_session(&metadata)
+            .await
+            .expect("insert the session row");
+        repo.set_last_preflight_token_metrics(&session_id, Some(&metrics))
+            .await
+            .expect("store metrics");
+
+        let response = build_open_session_response(&manager, metadata, &session_id, 100)
+            .await
+            .expect("build open response");
+        assert_eq!(
+            response.preflight_token_metrics,
+            Some(metrics),
+            "a reopened session must restore the stored context usage"
         );
     }
 }

@@ -187,6 +187,11 @@ pub struct AgentOpenSessionResponse {
     /// session rebuilds the same guide. Never carries provider raw text.
     #[serde(default)]
     pub last_error: Option<crate::agent::llm::types::SessionLastError>,
+    /// Newest preflight token metrics for this session (#3526), so the status
+    /// bar context gauge and its tooltip paint the last known usage on a
+    /// session switch or an app restart instead of waiting for a new message.
+    #[serde(default)]
+    pub preflight_token_metrics: Option<crate::agent::events::PreflightTokenMetrics>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -395,12 +400,16 @@ mod tests {
                 error_code: Some("HTTP_503".to_string()),
                 recoverable: false,
             }),
+            preflight_token_metrics: None,
         };
         let value = serde_json::to_value(&response).expect("serialize");
         assert_eq!(value["lastError"]["errorType"], "AI_SERVICE_ERROR");
         assert_eq!(value["lastError"]["errorClass"], "serverFault");
         assert_eq!(value["lastError"]["errorCode"], "HTTP_503");
         assert_eq!(value["lastError"]["recoverable"], false);
+        // The restored gauge (#3526) travels as camelCase and is null when the
+        // session has no stored metrics.
+        assert!(value["preflightTokenMetrics"].is_null());
 
         let without_summary = AgentOpenSessionResponse {
             last_error: None,

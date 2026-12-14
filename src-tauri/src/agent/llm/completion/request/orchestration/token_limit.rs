@@ -6,6 +6,7 @@ use crate::agent::llm::completion::request::context_selection::trigger_preflight
 use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType, CompactionParentRequest};
 use crate::agent::state::AgentSession;
 use crate::models::chat::Message;
+use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -90,9 +91,26 @@ pub(super) async fn check_token_limit(
     };
     let event = crate::agent::events::AgentEvent::PreflightTokenMetricsUpdated {
         session_id: session_id.to_string(),
-        metrics: preflight_metrics,
+        metrics: preflight_metrics.clone(),
     };
     let _ = dispatcher.emit_agent_event(event);
+
+    // Persist the numbers the gauge just showed, so a session switch or an app
+    // restart paints the last usage instead of `—` until the next message
+    // (#3526). The write is auxiliary: a failure only logs, never blocks the
+    // request that is already about to be sent.
+    if let Some(repository) = crate::state::try_get_session_repository() {
+        if let Err(store_error) = repository
+            .set_last_preflight_token_metrics(session_id, Some(&preflight_metrics))
+            .await
+        {
+            log::error!(
+                "Session {} could not persist its preflight token metrics: {}",
+                session_id,
+                store_error
+            );
+        }
+    }
 
     let tokens_over_budget = total_budget_tokens >= safe_input_token_limit;
 
