@@ -211,6 +211,27 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - input: { action: hover, selector: '[data-testid="tools-count-button"]' }
       - waitFor: '[data-slot="tooltip-content"]'
+  # #3525: the status bar picker truncates `Provider · Model`
+  # (sm:w-[11.5rem]) and moves the active model settings into a hover
+  # tooltip (AgentModelPicker.tsx). The hover step is the same one the
+  # tools-count tooltip uses (#3468); the PNG shows the full provider/model
+  # identity plus Max Input Context, Max Output Tokens, Temperature, Thinking
+  # Effort, and Context Strategy.
+  - name: chat-session-model-picker-tooltip
+    steps:
+      - session: model-picker-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input: { action: hover, selector: '[data-testid="agent-model-picker-trigger"]' }
+      - waitFor: '[data-slot="tooltip-content"]'
+  # #3525 acceptance 2: the tooltip is suppressed while the model dropdown is
+  # open (`Tooltip open={selectOpen ? false : undefined}`), so this capture
+  # shows the dropdown list without a tooltip over the trigger.
+  - name: chat-session-model-picker-open
+    steps:
+      - session: model-picker-open-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: '[data-testid="agent-model-picker-trigger"]'
+      - waitFor: '[data-slot="select-content"]'
   # #3469: real speed and cache values in the status bar. The mock's text
   # stream ends with a usage chunk (prompt/completion/cached tokens,
   # ci-mock-llm-server.mjs MOCK_USAGE), and delayMs makes the stream time

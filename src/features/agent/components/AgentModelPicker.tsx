@@ -273,7 +273,10 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
         {triggerLabel ? (
           <Tooltip open={selectOpen ? false : undefined}>
             <TooltipTrigger asChild>
-              <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
+              <SelectTrigger
+                data-testid="agent-model-picker-trigger"
+                className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate"
+              >
                 <span className="truncate">{triggerLabel}</span>
               </SelectTrigger>
             </TooltipTrigger>
