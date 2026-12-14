@@ -297,7 +297,7 @@ jobs:
       - name: Cache WiX tools
         if: matrix.os == 'windows-latest'
         id: wix-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ steps.wix-dir.outputs.path }}
           key: wix3141rtm-WixTools314
