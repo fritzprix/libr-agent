@@ -198,7 +198,9 @@ migration = { path = "migration" }
 libsqlite3-sys = { version = "0.30", features = ["bundled"] }
 # Sync Firefox cookies.sqlite reads during Settings profile import.
 rusqlite = { version = "0.32", default-features = false, features = ["bundled"] }
-tauri-plugin-mcp-bridge = { version = "0.13.0", optional = true }
+# 0.13.1+ aligns Windows screenshot deps with Tauri 2.12 (webview2-com 0.39 /
+# windows 0.62). 0.13.0 pulled webview2-com 0.38 and broke Check Rust (#3531).
+tauri-plugin-mcp-bridge = { version = "0.13.3", optional = true }
 sqlite-vec = "0.1.9"
 fastembed = "5.15.0"
 
@@ -221,10 +223,10 @@ cairo = { package = "cairo-rs", version = "0.18", features = ["png"], optional =
 [target.'cfg(windows)'.dependencies]
 # Read HKCU/HKLM Path so GUI-launched isolation recovers user tool dirs (cargo, uv, npm, …)
 winreg = "0.56"
-# WebView2 CapturePreview (#3124). `windows` matches webview2-com-sys 0.38's
-# dependency (0.61) so IStream and the COM interfaces unify into one crate.
+# WebView2 CapturePreview (#3124). `windows` matches webview2-com-sys 0.39 /
+# tauri-plugin-mcp-bridge 0.13.3 (0.62) so IStream and COM interfaces unify (#3531).
 webview2-com = { version = "0.39", optional = true }
-windows = { version = "0.61", features = [
+windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
