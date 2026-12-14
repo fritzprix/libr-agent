@@ -241,7 +241,7 @@ importers:
     dependencies:
       '@hypothesi/tauri-plugin-mcp-bridge':
         specifier: ^0.9.0
-        version: 0.9.0(@tauri-apps/api@2.11.1)
+        version: 0.9.0(@tauri-apps/api@2.12.5)
       '@mcp-ui/client':
         specifier: ^5.6.2
         version: 5.6.2(@preact/signals-core@1.11.0)(preact@10.29.8)(supports-color@7.2.0)
@@ -294,8 +294,8 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0(@preact/signals-core@1.11.0)(preact@10.29.8)
       '@tauri-apps/api':
-        specifier: ~2.11.1
-        version: 2.11.1
+        specifier: ~2.12.5
+        version: 2.12.5
       '@tauri-apps/plugin-dialog':
         specifier: ~2.7.3
         version: 2.7.3
@@ -2124,8 +2124,8 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6 || ^7
 
-  '@tauri-apps/api@2.11.1':
-    resolution: {integrity: sha512-M2FPuYND2m+wh5hfW9ZpSdxMPdEJovPBWwoHJmwUpysTYNHaOkVFN419m/K0LIgjb/7KU2vBgsUepJWugQCvAA==}
+  '@tauri-apps/api@2.12.5':
+    resolution: {integrity: sha512-G9QIMt5fzED+aS4QhVK3w1HWLKpLIwH/MnpCr9z1ugGEHnS2ORmqrLkc0uALOjRK4qXJy+4Yiw8LDl/KicC1Hg==}
 
   '@tauri-apps/cli-darwin-arm64@2.12.0':
     resolution: {integrity: sha512-v5J+jISihLGtih1+3yWagbsL+5dbLZORu4vaSI0vhY0Heb+MAW+T/1s1RyKxrQrwEPGBG5kqwfDDTnSbmVkuqA==}
@@ -6470,9 +6470,9 @@ snapshots:
 
   '@humanwhocodes/retry@0.4.3': {}
 
-  '@hypothesi/tauri-plugin-mcp-bridge@0.9.0(@tauri-apps/api@2.11.1)':
+  '@hypothesi/tauri-plugin-mcp-bridge@0.9.0(@tauri-apps/api@2.12.5)':
     dependencies:
-      '@tauri-apps/api': 2.11.1
+      '@tauri-apps/api': 2.12.5
 
   '@iconify-json/simple-icons@1.2.93':
     dependencies:
@@ -7380,7 +7380,7 @@ snapshots:
       tailwindcss: 4.1.11
       vite: 6.3.5(@types/node@24.2.1)(jiti@2.4.2)(lightningcss@1.30.1)(terser@5.43.1)(tsx@4.20.6)(yaml@2.8.0)
 
-  '@tauri-apps/api@2.11.1': {}
+  '@tauri-apps/api@2.12.5': {}
 
   '@tauri-apps/cli-darwin-arm64@2.12.0':
     optional: true
@@ -7431,19 +7431,19 @@ snapshots:
 
   '@tauri-apps/plugin-dialog@2.7.3':
     dependencies:
-      '@tauri-apps/api': 2.11.1
+      '@tauri-apps/api': 2.12.5
 
   '@tauri-apps/plugin-http@2.6.1':
     dependencies:
-      '@tauri-apps/api': 2.11.1
+      '@tauri-apps/api': 2.12.5
 
   '@tauri-apps/plugin-log@2.9.2':
     dependencies:
-      '@tauri-apps/api': 2.11.1
+      '@tauri-apps/api': 2.12.5
 
   '@tauri-apps/plugin-updater@2.11.0':
     dependencies:
-      '@tauri-apps/api': 2.11.1
+      '@tauri-apps/api': 2.12.5
 
   '@testing-library/dom@10.4.1':
     dependencies:
