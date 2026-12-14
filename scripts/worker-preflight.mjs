@@ -12,6 +12,7 @@
  * Never invokes raw `cargo`; Rust goes through `pnpm rust:*`.
  */
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,6 +35,8 @@ const SHARED_RUST_NAME_HINTS = [
   'concurrency',
   'mcp',
 ];
+
+const SHARED_LIB_FILTERS = ['agent::', 'session_manager::', 'mcp::'];
 
 const LOOP_SKILL_DIRS = [
   '.agents/skills/loop-shared/',
@@ -61,6 +64,27 @@ const TS_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
  */
 export function normalizeRepoPath(file) {
   return String(file).replace(/\\/g, '/').replace(/^\.\//, '');
+}
+
+/**
+ * Cross-platform Python binary: Windows installers expose `python`, POSIX usually `python3`.
+ * @param {string} [platform]
+ * @returns {string}
+ */
+export function resolvePython(platform = process.platform) {
+  return platform === 'win32' ? 'python' : 'python3';
+}
+
+/**
+ * Keep paths that still exist on disk (deleted diff entries fail `prettier --check`).
+ * @param {string[]} files
+ * @param {(rel: string) => boolean} [exists]
+ */
+export function filterExisting(
+  files,
+  exists = (rel) => fs.existsSync(path.join(ROOT, rel)),
+) {
+  return files.filter((file) => exists(normalizeRepoPath(file)));
 }
 
 /**
@@ -126,62 +150,94 @@ export function isSharedRustPath(file) {
 
 /**
  * Build the ordered list of local checks for a classified diff.
- * Each check is `{ id, argv }` where argv is passed to `pnpm`.
+ * Each check is `{ id, runner, argv }`:
+ * - runner `pnpm`: argv is passed to `pnpm`
+ * - runner `python`: argv is passed to `resolvePython()` directly (not via pnpm exec)
  *
  * @param {ReturnType<typeof classifyFiles>} classes
- * @returns {{ id: string, argv: string[] }[]}
+ * @param {{ platform?: string, exists?: (rel: string) => boolean }} [opts]
+ * @returns {{ id: string, runner: 'pnpm' | 'python', argv: string[] }[]}
  */
-export function planChecks(classes) {
-  /** @type {{ id: string, argv: string[] }[]} */
+export function planChecks(classes, opts = {}) {
+  const platform = opts.platform ?? process.platform;
+  const exists = opts.exists;
+  /** @type {{ id: string, runner: 'pnpm' | 'python', argv: string[] }[]} */
   const checks = [];
 
+  const tsPrettier = filterExisting(classes.tsPrettierFiles, exists);
+  const docsPrettier = filterExisting(
+    classes.prettierFiles.filter((f) => !classes.tsPrettierFiles.includes(f)),
+    exists,
+  );
+
   if (classes.frontend) {
-    checks.push({ id: 'lint', argv: ['lint'] });
-    checks.push({ id: 'tsc', argv: ['exec', 'tsc', '--noEmit'] });
-    if (classes.tsPrettierFiles.length) {
+    checks.push({ id: 'lint', runner: 'pnpm', argv: ['lint'] });
+    checks.push({
+      id: 'tsc',
+      runner: 'pnpm',
+      argv: ['exec', 'tsc', '--noEmit'],
+    });
+    if (tsPrettier.length) {
       checks.push({
         id: 'prettier-ts',
-        argv: ['exec', 'prettier', '--check', ...classes.tsPrettierFiles],
+        runner: 'pnpm',
+        argv: ['exec', 'prettier', '--check', ...tsPrettier],
       });
     }
   }
 
-  if (classes.docsOrConfig && classes.prettierFiles.length) {
-    // Avoid duplicating TS files already covered above.
-    const docsOnly = classes.prettierFiles.filter(
-      (f) => !classes.tsPrettierFiles.includes(f),
-    );
-    if (docsOnly.length) {
-      checks.push({
-        id: 'prettier-docs',
-        argv: ['exec', 'prettier', '--check', ...docsOnly],
-      });
-    }
+  if (classes.docsOrConfig && docsPrettier.length) {
+    checks.push({
+      id: 'prettier-docs',
+      runner: 'pnpm',
+      argv: ['exec', 'prettier', '--check', ...docsPrettier],
+    });
   }
 
   if (classes.locales) {
-    checks.push({ id: 'i18n-audit', argv: ['i18n:audit'] });
+    checks.push({ id: 'i18n-audit', runner: 'pnpm', argv: ['i18n:audit'] });
   }
 
   if (classes.bundledSkills) {
-    checks.push({ id: 'skills-audit', argv: ['skills:audit'] });
-    checks.push({ id: 'skills-mirror', argv: ['skills:mirror:check'] });
+    checks.push({ id: 'skills-audit', runner: 'pnpm', argv: ['skills:audit'] });
+    checks.push({
+      id: 'skills-mirror',
+      runner: 'pnpm',
+      argv: ['skills:mirror:check'],
+    });
   }
 
   if (classes.rust) {
-    checks.push({ id: 'rust-fmt', argv: ['rust:fmt:check'] });
+    checks.push({ id: 'rust-fmt', runner: 'pnpm', argv: ['rust:fmt:check'] });
     if (classes.rustShared) {
-      // Broader lib + known integration filters for shared runtime/MCP/executor.
-      checks.push({
-        id: 'rust-test-shared',
-        argv: ['rust:test', '--lib', 'agent::', 'session_manager::', 'mcp::'],
-      });
-      checks.push({
-        id: 'rust-test-integration-gate',
-        argv: ['rust:test', '--test', 'integration_tests', 'concurrency_gate'],
-      });
+      // One filter per check: cargo accepts a single TESTNAME before `--`.
+      for (const filter of SHARED_LIB_FILTERS) {
+        const slug = filter.replace(/:+$/g, '').replace(/:/g, '-');
+        checks.push({
+          id: `rust-test-lib-${slug}`,
+          runner: 'pnpm',
+          argv: ['rust:test', '--lib', filter],
+        });
+      }
+      // integration_tests is Linux/macOS-only (run-rust-tests-sequential.cjs:44-50).
+      if (platform !== 'win32') {
+        checks.push({
+          id: 'rust-test-integration-gate',
+          runner: 'pnpm',
+          argv: [
+            'rust:test',
+            '--test',
+            'integration_tests',
+            'concurrency_gate',
+          ],
+        });
+      }
     } else {
-      checks.push({ id: 'rust-test-lib', argv: ['rust:test', '--lib'] });
+      checks.push({
+        id: 'rust-test-lib',
+        runner: 'pnpm',
+        argv: ['rust:test', '--lib'],
+      });
     }
   }
 
@@ -194,9 +250,8 @@ export function planChecks(classes) {
     ]) {
       checks.push({
         id: `loop-${suite}`,
+        runner: 'python',
         argv: [
-          'exec',
-          'python3',
           '-m',
           'unittest',
           'discover',
@@ -216,7 +271,7 @@ export function planChecks(classes) {
  * @param {string[]} argv
  */
 export function parseArgs(argv) {
-  /** @type {{ base: string | null, dryRun: boolean, files: string[] | null }} */
+  /** @type {{ base: string | null, dryRun: boolean, files: string[] | null, help?: boolean }} */
   const out = { base: null, dryRun: false, files: null };
   const files = [];
   let i = 0;
@@ -270,12 +325,11 @@ export function listChangedFiles(base) {
 }
 
 /**
- * Resolve default base: origin/<current upstream base> via loop_base when possible,
- * else origin/HEAD's symbolic ref, else origin/dev/0.9.x.
+ * Resolve default base: origin/<current upstream base> via loop_base when possible.
  */
-export function defaultBase() {
+export function defaultBase(platform = process.platform) {
   const show = spawnSync(
-    'python3',
+    resolvePython(platform),
     ['.agents/skills/loop-shared/scripts/loop_base.py', 'show'],
     { cwd: ROOT, encoding: 'utf8', shell: false },
   );
@@ -302,6 +356,21 @@ export function runPnpm(pnpmArgv) {
   return result.status ?? 1;
 }
 
+/**
+ * @param {string[]} pythonArgv
+ * @param {string} [platform]
+ */
+export function runPython(pythonArgv, platform = process.platform) {
+  const result = spawnSync(resolvePython(platform), pythonArgv, {
+    cwd: ROOT,
+    stdio: 'inherit',
+    shell: false,
+    env: process.env,
+  });
+  if (result.error) throw result.error;
+  return result.status ?? 1;
+}
+
 function printHelp() {
   console.log(`Usage: pnpm worker:preflight [-- --base <ref>] [--dry-run] [--files <paths...>]
 
@@ -311,8 +380,24 @@ Rust checks use pnpm rust:* only (never raw cargo).
 }
 
 /**
+ * @param {{ id: string, runner: 'pnpm' | 'python', argv: string[] }} check
+ * @param {string} [platform]
+ */
+export function formatCheckCommand(check, platform = process.platform) {
+  if (check.runner === 'python') {
+    return [resolvePython(platform), ...check.argv].join(' ');
+  }
+  return ['pnpm', ...check.argv].join(' ');
+}
+
+/**
  * @param {string[]} argv
- * @param {{ listFiles?: (base: string) => string[], runCheck?: (argv: string[]) => number }} [deps]
+ * @param {{
+ *   listFiles?: (base: string) => string[],
+ *   runCheck?: (check: { id: string, runner: 'pnpm' | 'python', argv: string[] }) => number,
+ *   platform?: string,
+ *   exists?: (rel: string) => boolean,
+ * }} [deps]
  */
 export function main(argv = process.argv.slice(2), deps = {}) {
   const args = parseArgs(argv);
@@ -321,7 +406,8 @@ export function main(argv = process.argv.slice(2), deps = {}) {
     return 0;
   }
 
-  const base = args.base || defaultBase();
+  const platform = deps.platform ?? process.platform;
+  const base = args.base || defaultBase(platform);
   const files =
     args.files ??
     (deps.listFiles ? deps.listFiles(base) : listChangedFiles(base));
@@ -332,7 +418,10 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   }
 
   const classes = classifyFiles(files);
-  const checks = planChecks(classes);
+  const checks = planChecks(classes, {
+    platform,
+    exists: deps.exists,
+  });
 
   console.log(`worker-preflight: base=${base} files=${files.length}`);
   for (const file of files) console.log(`  - ${file}`);
@@ -343,15 +432,17 @@ export function main(argv = process.argv.slice(2), deps = {}) {
   }
 
   for (const check of checks) {
-    const display = ['pnpm', ...check.argv].join(' ');
+    const display = formatCheckCommand(check, platform);
     if (args.dryRun) {
       console.log(`[dry-run] ${check.id}: ${display}`);
       continue;
     }
     console.log(`\n==> ${check.id}: ${display}`);
     const status = deps.runCheck
-      ? deps.runCheck(check.argv)
-      : runPnpm(check.argv);
+      ? deps.runCheck(check)
+      : check.runner === 'python'
+        ? runPython(check.argv, platform)
+        : runPnpm(check.argv);
     if (status !== 0) {
       console.error(`worker-preflight: ${check.id} failed (exit ${status})`);
       return status;
@@ -374,7 +465,9 @@ if (isDirect) {
   try {
     process.exitCode = main();
   } catch (error) {
-    console.error(`worker-preflight: ${error instanceof Error ? error.message : error}`);
+    console.error(
+      `worker-preflight: ${error instanceof Error ? error.message : error}`,
+    );
     process.exitCode = 1;
   }
 }
