@@ -1,13 +1,5 @@
 ## [0.9.37] - 2026-12-14
 
-> Supersedes the unpublished `v0.9.36` draft release — includes all features, fixes, and internal changes listed under `[0.9.36]` below.
-
-### 🔧 Performance & Internal
-
-- **Release & CI fixes** (#3503): Disabled `actions/setup-node@v5`'s automatic `package-manager-cache` in the `libragent-cli` Linux archive release job (where `pnpm` is not installed) so pinned CLI archives build and publish cleanly, and derived `ComposerBusyTipStrip` wait-tip test assertions from `pickWaitTip` instead of hardcoded catalog order.
-
-## [0.9.36] - 2026-12-14
-
 ### 🚀 Features & Capabilities
 
 - **Standalone headless `libragent-cli` binary & Linux x86_64 archive** (#3492, #3348–#3350). Renamed the headless CLI binary and release archive from `liblet` to `libragent-cli`. Headless builds compile without Tauri, GTK, or WebKit behind the default `gui` feature, run on a plain Tokio runtime (#3347), and publish a pinned Linux x86_64 `.tar.gz` archive with a SHA-256 checksum verified on `ubuntu:24.04` and `debian:bookworm-slim`. Added `--context-window` and `--max-output-tokens` flags for single CLI runs (#3342), with child sessions inheriting parent overrides (#3359).
@@ -28,7 +20,7 @@
 
 - **Tauri-free backend**: Removed `tauri::AppHandle` and Tauri event/runtime types from MCP servers, runtime services, scheduler, search, bridge, workflow dispatch, and `AgentSessionManager` (#3343–#3347).
 - **Module & test splits**: Split `compaction/trigger.rs` (#3318) and 11 large Rust and frontend test suites into focused submodules (#3436–#3446).
-- **CI & UI snapshots**: Added a local mock LLM server with token usage and reasoning streams (#3426, #3469, #3479), `LIBRAGENT_MCP_SEED_JSON` external MCP seeding (#3471), coarse-pointer emulation (#3470), expanded snapshot screens (#3372), and fixed Windows WiX archive extraction (#3425).
+- **CI, release & UI snapshots**: Added a local mock LLM server with token usage and reasoning streams (#3426, #3469, #3479), `LIBRAGENT_MCP_SEED_JSON` external MCP seeding (#3471), coarse-pointer emulation (#3470), expanded snapshot screens (#3372), fixed Windows WiX archive extraction (#3425), disabled `actions/setup-node@v5` automatic `package-manager-cache` in the `libragent-cli` Linux archive release job, and derived `ComposerBusyTipStrip` wait-tip test assertions from `pickWaitTip` (#3503).
 
 ## [0.9.35] - 2026-12-09
 
