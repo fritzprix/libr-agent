@@ -452,4 +452,10 @@ export interface AgentOpenSessionResponse {
     errorCode?: string | null;
     recoverable?: boolean;
   } | null;
+  /**
+   * Newest preflight token metrics stored with the session (#3526), so the
+   * status bar context gauge paints the last known usage on a session switch or
+   * an app restart instead of `—` until the next message.
+   */
+  preflightTokenMetrics?: PreflightTokenMetrics | null;
 }

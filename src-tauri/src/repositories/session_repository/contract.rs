@@ -1,5 +1,6 @@
 //! `SessionRepository` trait contract.
 
+use crate::agent::events::PreflightTokenMetrics;
 use crate::agent::llm::types::SessionLastError;
 use async_trait::async_trait;
 
@@ -38,6 +39,22 @@ pub trait SessionRepository: Send + Sync {
 
     /// Read the stored error summary; `None` when absent or not valid JSON.
     async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError>;
+
+    /// Store the newest preflight token metrics for the session (#3526);
+    /// `None` clears them. The status bar gauge is restored from here on
+    /// session open, so a switch or restart paints the last known usage.
+    async fn set_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+        value: Option<&PreflightTokenMetrics>,
+    ) -> Result<(), DbError>;
+
+    /// Read the stored preflight token metrics; `None` when absent or not
+    /// valid JSON.
+    async fn get_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<PreflightTokenMetrics>, DbError>;
 
     /// Update session configuration (model and/or provider)
     async fn update_session_config(

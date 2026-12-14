@@ -3,6 +3,7 @@ use super::session_repository::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionRepository,
     SessionStatus,
 };
+use crate::agent::events::PreflightTokenMetrics;
 use crate::agent::llm::types::SessionLastError;
 use crate::execution_mode::ExecutionMode;
 use async_trait::async_trait;
@@ -33,6 +34,9 @@ pub struct InMemorySessionRepository {
     /// `SessionMetadata` so `upsert_session` cannot write the column back
     /// from a stale copy.
     last_errors: Arc<RwLock<HashMap<String, String>>>,
+    /// Serialized `PreflightTokenMetrics` per session (#3526), kept out of
+    /// `SessionMetadata` for the same reason as `last_errors`.
+    last_preflight_token_metrics: Arc<RwLock<HashMap<String, String>>>,
 }
 
 impl InMemorySessionRepository {
@@ -47,6 +51,7 @@ impl InMemorySessionRepository {
         Self {
             sessions: Arc::new(RwLock::new(HashMap::new())),
             last_errors: Arc::new(RwLock::new(HashMap::new())),
+            last_preflight_token_metrics: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -194,6 +199,38 @@ impl SessionRepository for InMemorySessionRepository {
         Ok(last_errors
             .get(session_id)
             .and_then(|text| serde_json::from_str::<SessionLastError>(text).ok()))
+    }
+
+    /// Store the newest preflight token metrics for the session (#3526)
+    async fn set_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+        value: Option<&PreflightTokenMetrics>,
+    ) -> Result<(), DbError> {
+        let mut metrics = self.last_preflight_token_metrics.write().await;
+        match value {
+            Some(entry) => {
+                let stored = serde_json::to_string(entry)
+                    .map_err(|e| DbError::SerializationError(e.to_string()))?;
+                metrics.insert(session_id.to_string(), stored);
+            }
+            None => {
+                metrics.remove(session_id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the stored preflight token metrics; `None` when absent or not
+    /// valid JSON
+    async fn get_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<PreflightTokenMetrics>, DbError> {
+        let metrics = self.last_preflight_token_metrics.read().await;
+        Ok(metrics
+            .get(session_id)
+            .and_then(|text| serde_json::from_str::<PreflightTokenMetrics>(text).ok()))
     }
 
     /// Update agent configuration

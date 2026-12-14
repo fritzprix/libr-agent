@@ -8,6 +8,7 @@ use sea_orm::{
 };
 use std::str::FromStr;
 
+use crate::agent::events::PreflightTokenMetrics;
 use crate::agent::llm::types::SessionLastError;
 use crate::entity::{prelude::*, session};
 use crate::execution_mode::ExecutionMode;
@@ -150,6 +151,10 @@ impl SqliteSessionRepository {
             // never write it from a metadata copy, or a stale `upsert_session`
             // would clear or resurrect a stored summary.
             last_error: sea_orm::ActiveValue::NotSet,
+            // `last_preflight_token_metrics` is owned by
+            // `set_last_preflight_token_metrics` (#3526) for the same reason:
+            // a stale metadata copy must not clear the restored gauge.
+            last_preflight_token_metrics: sea_orm::ActiveValue::NotSet,
             // `sessions.version` is owned by the message-change triggers
             // (#2878): never write it from application code.
             version: sea_orm::ActiveValue::NotSet,
@@ -242,6 +247,38 @@ impl SessionRepository for SqliteSessionRepository {
         Ok(model
             .and_then(|row| row.last_error)
             .and_then(|text| serde_json::from_str::<SessionLastError>(&text).ok()))
+    }
+
+    async fn set_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+        value: Option<&PreflightTokenMetrics>,
+    ) -> Result<(), DbError> {
+        let stored = value
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| DbError::SerializationError(e.to_string()))?;
+
+        session::ActiveModel {
+            id: Set(session_id.to_string()),
+            last_preflight_token_metrics: Set(stored),
+            ..Default::default()
+        }
+        .update(&self.db)
+        .await?;
+
+        Ok(())
+    }
+
+    async fn get_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<PreflightTokenMetrics>, DbError> {
+        let model = Session::find_by_id(session_id).one(&self.db).await?;
+        // Stored text that is not valid JSON reads as no metrics (#3526).
+        Ok(model
+            .and_then(|row| row.last_preflight_token_metrics)
+            .and_then(|text| serde_json::from_str::<PreflightTokenMetrics>(&text).ok()))
     }
 
     async fn update_session_config(

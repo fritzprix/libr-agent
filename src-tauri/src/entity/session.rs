@@ -36,6 +36,11 @@ pub struct Model {
     /// class, code, and `recoverable`. Cleared on every status change; never
     /// holds provider raw text.
     pub last_error: Option<String>,
+    /// JSON of the newest preflight token metrics for this session (#3526):
+    /// the status bar context gauge survives session switches and restarts
+    /// without waiting for a new message. Written by the preflight check and
+    /// cleared by a history reset.
+    pub last_preflight_token_metrics: Option<String>,
     /// Original session id when this session was written back as a fork by a
     /// `--session` headless run (#2860); NULL for merged or fresh sessions.
     pub forked_from: Option<String>,
