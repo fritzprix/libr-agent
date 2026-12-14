@@ -70,8 +70,8 @@ class UpdateRuleTest(unittest.TestCase):
     def test_never_reviewed(self):
         self.assertEqual(decide(pr()), "review")
 
-    def test_new_head(self):
-        self.assertEqual(decide(pr([verdict("2026-11-29T10:00:00Z", "changes-requested", OLD)])), "review")
+    def test_new_head_after_a_clean_verdict(self):
+        self.assertEqual(decide(pr([verdict("2026-11-29T10:00:00Z", "clean", OLD)])), "review")
 
     def test_worker_done(self):
         comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
@@ -127,6 +127,21 @@ class ChangesRequestedTest(unittest.TestCase):
         # The label, not the response comment, gives the PR back to the gatekeeper.
         comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
         self.assertEqual(decide(pr(comments)), "address-gatekeeper")
+
+    def test_new_head_without_worker_done_stays_with_the_worker(self):
+        # #3473: nine verdict rounds on WIP pushes. A push without worker:done
+        # is not an update while the changes-requested verdict stands.
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested", OLD)]
+        self.assertEqual(decide(pr(comments)), "address-gatekeeper")
+
+    def test_owner_comment_on_a_new_head_goes_to_the_gatekeeper(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested", OLD),
+                    plain("2026-11-29T11:00:00Z")]
+        self.assertEqual(decide(pr(comments)), "review")
+
+    def test_worker_done_on_a_new_head_goes_to_the_gatekeeper(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested", OLD)]
+        self.assertEqual(decide(pr(comments, labels=["worker:done"])), "review")
 
     def test_worker_done_before_the_verdict_is_ignored(self):
         # The gatekeeper removes worker:done with changes-requested; a later add is the answer.
@@ -199,30 +214,79 @@ class FailingCiTest(unittest.TestCase):
         self.assertEqual((entry["action"], entry["ciFailing"]), ("fix-ci", ["test (windows-latest)"]))
 
 
-class CiWorkflowOnlyTest(unittest.TestCase):
-    """Only ci.yml counts as CI; the UI snapshot workflow is ignored."""
+class AuxWorkflowTest(unittest.TestCase):
+    """UI snapshot and Build check are watched head checks: a failure goes to
+    the worker, an in-progress run waits, and ciRan stays tied to ci.yml."""
+
+    WORKFLOWS = Path(__file__).resolve().parents[4] / ".github" / "workflows"
 
     SNAPSHOT = [{"__typename": "CheckRun", "name": f"Snapshot ({os})", "workflowName": "UI snapshot",
                  "status": "COMPLETED", "conclusion": conclusion, "startedAt": "2026-11-29T12:00:00Z"}
                 for os, conclusion in (("ubuntu-latest", "SUCCESS"), ("macos-15", "FAILURE"))]
     RUNNING = [{**SNAPSHOT[0], "status": "IN_PROGRESS", "conclusion": ""}]
 
-    def test_workflow_name_matches_ci_yml(self):
-        ci = Path(__file__).resolve().parents[4] / ".github" / "workflows" / "ci.yml"
-        self.assertIn(f"name: {pr_state.CI_WORKFLOW}", ci.read_text(encoding="utf-8").splitlines())
+    @staticmethod
+    def build(name, conclusion="", status="COMPLETED", started="2026-11-29T12:00:00Z", run_id=41):
+        return {"__typename": "CheckRun", "name": name, "workflowName": "Build check",
+                "status": status, "conclusion": conclusion, "startedAt": started,
+                "detailsUrl": f"https://github.com/fritzprix/libr-agent/actions/runs/{run_id}/job/1"}
 
-    def test_snapshot_checks_do_not_change_the_action(self):
+    def test_workflow_names_match_the_workflow_files(self):
+        for workflow, name in ((pr_state.CI_WORKFLOW, "ci.yml"),
+                               (pr_state.SNAPSHOT_WORKFLOW, "ui-snapshot.yml"),
+                               (pr_state.BUILD_CHECK_WORKFLOW, "build-check.yml")):
+            with self.subTest(workflow=workflow):
+                self.assertIn(f"name: {workflow}",
+                              (self.WORKFLOWS / name).read_text(encoding="utf-8").splitlines())
+
+    def test_failed_snapshot_goes_to_the_worker(self):
         clean = [verdict(CLEAN_AT, "clean")]
-        for snapshot in (self.SNAPSHOT, self.RUNNING):
-            self.assertEqual(decide(pr([], snapshot)), "review")
-            self.assertEqual(decide(pr(clean, snapshot)), "wait-ci")
-            self.assertEqual(decide(pr(clean, rollup(3122) + snapshot)), "review")
+        self.assertEqual(decide(pr([], self.SNAPSHOT)), "fix-ci")
+        self.assertEqual(decide(pr(clean, self.SNAPSHOT)), "fix-ci")
+        self.assertEqual(decide(pr(clean, rollup(3122) + self.SNAPSHOT)), "fix-ci")
 
-    def test_entry_ignores_snapshot_checks(self):
+    def test_running_snapshot_waits(self):
+        clean = [verdict(CLEAN_AT, "clean")]
+        self.assertEqual(decide(pr([], self.RUNNING)), "wait-ci")
+        self.assertEqual(decide(pr(clean, self.RUNNING)), "wait-ci")
+        self.assertEqual(decide(pr(clean, rollup(3122) + self.RUNNING)), "wait-ci")
+
+    def test_failed_build_check_beats_running_main_ci(self):
+        # #3488: the auxiliary failure must reach the worker while ci.yml runs.
+        checks = rollup(3129) + [self.build("Check (windows-latest)", "FAILURE")]
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], checks)), "fix-ci")
+
+    def test_running_build_check_waits(self):
+        checks = rollup(3122) + [self.build("Check (macos-15)", "", status="IN_PROGRESS")]
+        self.assertEqual(decide(pr([verdict(CLEAN_AT, "clean")], checks)), "wait-ci")
+
+    def test_build_check_keeps_the_latest_run_per_os(self):
+        # An older failed windows dispatch must not shadow a newer passed one,
+        # and a separate macos failure is preserved.
+        checks = [self.build("Check (windows-latest)", "FAILURE", started="2026-11-29T10:00:00Z", run_id=41),
+                  self.build("Check (windows-latest)", "SUCCESS", started="2026-11-29T12:00:00Z", run_id=42),
+                  self.build("Check (macos-15)", "FAILURE", started="2026-11-29T11:00:00Z", run_id=43)]
+        self.assertEqual(decide(pr([], checks)), "fix-ci")
+        data = {**pr([], checks), "body": ""}
+        with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
+            entry = pr_state.summarize(3122, ME)
+        self.assertEqual(entry["ciFailing"], ["Check (macos-15)"])
+
+    def test_entry_reports_snapshot_failure_and_ciRan_stays_false(self):
         data = {**pr([], self.SNAPSHOT), "body": ""}
         with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
             entry = pr_state.summarize(3122, ME)
-        self.assertEqual((entry["ciRan"], entry["ciFailing"]), (False, []))
+        self.assertEqual((entry["ciRan"], entry["ciFailing"]), (False, ["Snapshot (macos-15)"]))
+
+    def test_passed_aux_without_main_ci_does_not_run_ci(self):
+        # An auxiliary workflow alone can never let the gatekeeper approve.
+        passed = [dict(self.SNAPSHOT[0])]
+        clean = [verdict(CLEAN_AT, "clean")]
+        self.assertEqual(decide(pr(clean, passed)), "wait-ci")
+        data = {**pr(clean, passed), "body": ""}
+        with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
+            entry = pr_state.summarize(3122, ME)
+        self.assertFalse(entry["ciRan"])
 
 
 class NoUpdateTest(unittest.TestCase):
