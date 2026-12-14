@@ -124,7 +124,7 @@ rfd = { version = "0.16", default-features = false, optional = true }
 tauri-plugin-updater = { version = "2", optional = true }
 # Block WebView browser shortcuts (F5 / Ctrl+R reload). platform-windows disables
 # WebView2 accelerator keys so F5 cannot bypass JS preventDefault on Windows.
-tauri-plugin-prevent-default = { version = "5", features = ["platform-windows"], optional = true }
+tauri-plugin-prevent-default = { version = "6", features = ["platform-windows"], optional = true }
 path-clean = "1.0"
 tempfile = "3.27"
 # Terminal raw mode, alternate screen, and key events for `libragent --tui` (#2761).
@@ -223,7 +223,7 @@ cairo = { package = "cairo-rs", version = "0.18", features = ["png"], optional =
 winreg = "0.56"
 # WebView2 CapturePreview (#3124). `windows` matches webview2-com-sys 0.38's
 # dependency (0.61) so IStream and the COM interfaces unify into one crate.
-webview2-com = { version = "0.38", optional = true }
+webview2-com = { version = "0.39", optional = true }
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_System_Com",
