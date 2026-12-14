@@ -144,6 +144,21 @@ class TickGateTest(unittest.TestCase):
                     tick_gate.EXIT_RUN,
                 )
 
+    def test_auxiliary_fix_ci_and_resolve_conflict_wake_the_gate(self):
+        # #3489: tick_gate RUN for aux CI failures (fix-ci) and merge conflicts.
+        for action in ("fix-ci", "resolve-conflict"):
+            with self.subTest(action=action):
+                item = {"kind": "pr", "number": 7, "action": action, "url": "u"}
+                with self._gate_with(item):
+                    code, worker, token = self._lock()
+                    self.assertEqual(code, tick_gate.EXIT_RUN)
+                    self.assertEqual(
+                        self._run(
+                            "--worker", worker, "--token", token, "--update", "--unlock"
+                        )[0],
+                        tick_gate.EXIT_RUN,
+                    )
+
     def test_free_issue_runs_after_an_idle_tick(self):
         with self._gate_with({"kind": "issue", "number": 12, "ownerAnswer": None, "url": "u"}):
             code, worker, token = self._lock()

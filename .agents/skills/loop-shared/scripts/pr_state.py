@@ -73,6 +73,8 @@ CI_WORKFLOW = "LibrAgent CI/CD"        # `name:` in .github/workflows/ci.yml
 SNAPSHOT_WORKFLOW = "UI snapshot"      # `name:` in .github/workflows/ui-snapshot.yml
 BUILD_CHECK_WORKFLOW = "Build check"   # `name:` in .github/workflows/build-check.yml
 GH_RETRY_DELAYS = (2.0, 5.0)
+# GraphQL often returns mergeable=UNKNOWN right after the base advances (#3489).
+MERGEABLE_UNKNOWN_DELAY = 2.0
 DECLINED_ITEM = re.compile(r"\*\*(G\d+\.\d+)\*\*[^\n]*?\bdeclined\b", re.I)
 
 
@@ -174,10 +176,22 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
     return WAIT_AFTER[last["verdict"]]
 
 
-def summarize(number: int, me: str) -> dict:
-    """One entry. A GitHub failure gives action `error` for this PR only."""
+def summarize(
+    number: int,
+    me: str,
+    sleep=time.sleep,
+    unknown_delay: float = MERGEABLE_UNKNOWN_DELAY,
+) -> dict:
+    """One entry. A GitHub failure gives action `error` for this PR only.
+
+    When `mergeable` is `UNKNOWN`, re-query once after `unknown_delay` so a tick
+    does not miss a fresh conflict right after the base advances (#3489).
+    """
     try:
-        pr = json.loads(gh("pr", "view", str(number), "--json", PR_FIELDS))
+        pr = json.loads(gh("pr", "view", str(number), "--json", PR_FIELDS, sleep=sleep))
+        if pr.get("mergeable") == "UNKNOWN":
+            sleep(unknown_delay)
+            pr = json.loads(gh("pr", "view", str(number), "--json", PR_FIELDS, sleep=sleep))
         blockers = pr_blockers(pr, run_gh=gh)
     except (GhError, DepsError, json.JSONDecodeError) as e:
         return {"number": number, "action": "error", "reason": str(e)}

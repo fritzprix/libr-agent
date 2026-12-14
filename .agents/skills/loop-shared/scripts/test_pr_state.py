@@ -316,6 +316,26 @@ class WaitTest(unittest.TestCase):
         self.assertEqual(decide(pr(mergeable="CONFLICTING")), "resolve-conflict")
         self.assertEqual(decide(pr(labels=["needs-owner"])), "wait-owner")
 
+    def test_unknown_mergeable_requeries_once_for_conflict(self):
+        # #3489: GraphQL UNKNOWN right after the base advances must not hide CONFLICTING.
+        first = {**pr(mergeable="UNKNOWN"), "body": ""}
+        second = {**pr(mergeable="CONFLICTING"), "body": ""}
+        views = [first, second]
+        sleeps: list[float] = []
+
+        def fake_gh(*args, sleep=None):
+            if args[:2] == ("pr", "view"):
+                return json.dumps(views.pop(0))
+            raise AssertionError(args)
+
+        with patch.object(pr_state, "gh", fake_gh):
+            entry = pr_state.summarize(
+                3122, ME, sleep=sleeps.append, unknown_delay=0.01
+            )
+        self.assertEqual(entry["action"], "resolve-conflict")
+        self.assertEqual(sleeps, [0.01])
+        self.assertEqual(views, [])
+
 
 class EscalateTest(unittest.TestCase):
     def test_same_item_declined_twice(self):
