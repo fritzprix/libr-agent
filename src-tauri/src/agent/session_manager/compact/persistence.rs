@@ -1,31 +1,31 @@
 use super::context::save_compact_context;
-use super::CompactResponseOutcome;
+use super::{CompactResponseOutcome, OUTPUT_CAP_SUMMARY_ERROR};
 use crate::agent::compaction_telemetry::{CompactionTelemetryEventDraft, CompactionTelemetryPhase};
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::llm::types::CompactStatePhase;
 use crate::agent::state::{AgentSession, CompactionResumeAction};
-use crate::agent::tauri_events::{emit_compact_request, TauriEventDispatcher};
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::{CompactContextRecord, MessageRepository, SessionRepository};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
-const MAX_COMPACTION_SUMMARY_RETRY_ATTEMPTS: u32 = 3;
+/// One content-invalid summary is re-sent at most once, then the hard
+/// fallback takes over (#3379).
+const MAX_COMPACTION_SUMMARY_RETRY_ATTEMPTS: u32 = 1;
 
 pub(super) struct CompactSummaryPersistenceContext<'a> {
     /// The fields the testable path needs; declared once, in the data type.
     pub data: CompactSummaryPersistenceData<'a>,
-    /// Production-only handles used to build the Tauri runtime.
-    pub app_handle: &'a AppHandle,
+    /// Injected production dispatcher used by the production runtime.
+    pub event_dispatcher: &'a Arc<dyn AgentEventDispatcher>,
     pub session_repo: &'a Arc<dyn SessionRepository>,
     pub proxy_manager: &'a Arc<MCPServiceProxyManager>,
 }
 
 /// Injectable runtime effects for compaction persistence so production uses
-/// Tauri `AppHandle` while tests can drive the real path without optional skip branches.
+/// the injected dispatcher while tests can drive the real path without optional skip branches.
 #[async_trait::async_trait]
 pub(super) trait CompactPersistenceRuntime: Send + Sync {
     fn emit_compact_finished(
@@ -39,15 +39,15 @@ pub(super) trait CompactPersistenceRuntime: Send + Sync {
     async fn start_workflow_from_pending_queue(&self, session_id: &str) -> Result<(), String>;
 }
 
-struct TauriCompactPersistenceRuntime<'a> {
+struct ProductionCompactPersistenceRuntime<'a> {
     session_repo: &'a Arc<dyn SessionRepository>,
     active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &'a Arc<MCPServiceProxyManager>,
-    app_handle: &'a AppHandle,
+    events: &'a Arc<dyn AgentEventDispatcher>,
 }
 
 #[async_trait::async_trait]
-impl CompactPersistenceRuntime for TauriCompactPersistenceRuntime<'_> {
+impl CompactPersistenceRuntime for ProductionCompactPersistenceRuntime<'_> {
     fn emit_compact_finished(
         &self,
         session_id: String,
@@ -55,8 +55,8 @@ impl CompactPersistenceRuntime for TauriCompactPersistenceRuntime<'_> {
         phase: CompactStatePhase,
         error: Option<String>,
     ) -> Result<(), String> {
-        let dispatcher = TauriEventDispatcher::from_handle(self.app_handle);
-        dispatcher.emit_compact_finished(session_id, session_name, phase, error)
+        self.events
+            .emit_compact_finished(session_id, session_name, phase, error)
     }
 
     fn spawn_resume_completion(&self, session_id: &str, log_label: &'static str) {
@@ -64,7 +64,7 @@ impl CompactPersistenceRuntime for TauriCompactPersistenceRuntime<'_> {
             self.session_repo,
             self.active_sessions,
             self.proxy_manager,
-            self.app_handle,
+            self.events,
             session_id,
             log_label,
         );
@@ -75,7 +75,7 @@ impl CompactPersistenceRuntime for TauriCompactPersistenceRuntime<'_> {
             self.session_repo,
             self.active_sessions,
             self.proxy_manager,
-            self.app_handle,
+            self.events,
             session_id,
         )
         .await
@@ -98,14 +98,14 @@ pub(super) fn spawn_resume_completion(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    event_dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: &str,
     log_label: &'static str,
 ) {
     let session_repo = session_repo.clone();
     let active_sessions = active_sessions.clone();
     let proxy_manager = proxy_manager.clone();
-    let app_handle = app_handle.clone();
+    let event_dispatcher = event_dispatcher.clone();
     let resume_session_id = session_id.to_string();
 
     tokio::spawn(async move {
@@ -113,7 +113,7 @@ pub(super) fn spawn_resume_completion(
             &session_repo,
             &active_sessions,
             &proxy_manager,
-            &app_handle,
+            event_dispatcher.as_ref(),
             resume_session_id.clone(),
         )
         .await
@@ -212,10 +212,19 @@ async fn invalidate_retained_tail_prompt_token_checkpoints(
 
 pub(super) async fn retry_invalid_compact_summary_if_possible(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
     session_id: &str,
     validation_error: &str,
 ) -> Result<Option<CompactResponseOutcome>, String> {
+    // Re-sending the same request would be cut at the output cap again: a
+    // deterministic repeat, so the ladder is skipped and the caller runs the
+    // hard fallback instead (#3375).
+    if validation_error == OUTPUT_CAP_SUMMARY_ERROR {
+        log::warn!(
+            "Skipping compaction summary retry: the provider cut the summary at the output cap; session={}",
+            session_id
+        );
+        return Ok(None);
+    }
     let compaction = {
         let active = active_sessions.read().await;
         active
@@ -247,7 +256,12 @@ pub(super) async fn retry_invalid_compact_summary_if_possible(
         retry_count,
         validation_error
     );
-    emit_compact_request(app_handle, compact_event).await?;
+    crate::agent::llm::rust_executor::dispatch_compaction(
+        &compact_event,
+        crate::agent::llm::rust_executor::channel_manager_sink,
+    )
+    .await
+    .map_err(|error| error.to_string())?;
     Ok(Some(CompactResponseOutcome { retried: true }))
 }
 
@@ -258,7 +272,7 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
 ) -> Result<CompactResponseOutcome, String> {
     let CompactSummaryPersistenceContext {
         data,
-        app_handle,
+        event_dispatcher,
         session_repo,
         proxy_manager,
     } = context;
@@ -310,7 +324,7 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
 
     // Still emit Failed so UI clears compacting/awaiting flags; frontend silences
     // the toast for EMPTY_DELTA_NOOP_ERROR (intentional skip, not a user error).
-    let dispatcher = TauriEventDispatcher::from_handle(app_handle);
+    let dispatcher = event_dispatcher.as_ref();
     if let Err(error) = dispatcher.emit_compact_finished(
         session_id.to_string(),
         session_name,
@@ -327,13 +341,13 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
     let resume_repo = session_repo.clone();
     let resume_active_sessions = active_sessions.clone();
     let resume_proxy_manager = proxy_manager.clone();
-    let resume_app_handle = app_handle.clone();
     let resume_session_id = session_id.to_string();
+    let dispatcher_arc = Arc::clone(event_dispatcher);
     crate::agent::workflow::continue_pending_after_compaction(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        &dispatcher_arc,
         session_id,
         resume_action,
         || {
@@ -341,7 +355,7 @@ pub(super) async fn abort_empty_delta_compaction_and_resume(
                 &resume_repo,
                 &resume_active_sessions,
                 &resume_proxy_manager,
-                &resume_app_handle,
+                &dispatcher_arc,
                 &resume_session_id,
                 "LLM completion after empty-delta compaction abort",
             );
@@ -358,15 +372,15 @@ pub(super) async fn persist_compact_summary_and_resume(
 ) -> Result<CompactResponseOutcome, String> {
     let CompactSummaryPersistenceContext {
         data,
-        app_handle,
+        event_dispatcher,
         session_repo,
         proxy_manager,
     } = context;
-    let runtime = TauriCompactPersistenceRuntime {
+    let runtime = ProductionCompactPersistenceRuntime {
         session_repo,
         active_sessions: data.active_sessions,
         proxy_manager,
-        app_handle,
+        events: event_dispatcher,
     };
     let hook_dispatcher = crate::services::hooks::execute::DefaultHookDispatcher;
     persist_compact_summary_and_resume_with_runtime(data, &runtime, &hook_dispatcher, summary).await
@@ -503,6 +517,7 @@ mod tests {
     use super::*;
     use crate::agent::context::registry::ContextRegistry;
     use crate::agent::lifecycle::creation::test_support::init_isolated_test_env;
+    use crate::agent::llm::types::CompactRequest;
     use crate::agent::state::CompactionKind;
     use crate::repositories::{SessionMetadata, SqliteSessionRepository};
     use crate::services::hooks::execute::RecordingHookDispatcher;
@@ -590,7 +605,7 @@ mod tests {
             "compacted summary".to_string(),
         )
         .await
-        .expect("persist_compact_summary_and_resume should succeed without AppHandle");
+        .expect("persist_compact_summary_and_resume should succeed with injected runtimes");
 
         assert!(matches!(
             runtime
@@ -622,5 +637,227 @@ mod tests {
     async fn persist_compact_summary_and_resume_dispatches_post_compact_for_auto_and_manual() {
         run_compaction_with_kind(CompactionKind::Preflight, "auto", true).await;
         run_compaction_with_kind(CompactionKind::Manual, "manual", false).await;
+    }
+
+    /// #3375: a summary cut at the provider output cap must not be re-sent.
+    /// The retry ladder skips it, and the hard fallback still persists and
+    /// resumes the session.
+    #[tokio::test]
+    async fn output_cap_error_skips_retry_and_hard_fallback_resumes() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let env = init_isolated_test_env().await;
+        let session_repo: Arc<dyn SessionRepository> =
+            Arc::new(SqliteSessionRepository::new(env.db.as_ref().clone()));
+
+        let sid = "compact-output-cap-3375";
+        let session = SessionMetadata::test_fixture(sid);
+        session_repo
+            .upsert_session(&session)
+            .await
+            .expect("insert test session");
+        let agent_session = AgentSession::new(session, Arc::new(ContextRegistry::new()), None);
+        agent_session
+            .compaction
+            .try_begin(
+                CompactionKind::Preflight,
+                Some("tail-cap".to_string()),
+                1_000,
+            )
+            .await;
+        // Make the state retryable so the skip below proves the cap gate
+        // itself, not an empty ladder: preflight blocks the workflow and a
+        // current request exists.
+        agent_session
+            .compaction
+            .set_current_request(CompactRequest {
+                session_id: sid.to_string(),
+                session_name: "compact-test".to_string(),
+                messages: Vec::new(),
+                to_id: "boundary-cap".to_string(),
+                compacted_delta_count: 1,
+                parent_request: None,
+                resume_completion_after_compact: true,
+            })
+            .await;
+        let active_sessions = Arc::new(RwLock::new(HashMap::from([(
+            sid.to_string(),
+            agent_session,
+        )])));
+
+        let outcome = retry_invalid_compact_summary_if_possible(
+            &active_sessions,
+            sid,
+            OUTPUT_CAP_SUMMARY_ERROR,
+        )
+        .await
+        .expect("the cap skip must not error");
+        assert!(outcome.is_none(), "a cut summary must not be retried");
+        assert_eq!(
+            active_sessions
+                .read()
+                .await
+                .get(sid)
+                .expect("session should exist")
+                .compaction
+                .summary_retry_count()
+                .await,
+            0,
+            "the retry ladder must not be touched for an output-cap error"
+        );
+
+        // The hard fallback that follows the skip still persists and resumes:
+        // a preflight compaction continues the blocked turn (#3375).
+        let runtime = RecordingCompactRuntime::default();
+        let hooks = RecordingHookDispatcher::new();
+        persist_compact_summary_and_resume_with_runtime(
+            CompactSummaryPersistenceData {
+                active_sessions: &active_sessions,
+                session_id: &sid,
+                session_name: Some("compact-test".to_string()),
+                to_id: "boundary-cap".to_string(),
+                compacted_delta_count: 1,
+                telemetry_phase: CompactionTelemetryPhase::HardFallback,
+                epoch_path: None,
+                fallback_path: None,
+                raw_output_path: None,
+            },
+            &runtime,
+            &hooks,
+            "deterministic hard-fallback summary".to_string(),
+        )
+        .await
+        .expect("hard-fallback persistence should succeed");
+        let resumed = runtime
+            .resumed_sessions
+            .lock()
+            .expect("resumed_sessions")
+            .clone();
+        assert!(
+            resumed.iter().any(|id| id == sid),
+            "preflight hard fallback must resume the session, resumed: {resumed:?}"
+        );
+    }
+
+    /// Builds an in-flight compaction with a stored request for
+    /// `retry_invalid_compact_summary_if_possible`. The stored request has no
+    /// parent, so a re-dispatch fails fast without network
+    /// (`RUST_EXECUTOR_NO_COMPACTION_PARENT`): the retry counter, incremented
+    /// before the re-dispatch, is the observable proof a retry was made
+    /// (#3379 acceptance).
+    async fn in_flight_compaction_with_stored_request(
+        sid: &str,
+        kind: CompactionKind,
+    ) -> Arc<RwLock<HashMap<String, AgentSession>>> {
+        let session = SessionMetadata::test_fixture(sid);
+        let agent_session = AgentSession::new(session, Arc::new(ContextRegistry::new()), None);
+        agent_session
+            .compaction
+            .try_begin(kind, Some(format!("tail-{sid}")), 1_000)
+            .await;
+        agent_session
+            .compaction
+            .set_current_request(CompactRequest {
+                session_id: sid.to_string(),
+                session_name: "compact-test".to_string(),
+                messages: Vec::new(),
+                to_id: format!("boundary-{sid}"),
+                compacted_delta_count: 1,
+                parent_request: None,
+                resume_completion_after_compact: true,
+            })
+            .await;
+        Arc::new(RwLock::new(HashMap::from([(
+            sid.to_string(),
+            agent_session,
+        )])))
+    }
+
+    async fn summary_retry_count_of(
+        active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        sid: &str,
+    ) -> u32 {
+        active_sessions
+            .read()
+            .await
+            .get(sid)
+            .expect("session should exist")
+            .compaction
+            .summary_retry_count()
+            .await
+    }
+
+    /// #3379: a content-invalid summary is re-sent at most one time. The
+    /// first invalid summary consumes the single retry; the second one finds
+    /// the ladder exhausted, so the caller runs the hard fallback instead.
+    #[tokio::test]
+    async fn content_invalid_summary_retries_once_then_ladder_is_exhausted() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let _env = init_isolated_test_env().await;
+        let sid = "compact-retry-once-3379";
+        let active_sessions =
+            in_flight_compaction_with_stored_request(sid, CompactionKind::Preflight).await;
+
+        // First invalid summary: exactly one re-send is allowed. The
+        // parentless re-dispatch fails without a provider, and the counter —
+        // incremented before the re-dispatch — proves the retry happened.
+        let first = retry_invalid_compact_summary_if_possible(
+            &active_sessions,
+            sid,
+            "Compaction summary was too short: got 4 chars, expected at least 32.",
+        )
+        .await;
+        let first_error = first.expect_err("the parentless re-dispatch must surface its error");
+        assert!(
+            first_error.contains("no parent request"),
+            "the retry must fail inside the re-dispatch, got: {first_error}"
+        );
+        assert_eq!(
+            summary_retry_count_of(&active_sessions, sid).await,
+            1,
+            "the first invalid summary must trigger exactly one retry"
+        );
+
+        // Second invalid summary: the ladder is exhausted, so the caller gets
+        // `Ok(None)` and runs the hard fallback.
+        let second = retry_invalid_compact_summary_if_possible(
+            &active_sessions,
+            sid,
+            "Compaction summary was empty.",
+        )
+        .await;
+        assert!(
+            matches!(second, Ok(None)),
+            "an exhausted ladder must not retry again, got {second:?}"
+        );
+        assert_eq!(
+            summary_retry_count_of(&active_sessions, sid).await,
+            1,
+            "no further retry may be counted past the limit"
+        );
+    }
+
+    /// #3379 regression: a manual compaction never blocks the workflow, so an
+    /// invalid summary is not re-sent and the counter stays at 0.
+    #[tokio::test]
+    async fn manual_compaction_never_retries_invalid_summary() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let _env = init_isolated_test_env().await;
+        let sid = "compact-retry-manual-3379";
+        let active_sessions =
+            in_flight_compaction_with_stored_request(sid, CompactionKind::Manual).await;
+
+        let outcome = retry_invalid_compact_summary_if_possible(
+            &active_sessions,
+            sid,
+            "Compaction summary contained tool-call markup or execution payload.",
+        )
+        .await
+        .expect("a manual compaction must not attempt a re-dispatch");
+        assert!(outcome.is_none(), "a manual compaction must not retry");
+        assert_eq!(
+            summary_retry_count_of(&active_sessions, sid).await,
+            0,
+            "the counter must stay untouched for a manual compaction"
+        );
     }
 }

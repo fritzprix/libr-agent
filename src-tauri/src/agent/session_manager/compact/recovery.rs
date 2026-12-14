@@ -12,24 +12,18 @@ use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 const MAX_COMPACTION_RETRY_ATTEMPTS: u32 = 3;
 
-pub fn should_retry_budget_related_blocking_compaction(
-    snapshot: &CompactionSnapshot,
-    error: &AgentRuntimeError,
-) -> bool {
-    if !snapshot.blocks_workflow()
-        || matches!(
-            snapshot.recovery_phase,
-            CompactionRecoveryPhase::DegradedTools
-        )
-    {
-        return false;
-    }
-
+/// Error-side budget-relatedness classification shared by the retry ladder and
+/// the hard-fallback gate (#3378). Snapshot-side checks (workflow blocking,
+/// DegradedTools) stay in [`should_retry_budget_related_blocking_compaction`].
+///
+/// `INVALID_CONTEXT_STATE` is a hard session-state failure produced by the
+/// local preflight before any summary request is sent, so it is never
+/// budget-related: neither the ladder nor the hard fallback may act on it.
+fn is_budget_related_compaction_error(error: &AgentRuntimeError) -> bool {
     let error_code = error
         .details
         .as_ref()
@@ -52,11 +46,33 @@ pub fn should_retry_budget_related_blocking_compaction(
         return true;
     }
 
-    let normalized_message = error.display_message.to_lowercase();
-    normalized_message.contains("prompt too long")
-        || normalized_message.contains("exceeds max context window")
-        || normalized_message.contains("maximum context length")
-        || normalized_message.contains("empty response from streamchat")
+    // The overflow wordings are gone (#3377): a provider context overflow is
+    // classified at the provider boundary as `ErrorKind::ContextOverflow` and
+    // arrives above as `ContextLimitError`, so message matching is dead code.
+    // One substring stays: an empty streamChat response is a provider error
+    // inside the stream, which carries no HTTP status for `http_error` to
+    // classify, and the compaction spec keeps it a retry signal while the
+    // ladder phases remain (docs/specs/message-compaction.md:875).
+    error
+        .display_message
+        .to_lowercase()
+        .contains("empty response from streamchat")
+}
+
+pub fn should_retry_budget_related_blocking_compaction(
+    snapshot: &CompactionSnapshot,
+    error: &AgentRuntimeError,
+) -> bool {
+    if !snapshot.blocks_workflow()
+        || matches!(
+            snapshot.recovery_phase,
+            CompactionRecoveryPhase::DegradedTools
+        )
+    {
+        return false;
+    }
+
+    is_budget_related_compaction_error(error)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -64,12 +80,12 @@ pub async fn handle_compact_error_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
-    dispatcher: &dyn AgentEventDispatcher,
+    event_dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: String,
     error: AgentRuntimeError,
     partial_output: Option<String>,
 ) -> Result<(), String> {
+    let dispatcher = event_dispatcher.as_ref();
     let (compaction, snapshot, session_name, model) = {
         let active = active_sessions.read().await;
         if let Some(session) = active.get(&session_id) {
@@ -138,6 +154,9 @@ pub async fn handle_compact_error_with_dispatcher(
                 awaiting_compact: false,
                 phase: CompactStatePhase::Failed,
                 error: Some(error.display_message.clone()),
+                // The ladder advances to the next recovery step, so the UI
+                // must not toast this failure (#3400).
+                recovering: true,
             })?;
             log::warn!(
                 "🔁 Advancing compaction overflow recovery after budget-related failure: session={}, next_step={}",
@@ -148,7 +167,7 @@ pub async fn handle_compact_error_with_dispatcher(
                 session_repo,
                 active_sessions,
                 proxy_manager,
-                app_handle,
+                event_dispatcher,
                 &session_id,
                 "LLM completion after compaction overflow",
             );
@@ -156,29 +175,36 @@ pub async fn handle_compact_error_with_dispatcher(
         }
 
         if snapshot.blocks_workflow() {
-            if let Some(compact_event) = compaction.current_request().await {
-                return complete_compaction_with_hard_fallback(
-                    CompactSummaryPersistenceContext {
-                        data: CompactSummaryPersistenceData {
-                            active_sessions,
-                            session_id: &session_id,
-                            session_name: Some(session_name),
-                            to_id: compact_event.to_id.clone(),
-                            compacted_delta_count: compact_event.compacted_delta_count,
-                            telemetry_phase: crate::agent::compaction_telemetry::CompactionTelemetryPhase::HardFallback,
-                            epoch_path: None,
-                            fallback_path: None,
-                            raw_output_path: raw_output_path.clone(),
+            // Only budget-related failures get the deterministic hard-fallback
+            // summary (#3378). A transient or fatal provider error must fail the
+            // turn with the provider message and leave the stored compact context
+            // unchanged, so it falls through to
+            // `handle_compact_error_state_with_raw_output` below.
+            if is_budget_related_compaction_error(&error) {
+                if let Some(compact_event) = compaction.current_request().await {
+                    return complete_compaction_with_hard_fallback(
+                        CompactSummaryPersistenceContext {
+                            data: CompactSummaryPersistenceData {
+                                active_sessions,
+                                session_id: &session_id,
+                                session_name: Some(session_name),
+                                to_id: compact_event.to_id.clone(),
+                                compacted_delta_count: compact_event.compacted_delta_count,
+                                telemetry_phase: crate::agent::compaction_telemetry::CompactionTelemetryPhase::HardFallback,
+                                epoch_path: None,
+                                fallback_path: None,
+                                raw_output_path: raw_output_path.clone(),
+                            },
+                            event_dispatcher,
+                            session_repo,
+                            proxy_manager,
                         },
-                        app_handle,
-                        session_repo,
-                        proxy_manager,
-                    },
-                    &error.display_message,
-                    Some(&snapshot),
-                )
-                .await
-                .map(|_| ());
+                        &error.display_message,
+                        Some(&snapshot),
+                    )
+                    .await
+                    .map(|_| ());
+                }
             }
         }
 

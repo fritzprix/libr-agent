@@ -1,8 +1,6 @@
 use serde_json::Value;
-use tauri::Manager;
 
 use crate::agent::state::{secret_outcome_message, UserPromptOutcome, UserPromptPayload};
-use crate::agent::AgentSessionManager;
 use crate::mcp::builtin::workspace::code_execution::shell::persistent::prepend_result_note;
 use crate::mcp::builtin::workspace::persistent_shell::secrets::validate_secret_name;
 use crate::mcp::builtin::workspace::{
@@ -98,7 +96,7 @@ impl WorkspaceServer {
             );
         }
 
-        let Some(app_handle) = crate::state::get_app_handle() else {
+        let Some(manager) = crate::state::try_get_channel_dispatch_agent() else {
             return Err(guided_error(
                 ErrorCategory::InternalError,
                 "Interactive shell input requires the desktop UI runtime".to_string(),
@@ -113,7 +111,6 @@ impl WorkspaceServer {
 
         let prompt =
             prompt_override(args).unwrap_or_else(|| format!("Enter the value for {name}:"));
-        let manager = app_handle.state::<AgentSessionManager>();
         let outcome = match manager
             .request_user_prompt(session_id, stored_secret_payload(name, prompt))
             .await

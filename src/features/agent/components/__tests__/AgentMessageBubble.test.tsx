@@ -53,7 +53,7 @@ describe('AgentMessageBubble - Collapsible Tool Error Group', () => {
       const header = screen.getByRole('button');
       expect(header).toBeInTheDocument();
       expect(header).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.getByText('Tool Execution Error')).toBeInTheDocument();
+      expect(screen.getByText('Tool call did not finish')).toBeInTheDocument();
       expect(screen.queryByTestId('agent-message-renderer')).not.toBeInTheDocument();
     });
 
@@ -199,8 +199,175 @@ describe('AgentMessageBubble - Collapsible Tool Error Group', () => {
         />,
       );
 
-      expect(screen.queryByText('Tool Execution Error')).not.toBeInTheDocument();
+      expect(screen.queryByText('Tool call did not finish')).not.toBeInTheDocument();
       expect(screen.getByTestId('agent-message-renderer')).toBeInTheDocument();
     });
+  });
+
+  describe('Neutral styling for tool failures (#3401)', () => {
+    it('renders the tool-error group without destructive colors', () => {
+      const msg = createMessage();
+
+      const { container } = render(
+        <AgentMessageBubble
+          message={msg}
+          toolErrorGroup={true}
+          messageLayout="document"
+          toolDetailLevel="simple"
+        />,
+      );
+
+      expect(screen.getByText('Tool call did not finish')).toBeInTheDocument();
+      expect(container.innerHTML).not.toContain('destructive');
+    });
+
+    it('renders cancelled tool calls with the same neutral styling', () => {
+      const cancelled = createMessage({
+        id: 'msg-cancelled',
+        metadata: {
+          toolError: true,
+          structuredContent: {
+            isError: true,
+            cancellation: { cancelledBy: 'user' },
+          },
+        },
+      });
+
+      const { container } = render(
+        <AgentMessageBubble
+          message={cancelled}
+          toolErrorGroup={true}
+          messageLayout="document"
+          toolDetailLevel="simple"
+        />,
+      );
+
+      expect(container.innerHTML).not.toContain('destructive');
+    });
+  });
+});
+
+describe('AgentMessageBubble - document-mode footer reveal (#3463)', () => {
+  const finePointer = '[@media(hover:hover)_and_(pointer:fine)]';
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('hides actions and timestamp together on fine-pointer devices', () => {
+    const msg = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    const footer = screen.getByTestId('message-footer');
+    // The timestamp lives inside the reveal wrapper, never alone.
+    expect(footer).toContainElement(screen.getByTestId('message-timestamp'));
+    expect(footer).toContainElement(screen.getByTestId('message-action-bar'));
+    expect(footer).toHaveClass(
+      `${finePointer}:opacity-0`,
+      `${finePointer}:group-hover/message:opacity-100`,
+      `${finePointer}:focus-within:opacity-100`,
+    );
+    // Touch / coarse pointers keep the footer visible: no base opacity-0.
+    expect(footer).not.toHaveClass('opacity-0');
+  });
+
+  it('reveals the streaming timestamp with the same media rule', () => {
+    const msg = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+      isStreaming: true,
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    const timestamp = screen.getByTestId('message-timestamp');
+    expect(timestamp.parentElement).toHaveClass(
+      `${finePointer}:opacity-0`,
+      `${finePointer}:group-hover/message:opacity-100`,
+    );
+  });
+
+  it('keeps the document footer programmatically focusable for the E2E reveal', () => {
+    const msg = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    // The snapshot runner focuses the footer to show the focus-within half
+    // of the reveal rule (#3466 G1.1, owner decision); tabIndex={-1} keeps
+    // it out of the tab order so only the runner or a click focuses it.
+    expect(screen.getByTestId('message-footer')).toHaveAttribute(
+      'tabindex',
+      '-1',
+    );
+  });
+
+  it('marks the user footer so snapshot waits target the assistant footer', () => {
+    const msg = createMessage({
+      role: 'user',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    // The UI snapshot screen waits on `message-footer`; a match on the user
+    // turn's hidden footer would capture mid-turn (issue #3463 review).
+    expect(screen.getByTestId('message-footer-user')).toBeInTheDocument();
+    expect(screen.queryByTestId('message-footer')).not.toBeInTheDocument();
+  });
+
+  it('keeps the bubble-layout footer always visible', () => {
+    const msg = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'Hello' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        toolErrorGroup={false}
+        messageLayout="bubble"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    const footer = screen.getByTestId('message-footer');
+    expect(footer).toContainElement(screen.getByTestId('message-timestamp'));
+    expect(footer).not.toHaveClass(`${finePointer}:opacity-0`);
   });
 });

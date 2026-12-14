@@ -32,9 +32,11 @@ pub struct CreateSessionRequest {
     /// Optional per-session override for context-management `maxInputContext`.
     ///
     /// When set (> 0), only this session's compaction / orchestration path uses
-    /// the value. It is stored on the in-memory `AgentSession` and **never**
-    /// written to the global settings repository / UI `maxInputContext`.
-    /// Ephemeral — not persisted across restart; intended for Harbor trials.
+    /// the value. When `None` on a child session, inherits the parent session's
+    /// runtime override if set. It is stored on the in-memory `AgentSession`
+    /// and **never** written to the global settings repository / UI
+    /// `maxInputContext`. Ephemeral — not persisted across restart; intended
+    /// for Harbor trials.
     #[serde(default)]
     pub max_input_context: Option<u64>,
 }

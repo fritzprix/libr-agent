@@ -15,38 +15,6 @@ export interface SidebarSessionRow {
   isExpanded: boolean;
 }
 
-export interface SidebarSessionPartition {
-  /** Human sessions shown under "Recent Sessions". */
-  recent: AgentSession[];
-  /** Sessions owned by a scheduled task, shown under "Scheduled" (#3265). */
-  scheduled: AgentSession[];
-}
-
-/**
- * Splits sessions into task-owned and human sessions. A session whose id is a
- * scheduled task's `sessionId` belongs to the separate "Scheduled" group;
- * in-session callback sessions are not in `scheduledSessionIds` and stay in
- * "Recent Sessions" (out of scope for #3265).
- */
-export function partitionScheduledSessions(
-  sessions: AgentSession[],
-  scheduledSessionIds: Set<string>,
-): SidebarSessionPartition {
-  if (scheduledSessionIds.size === 0) {
-    return { recent: sessions, scheduled: [] };
-  }
-  const recent: AgentSession[] = [];
-  const scheduled: AgentSession[] = [];
-  for (const session of sessions) {
-    if (scheduledSessionIds.has(session.id)) {
-      scheduled.push(session);
-    } else {
-      recent.push(session);
-    }
-  }
-  return { recent, scheduled };
-}
-
 function compareSessionsBySidebarPriority(
   a: AgentSession,
   b: AgentSession,

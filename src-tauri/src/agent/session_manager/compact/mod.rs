@@ -18,8 +18,8 @@ use self::persistence::{
 };
 use self::summary::validate_compact_summary;
 use super::AgentSessionManager;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::CompactContextRecord;
 use crate::repositories::SessionRepository;
@@ -27,7 +27,6 @@ use crate::services::WorkspaceService;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 pub use self::context::{
@@ -85,9 +84,16 @@ impl CompactStreamMeta {
     }
 }
 
+/// Validation error marking a summary the provider cut at its output cap (#3375).
+/// A cut summary can pass text validation while missing its tail, so it is never
+/// stored; the exact text is the marker `retry_invalid_compact_summary_if_possible`
+/// matches to skip re-sending the same deterministic request.
+const OUTPUT_CAP_SUMMARY_ERROR: &str =
+    "Compaction summary was cut by the provider output cap; it is not stored and the request is not repeated.";
+
 pub struct CompactResponseParams<'a> {
     pub active_sessions: &'a Arc<RwLock<HashMap<String, AgentSession>>>,
-    pub app_handle: &'a AppHandle,
+    pub event_dispatcher: &'a Arc<dyn AgentEventDispatcher>,
     pub session_repo: &'a Arc<dyn SessionRepository>,
     pub proxy_manager: &'a Arc<MCPServiceProxyManager>,
     pub session_id: &'a str,
@@ -321,7 +327,7 @@ pub async fn handle_compact_response(
 ) -> Result<CompactResponseOutcome, String> {
     let CompactResponseParams {
         active_sessions,
-        app_handle,
+        event_dispatcher,
         session_repo,
         proxy_manager,
         session_id,
@@ -389,7 +395,7 @@ pub async fn handle_compact_response(
                 fallback_path: None,
                 raw_output_path: None,
             },
-            app_handle,
+            event_dispatcher,
             session_repo,
             proxy_manager,
         })
@@ -419,8 +425,17 @@ pub async fn handle_compact_response(
             clamped_summary.estimated_tokens
         );
     }
-    let validation_result =
-        validate_compact_summary(&clamped_summary.summary, compacted_delta_count);
+    // A summary the provider cut at its output cap can pass text validation
+    // while missing its tail; never store it. The error text also marks the
+    // retry ladder to skip the same request (#3375).
+    let validation_result = if stream_meta
+        .as_ref()
+        .is_some_and(CompactStreamMeta::hit_output_cap)
+    {
+        Err(OUTPUT_CAP_SUMMARY_ERROR.to_string())
+    } else {
+        validate_compact_summary(&clamped_summary.summary, compacted_delta_count)
+    };
     let retry_count = match &compaction {
         Some(compaction) => compaction.summary_retry_count().await,
         None => 0,
@@ -446,7 +461,6 @@ pub async fn handle_compact_response(
     if let Err(validation_error) = validation_result {
         if let Some(outcome) = retry_invalid_compact_summary_if_possible(
             active_sessions,
-            app_handle,
             session_id,
             &validation_error,
         )
@@ -473,7 +487,7 @@ pub async fn handle_compact_response(
                     fallback_path: None,
                     raw_output_path,
                 },
-                app_handle,
+                event_dispatcher,
                 session_repo,
                 proxy_manager,
             },
@@ -537,7 +551,7 @@ pub async fn handle_compact_response(
                 fallback_path: None,
                 raw_output_path,
             },
-            app_handle,
+            event_dispatcher,
             session_repo,
             proxy_manager,
         },
@@ -546,7 +560,52 @@ pub async fn handle_compact_response(
     .await
 }
 
+/// Read the runtime-only `maxInputContext` override from `active_sessions`.
+///
+/// Returns `None` if the session is not in `active_sessions`, has no override,
+/// or has a value of `0`.
+pub async fn get_max_input_context_override(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    session_id: &str,
+) -> Option<u64> {
+    let active = active_sessions.read().await;
+    active
+        .get(session_id)
+        .and_then(|session| session.max_input_context_override)
+        .filter(|&tokens| tokens > 0)
+        .map(|tokens| tokens as u64)
+}
+
+/// Read the runtime-only max-output-tokens override from `active_sessions`.
+///
+/// Returns `None` if the session is not in `active_sessions`, has no override,
+/// or has a value of `0`.
+pub async fn get_max_output_tokens_override(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    session_id: &str,
+) -> Option<u32> {
+    let active = active_sessions.read().await;
+    active
+        .get(session_id)
+        .and_then(|session| session.max_output_tokens_override)
+        .filter(|&tokens| tokens > 0)
+}
+
 impl AgentSessionManager {
+    /// Get the runtime-only `maxInputContext` override for an active session.
+    ///
+    /// Returns `None` if the session is not active, has no override, or has `0`.
+    pub async fn get_max_input_context_override(&self, session_id: &str) -> Option<u64> {
+        get_max_input_context_override(&self.active_sessions, session_id).await
+    }
+
+    /// Get the runtime-only max-output-tokens override for an active session.
+    ///
+    /// Returns `None` if the session is not active, has no override, or has `0`.
+    pub async fn get_max_output_tokens_override(&self, session_id: &str) -> Option<u32> {
+        get_max_output_tokens_override(&self.active_sessions, session_id).await
+    }
+
     /// Apply an optional session-scoped `maxInputContext` override (runtime-only).
     ///
     /// When `max_input_context` is `None`, this is a no-op. When `Some(0)`, returns
@@ -570,6 +629,35 @@ impl AgentSessionManager {
         session.max_input_context_override = Some(tokens as usize);
         log::info!(
             "Set session maxInputContext override: session={}, value={}",
+            session_id,
+            tokens
+        );
+        Ok(())
+    }
+
+    /// Apply an optional session-scoped max-output-tokens override (runtime-only, #3342).
+    ///
+    /// When `max_output_tokens` is `None`, this is a no-op. When `Some(0)`, returns
+    /// an error. Used by headless runs (`--max-output-tokens`) to cap one run's
+    /// output without mutating the assistant config or the profile settings.
+    pub async fn set_max_output_tokens_override(
+        &self,
+        session_id: &str,
+        max_output_tokens: Option<u32>,
+    ) -> Result<(), String> {
+        let Some(tokens) = max_output_tokens else {
+            return Ok(());
+        };
+        if tokens == 0 {
+            return Err("maxOutputTokens must be greater than 0".to_string());
+        }
+        let mut active = self.active_sessions.write().await;
+        let Some(session) = active.get_mut(session_id) else {
+            return Err(format!("Session not found: {}", session_id));
+        };
+        session.max_output_tokens_override = Some(tokens);
+        log::info!(
+            "Set session maxOutputTokens override: session={}, value={}",
             session_id,
             tokens
         );
@@ -611,7 +699,7 @@ impl AgentSessionManager {
     ) -> Result<CompactResponseOutcome, String> {
         handle_compact_response(CompactResponseParams {
             active_sessions: &self.active_sessions,
-            app_handle: &self.app_handle,
+            event_dispatcher: &self.events,
             session_repo: &self.session_repo,
             proxy_manager: &self.proxy_manager,
             session_id,
@@ -630,13 +718,11 @@ impl AgentSessionManager {
         error: crate::agent::llm::types::AgentRuntimeError,
         partial_output: Option<String>,
     ) -> Result<(), String> {
-        let dispatcher = TauriEventDispatcher::new(&self.app_handle);
         self::recovery::handle_compact_error_with_dispatcher(
             &self.session_repo,
             &self.active_sessions,
             &self.proxy_manager,
-            &self.app_handle,
-            &dispatcher,
+            &self.events,
             session_id,
             error,
             partial_output,
@@ -648,7 +734,7 @@ impl AgentSessionManager {
     pub async fn trigger_manual_compaction(&self, session_id: &str) -> Result<bool, String> {
         crate::agent::llm::trigger_manual_compaction_for_session(
             &self.active_sessions,
-            &self.app_handle,
+            self.events.as_ref(),
             session_id,
         )
         .await
@@ -661,5 +747,69 @@ impl AgentSessionManager {
         timeout: Duration,
     ) -> Result<(), String> {
         wait_for_compaction_to_settle(&self.active_sessions, session_id, timeout).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::state::build_test_session;
+
+    #[tokio::test]
+    async fn test_get_max_input_context_override() {
+        let mut sessions = HashMap::new();
+
+        let mut with_value = build_test_session("set");
+        with_value.max_input_context_override = Some(32_000);
+        sessions.insert("set".to_string(), with_value);
+
+        let unset = build_test_session("unset");
+        sessions.insert("unset".to_string(), unset);
+
+        let mut zero = build_test_session("zero");
+        zero.max_input_context_override = Some(0);
+        sessions.insert("zero".to_string(), zero);
+
+        let active = Arc::new(RwLock::new(sessions));
+
+        assert_eq!(
+            get_max_input_context_override(&active, "set").await,
+            Some(32_000)
+        );
+        assert_eq!(get_max_input_context_override(&active, "unset").await, None);
+        assert_eq!(get_max_input_context_override(&active, "zero").await, None);
+        assert_eq!(
+            get_max_input_context_override(&active, "missing").await,
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn test_get_max_output_tokens_override() {
+        let mut sessions = HashMap::new();
+
+        let mut with_value = build_test_session("set");
+        with_value.max_output_tokens_override = Some(4_096);
+        sessions.insert("set".to_string(), with_value);
+
+        let unset = build_test_session("unset");
+        sessions.insert("unset".to_string(), unset);
+
+        let mut zero = build_test_session("zero");
+        zero.max_output_tokens_override = Some(0);
+        sessions.insert("zero".to_string(), zero);
+
+        let active = Arc::new(RwLock::new(sessions));
+
+        assert_eq!(
+            get_max_output_tokens_override(&active, "set").await,
+            Some(4_096)
+        );
+        assert_eq!(get_max_output_tokens_override(&active, "unset").await, None);
+        assert_eq!(get_max_output_tokens_override(&active, "zero").await, None);
+        assert_eq!(
+            get_max_output_tokens_override(&active, "missing").await,
+            None
+        );
     }
 }

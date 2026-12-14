@@ -34,7 +34,13 @@ pub(super) async fn apply_tool_loop_token_fence(
     // Tool-loop token fence is a last-resort fallback after compaction hard failure
     // (DegradedTools recovery phase). Normal compact-mode sessions rely on compaction
     // and preflight context selection instead of redacting parallel tool batches here.
-    let (messages_lock, last_request_lock, compact_context_lock, session_metadata) = {
+    let (
+        messages_lock,
+        last_request_lock,
+        compact_context_lock,
+        session_metadata,
+        max_output_tokens_override,
+    ) = {
         let sessions = active_sessions.read().await;
         let Some(session) = sessions.get(session_id) else {
             return;
@@ -47,6 +53,7 @@ pub(super) async fn apply_tool_loop_token_fence(
             Arc::clone(&session.last_completion_request),
             Arc::clone(&session.compact_context),
             session.metadata.clone(),
+            session.max_output_tokens_override,
         )
     };
 
@@ -65,6 +72,13 @@ pub(super) async fn apply_tool_loop_token_fence(
     let configured_max_output_tokens = crate::agent::resolve_agent_config(&session_metadata)
         .await
         .ok()
+        .map(|mut config| {
+            crate::agent::apply_session_max_output_tokens_override(
+                &mut config,
+                max_output_tokens_override,
+            );
+            config
+        })
         .and_then(|config| config.max_tokens);
     let (system_prompt_tokens, tools_tokens) =
         estimate_parent_request_prefix_tokens(last_completion_request.as_ref());
@@ -72,7 +86,7 @@ pub(super) async fn apply_tool_loop_token_fence(
         try_derive_bpe_calibration_ratio(&projection_history, system_prompt_tokens, tools_tokens);
 
     let output_reserve_tokens =
-        derive_measured_output_tokens_reserve(&projection_history, configured_max_output_tokens);
+        derive_measured_output_tokens_reserve(configured_max_output_tokens).await;
     let safe_input_token_limit = context_settings.max_input_context();
     let effective_input_budget =
         calculate_effective_input_budget(safe_input_token_limit, output_reserve_tokens);

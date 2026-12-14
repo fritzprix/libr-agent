@@ -1,4 +1,5 @@
 import { AgentModelPicker } from '@/features/agent/components/AgentModelPicker';
+import { useAgentChatState } from '@/context/AgentChatContext';
 import { BatchModelUpdateDialog } from '../BatchModelUpdateDialog';
 import { useStatusBarModelConfig } from './useStatusBarModelConfig';
 
@@ -15,6 +16,7 @@ export function StatusBarModelControls() {
     closeBatchDialog,
     confirmBatchUpdate,
   } = useStatusBarModelConfig();
+  const { modelPickerOpenRequest } = useAgentChatState();
 
   return (
     <>
@@ -28,6 +30,7 @@ export function StatusBarModelControls() {
             onConfigUpdate={handleConfigUpdate}
             showThinkingEffort
             thinkingEffort={thinkingEffort}
+            openRequest={modelPickerOpenRequest}
             onThinkingEffortChange={(effort) => {
               void handleThinkingEffortChange(effort);
             }}

@@ -3,8 +3,7 @@ use crate::common;
 use serde_json::json;
 use std::sync::Arc;
 use tauri_mcp_agent_lib::agent::concurrency::{
-    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 use tauri_mcp_agent_lib::agent::tool_approvals::{
@@ -61,8 +60,6 @@ async fn ensure_settings_repository() {
             init_repositories(&db).await;
             init_session_bus(SessionBus::new());
             init_concurrency_gate(ConcurrencyGate::new(
-                DEFAULT_MAX_ACTIVE_AGENTS,
-                DEFAULT_MAX_SUSPENDED_AGENTS,
                 DEFAULT_MAX_ACTIVE_PROCESSES,
                 DEFAULT_MAX_SUSPENDED_PROCESSES,
             ));
@@ -485,7 +482,7 @@ fn decide(
 }
 
 #[test]
-fn shell_policy_blocks_app_database_access_by_any_route() {
+fn shell_policy_blocks_commands_naming_the_app_database() {
     let db_path = default_app_data_dir().join("libragent_v2.db");
     let db = sh_quote(&db_path);
     let wal = sh_quote(&default_app_data_dir().join("libragent_v2.db-wal"));
@@ -504,6 +501,13 @@ fn shell_policy_blocks_app_database_access_by_any_route() {
             decision.reason.contains("LibrAgent's own database")
                 && decision.reason.contains("tool__*"),
             "reason should explain the policy and the sanctioned path: {}",
+            decision.reason
+        );
+        // The guard only blocks paths named directly as command words; the
+        // message must not claim broader coverage (#3310).
+        assert!(
+            !decision.reason.contains("by any method"),
+            "reason must not overclaim the guard's coverage: {}",
             decision.reason
         );
     }

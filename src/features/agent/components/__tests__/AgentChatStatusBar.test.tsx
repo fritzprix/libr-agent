@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,10 @@ import type { TokenUsage } from '@/lib/ai-service/types';
 import type { PreflightTokenMetrics } from '@/models/agent-ipc';
 import type { Message, MessageError } from '@/models/chat';
 import type { ExecutionMode } from '@/context/agent-session/types';
+import {
+  resetWaitingForSlotRegistry,
+  setWaitingForSlot,
+} from '@/lib/waiting-slot';
 import { AgentChatStatusBar } from '../AgentChatStatusBar';
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   setExecutionMode: vi.fn(),
   retryMessage: vi.fn(),
   resume: vi.fn(),
+  markModelChangedSinceError: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -27,6 +32,8 @@ const metricsBadgeState = vi.hoisted(() => ({
   usage: null as TokenUsage | null,
   compact: false,
   preflight: null as PreflightTokenMetrics | null,
+  pending: false,
+  compacting: false,
 }));
 
 const tokenMetricsState = vi.hoisted(() => ({
@@ -59,6 +66,7 @@ interface MockAgentSessionContextValue {
   pendingApprovals: Array<{ toolCallId: string }>;
   setExecutionMode: typeof mocks.setExecutionMode;
   updateSessionConfig: typeof mocks.updateSessionConfig;
+  markModelChangedSinceError: typeof mocks.markModelChangedSinceError;
   isProxyReady: boolean;
   runtimeState: {
     servers: Array<{ name: string; status: string; toolCount: number }>;
@@ -84,6 +92,7 @@ const mockAgentSession: MockAgentSessionContextValue = {
   pendingApprovals: [],
   setExecutionMode: mocks.setExecutionMode,
   updateSessionConfig: mocks.updateSessionConfig,
+  markModelChangedSinceError: mocks.markModelChangedSinceError,
   isProxyReady: true,
   runtimeState: {
     servers: [],
@@ -95,6 +104,7 @@ const mockAgentChat = {
   workflowStatus: 'idle' as WorkflowStatus,
   error: null as MessageError | null,
   llmError: null as MessageError | null,
+  llmRetry: null as { attempt: number; maxRetries: number } | null,
   retryMessage: mocks.retryMessage,
   resume: mocks.resume,
 };
@@ -109,6 +119,7 @@ vi.mock('@/context/AgentChatContext', () => ({
     workflowStatus: mockAgentChat.workflowStatus,
     error: mockAgentChat.error,
     llmError: mockAgentChat.llmError,
+    llmRetry: mockAgentChat.llmRetry,
   }),
   useAgentChatActions: () => ({
     retryMessage: mockAgentChat.retryMessage,
@@ -205,17 +216,23 @@ vi.mock('../TokenMetricsBadge', () => ({
     usage,
     compact,
     preflight,
+    pending,
+    compacting,
   }: {
-    usage: TokenUsage;
+    usage: TokenUsage | null;
     compact?: boolean;
     preflight?: PreflightTokenMetrics | null;
+    pending?: boolean;
+    compacting?: boolean;
   }) => {
     metricsBadgeState.usage = usage;
     metricsBadgeState.compact = compact ?? false;
     metricsBadgeState.preflight = preflight ?? null;
+    metricsBadgeState.pending = pending ?? false;
+    metricsBadgeState.compacting = compacting ?? false;
     return (
       <div data-testid="metrics-badge" data-compact={compact ? 'true' : 'false'}>
-        {usage.promptTokens} {usage.completionTokens}
+        {usage?.promptTokens ?? '\u2014'} {usage?.completionTokens ?? '\u2014'}
       </div>
     );
   },
@@ -271,6 +288,8 @@ describe('AgentChatStatusBar', () => {
     metricsBadgeState.usage = null;
     metricsBadgeState.compact = false;
     metricsBadgeState.preflight = null;
+    metricsBadgeState.pending = false;
+    metricsBadgeState.compacting = false;
     llmServiceState.compacting = false;
     llmServiceState.awaitingCompact = false;
     tokenMetricsState.metrics = null;
@@ -282,6 +301,7 @@ describe('AgentChatStatusBar', () => {
     mockAgentChat.workflowStatus = 'idle';
     mockAgentChat.error = null;
     mockAgentChat.llmError = null;
+    resetWaitingForSlotRegistry();
     tokenMetricsState.metrics = null;
     mocks.safeInvoke.mockImplementation((command) => {
       if (command === 'agent_get_descendant_session_ids') {
@@ -323,9 +343,11 @@ describe('AgentChatStatusBar', () => {
     render(<AgentChatStatusBar />);
 
     expect(screen.getByTestId('agent-workflow-status')).toBeInTheDocument();
+    // #3397: the banner only summarizes an error object; actions (Retry)
+    // live in the error bubble, so the banner offers no Retry here.
     expect(
-      screen.getByRole('button', { name: /retry/i }),
-    ).toBeInTheDocument();
+      screen.queryByRole('button', { name: /retry/i }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows the workflow banner when idle but approvals are pending', () => {
@@ -426,6 +448,8 @@ describe('AgentChatStatusBar', () => {
       'claude-3-7-sonnet',
       'anthropic',
     );
+    // #3397: changing the model during error state re-arms Retry in the bubble.
+    expect(mocks.markModelChangedSinceError).toHaveBeenCalledTimes(1);
     expect(mocks.toastSuccess).toHaveBeenCalledWith(
       'Model updated. Retry to recover the session.',
     );
@@ -511,5 +535,46 @@ describe('AgentChatStatusBar', () => {
     rerender(<AgentChatStatusBar />);
 
     expect(metricsBadgeState.preflight?.conservativePromptTokens).toBe(21035);
+  });
+
+  it('renders the badge with placeholders when no usage is known', () => {
+    render(<AgentChatStatusBar />);
+
+    expect(screen.getByTestId('metrics-badge')).toBeInTheDocument();
+    expect(screen.getByTestId('metrics-badge')).toHaveTextContent('\u2014');
+    expect(metricsBadgeState.usage).toBeNull();
+  });
+
+  // #3435: the banner's queued state derives from the live waiting-slot
+  // flag; the stored workflow status stays busy while the session waits.
+  it('shows the queued banner while a stored-busy session waits for an active slot', () => {
+    mockAgentChat.workflowStatus = 'busy';
+    setWaitingForSlot('session-123', true);
+
+    render(<AgentChatStatusBar />);
+
+    expect(screen.getByTestId('agent-workflow-status')).toBeInTheDocument();
+    expect(
+      screen.getByText('Queued (Waiting for available agent slot...)'),
+    ).toBeInTheDocument();
+  });
+
+  it('returns to the busy banner after the waiting flag clears', () => {
+    mockAgentChat.workflowStatus = 'busy';
+    setWaitingForSlot('session-123', true);
+
+    render(<AgentChatStatusBar />);
+    expect(
+      screen.getByText('Queued (Waiting for available agent slot...)'),
+    ).toBeInTheDocument();
+
+    act(() => {
+      setWaitingForSlot('session-123', false);
+    });
+
+    expect(
+      screen.queryByText('Queued (Waiting for available agent slot...)'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('agent-workflow-status')).toBeInTheDocument();
   });
 });

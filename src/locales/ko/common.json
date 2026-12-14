@@ -162,10 +162,7 @@
     "playbooks": "플레이북",
     "extensions": "확장 기능",
     "recentSessions": "최근 세션",
-    "scheduled": "예약됨",
     "scheduledPaused": "일시정지됨",
-    "expandScheduled": "예약된 그룹 펼치기",
-    "collapseScheduled": "예약된 그룹 접기",
     "seeAllSessions": "모든 세션 보기 →",
     "settings": "설정",
     "history": "기록",
@@ -199,7 +196,6 @@
     "clearLineageFocus": "리니지 집중 해제",
     "noSessionsMatching": "\"{{query}}\"와 일치하는 세션이 없습니다",
     "clearSearch": "검색 지우기",
-    "bookmarkedCountSummary": "북마크된 세션 {{count}}개",
     "bookmarkedSection": {
       "heading": "북마크한 세션",
       "description": "고정한 세션을 여기서 바로 열고, 전체 기록은 아래에서 계속 탐색할 수 있습니다.",
@@ -219,6 +215,7 @@
     "tabs": {
       "all": "전체",
       "bookmarked": "북마크",
+      "scheduled": "예약",
       "busy": "진행 중",
       "idle": "대기 중",
       "paused": "일시 중지",
@@ -233,6 +230,10 @@
       "focused": "북마크한 세션만 표시 중",
       "clear": "모든 세션 보기",
       "empty": "북마크한 세션이 없습니다"
+    },
+    "scheduledFilter": {
+      "empty": "예약된 세션이 없습니다",
+      "clear": "모든 세션 보기"
     },
     "sort": {
       "label": "세션 정렬",
@@ -319,8 +320,7 @@
       "subtitle": "대화를 시작하여 첫 번째 세션을 만드세요"
     },
     "loadMore": "더 보기",
-    "loadingMore": "더 불러오는 중...",
-    "moreAvailable": "더 있음"
+    "loadingMore": "더 불러오는 중..."
   },
   "orgHistory": {
     "heading": "조직 뷰",
@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "예: 50",
     "maxInputContext": "최대 입력 문맥 (토큰)",
     "maxInputContextDescription": "오래된 대화를 요약하기 전까지 허용할 최대 토큰 수입니다. 값이 클수록 더 많은 대화를 기억하지만 비용이 증가할 수 있습니다.",
+    "contextWindow": {
+      "title": "컨텍스트 창",
+      "inputLegend": "입력 (최대 {{value}})",
+      "responseLegend": "출력 ({{value}})",
+      "total": "합계 {{value}} ({{label}})",
+      "windowSize": "창 크기",
+      "maxResponseTokens": "최대 출력 토큰",
+      "maxResponseTokensNote": "기본값입니다. 어시스턴트가 자체 값을 사용할 수 있습니다.",
+      "summaryAt": "입력이 {{value}}에 도달하면 이전 메시지가 요약됩니다."
+    },
     "toolCallGroupVisibleCount": "도구 호출 표시 수",
     "toolCallGroupVisibleCountDescription": "접힌 그룹 보기에서 보여줄 도구 호출 수",
     "toolCallGroupVisibleCountPlaceholder": "예: 4",
@@ -480,7 +490,12 @@
       "baseUrl": "기본 URL",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (선택적 프록시)",
-      "openaiBaseUrlHint": "vLLM, LM Studio, LocalAI 등 OpenAI 호환 서버는 아래 Custom OpenAI Provider를 추가하세요."
+      "openaiBaseUrlHint": "vLLM, LM Studio, LocalAI 등 OpenAI 호환 서버는 아래 Custom OpenAI Provider를 추가하세요.",
+      "concurrencyLimit": "요청 동시 실행 제한",
+      "concurrencyLimitToggle": "동시 실행 제한 전환",
+      "concurrencyLimitValue": "최대 동시 요청 수",
+      "concurrencyLimitDescription": "이 프로바이더에 대한 최대 동시 LLM 요청 수입니다. 끄면 무제한입니다.",
+      "unlimited": "무제한"
     },
     "chatInterface": {
       "diffContextLines": "코드 변경 비교 줄 수",
@@ -550,12 +565,6 @@
       "defaultSessionMaxFanout": "세션 하위 제한 (고급)",
       "defaultSessionMaxFanoutDescription": "각 부모가 기본적으로 생성할 수 있는 직접 하위 세션 수를 제어합니다. 제한 없음을 위해 0으로 설정하세요. 대부분의 사용자는 그대로 두셔도 됩니다.",
       "defaultSessionMaxFanoutPlaceholder": "0 = 무제한",
-      "maxConcurrentActiveSessions": "최대 동시 활성 에이전트 세션",
-      "maxConcurrentActiveSessionsDescription": "LLM 루프를 동시에 실행하는 에이전트 세션의 최대 수입니다. 값이 높을수록 더 많은 API 할당량과 메모리를 사용합니다.",
-      "maxConcurrentActiveSessionsPlaceholder": "예: 4",
-      "maxSuspendedSessions": "최대 일시 중지된 에이전트 세션",
-      "maxSuspendedSessionsDescription": "하위 에이전트 완료를 기다리며 일시 중지될 수 있는 에이전트 세션의 최대 수입니다. 활성 세션 수보다 크거나 같아야 합니다.",
-      "maxSuspendedSessionsPlaceholder": "예: 8",
       "maxConcurrentActiveProcesses": "최대 동시 활성 셸 프로세스",
       "maxConcurrentActiveProcessesDescription": "모든 에이전트 세션에서 동시에 실행되는 셸/코드 프로세스의 최대 수입니다.",
       "maxConcurrentActiveProcessesPlaceholder": "예: 10",
@@ -583,6 +592,8 @@
       "allowLinkedWorktreesDescription": "워크스페이스가 git 저장소이면 파일 도구가 같은 저장소의 다른 작업 폴더(git worktree)에 있는 파일도 읽고 편집할 수 있습니다. 끄면 워크스페이스 폴더만 사용할 수 있습니다.",
       "performance": "성능 & 동시성",
       "performanceDescription": "이러한 런타임 제한은 한 번에 실행할 수 있는 에이전트 및 워크스페이스 프로세스 수를 제어합니다.",
+      "preserveReasoningDuringCompaction": "대화 자동 요약 시 사고 유지",
+      "preserveReasoningDuringCompactionDescription": "대화 자동 요약은 기본적으로 사고 단계를 켠 상태로 유지합니다. 그러면 긴 대화에서도 제공자가 이전에 캐시한 컨텍스트를 다시 사용해 더 빠르게 답할 수 있습니다. 대신 요약에 토큰을 더 사용할 수 있고, 출력 한도에 다다르면 요약이 중간에 끊길 수 있습니다. 이 옵션을 끄면 요약에 쓰는 토큰은 줄지만, 제공자가 전체 컨텍스트를 처음부터 다시 만들어야 해서 답이 더 느려집니다.",
       "title": "고급 런타임 제어",
       "summary": "런타임 안전장치, 다중 에이전트 제한 및 셸 격리를 변경하는 설정입니다. 일반 사용자는 기본값을 유지하는 것이 좋습니다.",
       "loopPreventionThreshold": "루프 방지 임계값",
@@ -1285,13 +1296,7 @@
           "잠재된 생각을",
           "설익은 아이디어를"
         ],
-        "flavors": [
-          "...",
-          " 🌪️",
-          " 🥐",
-          " 🐾",
-          " ✨"
-        ]
+        "flavors": ["...", " 🌪️", " 🥐", " 🐾", " ✨"]
       }
     },
     "messages": {
@@ -1477,6 +1482,8 @@
       "openInDefaultApp": "기본 앱으로 열기",
       "copyContent": "내용 복사",
       "contentCopied": "내용이 클립보드에 복사되었습니다",
+      "contentCopyFailed": "내용을 클립보드에 복사하지 못했습니다",
+      "pathCopyFailed": "파일 경로를 클립보드에 복사하지 못했습니다",
       "unsupportedEncoding": "바이너리 파일이거나 지원되지 않는 인코딩입니다. 기본 앱으로 열어주세요.",
       "fileTooLarge": "파일이 너무 커서 인라인 미리보기를 지원하지 않습니다.",
       "syntaxHighlightDisabled": "대용량 파일 (>200KB) - 성능을 위해 구문 강조가 비활성화되었습니다"
@@ -1502,18 +1509,38 @@
       "submitNotReady": "세션이 아직 준비되지 않았습니다. 잠시 후 다시 제출해 주세요.",
       "duplicateSubmit": "답변이 이미 제출 처리 중입니다."
     },
+    "contextGauge": {
+      "cache": "캐시 {{value}}",
+      "compactingShort": "요약 중…",
+      "tooltip": {
+        "title": "컨텍스트 {{percent}}%",
+        "compacting": "이전 대화를 요약하는 중…",
+        "noData": "다음 메시지 후 표시됩니다.",
+        "input": "입력: {{value}}",
+        "reserve": "출력 예약: {{value}}",
+        "window": "컨텍스트 창: {{value}}",
+        "cached": "캐시 토큰: {{value}}",
+        "lastReply": "마지막 응답: {{value}}",
+        "summaryAtFull": "100%가 되면 이전 대화가 요약됩니다.",
+        "nearFull": "곧 요약이 시작됩니다. 작업은 계속됩니다."
+      }
+    },
     "statusBar": {
       "retryError": "메시지 재시도에 실패했습니다",
       "resumeError": "세션 재개에 실패했습니다",
       "loadingTools": "도구 로딩 중...",
       "toolsError": "도구 오류",
-      "toolsCount": "{{totalCount}}({{mcpCount}})개 사용 가능 • 기본 제공 {{builtinCount}}개",
+      "toolsCount_one": "{{count}}개 도구",
+      "toolsCount_other": "{{count}}개 도구",
+      "toolsCountWithMcp_one": "{{count}}개 도구 (MCP {{mcpCount}}개)",
+      "toolsCountWithMcp_other": "{{count}}개 도구 (MCP {{mcpCount}}개)",
+      "toolsBreakdown": "기본 제공 도구: {{builtinCount}}개 · 외부 MCP 도구: {{mcpCount}}개",
       "statusCompacting": "배경에서 대화 컨텍스트를 압축하는 중...",
       "statusAwaitingCompact": "컨텍스트 압축이 완료되기를 기다리는 중...",
       "statusAwaitingApproval": "승인 대기 중 — 보류 중인 도구 실행을 검토하세요.",
-      "statusError": "오류 발생: {{error}}",
       "statusIdle": "입력 대기 중. 메시지를 입력하여 시작하세요.",
       "statusBusy": "요청 처리 중... 에이전트가 생각하고 도구를 사용하고 있습니다.",
+      "statusReconnecting": "AI 서비스에 다시 연결하는 중… ({{maxRetries}}회 중 {{attempt}}회 시도)",
       "statusPaused": "워크플로가 일시 중지되었습니다. 처리를 재개하려면 계속을 클릭하세요.",
       "statusWorkflowError": "워크플로에 오류가 발생했습니다.",
       "statusUnknown": "상태: {{status}}",
@@ -1528,21 +1555,22 @@
       "toolsLabel": "도구:",
       "viewToolsTitle": "클릭하여 사용 가능한 도구 보기",
       "statusQueued": "대기 중 (사용 가능한 에이전트 슬롯 대기 중...)",
-      "mcpServerTimeout": "MCP 서버 '{{serverName}}' 기동 시간 초과 ({{transport}})",
-      "mcpServerFailed": "MCP 서버 '{{serverName}}' 로드 실패 ({{transport}})",
-      "mcpServerTimeoutDescription": "{{error}}",
-      "mcpServerFailedDescription": "{{error}}",
       "mcpServerConnecting": "연결 중…",
       "mcpServerDiscovering": "도구 검색 중…",
       "mcpServerReadyTools": "도구 {{count}}개",
       "mcpServerTimedOut": "시간 초과",
       "mcpServerStarting": "아직 준비 중",
       "mcpServerFailedShort": "실패",
+      "executionModeLabel": "실행",
+      "executionModeNormal": "기본",
+      "executionModeYolo": "YOLO",
+      "executionModeUnsafe": "Full Auto",
       "executionModeNormalTitle": "기본 모드. 정책 차단 및 승인 규칙이 적용됩니다.",
       "executionModeYoloTitle": "YOLO 모드. 일반 승인은 자동 승인되지만, 중요한 승인은 수동 확인이 필요합니다.",
       "executionModeUnsafeTitle": "Full Auto 모드. 중단 없이 실행되도록 모든 도구 실행이 자동으로 승인됩니다.",
       "mcpResultSuccess": "MCP 서버 준비 완료",
-      "mcpResultPartial": "일부 MCP 서버 로드 실패 또는 시간 초과",
+      "mcpServersFailed_one": "{{count}}개 도구 서버가 시작되지 않았습니다",
+      "mcpServersFailed_other": "{{count}}개 도구 서버가 시작되지 않았습니다",
       "mcpResultFailed": "MCP 서버 로드 실패",
       "mcpResultDismiss": "닫기",
       "batchModelUpdate": {
@@ -1596,10 +1624,16 @@
       "errorDetails": "오류 상세 정보",
       "result": "결과",
       "executing": "도구 실행 중...",
-      "calling": "도구 호출 중..."
+      "calling": "도구 호출 중...",
+      "moreDetails": "세부 정보",
+      "copyDetails": "세부 정보 복사"
     },
     "toolCalling": "도구 호출 중...",
     "toolExecuting": "도구 실행 중...",
+    "compact": {
+      "failed": "대화 컨텍스트를 압축하지 못했습니다",
+      "succeeded": "대화 컨텍스트를 압축했습니다"
+    },
     "compactDivider": {
       "label": "컨텍스트가 위에서 압축됨",
       "ariaLabel": "이 지점에서 컨텍스트가 압축됨"
@@ -1726,7 +1760,7 @@
       "more": "+{{count}}개 더"
     },
     "bubble": {
-      "toolError": "도구 실행 오류",
+      "toolError": "도구 호출이 완료되지 않았습니다",
       "fallbackNoticeLabel": "모델 폴백",
       "fallbackNotice": "서버가 요청을 거부했습니다(HTTP {{status}}). 대체 모델 {{model}}(으)로 다시 시도합니다.",
       "fallbackNoticeNoStatus": "기본 모델이 실패했습니다. 대체 모델 {{model}}(으)로 다시 시도합니다.",
@@ -1817,7 +1851,11 @@
       "effortOmittedNotice": "이 서버는 {{effort}}을(를) 지원하지 않습니다. 기본값이 적용됩니다.",
       "sessionNotFoundOrFailed": "세션을 찾을 수 없거나 불러오지 못했습니다.",
       "yoloModeActive": "YOLO 모드 활성화됨",
-      "fullAutoModeActive": "Full Auto 활성화됨"
+      "fullAutoModeActive": "Full Auto 활성화됨",
+      "firstInputTooLarge": "첫 입력이 너무 커서 이 세션을 시작할 수 없습니다. 입력을 나누거나 설정에서 Max Input Context를 높이세요.",
+      "fileUploadFailed": "파일을 업로드하지 못했습니다. 다시 시도해 주세요.",
+      "commandFailed": "명령어 실행 실패",
+      "commandExecutionFailed": "명령어 실행에 실패했습니다"
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",
@@ -1992,6 +2030,7 @@
     "goToSettings": "설정에서 API 키 확인하기",
     "invalidContextState": "이 세션에는 더 큰 문맥 한도가 필요합니다. 설정에서 최대 입력 문맥을 올린 뒤 다시 시도하세요.",
     "openContextSettings": "문맥 설정 열기",
+    "openSettings": "설정 열기",
     "reasoningStop": {
       "budgetReason": "모델이 답변이나 도구 호출 없이 추론에 출력 예산을 다 써서 턴을 중단했습니다.",
       "budgetNumbers": "약 {{used}} 토큰을 사용했습니다. 중단 기준은 {{budget}} 토큰이며, 최대 출력 토큰의 90%입니다.",
@@ -2010,7 +2049,44 @@
       "autoRetries": "이미 사용한 자동 재시도 횟수: {{retries}}회.",
       "openOutputTokenSettings": "최대 출력 토큰 설정 열기",
       "openLoopSettings": "고급 설정 열기"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "API 키 문제",
+        "body": "API 키가 없거나 서비스가 받아들이지 않았습니다. 설정을 열고 이 어시스턴트의 키를 확인한 뒤 다시 시도하세요."
+      },
+      "quota": {
+        "title": "사용 한도 도달",
+        "body": "이 계정의 사용 한도를 모두 사용했습니다. 새 기간까지 기다리거나 한도를 올리거나 다른 계정을 사용한 뒤 다시 시도하세요."
+      },
+      "contextLimit": {
+        "title": "요청이 너무 큽니다",
+        "body": "이 요청은 세션의 컨텍스트 한도보다 큽니다. 내용을 줄이거나 설정에서 Max Input Context를 올린 뒤 다시 시도하세요."
+      },
+      "requestRejected": {
+        "title": "요청이 거부됨",
+        "body": "서비스가 이 요청을 받아들이지 않았습니다. 요청을 확인하고 다시 시도하세요."
+      },
+      "rateLimit": {
+        "title": "요청이 너무 많음",
+        "body": "현재 서비스에 요청이 너무 많습니다. 잠시 기다린 뒤 다시 시도하세요. 기다리면 도움이 됩니다."
+      },
+      "network": {
+        "title": "연결 문제",
+        "body": "서비스 연결에 실패했습니다. 네트워크를 확인하고 다시 시도하세요."
+      },
+      "serverFault": {
+        "title": "서비스 문제",
+        "body": "AI 서비스에 문제가 생겼습니다. 당신의 잘못이 아닙니다. 잠시 기다린 뒤 다시 시도하세요."
+      },
+      "generic": {
+        "title": "오류",
+        "body": "요청이 실패했지만 원인은 아직 모릅니다. 세부 정보를 열어 원문 텍스트를 확인한 뒤 다시 시도하세요."
+      }
+    },
+    "details": "세부 정보",
+    "changeModel": "모델 변경",
+    "copyDetails": "세부 정보 복사"
   },
   "knowledge": {
     "untitledEntry": "Untitled knowledge entry",
@@ -2198,6 +2274,21 @@
         "title": "플러그인으로 부가 기능을 한 번에 관리해요",
         "body": "확장 기능 화면이 플러그인 중심으로 바뀌었어요. 플러그인마다 담긴 스킬·에이전트·서버·훅 개수를 확인하고, 지우면 사라질 항목을 미리 볼 수 있어요.",
         "cta": "확장 기능 열기"
+      },
+      "preserveReasoningCompaction": {
+        "title": "긴 대화가 더 빨라져요",
+        "body": "설정 → 고급의 새 옵션 '대화 자동 요약 시 사고 유지'를 켜면, 긴 대화에서 캐시된 컨텍스트를 다시 써서 더 빠르게 답할 수 있어요.",
+        "cta": "고급 설정 열기"
+      },
+      "providerRequestLimit": {
+        "title": "AI 공급자별 동시 요청 수를 제한해 보세요",
+        "body": "여러 대화나 서브 에이전트를 동시에 돌릴 때 요청 한도 오류를 줄이려면 설정 → AI 및 모델에서 공급자별 동시 요청 제한을 켤 수 있어요.",
+        "cta": "AI 및 모델 설정 열기"
+      },
+      "contextGauge": {
+        "title": "대화 용량을 한눈에 확인해요",
+        "body": "채팅 상단의 새 컨텍스트 게이지로 남은 대화 공간을 바로 보고, 설정 → 일반의 통합된 컨텍스트 창 카드에서 관련 옵션을 조정할 수 있어요.",
+        "cta": "일반 설정 열기"
       }
     }
   }

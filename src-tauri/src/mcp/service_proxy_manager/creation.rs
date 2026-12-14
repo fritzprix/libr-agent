@@ -12,6 +12,7 @@ use super::runtime_updates::{
     build_bootstrap_runtime_state, update_runtime_state_store,
 };
 use super::MCPServiceProxyManager;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::runtime_state::{SessionRuntimeState, SessionRuntimeTransport};
 use crate::session::SessionManager;
 use futures::FutureExt;
@@ -23,7 +24,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
-use tauri::AppHandle;
 use tokio::sync::{Mutex, RwLock};
 use tokio::task::JoinSet;
 
@@ -250,7 +250,7 @@ impl MCPServiceProxyManager {
         session_id: String,
         tool_ids: Vec<String>,
         mcp_server_ids: Vec<String>,
-        app_handle: Option<AppHandle>,
+        dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     ) -> Result<Arc<MCPServiceProxy>, String> {
         let total_start = Instant::now();
         // Per-session tokio Mutex intentionally held across HTTP startup and publish.
@@ -297,7 +297,7 @@ impl MCPServiceProxyManager {
                         .write()
                         .await
                         .insert(session_id.clone(), loaded.clone());
-                    // Lazy ensure_builtin_proxy writes ready with no AppHandle (no emit).
+                    // Lazy ensure_builtin_proxy writes ready with no dispatcher (no emit).
                     // On Reuse, promote incomplete snapshots and force-emit the store's
                     // authoritative state so FE remounts leave Hydrating.
                     let runtime_state = promote_builtin_reuse_runtime_state(
@@ -305,15 +305,15 @@ impl MCPServiceProxyManager {
                         loaded.has_external_servers(),
                     );
                     let update_result = self
-                        .set_runtime_state(&session_id, runtime_state, app_handle.as_ref())
+                        .set_runtime_state(&session_id, runtime_state, dispatcher.as_deref())
                         .await;
                     if update_result.emitted {
                         runtime_state_emits += 1;
-                    } else if let Some(app) = app_handle.as_ref() {
+                    } else if let Some(dispatcher) = dispatcher.as_deref() {
                         if super::runtime_updates::emit_runtime_state(
                             &session_id,
                             &update_result.runtime_state,
-                            Some(app),
+                            Some(dispatcher),
                         ) {
                             runtime_state_emits += 1;
                         }
@@ -326,7 +326,7 @@ impl MCPServiceProxyManager {
                             &session_id,
                             None,
                             super::retry_policy::RetryTrigger::Automatic,
-                            app_handle.as_ref(),
+                            dispatcher.clone(),
                         )
                         .await
                     {
@@ -396,7 +396,7 @@ impl MCPServiceProxyManager {
         let runtime_servers = loaded.runtime_servers.clone();
         if let Some(load_error) = loaded.config_load_error.clone() {
             let update_result = self
-                .update_runtime_state(&session_id, app_handle.as_ref(), |state| {
+                .update_runtime_state(&session_id, dispatcher.as_deref(), |state| {
                     apply_config_load_failed(
                         state,
                         loaded.use_external_servers,
@@ -459,7 +459,7 @@ impl MCPServiceProxyManager {
             apply_http_connecting(&mut initial_runtime_state, &http_server_names);
         }
         let update_result = self
-            .set_runtime_state(&session_id, initial_runtime_state, app_handle.as_ref())
+            .set_runtime_state(&session_id, initial_runtime_state, dispatcher.as_deref())
             .await;
         if update_result.emitted {
             runtime_state_emits += 1;
@@ -486,7 +486,7 @@ impl MCPServiceProxyManager {
             let update_result = update_runtime_state_store(
                 &self.runtime_states,
                 &session_id,
-                app_handle.as_ref(),
+                dispatcher.as_deref(),
                 |state| {
                     for startup_result in &http_startup_results {
                         match &startup_result.outcome {
@@ -535,7 +535,6 @@ impl MCPServiceProxyManager {
             Arc::new(stdio_manager.clone()),
         )
         .with_tool_ids(tool_ids)
-        .with_app_handle(app_handle.clone())
         .build()
         .await?;
         proxy_build_ms = proxy_build_start.elapsed().as_millis();
@@ -561,7 +560,7 @@ impl MCPServiceProxyManager {
         let update_result = update_runtime_state_store(
             &self.runtime_states,
             &session_id,
-            app_handle.as_ref(),
+            dispatcher.as_deref(),
             |state| {
                 apply_proxy_created(state, loaded.has_external_servers());
             },
@@ -585,7 +584,7 @@ impl MCPServiceProxyManager {
                     server_name_to_id: loaded.server_name_to_id,
                     secret_values: loaded.secret_values,
                     tool_discovery_timeout,
-                    app_handle: app_handle.clone(),
+                    dispatcher: dispatcher.clone(),
                 },
             )
             .await;
@@ -594,7 +593,7 @@ impl MCPServiceProxyManager {
                 .set_runtime_state(
                     &session_id,
                     SessionRuntimeState::builtin_ready(),
-                    app_handle.as_ref(),
+                    dispatcher.as_deref(),
                 )
                 .await;
             if update_result.emitted {

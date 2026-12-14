@@ -111,6 +111,8 @@ export function AgentChatMessages() {
     messages,
     error,
     llmError,
+    retryAfterModelChange,
+    requestOpenModelPicker,
     retryMessage,
     regenerateLastTurn,
     workflowStatus,
@@ -207,6 +209,8 @@ export function AgentChatMessages() {
     () => ({
       agentError: error,
       agentLlmError: llmError,
+      retryAfterModelChange,
+      requestOpenModelPicker,
       footerEndRef,
       hasOlderMessages,
       isLoadingOlderMessages,
@@ -231,6 +235,8 @@ export function AgentChatMessages() {
     [
       error,
       llmError,
+      retryAfterModelChange,
+      requestOpenModelPicker,
       hasOlderMessages,
       isLoadingOlderMessages,
       latestMessage,
@@ -328,6 +334,7 @@ export function AgentChatMessages() {
               <ErrorBubble
                 error={groupedMessage.message.error}
                 onRetry={retryMessage}
+                onChangeModel={requestOpenModelPicker}
               />
             </div>
             {compactDivider}
@@ -417,9 +424,6 @@ export function AgentChatMessages() {
         {pendingApprovals.length > 0 && !isPinned ? (
           <div
             className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4"
-            style={{
-              paddingRight: 'var(--agent-side-panel-inset, 0px)',
-            }}
           >
             <Button
               type="button"
@@ -443,7 +447,7 @@ export function AgentChatMessages() {
           <div
             className="pointer-events-none absolute z-20"
             style={{
-              right: `calc(1.5rem + var(--agent-side-panel-inset, 0px))`,
+              right: '1.5rem',
               bottom: `calc(var(--agent-chat-composer-overlap, 64px) + ${SCROLL_TO_LATEST_BUTTON_OFFSET}px)`,
             }}
           >

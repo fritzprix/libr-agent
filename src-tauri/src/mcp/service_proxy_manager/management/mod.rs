@@ -24,9 +24,9 @@ use super::runtime_updates::{
     RuntimeStateUpdateResult,
 };
 use super::MCPServiceProxyManager;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::runtime_state::SessionRuntimeState;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::Mutex;
 
 impl MCPServiceProxyManager {
@@ -48,12 +48,12 @@ impl MCPServiceProxyManager {
         &self,
         session_id: &str,
         runtime_state: SessionRuntimeState,
-        app_handle: Option<&AppHandle>,
+        dispatcher: Option<&dyn AgentEventDispatcher>,
     ) -> RuntimeStateUpdateResult {
         let mut result =
             replace_runtime_state_store(&self.runtime_states, session_id, runtime_state).await;
         if result.changed {
-            result.emitted = emit_runtime_state(session_id, &result.runtime_state, app_handle);
+            result.emitted = emit_runtime_state(session_id, &result.runtime_state, dispatcher);
         }
         result
     }
@@ -61,13 +61,13 @@ impl MCPServiceProxyManager {
     pub(crate) async fn update_runtime_state<F>(
         &self,
         session_id: &str,
-        app_handle: Option<&AppHandle>,
+        dispatcher: Option<&dyn AgentEventDispatcher>,
         update: F,
     ) -> RuntimeStateUpdateResult
     where
         F: FnOnce(&mut SessionRuntimeState),
     {
-        update_runtime_state_store(&self.runtime_states, session_id, app_handle, update).await
+        update_runtime_state_store(&self.runtime_states, session_id, dispatcher, update).await
     }
 
     /// Get an existing proxy for a session

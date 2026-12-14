@@ -62,11 +62,14 @@ impl Drop for HookRunGuard {
 /// Registers the in-flight marker synchronously before spawning, so the
 /// first LLM request of a new session sees the wait even when it arrives
 /// before the spawned task starts (#2812 G3.1).
+///
+/// Spawns on the ambient Tokio runtime; every session-flow caller runs
+/// inside one (#3344).
 pub fn spawn_session_start(session_id: &str, source: SessionStartSource) {
     crate::services::hooks::lifecycle::note_session_start(session_id, source);
     begin_hook_run(session_id);
     let hook_session_id = session_id.to_string();
-    tauri::async_runtime::spawn(async move {
+    tokio::spawn(async move {
         let _guard = HookRunGuard(hook_session_id.clone());
         run_session_start(&hook_session_id, source, None).await;
     });

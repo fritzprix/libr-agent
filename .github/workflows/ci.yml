@@ -225,6 +225,125 @@ jobs:
         run: cd src-tauri && cargo audit
         continue-on-error: true
 
+  libragent-cli-headless:
+    name: libragent-cli headless (no GUI)
+    # Same gate as the Test job: on PRs, run only for the
+    # gatekeeper:review-clean labeled event (see header comment).
+    if: >
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
+    runs-on: ubuntu-latest
+    outputs:
+      ubuntu-version: ${{ steps.osinfo.outputs.version }}
+    steps:
+      - name: Capture runner Ubuntu version
+        id: osinfo
+        # Single source of truth for the container base: the libragent-cli-container
+        # job builds FROM ubuntu:<this value> so the runtime glibc always
+        # matches the builder's (#3424 round-1 G1.1).
+        run: echo "version=$(. /etc/os-release && echo "$VERSION_ID")" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          shared-key: libragent-rust
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/dev/') }}
+
+      - name: Build libragent-cli without GUI features
+        # #3348: the headless `libragent-cli` binary must compile with no Tauri,
+        # GTK, or WebKit in the graph. No system webkit/gtk packages are
+        # installed here on purpose — that absence is part of the test.
+        run: |
+          cd src-tauri
+          cargo build --release --bin libragent-cli --no-default-features --features workspace-str-replace
+
+      - name: Verify no GUI crates in the dependency tree
+        run: |
+          cd src-tauri
+          # Strip path-dependency locations first: this repo's directory is
+          # itself named "src-tauri", so an unstripped grep would match every
+          # path line and false-positive.
+          tree=$(cargo tree -p libragent --no-default-features --features workspace-str-replace -e normal | sed -E 's/\([^)]*\)//g')
+          if echo "$tree" | grep -E 'tauri|wry|tao|webkit2gtk|gtk|webview'; then
+            echo "::error::GUI crates leaked into the no-default-features dependency tree"
+            exit 1
+          fi
+
+      - name: Verify libragent-cli links no GUI libraries
+        run: |
+          if ldd src-tauri/target/release/libragent-cli | grep -iE 'webkit2gtk|gtk-3|libX11|wayland'; then
+            echo "::error::libragent-cli binary links GUI libraries"
+            exit 1
+          fi
+          echo "libragent-cli links no GUI libraries"
+
+      - name: Upload libragent-cli binary
+        # #3349: the container job runs this exact binary with no display
+        # and no network.
+        uses: actions/upload-artifact@v4
+        with:
+          name: libragent-cli-binary
+          path: src-tauri/target/release/libragent-cli
+
+  libragent-cli-container:
+    name: libragent-cli container (no display, no network)
+    # Same gate as the Test job: on PRs, run only for the
+    # gatekeeper:review-clean labeled event (see header comment).
+    if: >
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
+    needs: libragent-cli-headless
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download libragent-cli binary
+        uses: actions/download-artifact@v4
+        with:
+          name: libragent-cli-binary
+          path: src-tauri/target/release
+
+      - name: Build container image
+        # The Dockerfile COPYs the binary from the build context; stage the
+        # context in a temp dir so neither the repo nor target/ goes to the
+        # docker daemon.
+        run: |
+          mkdir -p libragent-cli-container-build
+          cp scripts/libragent-cli-container/Dockerfile \
+             scripts/libragent-cli-container/run.sh \
+             scripts/libragent-cli-container/mock_openai.py \
+             libragent-cli-container-build/
+          cp src-tauri/target/release/libragent-cli libragent-cli-container-build/
+          docker build \
+            --build-arg BASE_IMAGE="ubuntu:${{ needs.libragent-cli-headless.outputs.ubuntu-version }}" \
+            -t libragent-cli-container libragent-cli-container-build
+
+      - name: Run acceptance cases
+        # --network none: only loopback exists in the container, so the mock
+        # endpoint on 127.0.0.1 is reachable and nothing else is. The mounted
+        # directory collects libragent-cli stderr for the failure upload below.
+        run: |
+          mkdir -p libragent-cli-container-out
+          docker run --rm --network none \
+            -e DISPLAY= -e WAYLAND_DISPLAY= \
+            -v "$PWD/libragent-cli-container-out:/out" \
+            libragent-cli-container
+
+      - name: Upload libragent-cli stderr on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: libragent-cli-container-stderr
+          path: libragent-cli-container-out
+
   build:
     name: Build
     needs: test
@@ -302,43 +421,48 @@ jobs:
           path: ${{ steps.wix-dir.outputs.path }}
           key: wix3141rtm-WixTools314
 
+      # windows-2025 Git bash no longer ships unzip (Build failed with exit 127).
       - name: Prefetch WiX tools
         if: matrix.os == 'windows-latest' && steps.wix-cache.outputs.cache-hit != 'true'
-        shell: bash
+        shell: pwsh
         env:
           WIX_DIR: ${{ steps.wix-dir.outputs.path }}
           WIX_URL: https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip
           WIX_SHA256: 6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31
         run: |
-          set -euo pipefail
-          mkdir -p "$(dirname "$WIX_DIR")"
-          zip_path="${RUNNER_TEMP}/wix314-binaries.zip"
-          attempt=1
-          max_attempts=5
-          while true; do
-            echo "WiX download attempt ${attempt}/${max_attempts}"
-            set +e
-            curl -fsSL --connect-timeout 30 --max-time 120 -o "$zip_path" "$WIX_URL"
-            status=$?
-            set -e
-            if [ "$status" -eq 0 ]; then
+          $ErrorActionPreference = 'Stop'
+          $dir = $env:WIX_DIR
+          $zipPath = Join-Path $env:RUNNER_TEMP 'wix314-binaries.zip'
+          New-Item -ItemType Directory -Force -Path (Split-Path $dir) | Out-Null
+
+          $attempt = 1
+          $maxAttempts = 5
+          while ($true) {
+            Write-Host "WiX download attempt ${attempt}/${maxAttempts}"
+            & curl.exe -fsSL --connect-timeout 30 --max-time 120 -o $zipPath $env:WIX_URL
+            $status = $LASTEXITCODE
+            if ($status -eq 0) {
               break
-            fi
-            if [ "$attempt" -ge "$max_attempts" ]; then
-              echo "::error::WiX download failed after ${max_attempts} attempts (curl exit ${status})"
+            }
+            if ($attempt -ge $maxAttempts) {
+              Write-Host "::error::WiX download failed after ${maxAttempts} attempts (curl exit ${status})"
               exit 1
-            fi
-            sleep $((attempt * 5))
-            attempt=$((attempt + 1))
-          done
-          actual="$(sha256sum < "$zip_path" | awk '{print $1}')"
-          if [ "$actual" != "$WIX_SHA256" ]; then
-            echo "::error::WiX SHA-256 mismatch: got ${actual}, expected ${WIX_SHA256}"
+            }
+            Start-Sleep -Seconds ($attempt * 5)
+            $attempt++
+          }
+
+          $actual = (Get-FileHash -Algorithm SHA256 -Path $zipPath).Hash.ToLowerInvariant()
+          if ($actual -ne $env:WIX_SHA256) {
+            Write-Host "::error::WiX SHA-256 mismatch: got ${actual}, expected $($env:WIX_SHA256)"
             exit 1
-          fi
-          rm -rf "$WIX_DIR"
-          mkdir -p "$WIX_DIR"
-          unzip -q "$zip_path" -d "$WIX_DIR"
+          }
+
+          if (Test-Path $dir) {
+            Remove-Item -Recurse -Force $dir
+          }
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $dir -Force
 
       - name: Build Tauri app
         # macOS GitHub runners flake in bundle_dmg.sh (hdiutil detach timeout).

@@ -1,25 +1,165 @@
 // CI only: launch the debug build in an isolated profile, wait for the
 // UI, drive it to each screen in .github/ui-snapshot.yaml through
 // /api/e2e-control, capture one PNG per screen, then kill only the process tree started here.
+// A local OpenAI-compatible mock LLM server (scripts/ci-mock-llm-server.mjs,
+// #3426) runs alongside the app: screens script LLM answers with `llm:` steps
+// and trigger turns with `send:` steps, so LLM failure and tool-call UI can be
+// captured without an API key or any external network call.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parse } from 'yaml';
+import {
+  MOCK_MODEL,
+  createMockLlmServer,
+  normalizeLlmSpec,
+} from './ci-mock-llm-server.mjs';
+import {
+  CDP_DEBUG_PORT,
+  findPageTargets,
+  setPointerEmulation,
+} from './cdp-media-emulation.mjs';
 
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
+
+const STEP_KINDS = new Set([
+  'goto',
+  'waitFor',
+  'click',
+  'reveal',
+  'window',
+  'session',
+  'schedule',
+  'panel',
+  'input',
+  'llm',
+  'send',
+  'emulate',
+]);
+
+function parseWindowSize(value) {
+  const match = /^(\d+)x(\d+)$/.exec(String(value).trim());
+  if (!match) {
+    throw new Error(`invalid window size "${value}"; expected WxH`);
+  }
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (width <= 0 || height <= 0) {
+    throw new Error(
+      `invalid window size "${value}"; width and height must be positive`,
+    );
+  }
+  return { width, height };
+}
+
+function validateScreens(screens) {
+  if (!Array.isArray(screens) || !screens.length) {
+    throw new Error('ui-snapshot.yaml must define a non-empty screens list');
+  }
+  for (const screen of screens) {
+    if (!screen || typeof screen.name !== 'string' || !screen.name.trim()) {
+      throw new Error('every screen must have a non-empty name');
+    }
+    if (!Array.isArray(screen.steps) || !screen.steps.length) {
+      throw new Error(
+        `screen "${screen.name}" must have a non-empty steps list`,
+      );
+    }
+    let lastKind = null;
+    for (const step of screen.steps) {
+      if (!step || typeof step !== 'object' || Array.isArray(step)) {
+        throw new Error(`screen "${screen.name}" has a non-object step`);
+      }
+      const entries = Object.entries(step);
+      if (entries.length !== 1) {
+        throw new Error(
+          `screen "${screen.name}" has a step with ${entries.length} keys; expected 1`,
+        );
+      }
+      const [[kind, value]] = entries;
+      if (!STEP_KINDS.has(kind)) {
+        throw new Error(
+          `screen "${screen.name}" has unknown step kind "${kind}"`,
+        );
+      }
+      if (kind === 'window') {
+        parseWindowSize(value);
+      }
+      if (kind === 'input') {
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          Array.isArray(value) ||
+          typeof value.selector !== 'string' ||
+          !value.selector.trim()
+        ) {
+          throw new Error(
+            `screen "${screen.name}" input step requires a selector`,
+          );
+        }
+      }
+      if (kind === 'llm') {
+        try {
+          normalizeLlmSpec(value);
+        } catch (error) {
+          throw new Error(`screen "${screen.name}" llm step: ${error.message}`);
+        }
+      }
+      if (kind === 'send') {
+        const text = typeof value === 'string' ? value : value?.text;
+        if (typeof text !== 'string' || !text.trim()) {
+          throw new Error(`screen "${screen.name}" send step requires text`);
+        }
+      }
+      if (kind === 'emulate' && value !== 'coarse-pointer') {
+        throw new Error(
+          `screen "${screen.name}" emulate step supports only "coarse-pointer" (found ${JSON.stringify(value)})`,
+        );
+      }
+      lastKind = kind;
+    }
+    if (lastKind !== 'waitFor') {
+      throw new Error(
+        `screen "${screen.name}" must end with waitFor (found "${lastKind}")`,
+      );
+    }
+  }
+}
 
 // Screens to capture come from .github/ui-snapshot.yaml.
 const { screens: SCREENS } = parse(
   fs.readFileSync('.github/ui-snapshot.yaml', 'utf8'),
 );
+validateScreens(SCREENS);
 
 // Logical pixels. The default 800x600 window cuts off most of a settings
 // section; the OS may clamp this to the runner's screen.
 const WINDOW_SIZE = { width: 1000, height: 900 };
+
+// #3499: poll attempts for one `waitFor` step. The windows runner
+// intermittently needs longer than the old 30-attempt budget (~60-75 s)
+// for transient UI states — all four recorded occurrences (#3473, #3484,
+// #3488 x2, all `Snapshot (windows-latest)`) passed on a full-job rerun,
+// so the timeout is a runner timing flake, not a product regression.
+// 45 attempts ≈ 95-112 s: +50% headroom for a slow render while keeping a
+// truly failing waitFor's cost bounded (the workflow step limit and its
+// comment carry the worst-case numbers). Widening the poll instead of
+// wrapping it in a retry loop keeps the wait in one place: `poll` only
+// queries element visibility — no side effects — and rethrows an exited
+// app at once, so more attempts are safe where click/input/llm/send are
+// not.
+const WAIT_FOR_POLL_ATTEMPTS = 45;
+
+// #3471: absolute path of the stdio MCP mock the seed registers below.
+const mockMcpServerPath = fileURLToPath(
+  new URL('./ci-mock-mcp-server.mjs', import.meta.url),
+);
 
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
@@ -40,16 +180,57 @@ function dir(...parts) {
   return full;
 }
 
+// #3426: start the mock LLM server before the app so the provider base URL
+// can point here. Screens script responses with `llm:` steps; unscripted
+// calls get a default text answer, so no screen ever needs a real API key.
+const mock = createMockLlmServer();
+const mockBaseUrl = await mock.start();
+console.log(`Mock LLM server: ${mockBaseUrl}`);
+
 const env = {
   ...process.env,
   LIBRAGENT_DATA_DIR: dir('libragent'),
   LIBRAGENT_E2E_CONTROL: '1',
   LIBRAGENT_E2E_MOCK_KEYCHAIN: 'succeed',
+  // Seed the app's LLM settings from the env (lifecycle/llm_env_seed.rs):
+  // provider openai + base URL = the local mock, dummy API key. Loopback
+  // hosts also make the Rust executor skip its own retries (llm-client
+  // client.rs is_self_hosted), so a scripted error fails the turn once.
+  LIBRAGENT_LLM_PROVIDER: 'openai',
+  LIBRAGENT_LLM_MODEL: MOCK_MODEL,
+  LIBRAGENT_LLM_API_KEY: 'ci-mock-key',
+  LIBRAGENT_LLM_BASE_URL: mockBaseUrl,
+  // #3471: seed one external MCP server (the stdio mock) and bind it to
+  // App Wizard. Snapshot screens that need external tools pass
+  // `session: { name, assistant: 'App Wizard' }`; others keep assistants[0]
+  // (Master Mind under --no-bundle) so captures stay visually distinct.
+  // The app registers + binds through mcp_env_seed.rs after assistants exist.
+  LIBRAGENT_MCP_SEED_JSON: JSON.stringify([
+    {
+      name: 'ci-mock-mcp',
+      assistant: 'App Wizard',
+      config: {
+        transport: {
+          type: 'stdio',
+          command: process.execPath,
+          args: [mockMcpServerPath],
+          env: {},
+        },
+      },
+    },
+  ]),
 };
 if (isWindows) {
   env.USERPROFILE = dir('profile');
   env.APPDATA = dir('profile', 'AppData', 'Roaming');
   env.LOCALAPPDATA = dir('profile', 'AppData', 'Local');
+  // #3470: the WebView2 DevTools protocol port is opened only for CI
+  // snapshot builds by the `--config` overlay .github/cdp-port-overlay.json
+  // merged into the window config at build time (fixed loopback port; the
+  // runner reads the same port back via CDP_DEBUG_PORT). Not set through
+  // WEBVIEW2_ADDITIONAL_BROWSER_ARGS: wry 0.55.0 always overwrites that env
+  // with the args built from the window config (wry
+  // src/webview2/mod.rs:294-327), so the env was silently ignored.
 } else {
   env.HOME = dir('home');
   // CoreFoundation resolves the home directory without reading HOME.
@@ -62,6 +243,14 @@ if (process.platform === 'linux') {
   env.XDG_STATE_HOME = dir('state');
   env.XDG_RUNTIME_DIR = dir('run');
   fs.chmodSync(env.XDG_RUNTIME_DIR, 0o700);
+  // #3365 G1.1: headless Xvfb gives no compositor frame clock, and
+  // WebKitGTK's DMABUF/compositing path can leave transform/opacity
+  // animations frozen on their first frame: the mobile sheet stayed
+  // translated off-screen (and its overlay at opacity 0) while the DOM
+  // reported it open, so the capture showed a bare page. Render through
+  // the non-DMABUF, non-composited path so animated layers tick.
+  env.WEBKIT_DISABLE_DMABUF_RENDERER = '1';
+  env.WEBKIT_DISABLE_COMPOSITING_MODE = '1';
 }
 
 // OS APIs may resolve the user profile without reading the variables above.
@@ -176,6 +365,13 @@ function killTree() {
   }
 }
 
+// #3470 round 11: cleanup handle for the CDP sessions the `emulate:` step
+// keeps open. Emulation overrides are session-scoped — closing the session
+// reverts them — so the runner holds them until the next screen's reset or
+// this shutdown path. An open socket would also keep the runner's event loop
+// alive after the screens are done.
+let emulationClose = null;
+
 try {
   const base = await poll('backend health', 120, async () => {
     const record = fs
@@ -198,9 +394,9 @@ try {
     'Content-Type': 'application/json',
   };
 
-  async function control(route, body) {
+  async function control(route, body, method) {
     const reply = await request(`${base}/api/e2e-control/${route}`, {
-      method: body ? 'POST' : 'GET',
+      method: method || (body ? 'POST' : 'GET'),
       headers,
       body: body && JSON.stringify(body),
     });
@@ -210,36 +406,321 @@ try {
     return JSON.parse(reply.body);
   }
 
+  async function api(method, route, body) {
+    const reply = await request(`${base}/api/${route}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body && JSON.stringify(body),
+    });
+    if (reply.status < 200 || reply.status >= 300) {
+      throw new Error(
+        `${method} /api/${route} returned HTTP ${reply.status}: ${reply.body}`,
+      );
+    }
+    return reply.body ? JSON.parse(reply.body) : null;
+  }
+
   async function elements(selector) {
-    return (await control('ui/elements', { selector })).elements;
+    return await control('ui/elements', { selector });
   }
 
   const runStep = {
     goto: (route) => control('ui/navigate', { path: route }),
     waitFor: (selector) =>
-      poll(`visible ${selector}`, 30, async () =>
-        (await elements(selector)).some((element) => element.visible),
+      poll(`visible ${selector}`, WAIT_FOR_POLL_ATTEMPTS, async () =>
+        (await elements(selector)).elements.some((element) => element.visible),
       ),
     click: (selector) => control('ui/input', { action: 'click', selector }),
     // ui/input scrolls its target into view before dispatching the action.
     reveal: (selector) => control('ui/input', { action: 'move', selector }),
+    window: async (value) => {
+      const { width, height } = parseWindowSize(value);
+      const reply = await control('window', { width, height });
+      lastWindowWidth = reply.width;
+      if (
+        typeof reply.width !== 'number' ||
+        typeof reply.height !== 'number' ||
+        reply.width < width ||
+        reply.height < height
+      ) {
+        throw new Error(
+          `window resize to ${width}x${height} returned ${reply.width}x${reply.height}`,
+        );
+      }
+    },
+    session: async (value, screenSessions) => {
+      const { assistants } = await api('GET', 'assistants');
+      // String form: `session: demo` → assistants[0].
+      // Object form: `session: { name: 'mcp-demo', assistant: 'App Wizard' }`
+      // picks that assistant by name (CI MCP seed binds App Wizard).
+      const name =
+        typeof value === 'string'
+          ? value
+          : value && typeof value === 'object'
+            ? value.name
+            : undefined;
+      const wantedAssistant =
+        value && typeof value === 'object' && typeof value.assistant === 'string'
+          ? value.assistant.trim()
+          : '';
+      if (!name || !String(name).trim()) {
+        throw new Error('session step requires a name');
+      }
+      let assistantId = assistants?.[0]?.id;
+      if (wantedAssistant) {
+        const match = assistants?.find((a) => a.name === wantedAssistant);
+        if (!match?.id) {
+          throw new Error(
+            `session step: assistant '${wantedAssistant}' not found in GET /api/assistants`,
+          );
+        }
+        assistantId = match.id;
+      }
+      if (!assistantId) {
+        throw new Error('no assistant returned by GET /api/assistants');
+      }
+      const created = await api('POST', 'sessions', {
+        assistantId,
+        name: String(name),
+        request: '',
+      });
+      screenSessions.push(created.id);
+      await control('ui/navigate', { sessionId: created.id });
+    },
+    // #3372: bind a GLOBAL scheduled task to this screen's last session so the
+    // History card shows its scheduled-session marker. The task's cron is
+    // next January 1, so it never runs during the capture; the screen's
+    // finally block deletes it again.
+    schedule: async (name, screenSessions, screenTasks) => {
+      const sessionId = screenSessions[screenSessions.length - 1];
+      if (!sessionId) {
+        throw new Error(
+          'schedule step requires a session step before it on the same screen',
+        );
+      }
+      const { assistants } = await api('GET', 'assistants');
+      const assistantId = assistants?.[0]?.id;
+      if (!assistantId) {
+        throw new Error('no assistant returned by GET /api/assistants');
+      }
+      const created = await control('scheduled-tasks', {
+        sessionId,
+        assistantId,
+        name: String(name),
+      });
+      screenTasks.push(created.id);
+    },
+    panel: (name) => control('ui/navigate', { panel: name }),
+    input: (spec) => {
+      if (
+        !spec ||
+        typeof spec !== 'object' ||
+        Array.isArray(spec) ||
+        typeof spec.selector !== 'string' ||
+        !spec.selector.trim()
+      ) {
+        throw new Error('input step requires a selector');
+      }
+      return control('ui/input', spec);
+    },
+    // #3426: queue the next mock LLM response(s) for this screen. The server
+    // consumes one entry per chat/completions call, so script with `llm:`
+    // before the `send:` step that triggers the turn.
+    llm: (spec) => mock.queue(spec),
+    // #3426: post a user message to this screen's last session, which starts
+    // an agent turn against the mock server. The POST resolves once the
+    // backend has accepted the message; the screen's following `waitFor:`
+    // then polls the DOM for the turn's first stable element, which also
+    // covers an early turn failure — the timeout names the missing element.
+    send: async (value, screenSessions) => {
+      const sessionId = screenSessions[screenSessions.length - 1];
+      if (!sessionId) {
+        throw new Error(
+          'send step requires a session step before it on the same screen',
+        );
+      }
+      const text = typeof value === 'string' ? value : value?.text;
+      await api('POST', `sessions/${encodeURIComponent(sessionId)}/messages`, {
+        content: text,
+      });
+    },
+    // #3470: force coarse-pointer media evaluation so hover-gated UI
+    // (@media(hover:hover)_and_(pointer:fine), AgentMessageBubble.tsx:345)
+    // renders its always-visible touch state. Windows WebView2 only: the CDP
+    // port comes from the window's `additionalBrowserArgs` in
+    // src-tauri/tauri.conf.json; WKWebView and WebKitGTK expose no remote
+    // debugging channel, so elsewhere the step records the limit and leaves
+    // the screen in its fine-pointer state instead of failing the run.
+    emulate: async (value) => {
+      if (!isWindows) {
+        summary(
+          `emulate: UI evidence: not producible on ${process.platform} — no remote media-emulation channel (WKWebView/WebKitGTK); scripts/cdp-media-emulation.mjs talks to the WebView2 CDP port only`,
+        );
+        return;
+      }
+      // Per the round-1 verdict on #3473, a Windows failure records the
+      // limit in the run summary and keeps the capture instead of failing
+      // the whole job. Since the port moved into the window config
+      // (`additionalBrowserArgs`), Windows is expected to apply the
+      // emulation; this fallback only fires on regressions.
+      let reply = null;
+      let failure = '';
+      try {
+        // Drop a session held by an earlier emulate screen before applying
+        // fresh overrides so no stale session-scoped state lingers.
+        emulationClose?.();
+        emulationClose = null;
+        reply = await setPointerEmulation(CDP_DEBUG_PORT, true, WINDOW_SIZE);
+        // Hold the sessions open past this step: Blink reverts the
+        // session-scoped overrides the moment the WebSocket closes (round
+        // 11), and the screenshot capture happens after this step returns.
+        emulationClose = reply?.close ?? null;
+      } catch (error) {
+        failure = error.message;
+      }
+      // Diagnostics: which page targets the DevTools port reported, so a
+      // probe that disagrees with the rendered pixels can be traced.
+      let targetList = '(unknown)';
+      try {
+        const pages = await findPageTargets(CDP_DEBUG_PORT);
+        targetList = pages.map((page) => page.url ?? page.id ?? '?').join(', ');
+      } catch {
+        // enumeration failure is already visible in the reply/errors below
+      }
+      summary(`emulate: page targets: ${targetList}`);
+      summary(
+        `emulate: dom diagnostics: ${JSON.stringify(reply?.diagnostics ?? null)}`,
+      );
+      if (!reply || !reply.coerced) {
+        const detail =
+          failure || reply?.errors.join('; ') || 'probe reported fine pointer';
+        summary(
+          `emulate: UI evidence: coarse-pointer NOT applied on win32 — WebView2 CDP port ${CDP_DEBUG_PORT} did not accept the emulation (${detail}); see scripts/cdp-media-emulation.mjs:236-288`,
+        );
+        return;
+      }
+      summary(
+        `emulate: coarse-pointer active (warnings: ${reply.errors.join('; ') || 'none'})`,
+      );
+    },
   };
 
-  await poll('UI elements', 60, async () => (await elements()).length);
+  // Last window resize width in logical window pixels. Used to convert
+  // CSS-pixel element bounds into the viewport containment check in
+  // settleOnScreen below.
+  let lastWindowWidth = null;
+
+  // #3365 G1.1: `waitFor` resolves as soon as an element has a size, which
+  // can precede the open animation's final paint: under headless Xvfb
+  // WebKitGTK can freeze composited transform/opacity animations on frame
+  // 0, leaving the element off-screen while the DOM reports it visible.
+  // Before capture, require the last `waitFor` element to sit horizontally
+  // inside the viewport with an unchanged rect, so a frozen animation
+  // fails the screen loudly instead of capturing a bare page.
+  function lastWaitForSelector(steps) {
+    for (const step of [...steps].reverse()) {
+      const [[kind, value]] = Object.entries(step);
+      if (kind === 'waitFor') return value;
+    }
+    return null;
+  }
+
+  async function settleOnScreen(selector) {
+    if (!selector) return;
+    const deadline = Date.now() + 8000;
+    let previousKey = '';
+    let lastRect = null;
+    let lastNote = 'no visible element yet';
+    while (Date.now() < deadline) {
+      let reply;
+      try {
+        reply = await elements(selector);
+      } catch (error) {
+        previousKey = '';
+        lastNote = `inspect failed: ${error.message}`;
+        await sleep(400);
+        continue;
+      }
+      const match = reply.elements.find((element) => element.visible);
+      const viewport =
+        lastWindowWidth && reply.scaleFactor > 0
+          ? lastWindowWidth / reply.scaleFactor
+          : null;
+      if (!match) {
+        previousKey = '';
+        lastNote = 'no visible element';
+      } else {
+        const rect = match.rect;
+        lastRect = rect;
+        const inside =
+          viewport === null ||
+          (rect.x >= -1 && rect.x + rect.width <= viewport + 1);
+        if (!inside) {
+          previousKey = '';
+          lastNote = `outside viewport (viewport css width ${viewport})`;
+        } else {
+          const key = [rect.x, rect.y, rect.width, rect.height]
+            .map((value) => Math.round(value * 2))
+            .join(',');
+          if (key === previousKey) return;
+          previousKey = key;
+          lastNote = `still moving (rect ${key})`;
+        }
+      }
+      await sleep(400);
+    }
+    throw new Error(
+      `settle timed out for ${selector}: ${lastNote}, last rect ${JSON.stringify(lastRect)}`,
+    );
+  }
+
+  await poll('UI elements', 60, async () => (await elements()).elements.length);
   const size = await control('window', WINDOW_SIZE);
+  lastWindowWidth = size.width;
   summary(`Window resize reply: ${JSON.stringify(size)}`);
   await sleep(5000);
 
   const failed = [];
   for (const { name, steps } of SCREENS) {
+    const screenSessions = [];
+    const screenTasks = [];
     try {
+      // #3426: a previous screen's leftover script must not leak into this
+      // one; each screen queues its own `llm:` entries.
+      mock.reset();
+      // #3470: clear coarse-pointer emulation left by a previous screen so
+      // only screens that declare `emulate:` capture the touch state.
+      // Closing the held CDP sessions reverts the overrides — Emulation.*
+      // state is session-scoped and dies with the session (round 11) — so
+      // no explicit clear commands are needed here anymore.
+      if (
+        isWindows &&
+        emulationClose !== null &&
+        !steps.some((step) => step.emulate !== undefined)
+      ) {
+        try {
+          emulationClose();
+        } catch (error) {
+          summary(`${name}: pointer emulation reset failed: ${error.message}`);
+        }
+      }
+      emulationClose = null;
+      // Keep settleOnScreen's viewport reference in sync with the window
+      // this screen starts from: a stale width left by a previous screen's
+      // `window:` step would misjudge containment (#3365 review G2.1).
+      lastWindowWidth = (await control('window', WINDOW_SIZE)).width;
       // Leaving the page resets component state left by the previous screen.
       await runStep.goto('/agent');
-      await poll('home route', 30, async () => !(await elements(PANEL)).length);
+      await poll(
+        'home route',
+        30,
+        async () => !(await elements(PANEL)).elements.length,
+      );
       for (const step of steps) {
         const [[kind, value]] = Object.entries(step);
-        await runStep[kind](value);
+        await runStep[kind](value, screenSessions, screenTasks);
       }
+      await settleOnScreen(lastWaitForSelector(steps));
       await sleep(1500);
       const {
         path: pngPath,
@@ -253,11 +734,61 @@ try {
       alive();
       failed.push(name);
       summary(`${name}: FAILED ${error.message}`);
+    } finally {
+      if (exited === null) {
+        try {
+          await runStep.goto('/agent');
+        } catch (error) {
+          summary(`${name}: cleanup goto /agent failed: ${error.message}`);
+        }
+        for (const taskId of screenTasks) {
+          try {
+            await control(
+              `scheduled-tasks/${encodeURIComponent(taskId)}`,
+              undefined,
+              'DELETE',
+            );
+          } catch (error) {
+            summary(
+              `${name}: cleanup delete scheduled task ${taskId} failed: ${error.message}`,
+            );
+          }
+        }
+        for (const sessionId of screenSessions) {
+          try {
+            await api('DELETE', `sessions/${encodeURIComponent(sessionId)}`);
+          } catch (error) {
+            summary(
+              `${name}: cleanup delete session ${sessionId} failed: ${error.message}`,
+            );
+          }
+        }
+      }
     }
   }
   if (failed.length) {
     throw new Error(`screens not captured: ${failed.join(', ')}`);
   }
+
+  const seenHashes = new Map();
+  const duplicates = [];
+  for (const { name } of SCREENS) {
+    const hash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(path.join(out, `${name}.png`)))
+      .digest('hex');
+    summary(`${name}: sha256=${hash}`);
+    const prev = seenHashes.get(hash);
+    if (prev) {
+      duplicates.push(`${name} == ${prev} (${hash})`);
+    } else {
+      seenHashes.set(hash, name);
+    }
+  }
+  if (duplicates.length) {
+    throw new Error(`duplicate screenshots: ${duplicates.join(', ')}`);
+  }
+
   summary(`Done after ${Math.round((Date.now() - launched) / 1000)}s`);
 } catch (error) {
   console.log(`::error::${error.message}`);
@@ -275,7 +806,22 @@ try {
     .filter((entry) => /libragent[^\\/]*$/i.test(entry))
     .filter((entry) => entry.split(/[\\/]/).length <= 5);
   summary(`libragent entries in the isolated root: ${isolated.join(', ')}`);
+  // #3470: release any CDP session the emulate step still holds before the
+  // app goes away with it.
+  try {
+    emulationClose?.();
+  } catch (error) {
+    console.log(
+      `cleanup: CDP emulation session close failed: ${error.message}`,
+    );
+  }
   killTree();
+  // #3426: shut the mock LLM server down with the app; never hang the run.
+  try {
+    await mock.close();
+  } catch (error) {
+    console.log(`cleanup: mock LLM server close failed: ${error.message}`);
+  }
   fs.closeSync(logFd);
   child.unref();
 }

@@ -480,6 +480,7 @@ function AIModelsTabComponent({
                 description={meta?.description}
                 apiKey={cfg.apiKey || ''}
                 baseUrl={cfg.baseUrl}
+                maxConcurrentRequests={cfg.maxConcurrentRequests}
                 onPendingChange={onPendingChange}
               />
             );

@@ -12,7 +12,7 @@ use crate::services::{default_schedule_timezone, CreateScheduledTaskInput, Sched
 use crate::state::get_scheduled_task_repository;
 
 use super::super::formatting::{
-    format_timestamp, render_task_detail, render_task_line, task_to_json,
+    format_list_header, format_timestamp, render_task_detail, render_task_line, task_to_json,
 };
 use super::super::ScheduledTaskServer;
 use super::args::{
@@ -155,25 +155,18 @@ pub async fn handle_list_scheduled_tasks(
         tasks.retain(|task| task.enabled == enabled);
     }
 
-    let header = match (args.assistant_id.as_deref(), args.enabled) {
-        (Some(assistant_id), Some(enabled)) => format!(
-            "Found {} scheduled task(s) for assistant '{}' with enabled={}:",
-            tasks.len(),
-            assistant_id,
-            enabled
-        ),
-        (Some(assistant_id), None) => format!(
-            "Found {} scheduled task(s) for assistant '{}':",
-            tasks.len(),
-            assistant_id
-        ),
-        (None, Some(enabled)) => format!(
-            "Found {} scheduled task(s) with enabled={}:",
-            tasks.len(),
-            enabled
-        ),
-        (None, None) => format!("Found {} scheduled task(s):", tasks.len()),
-    };
+    let session_count = tasks
+        .iter()
+        .filter(|task| task.task_category == TASK_CATEGORY_SESSION)
+        .count();
+    let global_count = tasks.len() - session_count;
+    let header = format_list_header(
+        tasks.len(),
+        session_count,
+        global_count,
+        args.assistant_id.as_deref(),
+        args.enabled,
+    );
 
     let body = if tasks.is_empty() {
         "No scheduled tasks matched the filter.".to_string()
@@ -194,7 +187,9 @@ pub async fn handle_list_scheduled_tasks(
     )
     .to_mcp_result_with_data(Some(json!({
         "tasks": tasks.iter().map(task_to_json).collect::<Vec<_>>(),
-        "total": tasks.len()
+        "total": tasks.len(),
+        "sessionCount": session_count,
+        "globalCount": global_count
     }))))
 }
 

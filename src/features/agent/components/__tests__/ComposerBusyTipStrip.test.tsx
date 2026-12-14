@@ -3,13 +3,38 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ComposerBusyTipStrip } from '../ComposerBusyTipStrip';
 import {
+  hrefToPath,
+  pickWaitTip,
   SPOTLIGHT_STATE_KEY,
   WAIT_TIP_ROTATE_MS,
 } from '@/features/spotlight';
+import { DEFAULT_SPOTLIGHT_STATE } from '@/features/spotlight/types';
 
 const mockNavigate = vi.fn();
 let workflowStatus: 'idle' | 'busy' = 'idle';
 const settingsMock = { showFeatureTips: true };
+
+const { mockT, waitLineFor } = vi.hoisted(() => {
+  function mockT(
+    key: string,
+    options?: { defaultValue?: string; title?: string },
+  ): string {
+    if (key === 'spotlight.waitLine' && options?.title) {
+      return `Tip · ${options.title}`;
+    }
+    const item = /^spotlight\.items\.([^.]+)\.(title|body)$/.exec(key);
+    if (item) {
+      return `${item[1]}.${item[2]}`;
+    }
+    return options?.defaultValue ?? key;
+  }
+
+  function waitLineFor(titleKey: string): string {
+    return mockT('spotlight.waitLine', { title: mockT(titleKey) });
+  }
+
+  return { mockT, waitLineFor };
+});
 
 vi.mock('sonner', () => ({
   toast: {
@@ -67,30 +92,7 @@ vi.mock('@/hooks/use-settings', () => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { defaultValue?: string; title?: string }) => {
-      if (key === 'spotlight.waitLine' && options?.title) {
-        return `Tip · ${options.title}`;
-      }
-      if (key === 'spotlight.items.knowledgeDistillSchedule.title') {
-        return 'Schedule durable knowledge distillation';
-      }
-      if (key === 'spotlight.items.knowledgeDistillSchedule.body') {
-        return 'Create a nightly distill task';
-      }
-      if (key === 'spotlight.items.everydayChrome.title') {
-        return 'Use your everyday Chrome';
-      }
-      if (key === 'spotlight.items.everydayChrome.body') {
-        return 'Connect the Chrome extension under Settings';
-      }
-      if (key === 'spotlight.items.starterTasks.title') {
-        return 'Try starter tasks';
-      }
-      if (key === 'spotlight.items.starterTasks.body') {
-        return 'One-click automation starters are ready';
-      }
-      return options?.defaultValue ?? key;
-    },
+    t: mockT,
   }),
 }));
 
@@ -142,13 +144,24 @@ describe('ComposerBusyTipStrip', () => {
       </MemoryRouter>,
     );
 
+    const first = pickWaitTip(DEFAULT_SPOTLIGHT_STATE);
+    const second = pickWaitTip({
+      ...DEFAULT_SPOTLIGHT_STATE,
+      waitTipIndex: 1,
+    });
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    if (!first || !second) {
+      return;
+    }
+
     const tip = screen.getByTestId('composer-busy-tip');
-    expect(tip).toHaveTextContent('Tip · Use your everyday Chrome');
+    expect(tip).toHaveTextContent(waitLineFor(first.titleKey));
 
     await act(async () => {
       fireEvent.click(screen.getByTestId('composer-busy-tip'));
     });
-    expect(mockNavigate).toHaveBeenCalledWith('/settings?tab=system');
+    expect(mockNavigate).toHaveBeenCalledWith(hrefToPath(first.href));
 
     act(() => {
       vi.advanceTimersByTime(WAIT_TIP_ROTATE_MS);
@@ -156,7 +169,7 @@ describe('ComposerBusyTipStrip', () => {
 
     // Settings CTA does not dismiss; rotation advances to the next wait tip.
     expect(screen.getByTestId('composer-busy-tip')).toHaveTextContent(
-      'Tip · Schedule durable knowledge distillation',
+      waitLineFor(second.titleKey),
     );
 
     const stored = JSON.parse(

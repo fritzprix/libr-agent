@@ -27,7 +27,7 @@ pub async fn patch_session(
         body,
         manager.active_sessions().as_ref(),
         &manager.repositories().session,
-        Some(manager.app_handle()),
+        Some(manager.event_dispatcher()),
     )
     .await)
 }
@@ -37,7 +37,7 @@ pub(super) async fn patch_session_reply(
     body: PatchSessionRequest,
     active_sessions: &RwLock<HashMap<String, AgentSession>>,
     session_repo: &Arc<dyn SessionRepository>,
-    app_handle: Option<&tauri::AppHandle>,
+    dispatcher: Option<Arc<dyn crate::agent::events::AgentEventDispatcher>>,
 ) -> warp::reply::WithStatus<warp::reply::Json> {
     let id = match resolve_session_ref_in(session_repo.as_ref(), id).await {
         Ok(id) => id,
@@ -82,7 +82,7 @@ pub(super) async fn patch_session_reply(
     };
 
     if let Some(mode) = validated_mode {
-        match set_execution_mode_in(active_sessions, session_repo, app_handle, &id, mode).await {
+        match set_execution_mode_in(active_sessions, session_repo, dispatcher, &id, mode).await {
             Ok(resolved_approval_ids) => {
                 response.execution_mode = Some(mode);
                 response.resolved_approval_ids = resolved_approval_ids;

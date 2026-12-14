@@ -1,8 +1,8 @@
 use super::AgentSessionManager;
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::{AgentSession, PendingApprovalData, PendingApprovalKind};
-use crate::agent::tauri_events::TauriEventDispatcher;
 use std::collections::HashMap;
+use std::sync::Arc;
 use tokio::sync::RwLock;
 
 /// Read-only summary of a pending tool approval exposed by `GET /api/sessions/:id`.
@@ -121,29 +121,27 @@ pub(crate) async fn reemit_pending_approvals_on_resume(
     };
 
     for event in pending_events {
-        if let Err(e) =
-            TauriEventDispatcher::from_handle(&manager.app_handle).emit_agent_event(event)
-        {
+        if let Err(e) = manager.events.emit_agent_event(event) {
             log::error!("Failed to re-emit pending approval event on resume: {}", e);
         }
     }
 }
 
 fn complete_resolved_approval(
-    app_handle: Option<&tauri::AppHandle>,
+    dispatcher: Option<&dyn AgentEventDispatcher>,
     session_id: &str,
     tool_call_id: String,
     approved: bool,
     data: PendingApprovalData,
 ) {
     let _ = data.sender.send(approved);
-    if let Some(app_handle) = app_handle {
+    if let Some(dispatcher) = dispatcher {
         let event = crate::agent::events::AgentEvent::ToolExecutionApprovalResolved {
             session_id: session_id.to_string(),
             tool_call_id,
             approved,
         };
-        if let Err(error) = TauriEventDispatcher::from_handle(app_handle).emit_agent_event(event) {
+        if let Err(error) = dispatcher.emit_agent_event(event) {
             log::error!(
                 "Failed to emit ToolExecutionApprovalResolved event: {}",
                 error
@@ -154,7 +152,7 @@ fn complete_resolved_approval(
 
 pub(crate) async fn resolve_pending_tool_approval_in(
     active_sessions: &RwLock<HashMap<String, AgentSession>>,
-    app_handle: Option<&tauri::AppHandle>,
+    dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     session_id: &str,
     tool_call_id: &str,
     approved: bool,
@@ -173,7 +171,7 @@ pub(crate) async fn resolve_pending_tool_approval_in(
     drop(active);
 
     complete_resolved_approval(
-        app_handle,
+        dispatcher.as_deref(),
         session_id,
         tool_call_id.to_string(),
         approved,
@@ -184,14 +182,14 @@ pub(crate) async fn resolve_pending_tool_approval_in(
 
 pub async fn respond_tool_approval_in(
     active_sessions: &RwLock<HashMap<String, AgentSession>>,
-    app_handle: Option<&tauri::AppHandle>,
+    dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     session_id: &str,
     tool_call_id: &str,
     approved: bool,
 ) -> Result<Option<String>, String> {
     if let Some(request_id) = resolve_pending_tool_approval_in(
         active_sessions,
-        app_handle,
+        dispatcher,
         session_id,
         tool_call_id,
         approved,
@@ -215,7 +213,7 @@ pub async fn respond_tool_approval(
 ) -> Result<(), String> {
     respond_tool_approval_in(
         &manager.active_sessions,
-        Some(&manager.app_handle),
+        Some(manager.event_dispatcher()),
         session_id,
         tool_call_id,
         approved,
@@ -226,7 +224,7 @@ pub async fn respond_tool_approval(
 
 pub async fn respond_channel_permission_in(
     active_sessions: &RwLock<HashMap<String, AgentSession>>,
-    app_handle: Option<&tauri::AppHandle>,
+    dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     session_id: &str,
     request_id: &str,
     approved: bool,
@@ -252,7 +250,7 @@ pub async fn respond_channel_permission_in(
 
     respond_tool_approval_in(
         active_sessions,
-        app_handle,
+        dispatcher,
         session_id,
         &tool_call_id,
         approved,
@@ -270,7 +268,7 @@ pub async fn respond_channel_permission(
 ) -> Result<String, String> {
     respond_channel_permission_in(
         &manager.active_sessions,
-        Some(&manager.app_handle),
+        Some(manager.event_dispatcher()),
         session_id,
         request_id,
         approved,
@@ -280,7 +278,7 @@ pub async fn respond_channel_permission(
 
 pub async fn approve_all_pending_tool_approvals_in(
     active_sessions: &RwLock<HashMap<String, AgentSession>>,
-    app_handle: Option<&tauri::AppHandle>,
+    dispatcher: Option<Arc<dyn AgentEventDispatcher>>,
     session_id: &str,
     include_hard_approvals: bool,
 ) -> Result<Vec<String>, String> {
@@ -296,7 +294,7 @@ pub async fn approve_all_pending_tool_approvals_in(
 
     let resolved_ids: Vec<String> = drained.iter().map(|(id, _)| id.clone()).collect();
     for (tool_call_id, data) in drained {
-        complete_resolved_approval(app_handle, session_id, tool_call_id, true, data);
+        complete_resolved_approval(dispatcher.as_deref(), session_id, tool_call_id, true, data);
     }
 
     Ok(resolved_ids)
@@ -309,7 +307,7 @@ pub async fn approve_all_pending_tool_approvals(
 ) -> Result<Vec<String>, String> {
     approve_all_pending_tool_approvals_in(
         &manager.active_sessions,
-        Some(&manager.app_handle),
+        Some(manager.event_dispatcher()),
         session_id,
         include_hard_approvals,
     )

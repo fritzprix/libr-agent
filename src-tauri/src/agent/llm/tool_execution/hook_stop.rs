@@ -6,7 +6,6 @@ use super::approval::ToolExecutionContext;
 use super::results::error_result;
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::agent::types::ToolCall;
 use crate::commands::agent_commands::ToolExecutionResult;
 use crate::mcp::MCPServiceProxyManager;
@@ -14,7 +13,6 @@ use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Tool result recorded for remaining batch calls skipped after a hook returned
@@ -34,12 +32,12 @@ fn hook_stopped_remaining_tool_result(stop_reason: &str) -> ToolExecutionResult 
 ///
 /// `pub` so the integration test can drive the production stop path (#3004 G2.2).
 #[allow(clippy::too_many_arguments)]
-pub async fn stop_turn_from_hook<R: tauri::Runtime>(
+pub async fn stop_turn_from_hook(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
-    restart: &dyn crate::agent::workflow::WorkflowRestart<R>,
+    dispatcher: &dyn AgentEventDispatcher,
+    restart: &dyn crate::agent::workflow::WorkflowRestart,
     session_id: &str,
     remaining: &[ToolCall],
     stop_reason: &str,
@@ -70,7 +68,7 @@ pub async fn stop_turn_from_hook<R: tauri::Runtime>(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         session_id,
         workflow_execution,
     };
@@ -113,13 +111,12 @@ pub async fn stop_turn_from_hook<R: tauri::Runtime>(
     // it on the session) and at terminate/delete (which deliberately leave the
     // session's field stale so the terminated execution's carried dispatches
     // are rejected).
-    let dispatcher = TauriEventDispatcher::from_handle(app_handle);
     if user_cancelled {
         crate::services::hooks::reset_stop_hook_continuations(session_id);
-        if let Err(error) = crate::agent::lifecycle::update_session_status(
+        if let Err(error) = crate::agent::lifecycle::update_session_status_with_dispatcher(
             session_repo,
             active_sessions,
-            app_handle,
+            dispatcher,
             session_id,
             crate::repositories::SessionStatus::Paused,
         )
@@ -146,9 +143,8 @@ pub async fn stop_turn_from_hook<R: tauri::Runtime>(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
         restart,
-        &dispatcher,
+        dispatcher,
         session_id,
         None,
         crate::agent::events::WorkflowCompletionReason::Natural,

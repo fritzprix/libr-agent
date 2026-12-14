@@ -68,12 +68,17 @@ async fn persist_tool_result_media(
         })
 }
 
-/// Reuse a tool-provided `file://` URI when it resolves inside the session workspace.
+/// Reuse a tool-provided `file://` URI only when it resolves inside the
+/// tool-result media directory (`.libragent/tool-results/media/`).
 ///
-/// Builtin tools may already persist bytes (e.g. screenshots) and attach a workspace-scoped
-/// URI so download can avoid re-shipping base64. Without this reuse path,
-/// `externalize_media_content_for_storage` would discard that URI, rewrite under
-/// `.libragent/tool-results/media/`, and leave an orphaned copy behind.
+/// Builtin tools may already persist bytes (e.g. screenshots) and attach a
+/// workspace-scoped URI so download can avoid re-shipping base64. Only that
+/// directory is safe to reuse: its files are written once (content-addressed
+/// or UUID names) and never overwritten, so re-hydration stays byte-stable
+/// and the provider prompt-cache prefix survives. Any other workspace path
+/// (e.g. `outputs/render.png`, `.libragent/tmp/...`) is mutable — it can be
+/// overwritten or deleted later — so it must not be reused; the caller
+/// snapshots the inline bytes under the media directory instead (#3500).
 pub(crate) fn reuse_workspace_file_uri_if_valid(uri: &str, workspace_dir: &Path) -> Option<String> {
     let parsed = Url::parse(uri).ok()?;
     if parsed.scheme() != "file" {
@@ -81,8 +86,10 @@ pub(crate) fn reuse_workspace_file_uri_if_valid(uri: &str, workspace_dir: &Path)
     }
     let path = parsed.to_file_path().ok()?;
     let canonical_workspace = std::fs::canonicalize(workspace_dir).ok()?;
+    let canonical_media_dir =
+        std::fs::canonicalize(canonical_workspace.join(TOOL_RESULT_MEDIA_DIR)).ok()?;
     let canonical_file = std::fs::canonicalize(&path).ok()?;
-    if !canonical_file.starts_with(&canonical_workspace) {
+    if !canonical_file.starts_with(&canonical_media_dir) {
         return None;
     }
     Url::from_file_path(&canonical_file)
@@ -231,5 +238,86 @@ mod tests {
         let missing = temp.path().join("missing.png");
         let uri = Url::from_file_path(&missing).unwrap().to_string();
         assert!(reuse_workspace_file_uri_if_valid(&uri, temp.path()).is_none());
+    }
+
+    #[test]
+    fn reuse_workspace_file_uri_rejects_mutable_files_outside_media_dir() {
+        // #3500: a user workspace file (e.g. outputs/render.png) can be
+        // overwritten or deleted by a later turn, so reusing its URI would
+        // silently change the historical prompt bytes and break the provider
+        // prompt cache. Only the immutable tool-result media dir is reusable.
+        let temp = tempfile::tempdir().unwrap();
+        let media_dir = temp.path().join(TOOL_RESULT_MEDIA_DIR);
+        fs::create_dir_all(&media_dir).unwrap();
+        let outputs_dir = temp.path().join("outputs");
+        fs::create_dir_all(&outputs_dir).unwrap();
+        let mutable_path = outputs_dir.join("render.png");
+        fs::write(&mutable_path, b"png-bytes-v1").unwrap();
+
+        let mutable_uri = Url::from_file_path(&mutable_path).unwrap().to_string();
+        assert!(reuse_workspace_file_uri_if_valid(&mutable_uri, temp.path()).is_none());
+
+        // The same bytes stored under the media directory are immutable and
+        // stay reusable.
+        let immutable_path = media_dir.join("abc123.png");
+        fs::write(&immutable_path, b"png-bytes-v1").unwrap();
+        let immutable_uri = Url::from_file_path(&immutable_path).unwrap().to_string();
+        assert!(reuse_workspace_file_uri_if_valid(&immutable_uri, temp.path()).is_some());
+    }
+
+    #[tokio::test]
+    async fn externalize_snapshots_mutable_workspace_file_instead_of_reusing_uri() {
+        // #3500: a tool result that carries both inline data and a mutable
+        // workspace URI must be snapshotted content-addressed under
+        // `.libragent/tool-results/media/` instead of reusing the mutable path.
+        let session_id = format!("test-media-snapshot-{}", uuid::Uuid::new_v4());
+        let raw_png_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let manager = crate::session::get_session_manager().expect("session manager");
+        let workspace_dir = manager.get_session_workspace_dir_by_id(&session_id);
+        let mutable_rel = workspace_dir.join("outputs").join("render.png");
+        fs::create_dir_all(mutable_rel.parent().unwrap()).unwrap();
+        fs::write(&mutable_rel, b"placeholder").unwrap();
+        let mutable_uri = Url::from_file_path(&mutable_rel).unwrap().to_string();
+
+        let externalized = externalize_media_content_for_storage(
+            &session_id,
+            vec![MCPContent::Image {
+                data: Some(raw_png_b64.to_string()),
+                uri: Some(mutable_uri.clone()),
+                mime_type: "image/png".to_string(),
+            }],
+        )
+        .await
+        .expect("externalize should snapshot mutable workspace media");
+
+        match &externalized[0] {
+            MCPContent::Image {
+                data,
+                uri,
+                mime_type,
+            } => {
+                assert!(data.is_none());
+                assert_eq!(mime_type, "image/png");
+                let uri = uri.as_deref().expect("snapshot uri");
+                assert_ne!(uri, mutable_uri, "mutable workspace URI must not be reused");
+                let snapshot_path = Url::parse(uri).unwrap().to_file_path().unwrap();
+                let media_dir = workspace_dir.join(TOOL_RESULT_MEDIA_DIR);
+                assert!(
+                    snapshot_path.starts_with(&media_dir),
+                    "snapshot {} must live under {}",
+                    snapshot_path.display(),
+                    media_dir.display()
+                );
+                // Content-addressed name: the file stores exactly the inline bytes.
+                let stored = fs::read(&snapshot_path).unwrap();
+                assert_eq!(
+                    stored,
+                    general_purpose::STANDARD.decode(raw_png_b64).unwrap()
+                );
+            }
+            other => panic!("expected externalized Image, got {other:?}"),
+        }
+
+        let _ = fs::remove_dir_all(manager.get_session_workspace_dir_by_id(&session_id));
     }
 }

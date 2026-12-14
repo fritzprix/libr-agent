@@ -1,7 +1,7 @@
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::runtime_state::SessionRuntimeState;
 use crate::mcp::MCPServiceProxyManager;
 use std::sync::Arc;
-use tauri::AppHandle;
 
 /// Kick off MCP proxy creation without blocking session open/create.
 ///
@@ -9,7 +9,7 @@ use tauri::AppHandle;
 /// work continues in the background; workflows soft-wait via `ensure_proxy_ready`.
 pub async fn spawn_create_proxy_for_session(
     proxy_manager: Arc<MCPServiceProxyManager>,
-    app_handle: AppHandle,
+    events: Arc<dyn AgentEventDispatcher>,
     session_id: String,
     tool_ids: Vec<String>,
     mcp_server_ids: Vec<String>,
@@ -26,7 +26,7 @@ pub async fn spawn_create_proxy_for_session(
                 .set_runtime_state(
                     &session_id,
                     SessionRuntimeState::hydrating(),
-                    Some(&app_handle),
+                    Some(events.as_ref()),
                 )
                 .await;
         }
@@ -38,7 +38,7 @@ pub async fn spawn_create_proxy_for_session(
                 session_id.clone(),
                 tool_ids,
                 mcp_server_ids,
-                Some(app_handle.clone()),
+                Some(Arc::clone(&events)),
             )
             .await
         {
@@ -58,7 +58,7 @@ pub async fn spawn_create_proxy_for_session(
                     .set_runtime_state(
                         &session_id,
                         SessionRuntimeState::failed(error),
-                        Some(&app_handle),
+                        Some(events.as_ref()),
                     )
                     .await;
             }

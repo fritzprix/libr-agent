@@ -6,10 +6,10 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use tauri_mcp_agent_lib::agent::concurrency::{
-    ConcurrencyGate, DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES,
-    DEFAULT_MAX_SUSPENDED_AGENTS, DEFAULT_MAX_SUSPENDED_PROCESSES,
+    ConcurrencyGate, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES,
 };
 use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
+use tauri_mcp_agent_lib::agent::events::AgentEventDispatcher;
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 use tauri_mcp_agent_lib::agent::state::{
     AgentSession, CompactionPhase, CompactionRuntimeState, PendingEventManager,
@@ -25,13 +25,38 @@ use tauri_mcp_agent_lib::{init_concurrency_gate, init_session_bus};
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
 
+/// No-op dispatcher: regenerate tests assert on truncation plans, not on events.
+#[derive(Default)]
+struct NoopDispatcher;
+
+impl AgentEventDispatcher for NoopDispatcher {
+    fn emit_agent_event(
+        &self,
+        _event: tauri_mcp_agent_lib::agent::events::AgentEvent,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_compact_state(
+        &self,
+        _event: tauri_mcp_agent_lib::agent::llm::types::CompactStateEvent,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn emit_completion_cancel(
+        &self,
+        _request: tauri_mcp_agent_lib::agent::llm::types::CompletionCancelRequest,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 static TEST_GUARD: Mutex<()> = Mutex::const_new(());
 
 fn init_runtime_primitives() {
     init_session_bus(SessionBus::new());
     init_concurrency_gate(ConcurrencyGate::new(
-        DEFAULT_MAX_ACTIVE_AGENTS,
-        DEFAULT_MAX_SUSPENDED_AGENTS,
         DEFAULT_MAX_ACTIVE_PROCESSES,
         DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));
@@ -103,7 +128,7 @@ fn build_agent_session(metadata: SessionMetadata, messages: Vec<Message>) -> Age
     AgentSession {
         metadata,
         is_running: true,
-        active_permit: None,
+        waiting_for_slot: false,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
@@ -128,11 +153,11 @@ fn build_agent_session(metadata: SessionMetadata, messages: Vec<Message>) -> Age
         cached_stable_prompt: Arc::new(RwLock::new(None)),
         last_completion_request: Arc::new(RwLock::new(None)),
         last_submitted_input_message_id: Arc::new(RwLock::new(None)),
-        last_session_context_snapshot: Arc::new(RwLock::new(None)),
-        session_context_turns_since_force_fresh: Arc::new(RwLock::new(0)),
+        session_context_epoch: Arc::new(RwLock::new(None)),
         tool_loop_resample_attempts: Arc::new(RwLock::new(HashMap::new())),
         tool_poll_trackers: Arc::new(RwLock::new(HashMap::new())),
         max_input_context_override: None,
+        max_output_tokens_override: None,
     }
 }
 
@@ -158,8 +183,7 @@ async fn regenerate_rejects_when_session_is_busy() {
         build_agent_session(metadata, messages),
     )])));
 
-    let mock_app = tauri::test::mock_app();
-    let app_handle = mock_app.handle();
+    let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::new(NoopDispatcher);
     let temp_dir = tempfile::TempDir::new().expect("temp dir");
     let session_workspace_manager = Arc::new(
         tauri_mcp_agent_lib::session::SessionManager::new_with_base_dir(
@@ -177,7 +201,7 @@ async fn regenerate_rejects_when_session_is_busy() {
         &session_repo,
         &active_sessions,
         &proxy_manager,
-        app_handle,
+        &dispatcher,
         session_id.to_string(),
     )
     .await

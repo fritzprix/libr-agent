@@ -20,7 +20,7 @@ export function StatusBarExecutionMode({
     () => [
       {
         mode: 'normal' as const,
-        label: 'Normal',
+        label: t('agent.statusBar.executionModeNormal', 'Normal'),
         icon: Shield,
         title: t(
           'agent.statusBar.executionModeNormalTitle',
@@ -31,7 +31,7 @@ export function StatusBarExecutionMode({
       },
       {
         mode: 'yolo' as const,
-        label: 'YOLO',
+        label: t('agent.statusBar.executionModeYolo', 'YOLO'),
         icon: Zap,
         title: t(
           'agent.statusBar.executionModeYoloTitle',
@@ -42,7 +42,7 @@ export function StatusBarExecutionMode({
       },
       {
         mode: 'unsafe' as const,
-        label: 'Full Auto',
+        label: t('agent.statusBar.executionModeUnsafe', 'Full Auto'),
         icon: DatabaseZap,
         title: t(
           'agent.statusBar.executionModeUnsafeTitle',
@@ -61,7 +61,7 @@ export function StatusBarExecutionMode({
       data-testid="execution-mode-control"
     >
       <span className="shrink-0 text-[11px] text-muted-foreground sm:text-xs">
-        Execution
+        {t('agent.statusBar.executionModeLabel', 'Execution')}
       </span>
       <div className="inline-flex shrink-0 items-center rounded-md border border-border/70 bg-background/60 p-0.5">
         {executionModeOptions.map((option) => {

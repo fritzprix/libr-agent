@@ -18,7 +18,10 @@ import {
   useAgentSessionActions,
   useAgentSessionState,
 } from '@/context/AgentSessionContext';
-import type { AgentEventPayload } from '@/context/agent-session/types';
+import type {
+  AgentEventPayload,
+  LlmRetryState,
+} from '@/context/agent-session/types';
 import type {
   AgentResponse,
   CancelWorkflowResult,
@@ -63,8 +66,17 @@ interface AgentChatStateContextValue {
   pendingQueue: Message[];
   error: MessageError | null;
   llmError: MessageError | null;
+  /** #3397: true when the model changed while an error was showing. */
+  retryAfterModelChange: boolean;
+  /** #3398: the automatic-retry notice while a failed call retries itself. */
+  llmRetry: LlmRetryState | null;
   workflowStatus: SessionWorkflowStatus;
   serviceContexts: Record<string, ServiceContext>;
+  /**
+   * Incremented by `requestOpenModelPicker` from the actions context. The
+   * status-bar model picker opens its list when this value changes above 0.
+   */
+  modelPickerOpenRequest: number;
 }
 
 const AgentChatStateContext = createContext<
@@ -150,6 +162,12 @@ interface AgentChatActionsContextValue {
    * Resume a paused workflow
    */
   resume: () => Promise<void>;
+
+  /**
+   * Ask the session model picker (status bar) to open its list. Each call
+   * increments `modelPickerOpenRequest` in the state context.
+   */
+  requestOpenModelPicker: () => void;
 }
 
 const AgentChatActionsContext = createContext<
@@ -179,6 +197,8 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     workflowStatus,
     error,
     llmError,
+    retryAfterModelChange,
+    llmRetry,
   } = useAgentSessionState();
 
   const { setError, resumeSession, regenerateLastTurn } =
@@ -191,6 +211,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
   >({});
 
   const [pendingQueue, setPendingQueue] = useState<Message[]>([]);
+  const [modelPickerOpenRequest, setModelPickerOpenRequest] = useState(0);
   const [prevSessionId, setPrevSessionId] = useState<string | null>(
     session?.id ?? null,
   );
@@ -593,6 +614,10 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     workflowStatus,
   ]);
 
+  const requestOpenModelPicker = useCallback(() => {
+    setModelPickerOpenRequest((value) => value + 1);
+  }, []);
+
   const stateValue: AgentChatStateContextValue = useMemo(
     () => ({
       isSessionLoading,
@@ -600,8 +625,11 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       pendingQueue,
       error,
       llmError,
+      retryAfterModelChange,
+      llmRetry,
       workflowStatus,
       serviceContexts,
+      modelPickerOpenRequest,
     }),
     [
       isSessionLoading,
@@ -609,8 +637,11 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       pendingQueue,
       error,
       llmError,
+      retryAfterModelChange,
+      llmRetry,
       workflowStatus,
       serviceContexts,
+      modelPickerOpenRequest,
     ],
   );
 
@@ -644,6 +675,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       injectMessages,
       appendToolMessages,
       resume: resumeSession,
+      requestOpenModelPicker,
     }),
     [
       submit,
@@ -655,6 +687,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       injectMessages,
       appendToolMessages,
       resumeSession,
+      requestOpenModelPicker,
     ],
   );
 

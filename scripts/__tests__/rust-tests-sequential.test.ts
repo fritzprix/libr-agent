@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const require = createRequire(import.meta.url);
 const RUNNER_PATH = require.resolve('../run-rust-tests-sequential.cjs');
 const {
+  enabledFeatureSet,
+  featureGatedTargets,
   isTransientWindowsExecFailure,
   maxAttemptsFor,
   runCargoTestWithRetries,
@@ -12,6 +14,12 @@ const {
   MAX_ATTEMPTS_WINDOWS,
   RETRY_BASE_DELAY_MS,
 } = require('../run-rust-tests-sequential.cjs') as {
+  enabledFeatureSet: (passthrough: string[], featureMap: Record<string, string[]>) => Set<string>;
+  featureGatedTargets: (
+    passthrough: string[],
+    cargoTestTargets: Array<{ name: string; required_features?: string[] }>,
+    featureMap: Record<string, string[]>,
+  ) => Array<{ name: string; required: string[] }>;
   isTransientWindowsExecFailure: (output: string) => boolean;
   maxAttemptsFor: (platform: NodeJS.Platform) => number;
   runCargoTestWithRetries: (
@@ -286,5 +294,61 @@ describe('rust-tests-sequential retry policy', () => {
       expect(child.stdout.endsWith(tail)).toBe(true);
       expect(child.stderr).toContain('captured stderr tail');
     });
+  });
+});
+
+describe('rust-tests-sequential feature gating', () => {
+  const FEATURE_MAP = {
+    default: ['gui', 'workspace-str-replace'],
+    gui: ['dep:tauri'],
+    'workspace-str-replace': [],
+    'workspace-edit-file': [],
+  };
+  const TEST_TARGETS = [
+    { name: 'e2e_control_loopback_serve_tests', required_features: ['gui'] },
+    { name: 'e2e_control_token_tests', required_features: ['gui'] },
+    { name: 'e2e_window_resize_tests', required_features: ['gui'] },
+    { name: 'compaction_intent_ledger_tests' },
+  ];
+
+  it('gates gui-only targets in headless profiles', () => {
+    const gated = featureGatedTargets(
+      ['--no-default-features', '--features', 'workspace-edit-file'],
+      TEST_TARGETS,
+      FEATURE_MAP,
+    );
+    expect(gated.map((entry) => entry.name)).toEqual([
+      'e2e_control_loopback_serve_tests',
+      'e2e_control_token_tests',
+      'e2e_window_resize_tests',
+    ]);
+  });
+
+  it('keeps every target in the default profile', () => {
+    expect(featureGatedTargets([], TEST_TARGETS, FEATURE_MAP)).toEqual([]);
+  });
+
+  it('keeps every target when gui is requested explicitly', () => {
+    expect(
+      featureGatedTargets(
+        ['--no-default-features', '--features=gui,workspace-edit-file'],
+        TEST_TARGETS,
+        FEATURE_MAP,
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps every target with --all-features', () => {
+    expect(featureGatedTargets(['--all-features'], TEST_TARGETS, FEATURE_MAP)).toEqual([]);
+  });
+
+  it('reads the enabled feature set from the passthrough args', () => {
+    expect(
+      [...enabledFeatureSet(['--no-default-features', '--features', 'workspace-edit-file'], FEATURE_MAP)].sort(),
+    ).toEqual(['workspace-edit-file']);
+    expect([...enabledFeatureSet([], FEATURE_MAP)].sort()).toEqual([
+      'gui',
+      'workspace-str-replace',
+    ]);
   });
 });

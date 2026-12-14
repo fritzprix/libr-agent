@@ -14,6 +14,10 @@
 //! Plus one window hook: `POST /window` shows/hides and resizes the main
 //! window of the isolated debug instance (#2903 AC2).
 //!
+//! Plus one scheduled-task hook: `POST /scheduled-tasks` and
+//! `DELETE /scheduled-tasks/:id` let the UI snapshot runner bind a `GLOBAL`
+//! task to the screen's session and remove it again (#3372).
+//!
 //! Every route sits behind [`capability_guard`], a pure filter that takes the
 //! capability as a parameter — no env or process-global reads inside — so it
 //! is directly unit-testable with `warp::test::request`:
@@ -45,6 +49,7 @@ use crate::server::e2e_control::token::{capability_token, header_matches};
 use super::interactions::{
     handle_circuit_break_resume, handle_get_interactions, handle_tool_approval, handle_user_prompt,
 };
+use super::scheduled_tasks::{handle_scheduled_task_create, handle_scheduled_task_delete};
 use super::window::handle_window;
 
 pub use super::interactions::{
@@ -271,6 +276,28 @@ pub fn e2e_control_routes_with_capability(
         .and(warp::post())
         .and_then(handle_picker_take);
 
+    // POST /api/e2e-control/scheduled-tasks: bind a GLOBAL task to the body's
+    // session for the UI snapshot `schedule` step (#3372)
+    let scheduled_task_create = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("scheduled-tasks"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and(super::super::routes::json_body())
+        .and_then(handle_scheduled_task_create);
+
+    // DELETE /api/e2e-control/scheduled-tasks/:id: remove the task again;
+    // session cleanup only deletes SESSION tasks (#3372)
+    let scheduled_task_delete = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("scheduled-tasks"))
+        .and(warp::path::param::<String>())
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::delete())
+        .and_then(handle_scheduled_task_delete);
+
     // POST /api/e2e-control/window (no agent manager: show/hide + resize the main window, #2903)
     let window = warp::path("api")
         .and(warp::path("e2e-control"))
@@ -288,6 +315,8 @@ pub fn e2e_control_routes_with_capability(
         .or(circuit_break_resume)
         .or(picker)
         .or(picker_take)
+        .or(scheduled_task_create)
+        .or(scheduled_task_delete)
         .or(window)
         .or(ui)
 }

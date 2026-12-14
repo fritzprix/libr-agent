@@ -16,11 +16,14 @@ pub struct IndexingWorker {
     /// Flag to signal worker shutdown
     shutdown: Arc<AtomicBool>,
     /// Worker task handle
-    task_handle: Option<tauri::async_runtime::JoinHandle<()>>,
+    task_handle: Option<tokio::task::JoinHandle<()>>,
 }
 
 impl IndexingWorker {
     /// Creates a new indexing worker and starts it.
+    ///
+    /// Spawns on the ambient Tokio runtime, so call this from a runtime
+    /// context — the GUI setup does so from its startup future (#3344).
     ///
     /// # Arguments
     /// * `check_interval` - Duration between checks for dirty sessions
@@ -28,7 +31,7 @@ impl IndexingWorker {
         let shutdown = Arc::new(AtomicBool::new(false));
         let shutdown_clone = shutdown.clone();
 
-        let task_handle = tauri::async_runtime::spawn(async move {
+        let task_handle = tokio::spawn(async move {
             worker_loop(shutdown_clone, check_interval).await;
         });
 

@@ -1,13 +1,15 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use walkdir::WalkDir;
 
 use crate::commands::migration_commands::models::{
     MAX_SINGLE_FILE_BYTES, MAX_TOTAL_DECOMPRESSED_BYTES,
 };
-use crate::mcp::builtin::utils::SecurityValidator;
+use crate::mcp::builtin::utils::{
+    path_starts_with, strip_windows_verbatim_prefix, SecurityValidator,
+};
 
 /// Enforces per-entry and total decompressed-byte caps while entries are
 /// streamed, so a crafted archive cannot exhaust local disk (#3183).
@@ -269,25 +271,83 @@ pub(crate) fn archive_has_file_prefix(
         .any(|name| name.starts_with(&prefix) && !name.ends_with('/') && name.len() > prefix.len())
 }
 
-/// Resolve a writable export path under Downloads or an existing parent directory.
+/// Resolve a writable export path for the folder the user chose (#3311).
+///
+/// The destination comes from an OS folder picker, so any existing folder is a
+/// valid target. One rule is enforced instead of one location, and every
+/// rejection names the rule that failed: the path must name a file inside an
+/// existing folder, with no `..` component and no symlink leading out of that
+/// folder. The returned path is canonicalized; callers must write to it.
 pub(crate) fn validate_export_output_path(output_path: &str) -> Result<PathBuf, String> {
     let path = Path::new(output_path);
-    let download_dir = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
-    let mut allowed = false;
 
-    if path.starts_with(&download_dir) {
-        allowed = true;
-    } else if let Some(parent) = path.parent() {
-        if parent.exists() {
-            allowed = true;
+    // Rule 1: no `..` component. Checked on the raw path, because a rooted path
+    // that climbs back below its root still names a different folder.
+    if path
+        .components()
+        .any(|component| component == Component::ParentDir)
+    {
+        return Err(format!(
+            "내보내기 경로에는 상위 폴더(..)를 포함할 수 없습니다: {output_path}"
+        ));
+    }
+
+    // Rule 2: a file name, not a folder. A trailing separator is not a
+    // component, so `Path::file_name` would otherwise report the folder name.
+    if output_path.ends_with(['/', '\\']) {
+        return Err(format!(
+            "내보내기 경로는 폴더가 아니라 저장할 파일 이름까지어야 합니다: {output_path}"
+        ));
+    }
+    let file_name = path
+        .file_name()
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| format!("내보내기 경로는 저장할 파일 이름이 필요합니다: {output_path}"))?;
+
+    // Rule 3: the folder must exist and be a folder. Canonicalizing it resolves
+    // symlinks in the folder the user picked, so containment is measured
+    // against the real folder.
+    let parent = path.parent().ok_or_else(|| {
+        format!("내보내기 경로는 폴더 경로와 파일 이름이 필요합니다: {output_path}")
+    })?;
+    let canonical_parent = fs::canonicalize(parent).map_err(|_| {
+        format!(
+            "내보내기 폴더({})를 찾을 수 없거나 폴더가 아닙니다.",
+            parent.display()
+        )
+    })?;
+    if !canonical_parent.is_dir() {
+        return Err(format!(
+            "내보내기 폴더({})가 폴더가 아닙니다.",
+            parent.display()
+        ));
+    }
+
+    // Rule 4: an existing target must be a plain file, and a symlink target
+    // must stay inside the chosen folder.
+    if let Ok(target) = fs::symlink_metadata(path) {
+        let target_type = target.file_type();
+        if target_type.is_dir() {
+            return Err(format!(
+                "내보내기 대상({output_path})은 폴더입니다. 파일 경로를 지정해 주세요."
+            ));
+        }
+        if target_type.is_symlink() {
+            let resolved = fs::canonicalize(path)
+                .map_err(|e| format!("내보내기 대상의 바로가기를 확인할 수 없습니다: {e}"))?;
+            if !path_starts_with(&resolved, &canonical_parent) {
+                return Err(format!(
+                    "내보내기 대상의 바로가기가 선택한 폴더 밖을 가리킵니다: {output_path}"
+                ));
+            }
         }
     }
 
-    if !allowed {
-        return Err("선택한 경로에 쓸 권한이 없거나 유효하지 않은 경로입니다.".to_string());
-    }
-
-    Ok(path.to_path_buf())
+    // `fs::canonicalize` yields Windows verbatim paths (`\\?\C:\...`); the
+    // result is written to disk and shown to the user, so keep the normal form.
+    Ok(PathBuf::from(strip_windows_verbatim_prefix(
+        &canonical_parent.join(file_name).to_string_lossy(),
+    )))
 }
 
 #[cfg(test)]
@@ -415,6 +475,111 @@ mod tests {
         assert!(
             !dir2.join("a.txt").exists(),
             "partial extraction must be removed on cap failure"
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn export_path_guard_accepts_a_file_inside_an_existing_folder() {
+        use crate::mcp::builtin::utils::display_workspace_path;
+
+        let dir = temp_dir("export-guard");
+        let name = "libragent-backup.libragent-migration";
+        let result = validate_export_output_path(&dir.join(name).to_string_lossy())
+            .expect("a file inside an existing folder must be accepted");
+
+        // The returned path is the canonical folder plus the file name.
+        let expected = fs::canonicalize(&dir).unwrap().join(name);
+        assert_eq!(
+            display_workspace_path(&result),
+            display_workspace_path(&expected)
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn export_path_guard_rejects_a_missing_folder() {
+        let dir = temp_dir("export-guard");
+        let target = dir.join("no-such-folder").join("backup.zip");
+        let err = validate_export_output_path(&target.to_string_lossy())
+            .expect_err("a path whose folder does not exist must be refused");
+        assert!(
+            err.contains("찾을 수 없거나"),
+            "message must name the rule: {err}"
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn export_path_guard_rejects_parent_dir_traversal() {
+        let dir = temp_dir("export-guard");
+        let target = dir.join("nested").join("..").join("backup.zip");
+        let err = validate_export_output_path(&target.to_string_lossy())
+            .expect_err("a path with a .. component must be refused");
+        assert!(
+            err.contains("상위 폴더"),
+            "message must name the rule: {err}"
+        );
+
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn export_path_guard_rejects_a_symlink_leaving_the_chosen_folder() {
+        let dir = temp_dir("export-guard");
+        let outside = temp_dir("export-guard-outside");
+        let real = outside.join("real.zip");
+        fs::write(&real, b"payload").unwrap();
+        let link = dir.join("escape.zip");
+
+        #[cfg(windows)]
+        let created = std::os::windows::fs::symlink_file(&real, &link);
+        #[cfg(unix)]
+        let created = std::os::unix::fs::symlink(&real, &link);
+
+        if created.is_ok() {
+            let err = validate_export_output_path(&link.to_string_lossy())
+                .expect_err("a symlink leading out of the chosen folder must be refused");
+            assert!(
+                err.contains("밖을 가리킵니다"),
+                "message must name the rule: {err}"
+            );
+        } else {
+            // A machine without the symlink privilege cannot create a link;
+            // every other rule is covered by the tests above.
+            eprintln!("skipped: cannot create a symlink on this machine");
+        }
+        fs::remove_file(&link).ok();
+
+        fs::remove_dir_all(&dir).ok();
+        fs::remove_dir_all(&outside).ok();
+    }
+
+    #[test]
+    fn export_path_guard_rejects_a_folder_as_the_target() {
+        let dir = temp_dir("export-guard");
+
+        // An existing folder looks like a file name when no separator follows.
+        let err = validate_export_output_path(&dir.to_string_lossy())
+            .expect_err("an existing folder must be refused");
+        assert!(err.contains("폴더입니다"), "unexpected: {err}");
+
+        // A trailing separator hides the file name entirely.
+        let trailing = format!(
+            "{}{}no-such-folder{}backup.zip{}",
+            dir.display(),
+            std::path::MAIN_SEPARATOR,
+            std::path::MAIN_SEPARATOR,
+            std::path::MAIN_SEPARATOR
+        );
+        let err = validate_export_output_path(&trailing)
+            .expect_err("a path ending in a separator must be refused");
+        assert!(
+            err.contains("파일 이름까지어야"),
+            "message must name the rule: {err}"
         );
 
         fs::remove_dir_all(&dir).ok();

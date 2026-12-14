@@ -112,6 +112,7 @@ export const ThinkingBubble: React.FC<ThinkingBubbleProps> = ({
 
   return (
     <div
+      data-testid="thinking-bubble"
       className={`flex w-full min-w-0 flex-col gap-2 rounded-lg border border-border bg-popover p-3 ${className}`}
     >
       <div className="flex items-center gap-2 text-xs font-medium opacity-70">
@@ -140,7 +141,7 @@ export const ThinkingBubble: React.FC<ThinkingBubbleProps> = ({
         <div
           ref={scrollRef}
           onScroll={handleScroll}
-          className="text-xs opacity-50 italic whitespace-pre-wrap max-h-56 overflow-y-auto no-scrollbar transition-[max-height] duration-200"
+          className="text-xs opacity-50 italic whitespace-pre-wrap wrap-anywhere max-h-56 overflow-y-auto no-scrollbar transition-[max-height] duration-200"
         >
           {thinking != null && thinking.length > 0
             ? thinking
@@ -148,7 +149,7 @@ export const ThinkingBubble: React.FC<ThinkingBubbleProps> = ({
         </div>
       ) : (
         <div className="flex items-start gap-2">
-          <p className="flex-1 text-xs opacity-50 italic whitespace-pre-wrap line-clamp-2">
+          <p className="flex-1 min-w-0 wrap-anywhere text-xs opacity-50 italic whitespace-pre-wrap line-clamp-2">
             {preview}
           </p>
           <button

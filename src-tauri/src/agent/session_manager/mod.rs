@@ -1,11 +1,11 @@
 use crate::agent::context::registry::ContextRegistry;
 use crate::agent::context::time_location::TimeLocationContextProvider;
+use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::SessionRepository;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 pub mod approvals;
@@ -34,10 +34,13 @@ pub use compact::clear_message_prompt_token_checkpoint_for_testing;
 pub use compact::compaction_fallback_artifact_relative_path_for_testing;
 pub use compact::dump_partial_compaction_output_if_any;
 pub use compact::dump_raw_compaction_output_if_needed;
+pub use compact::get_compact_context;
 pub use compact::handle_compact_error_with_dispatcher;
+pub use compact::handle_compact_response;
 pub use compact::should_retry_budget_related_blocking_compaction;
 pub use compact::validate_compact_summary_for_testing;
 pub use compact::CompactContextView;
+pub use compact::CompactResponseParams;
 pub use compact::CompactStreamMeta;
 pub use compact::CompactSummaryClampResult;
 
@@ -57,7 +60,7 @@ use crate::repositories::pending_queue_repository::PendingQueueRepository;
 #[derive(Clone)]
 pub struct AgentSessionManager {
     active_sessions: Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: AppHandle,
+    events: Arc<dyn AgentEventDispatcher>,
     proxy_manager: Arc<MCPServiceProxyManager>,
     session_repo: Arc<dyn SessionRepository>,
     repositories: AgentRepositories,
@@ -69,7 +72,7 @@ impl std::fmt::Debug for AgentSessionManager {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AgentSessionManager")
             .field("active_sessions", &"<Arc<RwLock<HashMap>>>")
-            .field("app_handle", &"<AppHandle>")
+            .field("events", &"<Arc<dyn AgentEventDispatcher>>")
             .field("proxy_manager", &"<Arc<MCPServiceProxyManager>>")
             .field("session_repo", &"<Arc<dyn SessionRepository>>")
             .field("repositories", &self.repositories)
@@ -81,12 +84,12 @@ impl std::fmt::Debug for AgentSessionManager {
 impl AgentSessionManager {
     /// Create a new AgentSessionManager with dependency injection
     pub fn new(
-        app_handle: AppHandle,
+        events: Arc<dyn AgentEventDispatcher>,
         proxy_manager: Arc<MCPServiceProxyManager>,
         session_repo: Arc<dyn SessionRepository>,
     ) -> Self {
         Self::new_with_repositories(
-            app_handle,
+            events,
             proxy_manager,
             AgentRepositories::new(session_repo),
             Arc::new(RwLock::new(HashMap::new())),
@@ -97,7 +100,7 @@ impl AgentSessionManager {
     /// and the session map it runs on. Pass a fresh map for a normal app; a
     /// headless run passes its own so the manager and the run share one map.
     pub fn new_with_repositories(
-        app_handle: AppHandle,
+        events: Arc<dyn AgentEventDispatcher>,
         proxy_manager: Arc<MCPServiceProxyManager>,
         repositories: AgentRepositories,
         active_sessions: Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -117,7 +120,7 @@ impl AgentSessionManager {
 
         Self {
             active_sessions,
-            app_handle,
+            events,
             proxy_manager,
             session_repo,
             repositories,
@@ -135,9 +138,9 @@ impl AgentSessionManager {
         &self.active_sessions
     }
 
-    /// Access the Tauri app handle.
-    pub(crate) fn app_handle(&self) -> &AppHandle {
-        &self.app_handle
+    /// Clone of the event dispatcher injected at construction (#3346).
+    pub(crate) fn event_dispatcher(&self) -> Arc<dyn AgentEventDispatcher> {
+        self.events.clone()
     }
 
     /// Resolve message repository: returns injected repository or falls back to global state.
@@ -176,7 +179,7 @@ impl AgentSessionManager {
     pub fn clone_for_task(&self) -> Self {
         Self {
             active_sessions: self.active_sessions.clone(),
-            app_handle: self.app_handle.clone(),
+            events: self.events.clone(),
             proxy_manager: self.proxy_manager.clone(),
             session_repo: self.session_repo.clone(),
             repositories: self.repositories.clone(),

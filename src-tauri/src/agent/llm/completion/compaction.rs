@@ -8,7 +8,7 @@
 //! must not alone commit a shallow oversized-tail split.
 //!
 //! Normative text: `docs/specs/message-compaction.md` §5.2 / §6.
-//! Implementation: `compaction/selection.rs`, `trigger.rs`, `preparation.rs`.
+//! Implementation: `compaction/selection.rs`, `trigger/`, `preparation.rs`.
 
 mod diagnostics;
 mod hints;

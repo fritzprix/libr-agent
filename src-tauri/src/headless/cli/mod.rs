@@ -1,6 +1,6 @@
-//! CLI argument parsing and mode selection for `liblet` (#2703).
+//! CLI argument parsing and mode selection for `libragent-cli` (#2703).
 //!
-//! Implements the accepted contract in `docs/specs/liblet-cli-interface.md`:
+//! Implements the accepted contract in `docs/specs/libragent-cli-interface.md`:
 //! - Headless mode requires an explicit `-p` / `--prompt <text>` or non-empty
 //!   piped `stdin` (when no positional prompt is given).
 //! - The terminal TUI is a developer-only mode after #2861: user help does not
@@ -18,6 +18,7 @@
 //! re-exports the same paths, so `crate::headless::cli::*` callers and the
 //! public API are unchanged.
 
+mod dev_tui;
 mod help;
 mod parser;
 mod types;
@@ -25,9 +26,10 @@ mod types;
 #[cfg(test)]
 mod tests;
 
+pub use dev_tui::{dev_tui_enabled, DEV_TUI_ENV};
 pub use help::{help_text, version_text};
 pub use parser::{parse_cli, parse_cli_with_tui_gate};
 pub use types::{
-    exit_codes, CliUsageError, HeadlessArgs, InspectSessionArgs, LibletCommand, ListSessionsArgs,
+    exit_codes, CliCommand, CliUsageError, HeadlessArgs, InspectSessionArgs, ListSessionsArgs,
     OutputFormat, TtyState, TuiArgs, TuiResumeTarget,
 };

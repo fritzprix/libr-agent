@@ -271,7 +271,7 @@ impl McpServerService {
                 }
             }
 
-            crate::agent::tauri_events::emit_resource_updated(
+            crate::agent::events::emit_resource_updated(
                 "mcpServer",
                 "verify",
                 Some(name_for_event),

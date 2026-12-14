@@ -156,7 +156,7 @@ export function SessionFilesPopover({ sessionId }: SessionFilesPopoverProps) {
                 variant="ghost"
                 size="sm"
                 aria-label={viewFilesLabel}
-                className="h-6 gap-1 px-2"
+                className="h-7 gap-1 px-2"
               >
                 <Paperclip className="h-4 w-4" />
                 <span className="text-xs">{currentSessionFiles.length}</span>

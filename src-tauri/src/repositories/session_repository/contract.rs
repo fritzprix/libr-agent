@@ -1,5 +1,6 @@
 //! `SessionRepository` trait contract.
 
+use crate::agent::llm::types::SessionLastError;
 use async_trait::async_trait;
 
 use crate::execution_mode::ExecutionMode;
@@ -19,12 +20,24 @@ pub trait SessionRepository: Send + Sync {
     async fn get_session(&self, session_id: &str) -> Result<Option<SessionMetadata>, DbError>;
 
     /// Update session status and replace its status reason (`None` clears it).
+    /// Every status change also clears the stored `last_error` summary (#3399).
     async fn update_status(
         &self,
         session_id: &str,
         status: SessionStatus,
         reason: Option<&str>,
     ) -> Result<(), DbError>;
+
+    /// Store the summary of the error that ended the session's last turn
+    /// (#3399); `None` clears it. Never carries provider raw text.
+    async fn set_last_error(
+        &self,
+        session_id: &str,
+        value: Option<&SessionLastError>,
+    ) -> Result<(), DbError>;
+
+    /// Read the stored error summary; `None` when absent or not valid JSON.
+    async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError>;
 
     /// Update session configuration (model and/or provider)
     async fn update_session_config(
@@ -54,7 +67,9 @@ pub trait SessionRepository: Send + Sync {
     ///
     /// When `search` is non-empty (after trim), results are restricted to sessions
     /// whose name/id or linked assistant name/config contain the query (case-insensitive).
-    /// `bookmarked_only` and `status` further narrow the page before the limit is applied.
+    /// `bookmarked_only`, `status`, and `scheduled_only` further narrow the page before
+    /// the limit is applied. `scheduled_only` keeps only sessions that a `GLOBAL`
+    /// scheduled task owns (its id stored in `scheduled_tasks.session_id`, #3340).
     async fn list_sessions(
         &self,
         cursor: Option<SessionListCursor>,
@@ -62,7 +77,19 @@ pub trait SessionRepository: Send + Sync {
         search: Option<&str>,
         bookmarked_only: bool,
         status: Option<&str>,
+        scheduled_only: bool,
     ) -> Result<SessionListPage, DbError>;
+
+    /// Count sessions matching the same filters as `list_sessions`, across all
+    /// pages. `search`, `bookmarked_only`, `status`, and `scheduled_only` apply
+    /// exactly as in `list_sessions`; the cursor and limit are ignored.
+    async fn count_sessions(
+        &self,
+        search: Option<&str>,
+        bookmarked_only: bool,
+        status: Option<&str>,
+        scheduled_only: bool,
+    ) -> Result<u64, DbError>;
 
     /// List sessions that still have unread attention for notifications.
     async fn list_attention_sessions(&self) -> Result<Vec<SessionMetadata>, DbError>;

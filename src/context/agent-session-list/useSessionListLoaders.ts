@@ -4,6 +4,7 @@ import { listAssistants } from '@/lib/backend/assistants';
 import { getLogger } from '@/lib/logger';
 import { markStartupMilestone } from '@/lib/performance/startup-metrics';
 import { sortSessionsByLatestActivity } from '@/lib/session-metadata';
+import { applyWaitingForSlotSnapshot } from '@/lib/waiting-slot';
 import type {
   AgentSessionListCursor,
   AgentSessionListResponse,
@@ -127,6 +128,13 @@ export function useSessionListLoaders({
           ),
         );
 
+        // #3435: fresh backend items carry the live waiting-for-slot flag.
+        // Cache replays must not write: a stale cached `true` could
+        // resurrect a wait that already ended.
+        if (source !== 'cache') {
+          applyWaitingForSlotSnapshot(initialData.page.items);
+        }
+
         sessionsRef.current = recentSessions;
         notificationSessionsRef.current = unreadAttentionSessions;
         setSessions(recentSessions);
@@ -197,6 +205,9 @@ export function useSessionListLoaders({
       ]);
 
       const normalizedResponse = normalizeSessionListResponse(response);
+
+      // #3435: the fresh page carries the live waiting-for-slot flag.
+      applyWaitingForSlotSnapshot(normalizedResponse.items);
 
       const assistantsById = new Map(
         assistants.map((assistant) => [assistant.id, assistant]),

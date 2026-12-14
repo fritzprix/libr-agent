@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionRuntimeServerState } from '@/models/agent-ipc';
@@ -10,11 +11,23 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   servers: [] as SessionRuntimeServerState[],
   sessionId: 'sess-1' as string | undefined,
+  tools: [] as { name: string }[],
+  toolsLoading: false,
+  toolsError: null as string | null,
 }));
 
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
 
 vi.mock('@/lib/backend/core', () => ({ safeInvoke: mocks.safeInvoke }));
+
+// Render tooltip content inline so tests can assert on it without hover.
+vi.mock('@/components/ui', () => ({
+  Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
+  TooltipContent: ({ children }: { children: ReactNode }) => (
+    <div role="tooltip">{children}</div>
+  ),
+}));
 
 vi.mock('@/context/AgentSessionContext', () => ({
   useAgentSessionState: () => ({
@@ -25,26 +38,64 @@ vi.mock('@/context/AgentSessionContext', () => ({
 
 vi.mock('@/features/agent/hooks/useSessionAgentTools', () => ({
   useSessionAgentTools: () => ({
-    availableTools: [],
-    isLoading: false,
-    error: null,
+    availableTools: mocks.tools,
+    isLoading: mocks.toolsLoading,
+    error: mocks.toolsError,
   }),
 }));
 
 vi.mock('../../AgentToolsModal', () => ({ default: () => null }));
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    // Echo interpolation params so label/tooltip assertions can check the counts
+    // the component passes (#3464).
+    t: (key: string, params?: Record<string, number>) =>
+      params ? `${key}|${JSON.stringify(params)}` : key,
+  }),
 }));
 
 const server = (
   name: string,
   status: SessionRuntimeServerState['status'],
+  error?: string,
 ): SessionRuntimeServerState => ({
   name,
   transport: 'stdio',
   status,
   toolCount: 0,
+  ...(error !== undefined ? { error } : {}),
+});
+
+describe('StatusBarToolsControl external MCP marker', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.safeInvoke.mockResolvedValue(null);
+    mocks.sessionId = 'sess-1';
+    mocks.servers = [];
+    mocks.tools = [];
+    mocks.toolsLoading = false;
+    mocks.toolsError = null;
+  });
+
+  it('omits the marker when only builtin tools are present', () => {
+    mocks.tools = [{ name: 'planning__addScratchpad' }];
+    render(<StatusBarToolsControl />);
+    expect(
+      screen.queryByTestId('status-bar-mcp-tools-present'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('renders the marker when at least one external tool is present', () => {
+    mocks.tools = [
+      { name: 'planning__addScratchpad' },
+      { name: 'ci-mock-mcp__echo' },
+    ];
+    render(<StatusBarToolsControl />);
+    expect(
+      screen.getByTestId('status-bar-mcp-tools-present'),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('StatusBarToolsControl retry', () => {
@@ -53,6 +104,9 @@ describe('StatusBarToolsControl retry', () => {
     mocks.safeInvoke.mockResolvedValue(null);
     mocks.sessionId = 'sess-1';
     mocks.servers = [];
+    mocks.tools = [];
+    mocks.toolsLoading = false;
+    mocks.toolsError = null;
   });
 
   it('offers no retry when no server failed', () => {
@@ -96,5 +150,115 @@ describe('StatusBarToolsControl retry', () => {
     });
 
     expect(mocks.toastError).toHaveBeenCalledWith('no proxy for session');
+  });
+
+  it('lists each failed server and its error in the retry tooltip', () => {
+    mocks.servers = [
+      server('a', 'failed', 'connection refused'),
+      server('b', 'failed', 'HTTP 503'),
+      server('slow', 'timed_out', 'still starting'),
+    ];
+    render(<StatusBarToolsControl />);
+
+    const tooltips = screen.getAllByRole('tooltip');
+    expect(
+      tooltips.some(
+        (tooltip) =>
+          tooltip.textContent?.includes('a: connection refused') &&
+          tooltip.textContent?.includes('b: HTTP 503') &&
+          !tooltip.textContent?.includes('slow'),
+      ),
+    ).toBe(true);
+  });
+
+  it('cuts a long error at 200 characters in the retry tooltip', () => {
+    mocks.servers = [server('a', 'failed', 'x'.repeat(250))];
+    render(<StatusBarToolsControl />);
+
+    const tooltips = screen.getAllByRole('tooltip');
+    expect(
+      tooltips.some((tooltip) =>
+        tooltip.textContent?.includes(`${'x'.repeat(200)}…`),
+      ),
+    ).toBe(true);
+    expect(
+      tooltips.some((tooltip) => tooltip.textContent?.includes('x'.repeat(250))),
+    ).toBe(false);
+  });
+});
+
+describe('StatusBarToolsControl count label', () => {
+  const builtinTool = (tool: string) => ({ name: `planning__${tool}` });
+  const externalTool = (tool: string) => ({ name: `github__${tool}` });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.safeInvoke.mockResolvedValue(null);
+    mocks.sessionId = 'sess-1';
+    mocks.servers = [];
+    mocks.tools = [];
+    mocks.toolsLoading = false;
+    mocks.toolsError = null;
+  });
+
+  it('shows a single unambiguous count when no external tool is active', () => {
+    mocks.tools = [builtinTool('addScratchpad'), builtinTool('listNotes')];
+    render(<StatusBarToolsControl />);
+
+    const button = screen.getAllByRole('button')[0];
+    expect(button.textContent).toContain(
+      'agent.statusBar.toolsCount|{"count":2}',
+    );
+    // The old label repeated the total as the builtin count and showed a bare (0).
+    expect(button.textContent).not.toContain('builtinCount');
+    expect(button.textContent).not.toContain('mcpCount');
+  });
+
+  it('names the MCP contribution only when external tools exist', () => {
+    mocks.tools = [
+      builtinTool('addScratchpad'),
+      builtinTool('listNotes'),
+      externalTool('search_code'),
+    ];
+    render(<StatusBarToolsControl />);
+
+    const button = screen.getAllByRole('button')[0];
+    expect(button.textContent).toContain(
+      'agent.statusBar.toolsCountWithMcp|{"count":3,"mcpCount":1}',
+    );
+  });
+
+  it('breaks the count down by built-in and external in the tooltip', () => {
+    mocks.tools = [builtinTool('addScratchpad'), externalTool('search_code')];
+    render(<StatusBarToolsControl />);
+
+    const toolsTooltip = screen.getAllByRole('tooltip')[0];
+    expect(toolsTooltip.textContent).toContain(
+      'agent.statusBar.toolsBreakdown|{"builtinCount":1,"mcpCount":1}',
+    );
+    expect(toolsTooltip.textContent).toContain(
+      'agent.statusBar.viewToolsTitle',
+    );
+  });
+
+  it('hides the breakdown while tools are still loading', () => {
+    mocks.toolsLoading = true;
+    render(<StatusBarToolsControl />);
+
+    const button = screen.getAllByRole('button')[0];
+    expect(button.textContent).toContain('agent.statusBar.loadingTools');
+
+    const toolsTooltip = screen.getAllByRole('tooltip')[0];
+    expect(toolsTooltip.textContent).not.toContain('toolsBreakdown');
+    expect(toolsTooltip.textContent).toContain('agent.statusBar.viewToolsTitle');
+  });
+
+  it('keeps the error message as the tooltip when loading failed', () => {
+    mocks.toolsError = 'backend unavailable';
+    render(<StatusBarToolsControl />);
+
+    const toolsTooltip = screen.getAllByRole('tooltip')[0];
+    expect(toolsTooltip.textContent).toContain('backend unavailable');
+    expect(toolsTooltip.textContent).not.toContain('toolsBreakdown');
   });
 });

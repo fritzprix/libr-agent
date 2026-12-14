@@ -64,7 +64,7 @@ Keep in mind during multi-child workflows:
 
 - **Fanout:** `maxFanout` on the parent lineage can cap how many direct children you may spawn
 - **Depth:** nested delegation consumes `maxDepth`; prefer flat panels under one parent
-- **Concurrency:** global active-session slots are capped (default 4, configurable via `maxConcurrentActiveSessions`); async spawn + selective waits is safer than blocking on every child up front
+- **Concurrency:** LLM request concurrency is unlimited per provider unless `maxConcurrentRequests` is set; async spawn + selective waits is safer than blocking on every child up front
 - **Timeouts:** `agent__checkSession(wait=true)` and `agent__messageToSession` waits honor a timeout (default up to 3600 seconds)
 - **Truncation:** terminal `agent__checkSession` summarizes recent assistant output; ask for full detail via `agent__messageToSession(sessionId, complexity, message)` when results are long
 - **Context growth:** deep reconciliation rounds accumulate history; use `agent__compactSessionContext(sessionId)` before large follow-ups to keep token costs reasonable

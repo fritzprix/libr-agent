@@ -1,13 +1,11 @@
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::agent::types::ToolCall;
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::{SessionRepository, SessionStatus};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 use super::response_admission;
@@ -86,7 +84,7 @@ async fn resample_after_invalid_tool_args(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     tool_name: &str,
     attempt: u32,
@@ -118,7 +116,7 @@ async fn resample_after_invalid_tool_args(
         session_repo,
         active_sessions,
         proxy_manager,
-        app_handle,
+        dispatcher,
         session_id.to_string(),
     )
     .await
@@ -186,11 +184,11 @@ pub async fn enter_idle_tool_execution_with_dispatcher(
 }
 
 /// Handle an LLM response from the frontend
-pub async fn handle_llm_response<R: tauri::Runtime>(
+pub async fn handle_llm_response(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
-    app_handle: &AppHandle<R>,
+    dispatcher: &Arc<dyn AgentEventDispatcher>,
     session_id: String,
     mut assistant_message: Message,
 ) -> Result<(), String> {
@@ -256,12 +254,11 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
     .await?;
 
     if admission.should_mark_busy {
-        let dispatcher = TauriEventDispatcher::from_handle(app_handle);
         enter_idle_tool_execution_with_dispatcher(
             session_repo,
             active_sessions,
             proxy_manager,
-            &dispatcher,
+            dispatcher.as_ref(),
             &session_id,
         )
         .await?;
@@ -293,15 +290,11 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
     )
     .await
     {
-        let wry_handle =
-            crate::agent::tauri_events::downcast_wry_handle(app_handle).ok_or_else(|| {
-                "resample_after_invalid_tool_args requires the Wry runtime".to_string()
-            })?;
         return resample_after_invalid_tool_args(
             session_repo,
             active_sessions,
             proxy_manager,
-            wry_handle,
+            dispatcher.as_ref(),
             &session_id,
             &tool_name,
             attempt,
@@ -339,14 +332,10 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
                 "The AI model returned an empty response with no content, tool calls, or thinking. This may indicate a model inference issue, context overflow, or generation failure. Please try again.",
             )
             .with_code("EMPTY_LLM_RESPONSE");
-            let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-                .ok_or_else(|| {
-                    "settle_session_and_finalize_error requires the Wry runtime".to_string()
-                })?;
             crate::agent::workflow::settle_session_and_finalize_error(
                 session_repo,
                 active_sessions,
-                wry_handle,
+                dispatcher.as_ref(),
                 &session_id,
                 None,
                 runtime_error,
@@ -356,15 +345,11 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
         }
 
         if assistant_shape.is_thinking_only_completion() {
-            let wry_handle = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-                .ok_or_else(|| {
-                    "handle_thinking_only_completion requires the Wry runtime".to_string()
-                })?;
             return crate::agent::llm::stream_recovery::handle_thinking_only_completion(
                 session_repo,
                 active_sessions,
                 proxy_manager,
-                wry_handle,
+                dispatcher.as_ref(),
                 session_id.clone(),
                 assistant_message.id.clone(),
             )
@@ -376,7 +361,7 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            dispatcher.as_ref(),
             &session_id,
             &assistant_message,
         )
@@ -449,15 +434,11 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
 
         // Queued user messages are promoted inside request_llm_completion
         // (process_pending_messages → claim_all_pending_messages).
-        let wry_handle =
-            crate::agent::tauri_events::downcast_wry_handle(app_handle).ok_or_else(|| {
-                "request_llm_completion_with_recovery requires the Wry runtime".to_string()
-            })?;
         if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
             session_repo,
             active_sessions,
             proxy_manager,
-            wry_handle,
+            dispatcher.as_ref(),
             session_id.clone(),
         )
         .await
@@ -499,7 +480,7 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
             None => assistant_message.clone(),
         }),
     };
-    TauriEventDispatcher::from_handle(app_handle)
+    dispatcher
         .emit_agent_event(message_added_event)
         .map_err(|e| format!("Failed to emit MessageAdded event: {}", e))?;
 
@@ -518,7 +499,7 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
                 session_repo,
                 active_sessions,
                 proxy_manager,
-                app_handle,
+                dispatcher.as_ref(),
                 &crate::agent::workflow::LlmCompletionRestart,
                 &session_id,
             )
@@ -530,7 +511,7 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
             session_repo,
             active_sessions,
             proxy_manager,
-            app_handle,
+            dispatcher.as_ref(),
             &crate::agent::workflow::LlmCompletionRestart,
             &session_id,
             Some(&msg_for_db),
@@ -554,10 +535,10 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
         reset_streaming_recovery_retry_counts(active_sessions, &session_id).await;
 
         // Update status to Busy
-        crate::agent::lifecycle::update_session_status(
+        crate::agent::lifecycle::update_session_status_with_dispatcher(
             session_repo,
             active_sessions,
-            app_handle,
+            dispatcher.as_ref(),
             &session_id,
             SessionStatus::Busy,
         )
@@ -577,11 +558,7 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
         // (e.g., writeFile followed by editFile on the same file)
         let session_repo_clone = session_repo.clone();
         let active_sessions_clone = active_sessions.clone();
-        let app_handle_clone = crate::agent::tauri_events::downcast_wry_handle(app_handle)
-            .ok_or_else(|| {
-                "handle_llm_response tool execution requires the Wry runtime".to_string()
-            })?
-            .clone();
+        let dispatcher_clone = dispatcher.clone();
         let proxy_manager_clone = proxy_manager.clone();
         let session_id_clone = session_id.clone();
 
@@ -591,7 +568,7 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
                 session_repo_clone,
                 active_sessions_clone,
                 proxy_manager_clone,
-                app_handle_clone,
+                dispatcher_clone,
                 session_id_clone,
                 tool_calls,
                 loop_prevention_short_circuits,
@@ -607,7 +584,7 @@ pub async fn handle_llm_response<R: tauri::Runtime>(
 pub async fn handle_llm_error_with_outcome(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     error: AgentRuntimeError,
 ) -> Result<LlmErrorHandlingOutcome, String> {
@@ -632,7 +609,7 @@ pub async fn handle_llm_error_with_outcome(
     {
         match crate::agent::llm::trigger_preflight_compaction_for_session(
             active_sessions,
-            app_handle,
+            dispatcher,
             &session_id,
         )
         .await
@@ -672,7 +649,7 @@ pub async fn handle_llm_error_with_outcome(
     crate::agent::workflow::settle_session_and_finalize_error(
         session_repo,
         active_sessions,
-        app_handle,
+        dispatcher,
         &session_id,
         None,
         error,
@@ -685,11 +662,11 @@ pub async fn handle_llm_error_with_outcome(
 pub async fn handle_llm_error(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     error: AgentRuntimeError,
 ) -> Result<(), String> {
-    handle_llm_error_with_outcome(session_repo, active_sessions, app_handle, session_id, error)
+    handle_llm_error_with_outcome(session_repo, active_sessions, dispatcher, session_id, error)
         .await
         .map(|_| ())
 }
@@ -697,14 +674,14 @@ pub async fn handle_llm_error(
 pub async fn finalize_workflow_error_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
+    dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     error: AgentRuntimeError,
 ) -> Result<(), String> {
     crate::agent::workflow::settle_session_and_finalize_error(
         session_repo,
         active_sessions,
-        app_handle,
+        dispatcher,
         &session_id,
         None,
         error,

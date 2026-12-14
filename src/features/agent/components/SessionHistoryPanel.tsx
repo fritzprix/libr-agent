@@ -18,6 +18,8 @@ import {
 } from '@/lib/session-utils';
 import { sortSessionsByLatestActivity } from '@/lib/session-metadata';
 import type { AgentSession } from '@/models/agent';
+import { useScheduledTasks } from '@/features/scheduled-tasks/hooks/useScheduledTasks';
+import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 import { SessionCard } from './SessionCard';
 
 // Extracted modules
@@ -70,6 +72,23 @@ interface SessionHistoryPanelProps {
   initialSortDirection?: SessionSortDirection;
   showBookmarkedOnly?: boolean;
   onShowBookmarkedOnlyChange?: (value: boolean) => void;
+  /**
+   * When true, only sessions owned by a global scheduled task are shown
+   * (#3340).
+   */
+  showScheduledOnly?: boolean;
+  onShowScheduledOnlyChange?: (value: boolean) => void;
+  /**
+   * Total sessions in the database matching the current filters (#3353).
+   * Absent means "not loaded yet"; the header then shows the visible
+   * number only.
+   */
+  totalSessionCount?: number;
+  /**
+   * Ids of the sessions the server list pages returned (#3353). Used as
+   * `countedSessionIds` so expanded children do not inflate the visible count.
+   */
+  listPageSessionIds?: ReadonlySet<string>;
 }
 
 export function SessionHistoryPanel({
@@ -99,6 +118,10 @@ export function SessionHistoryPanel({
   initialSortDirection = 'desc',
   showBookmarkedOnly: controlledShowBookmarkedOnly,
   onShowBookmarkedOnlyChange,
+  showScheduledOnly: controlledShowScheduledOnly,
+  onShowScheduledOnlyChange,
+  totalSessionCount,
+  listPageSessionIds,
 }: SessionHistoryPanelProps) {
   const { t } = useTranslation('common');
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -126,6 +149,26 @@ export function SessionHistoryPanel({
       }
     },
     [controlledShowBookmarkedOnly, onShowBookmarkedOnlyChange],
+  );
+  const [localShowScheduledOnly, setLocalShowScheduledOnly] = useState(false);
+  const showScheduledOnly =
+    controlledShowScheduledOnly !== undefined
+      ? controlledShowScheduledOnly
+      : localShowScheduledOnly;
+
+  const setShowScheduledOnly = useCallback(
+    (value: boolean | ((prev: boolean) => boolean)) => {
+      if (controlledShowScheduledOnly !== undefined) {
+        const nextValue =
+          typeof value === 'function'
+            ? value(controlledShowScheduledOnly)
+            : value;
+        onShowScheduledOnlyChange?.(nextValue);
+      } else {
+        setLocalShowScheduledOnly(value);
+      }
+    },
+    [controlledShowScheduledOnly, onShowScheduledOnlyChange],
   );
   const [activeSortKey, setActiveSortKey] =
     useState<SessionSortKey>(initialSortKey);
@@ -163,14 +206,19 @@ export function SessionHistoryPanel({
     sessions,
     hasMoreSessions,
   );
+  // #3339: same map the sidebar builds — feeds the scheduled marker on each card.
+  const { tasks: scheduledTasks } = useScheduledTasks();
+  const taskBySessionId = useMemo(() => {
+    const map = new Map<string, ScheduledTask>();
+    for (const task of scheduledTasks) {
+      if (task.sessionId) {
+        map.set(task.sessionId, task);
+      }
+    }
+    return map;
+  }, [scheduledTasks]);
   const isPending =
     textFilterQuery !== deferredSearchQuery || sessions !== deferredSessions;
-
-  const filtersActive =
-    activeStatusFilter !== 'all' ||
-    searchQuery.trim().length > 0 ||
-    deferredSearchQuery.trim().length > 0 ||
-    showBookmarkedOnly;
 
   useEffect(() => {
     if (!selectedLineageId) {
@@ -194,6 +242,7 @@ export function SessionHistoryPanel({
     deferredSearchQuery,
     selectedLineageId,
     showBookmarkedOnly,
+    showScheduledOnly,
   ]);
 
   const bookmarkedSessions = useMemo(
@@ -230,18 +279,13 @@ export function SessionHistoryPanel({
     return nextCounts;
   }, [sessions]);
 
-  const {
-    autoExpandedAncestorIds,
-    baseSessions,
-    displayRows,
-    matchedSessionCount,
-    statusCounts,
-  } = useMemo(
+  const { autoExpandedAncestorIds, displayRows, matchedSessionCount } = useMemo(
     () =>
       computeSessionTree({
         deferredSessions,
         selectedLineageId,
         showBookmarkedOnly,
+        showScheduledOnly,
         activeStatusFilter,
         deferredSearchQuery,
         activeSortKey,
@@ -250,12 +294,14 @@ export function SessionHistoryPanel({
         collapsedAutoExpandedSessionIds,
         descendantStatusCounts,
         knownDirectChildCountByParentId,
+        countedSessionIds: listPageSessionIds,
         t,
       }),
     [
       deferredSessions,
       selectedLineageId,
       showBookmarkedOnly,
+      showScheduledOnly,
       activeStatusFilter,
       deferredSearchQuery,
       activeSortKey,
@@ -264,6 +310,7 @@ export function SessionHistoryPanel({
       collapsedAutoExpandedSessionIds,
       descendantStatusCounts,
       knownDirectChildCountByParentId,
+      listPageSessionIds,
       t,
     ],
   );
@@ -425,6 +472,7 @@ export function SessionHistoryPanel({
               isLoadingChildren={loadingChildrenParentIds?.has(session.id)}
               onToggleExpand={handleToggleExpand}
               onLineageSelect={handleLineageSelect}
+              scheduledTask={taskBySessionId.get(session.id)}
             />
           </div>
         </div>
@@ -440,6 +488,7 @@ export function SessionHistoryPanel({
       onResume,
       onToggleBookmark,
       selectedLineageId,
+      taskBySessionId,
     ],
   );
 
@@ -448,18 +497,15 @@ export function SessionHistoryPanel({
       <SessionHistoryHeader
         heading={defaultHeading}
         description={defaultDescription}
-        showBookmarkedOnly={showBookmarkedOnly}
-        baseSessionCount={baseSessions.length}
-        visibleRowCount={displayRows.length}
-        hasMoreSessions={hasMoreSessions}
-        filtersActive={filtersActive}
         matchedSessionCount={matchedSessionCount}
+        totalSessionCount={isLoading ? undefined : totalSessionCount}
         isLoading={isLoading}
         onRefresh={onRefresh}
       />
 
       {!selectedLineageId &&
         !showBookmarkedOnly &&
+        !showScheduledOnly &&
         bookmarkedSessions.length > 0 && (
           <BookmarkedSessionsSection
             totalCount={bookmarkedSessions.length}
@@ -487,7 +533,14 @@ export function SessionHistoryPanel({
           onToggleShowBookmarkedOnly={() =>
             setShowBookmarkedOnly((previousState) => !previousState)
           }
-          bookmarkedCount={bookmarkedSessions.length}
+          showScheduledOnly={showScheduledOnly}
+          onToggleShowScheduledOnly={() =>
+            setShowScheduledOnly((previousState) => !previousState)
+          }
+          onShowAllSessions={() => {
+            setShowBookmarkedOnly(false);
+            setShowScheduledOnly(false);
+          }}
           activeSortKey={activeSortKey}
           onActiveSortKeyChange={setActiveSortKey}
           activeSortDirection={activeSortDirection}
@@ -498,7 +551,6 @@ export function SessionHistoryPanel({
           }
           activeStatusFilter={activeStatusFilter}
           onActiveStatusFilterChange={onActiveStatusFilterChange}
-          statusCounts={statusCounts}
         />
       </div>
 
@@ -538,11 +590,13 @@ export function SessionHistoryPanel({
             selectedLineageId={selectedLineageId}
             searchQuery={searchQuery}
             showBookmarkedOnly={showBookmarkedOnly}
+            showScheduledOnly={showScheduledOnly}
             emptyTitle={defaultEmptyTitle}
             emptySubtitle={defaultEmptySubtitle}
             onClearLineage={() => setSelectedLineageId(null)}
             onClearSearch={() => onSearchQueryChange('')}
             onClearBookmarkFilter={() => setShowBookmarkedOnly(false)}
+            onClearScheduledFilter={() => setShowScheduledOnly(false)}
           />
         ) : (
           <div

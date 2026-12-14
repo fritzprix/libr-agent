@@ -3,7 +3,6 @@ use crate::agent::events::{AgentEvent, AgentEventDispatcher};
 use crate::agent::state::{
     take_waiting_tool_call, AgentSession, MAX_CACHED_MESSAGES, USER_PROMPT_RESTART_MESSAGE,
 };
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::models::chat::MessageSource;
 use crate::repositories::message_repository::MessageRepository as MessageRepositoryTrait;
 use crate::repositories::session_repository::SessionRepository;
@@ -11,7 +10,6 @@ use crate::repositories::SessionStatus;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 use super::management::update_session_status_with_dispatcher;
@@ -145,18 +143,6 @@ fn build_recovered_session(
     context_registry: Arc<ContextRegistry>,
 ) -> AgentSession {
     AgentSession::new(session.clone(), context_registry, None)
-}
-
-/// Recover sessions stuck in BUSY state after app crash/restart
-pub async fn recover_sessions(
-    session_repo: &Arc<dyn SessionRepository>,
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-    app_handle: &AppHandle,
-    context_registry: Arc<ContextRegistry>,
-) -> Result<(), String> {
-    let dispatcher = TauriEventDispatcher::new(app_handle);
-    recover_sessions_with_dispatcher(session_repo, active_sessions, &dispatcher, context_registry)
-        .await
 }
 
 /// Recover BUSY sessions without depending on a live Tauri handle.

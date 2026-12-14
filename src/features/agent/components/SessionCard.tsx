@@ -6,6 +6,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import {
+  CalendarClock,
   Trash2,
   Play,
   Eye,
@@ -13,7 +14,6 @@ import {
   Pause,
   XCircle,
   Bookmark,
-  BookmarkCheck,
   ChevronDown,
   ChevronRight,
   Loader2,
@@ -25,7 +25,13 @@ import { getLogger } from '@/lib/logger';
 import { formatRelativeTime } from '@/lib/date-utils';
 import type { AgentSession } from '@/models/agent';
 import type { SessionStatusCounts } from '@/lib/session-utils';
+import { buildScheduledTaskTooltip } from '@/features/scheduled-tasks/scheduled-task-utils';
+import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
 import { cn } from '@/lib/utils';
+import {
+  deriveSessionDisplayStatus,
+  useWaitingForSlot,
+} from '@/lib/waiting-slot';
 
 const logger = getLogger('SessionCard');
 
@@ -56,6 +62,8 @@ interface SessionCardProps {
   onToggleExpand?: (sessionId: string) => void;
   /** Whether direct children are currently being fetched for this row. */
   isLoadingChildren?: boolean;
+  /** Global scheduled task that owns this session (#3339). */
+  scheduledTask?: ScheduledTask;
 }
 
 /**
@@ -81,6 +89,7 @@ export const SessionCard = memo(function SessionCard({
   unloadedChildrenCount = 0,
   onToggleExpand,
   isLoadingChildren = false,
+  scheduledTask,
 }: SessionCardProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
@@ -206,7 +215,13 @@ export const SessionCard = memo(function SessionCard({
     setShowConfirm(false);
   }, []);
 
-  const statusConfig = getStatusConfig(session.status);
+  // #3435: display-only queued state — a stored-busy session waiting for an
+  // active slot shows the queued badge. The stored status (and the action
+  // guards below) stays busy.
+  const waitingForSlot = useWaitingForSlot(session.id);
+  const statusConfig = getStatusConfig(
+    deriveSessionDisplayStatus(session.status, waitingForSlot),
+  );
   const isActive =
     session.status === 'busy' ||
     session.status === 'idle' ||
@@ -320,9 +335,29 @@ export const SessionCard = memo(function SessionCard({
             )}
           </div>
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold leading-5">
-              {sessionNameFallback}
-            </h3>
+            <div className="flex items-center gap-1">
+              <h3 className="truncate text-sm font-semibold leading-5">
+                {sessionNameFallback}
+              </h3>
+              {scheduledTask ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      className="inline-flex shrink-0 items-center"
+                      data-testid="scheduled-session-marker"
+                    >
+                      <CalendarClock
+                        className={`h-3.5 w-3.5 text-muted-foreground${scheduledTask.enabled ? '' : ' opacity-50'}`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {buildScheduledTaskTooltip(scheduledTask, t)}
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
+            </div>
             {summaryParts.length > 0 && (
               <p className="mt-1 truncate text-xs text-muted-foreground">
                 {summaryParts.join(' · ')}
@@ -333,9 +368,13 @@ export const SessionCard = memo(function SessionCard({
             {session.isBookmarked && (
               <Badge
                 variant="secondary"
-                className="h-5 border-warning/20 bg-warning/10 px-1.5 text-[10px] text-warning-foreground"
+                data-testid="session-history-bookmarked-chip"
+                className="h-5 border-warning/20 bg-warning/10 px-1.5 text-[10px] text-warning"
               >
-                <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <Bookmark
+                  className="h-3.5 w-3.5 fill-current"
+                  aria-hidden="true"
+                />
                 {t('sessionHistory.card.bookmarkedBadge', 'Bookmarked')}
               </Badge>
             )}
@@ -573,11 +612,11 @@ export const SessionCard = memo(function SessionCard({
             className={cn(
               'h-8 shrink-0 px-2.5',
               session.isBookmarked &&
-                'border-warning/20 bg-warning/10 text-warning-foreground hover:bg-warning/20',
+                'border-warning/20 bg-warning/10 text-warning hover:bg-warning/20',
             )}
           >
             {session.isBookmarked ? (
-              <BookmarkCheck className="h-4 w-4" aria-hidden="true" />
+              <Bookmark className="h-4 w-4 fill-current" aria-hidden="true" />
             ) : (
               <Bookmark className="h-4 w-4" aria-hidden="true" />
             )}

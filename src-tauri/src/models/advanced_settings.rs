@@ -7,10 +7,7 @@
 //! The frontend's `AdvancedSettings` type is generated from this model
 //! (`src/lib/generated/`); `ts_bindings` fails when the checked-in file is stale.
 
-use crate::agent::concurrency::{
-    DEFAULT_MAX_ACTIVE_AGENTS, DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_AGENTS,
-    DEFAULT_MAX_SUSPENDED_PROCESSES,
-};
+use crate::agent::concurrency::{DEFAULT_MAX_ACTIVE_PROCESSES, DEFAULT_MAX_SUSPENDED_PROCESSES};
 use crate::agent::tools::spillover::TOOL_RESULT_SPILLOVER_THRESHOLD_BYTES;
 use crate::repositories::settings_repository::SettingsRepository;
 pub use llm_client::ThinkingEffort;
@@ -40,8 +37,6 @@ pub struct AdvancedSettings {
     pub default_session_max_depth: u32,
     /// `0` means no default limit.
     pub default_session_max_fanout: u32,
-    pub max_concurrent_active_sessions: u32,
-    pub max_suspended_sessions: u32,
     pub max_concurrent_active_processes: u32,
     pub max_suspended_processes: u32,
     pub loop_prevention_threshold: usize,
@@ -55,8 +50,12 @@ pub struct AdvancedSettings {
     pub tool_wait_break_count: usize,
     pub thinking_loop_min_pattern_length: u64,
     pub thinking_loop_min_repetitions: u64,
-    pub max_recent_media_messages: u64,
     pub thinking_effort: ThinkingEffort,
+    /// Keeps the configured thinking effort during compaction instead of
+    /// forcing it off (#2760), so the provider's prompt-cache prefix stays
+    /// valid across compaction turns (#3314). Opt-in; `false` keeps the old
+    /// behavior.
+    pub preserve_reasoning_during_compaction: bool,
 }
 
 impl Default for AdvancedSettings {
@@ -69,8 +68,6 @@ impl Default for AdvancedSettings {
             tool_result_inline_limit_bytes: TOOL_RESULT_SPILLOVER_THRESHOLD_BYTES,
             default_session_max_depth: 0,
             default_session_max_fanout: 0,
-            max_concurrent_active_sessions: DEFAULT_MAX_ACTIVE_AGENTS,
-            max_suspended_sessions: DEFAULT_MAX_SUSPENDED_AGENTS,
             max_concurrent_active_processes: DEFAULT_MAX_ACTIVE_PROCESSES,
             max_suspended_processes: DEFAULT_MAX_SUSPENDED_PROCESSES,
             loop_prevention_threshold: 3,
@@ -80,13 +77,11 @@ impl Default for AdvancedSettings {
             tool_wait_break_count: 10,
             thinking_loop_min_pattern_length: 256,
             thinking_loop_min_repetitions: 4,
-            max_recent_media_messages: 1,
             thinking_effort: ThinkingEffort::Off,
+            preserve_reasoning_during_compaction: true,
         }
     }
 }
-
-const MAX_RECENT_MEDIA_MESSAGES: i64 = 5;
 
 /// A known effort wins; otherwise a legacy numeric `thinkingBudget` maps to one
 /// (`0` off, `-1` auto, up to 2048 low, up to 16384 medium, above that high).
@@ -164,18 +159,6 @@ impl AdvancedSettings {
                 (0, u32::MAX),
                 defaults.default_session_max_fanout,
             ),
-            max_concurrent_active_sessions: uint_in(
-                &map,
-                "maxConcurrentActiveSessions",
-                CONCURRENCY_RANGE,
-                defaults.max_concurrent_active_sessions,
-            ),
-            max_suspended_sessions: uint_in(
-                &map,
-                "maxSuspendedSessions",
-                CONCURRENCY_RANGE,
-                defaults.max_suspended_sessions,
-            ),
             max_concurrent_active_processes: uint_in(
                 &map,
                 "maxConcurrentActiveProcesses",
@@ -222,16 +205,14 @@ impl AdvancedSettings {
                 .unwrap_or(defaults.thinking_loop_min_pattern_length),
             thinking_loop_min_repetitions: uint(&map, "thinkingLoopMinRepetitions")
                 .unwrap_or(defaults.thinking_loop_min_repetitions),
-            max_recent_media_messages: map
-                .get("maxRecentMediaMessages")
-                .and_then(Value::as_f64)
-                .filter(|value| value.is_finite())
-                .map(|value| (value.trunc() as i64).clamp(1, MAX_RECENT_MEDIA_MESSAGES) as u64)
-                .unwrap_or(defaults.max_recent_media_messages),
             thinking_effort: normalize_thinking_effort(
                 map.get("thinkingEffort"),
                 map.get("thinkingBudget"),
             ),
+            preserve_reasoning_during_compaction: map
+                .get("preserveReasoningDuringCompaction")
+                .and_then(Value::as_bool)
+                .unwrap_or(defaults.preserve_reasoning_during_compaction),
         }
     }
 
@@ -276,6 +257,19 @@ mod tests {
         assert_eq!(settings.thinking_effort, ThinkingEffort::High);
         assert_eq!(settings.retry_delay, 5000);
         assert_eq!(settings.diff_context_lines, 3);
+    }
+
+    #[test]
+    fn preserve_reasoning_during_compaction_defaults_on_and_honors_stored_false() {
+        assert!(AdvancedSettings::default().preserve_reasoning_during_compaction);
+        let stored_false = AdvancedSettings::from_stored(Some(
+            r#"{"thinkingEffort":"medium","preserveReasoningDuringCompaction":false}"#,
+        ));
+        assert!(!stored_false.preserve_reasoning_during_compaction);
+        assert_eq!(stored_false.thinking_effort, ThinkingEffort::Medium);
+        let wrong_typed =
+            AdvancedSettings::from_stored(Some(r#"{"preserveReasoningDuringCompaction":"yes"}"#));
+        assert!(wrong_typed.preserve_reasoning_during_compaction);
     }
 
     #[test]
@@ -327,24 +321,11 @@ mod tests {
     }
 
     #[test]
-    fn recent_media_messages_are_truncated_and_clamped_to_one_through_five() {
-        let media = |raw: &str| AdvancedSettings::from_stored(Some(raw)).max_recent_media_messages;
-        assert_eq!(media(r#"{"maxRecentMediaMessages":3.9}"#), 3);
-        assert_eq!(media(r#"{"maxRecentMediaMessages":0}"#), 1);
-        assert_eq!(media(r#"{"maxRecentMediaMessages":-4}"#), 1);
-        assert_eq!(media(r#"{"maxRecentMediaMessages":50}"#), 5);
-        assert_eq!(media(r#"{"maxRecentMediaMessages":"2"}"#), 1);
-    }
-
-    #[test]
     fn bounded_fields_are_clamped() {
         let settings = AdvancedSettings::from_stored(Some(
-            r#"{"maxConcurrentActiveSessions":0,"maxSuspendedSessions":9999,
-                "loopPreventionThreshold":1,"loopPreventionHardBreakOffset":500,
+            r#"{"loopPreventionThreshold":1,"loopPreventionHardBreakOffset":500,
                 "toolWaitDurationSecs":0,"toolWaitGuideCount":5000,"toolWaitBreakCount":0}"#,
         ));
-        assert_eq!(settings.max_concurrent_active_sessions, 1);
-        assert_eq!(settings.max_suspended_sessions, 256);
         assert_eq!(settings.loop_prevention_threshold, 2);
         assert_eq!(settings.loop_prevention_hard_break_offset, 20);
         assert_eq!(settings.tool_wait_duration_secs, 1);
@@ -356,7 +337,7 @@ mod tests {
     fn serialized_keys_match_the_stored_camel_case_names() {
         let value = serde_json::to_value(AdvancedSettings::default()).unwrap();
         let keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
-        assert!(keys.contains(&"maxConcurrentActiveSessions".to_string()));
+        assert!(keys.contains(&"maxConcurrentActiveProcesses".to_string()));
         assert!(keys.contains(&"defaultSessionMaxFanout".to_string()));
         assert_eq!(
             AdvancedSettings::from_stored(Some(&value.to_string())),

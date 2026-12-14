@@ -3,7 +3,6 @@ import { useAgentSessionListActions } from './AgentSessionListContext';
 import { useAgentSessionState as useAgentSessionStateLogic } from './agent-session/useAgentSessionState';
 import { useAgentSessionEvents } from './agent-session/useAgentSessionEvents';
 import { useAgentSessionActionsLogic } from './agent-session/useAgentSessionActions';
-import { useMcpServerFailureToasts } from './agent-session/useMcpServerFailureToasts';
 import { useLLMService } from './LLMServiceContext';
 import type {
   AgentSessionStateContextValue,
@@ -73,8 +72,6 @@ export function AgentSessionProvider({
     onSessionGone,
   });
 
-  useMcpServerFailureToasts(sessionId, stateProps.state.runtimeState, isActive);
-
   const customActions = useAgentSessionActionsLogic(sessionId, stateProps, {
     acknowledgeSessionAttention,
     clearPendingApproval,
@@ -92,6 +89,8 @@ export function AgentSessionProvider({
       hasOlderMessages: stateProps.state.hasOlderMessages,
       error: stateProps.state.error,
       llmError: stateProps.state.llmError,
+      retryAfterModelChange: stateProps.state.retryAfterModelChange,
+      llmRetry: stateProps.state.llmRetry,
       workflowStatus: stateProps.state.workflowStatus,
       workflowPhase: stateProps.state.workflowPhase,
       runtimeState: stateProps.state.runtimeState,
@@ -110,6 +109,8 @@ export function AgentSessionProvider({
       stateProps.state.hasOlderMessages,
       stateProps.state.error,
       stateProps.state.llmError,
+      stateProps.state.retryAfterModelChange,
+      stateProps.state.llmRetry,
       stateProps.state.workflowStatus,
       stateProps.state.workflowPhase,
       stateProps.state.runtimeState,
@@ -128,6 +129,8 @@ export function AgentSessionProvider({
       applyExecutionMode: stateProps.setters.applyExecutionMode,
       addMessage: stateProps.setters.addMessage,
       setError: stateProps.setters.setError,
+      markModelChangedSinceError:
+        stateProps.setters.markModelChangedSinceError,
     }),
     [
       customActions,
@@ -135,6 +138,7 @@ export function AgentSessionProvider({
       stateProps.setters.applyExecutionMode,
       stateProps.setters.addMessage,
       stateProps.setters.setError,
+      stateProps.setters.markModelChangedSinceError,
     ],
   );
 

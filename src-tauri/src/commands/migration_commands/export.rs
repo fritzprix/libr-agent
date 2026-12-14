@@ -1,7 +1,6 @@
 use sea_orm::EntityTrait;
 use std::fs::{self, File};
 use std::io::Write;
-use std::path::PathBuf;
 use tauri::{command, Emitter};
 
 use crate::entity::{assistant, mcp_server, playbook, scheduled_task, settings};
@@ -58,7 +57,7 @@ pub async fn export_migration(
     window.emit("migration:progress", 5).ok();
     let db = get_database_connection();
 
-    validate_export_output_path(&output_path)?;
+    let output_path = validate_export_output_path(&output_path)?;
 
     // Fetch data
     let db_settings = settings::Entity::find()
@@ -145,7 +144,7 @@ pub async fn export_migration(
         let uuid = uuid::Uuid::new_v4().to_string();
         temp_dir.join(format!("libragent-export-{}.zip", uuid))
     } else {
-        PathBuf::from(&output_path)
+        output_path.clone()
     };
 
     // Create zip
@@ -270,7 +269,7 @@ pub async fn export_migration(
     window.emit("migration:progress", 100).ok();
 
     Ok(MigrationExportInfo {
-        file_path: output_path,
+        file_path: output_path.to_string_lossy().into_owned(),
         file_size_bytes: final_file_size,
         sections: vec![
             "settings".to_string(),

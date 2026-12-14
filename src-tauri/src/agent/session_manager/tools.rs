@@ -12,7 +12,7 @@ impl AgentSessionManager {
         session_id: &str,
     ) -> Result<Vec<crate::mcp::types::MCPTool>, String> {
         self.proxy_manager
-            .ensure_configured_proxy(session_id, Some(self.app_handle.clone()))
+            .ensure_configured_proxy(session_id, Some(self.event_dispatcher()))
             .await?;
 
         let timeout_secs = self.proxy_manager.startup_timeout_secs().await;

@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 
+import { retryFailedMcpServers } from '@/context/agent-session/mcpServerFailureFeedback';
 import type {
   SessionRuntimeInitResult,
   SessionRuntimePhase,
@@ -9,7 +10,7 @@ import type {
 } from '@/models/agent-ipc';
 
 const SUCCESS_TOAST_MS = 2500;
-const PARTIAL_TOAST_MS = 5000;
+const FAILURE_TOAST_MS = 8000;
 
 interface UseMcpDiscoveryToastsArgs {
   hasSession: boolean;
@@ -28,8 +29,10 @@ function discoveryToastId(sessionId: string): string {
 /**
  * Surfaces external MCP discovery via Sonner instead of a chat-top banner.
  * Session hydration and builtin-only startups stay silent; the chat overlay
- * and keep-alive host already cover that wait. Per-server failed/timed_out
- * toasts remain in useMcpServerFailureToasts.
+ * and keep-alive host already cover that wait. This hook is the only owner of
+ * MCP result toasts: one merged warning names how many tool servers did not
+ * start and offers one Retry action for all of them; the raw error text lives
+ * in the status-bar Retry tooltip instead.
  */
 export function useMcpDiscoveryToasts({
   hasSession,
@@ -74,44 +77,65 @@ export function useMcpDiscoveryToasts({
     if (!sessionId || !hasSession || showLoading) {
       return;
     }
-    if (!discoveryFinished || !isTerminalPhase || !hasServers) {
+    if (!discoveryFinished || !isTerminalPhase) {
       return;
     }
 
-    const resultKey = `${sessionId}:${initResult}:${phase}`;
+    // Only a real failure (status `failed`) counts; `timed_out` means the
+    // server is still starting in the background, not failed.
+    const failedServers = servers.filter((server) => server.status === 'failed');
+    const failedNames = failedServers.map((server) => server.name).sort();
+
+    // The key includes the failed names so a server that fails after an
+    // earlier toast still shows a new one.
+    const resultKey = `${initResult}:${phase}:${failedNames.join('|')}`;
     if (resultKeyBySessionRef.current.get(sessionId) === resultKey) {
       return;
     }
-    resultKeyBySessionRef.current.set(sessionId, resultKey);
 
     const id = discoveryToastId(sessionId);
 
     if (initResult === 'success') {
+      if (!hasServers) {
+        return;
+      }
       toast.success(t('agent.statusBar.mcpResultSuccess'), {
         id,
         duration: SUCCESS_TOAST_MS,
       });
+      resultKeyBySessionRef.current.set(sessionId, resultKey);
       return;
     }
 
-    if (initResult === 'partial' || phase === 'degraded') {
-      toast.warning(t('agent.statusBar.mcpResultPartial'), {
-        id,
-        duration: PARTIAL_TOAST_MS,
-      });
+    if (failedServers.length > 0) {
+      toast.warning(
+        t('agent.statusBar.mcpServersFailed', { count: failedServers.length }),
+        {
+          id,
+          duration: FAILURE_TOAST_MS,
+          action: {
+            label: t('common.retry', 'Retry'),
+            onClick: () => {
+              // Drop the recorded key so a retry that fails again toasts again.
+              resultKeyBySessionRef.current.delete(sessionId);
+              void retryFailedMcpServers(sessionId, failedNames);
+            },
+          },
+        },
+      );
+      resultKeyBySessionRef.current.set(sessionId, resultKey);
       return;
     }
 
     if (initResult === 'failed' || phase === 'failed') {
-      const hasPerServerFeedback = servers.some(
-        (server) => server.status === 'failed' || server.status === 'timed_out',
-      );
-      if (!hasPerServerFeedback) {
-        toast.error(t('agent.statusBar.mcpResultFailed'), {
-          id,
-          duration: 8000,
-        });
-      }
+      // Failed initialization without failed server rows (for example no
+      // server rows at all): no count fits, so show the generic failure text
+      // with no Retry action and no raw error detail.
+      toast.warning(t('agent.statusBar.mcpResultFailed'), {
+        id,
+        duration: FAILURE_TOAST_MS,
+      });
+      resultKeyBySessionRef.current.set(sessionId, resultKey);
     }
   }, [
     sessionId,

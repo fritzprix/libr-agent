@@ -22,13 +22,15 @@ function statusBadgeClass(status: ProcessEntry['status']): string {
   switch (status) {
     case 'starting':
     case 'running':
-      return 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+      // /50 and /30 reuse utilities already in the CSS bundle; /40 would add
+      // new rules over the bundle budget (see PR #3336 CI fix discussion).
+      return 'border-success/50 bg-success/10 text-success';
     case 'finished':
       return 'border-border/60 bg-muted/40 text-muted-foreground';
     case 'failed':
       return 'border-destructive/40 bg-destructive/10 text-destructive';
     case 'killed':
-      return 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300';
+      return 'border-warning/30 bg-warning/10 text-warning';
     default:
       return 'border-border/60 bg-muted/40 text-muted-foreground';
   }

@@ -1,6 +1,6 @@
 //! Process bootstrap shared by every entry point (#2761).
 //!
-//! The GUI (`main.rs`), `liblet`, and `libragent-tui` all need the same
+//! The GUI (`main.rs`), `libragent-cli`, and `libragent-tui` all need the same
 //! startup order before they can run: dotenv files, the runtime profile,
 //! the data directories, and the backend descriptor namespace. Extracting
 //! it keeps the entries one screen long and impossible to drift apart.

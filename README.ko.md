@@ -152,10 +152,10 @@ LibrAgent는 이러한 작업을 간소화한 **완성형 데스크톱 제품**�
 
 <!-- RELEASE_DOWNLOADS_START -->
 
-- **Windows:** [`LibrAgent_0.9.34_x64-setup.exe`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_x64-setup.exe) · [`LibrAgent_0.9.34_x64_en-US.msi`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_x64_en-US.msi)
-- **macOS (Apple Silicon):** [`LibrAgent_0.9.34_aarch64.dmg`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_aarch64.dmg)
-- **Linux:** [`LibrAgent_0.9.34_amd64.AppImage`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_amd64.AppImage) · [`LibrAgent_0.9.34_amd64.deb`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent_0.9.34_amd64.deb) · [`LibrAgent-0.9.34-1.x86_64.rpm`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.34/LibrAgent-0.9.34-1.x86_64.rpm)
-- **전체 릴리스 자산:** [릴리스 페이지](https://github.com/fritzprix/libr-agent/releases/tag/v0.9.34)
+- **Windows:** [`LibrAgent_0.9.37_x64-setup.exe`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_x64-setup.exe) · [`LibrAgent_0.9.37_x64_en-US.msi`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_x64_en-US.msi)
+- **macOS (Apple Silicon):** [`LibrAgent_0.9.37_aarch64.dmg`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_aarch64.dmg)
+- **Linux:** [`LibrAgent_0.9.37_amd64.AppImage`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_amd64.AppImage) · [`LibrAgent_0.9.37_amd64.deb`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent_0.9.37_amd64.deb) · [`LibrAgent-0.9.37-1.x86_64.rpm`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.37/LibrAgent-0.9.37-1.x86_64.rpm)
+- **전체 릴리스 자산:** [릴리스 페이지](https://github.com/fritzprix/libr-agent/releases/tag/v0.9.37)
 <!-- RELEASE_DOWNLOADS_END -->
 
 ### 5분 온보딩 경로
@@ -197,6 +197,23 @@ cd libr-agent
 pnpm install
 pnpm tauri dev
 ```
+
+### Linux CLI(libragent-cli) — 고정 버전 설치
+
+데스크톱 앱 없이 헤드리스 `libragent-cli`만 사용하는 서버나 컨테이너를 위해, 각 릴리스에 Linux x86_64 아카이브와 SHA-256 파일이 함께 제공됩니다. 계정이나 키 없이 설치할 수 있습니다. `v0.9.36`를 원하는 릴리스 태그로 바꿔 사용하세요:
+
+```bash
+TAG=v0.9.36
+BASE="libragent-cli-${TAG}-x86_64-unknown-linux-gnu"
+URL="https://github.com/fritzprix/libr-agent/releases/download/${TAG}"
+curl -LO "${URL}/${BASE}.tar.gz"
+curl -LO "${URL}/${BASE}.tar.gz.sha256"
+sha256sum -c "${BASE}.tar.gz.sha256"
+tar xzf "${BASE}.tar.gz"
+"./${BASE}/bin/libragent-cli" --version
+```
+
+glibc 2.35 이상(Ubuntu 22.04+)이 필요합니다. 압축을 푼 뒤 `bin/`과 `lib/`를 같은 위치에 그대로 두세요 — 번들 ONNX Runtime는 상대 경로 rpath로 찾기 때문입니다.
 
 ---
 

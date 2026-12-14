@@ -105,8 +105,6 @@ pub(super) async fn create_test_harness() -> TestHarness {
     crate::lifecycle::repositories::init_repositories(&db).await;
     crate::state::init_session_bus(crate::agent::session_bus::SessionBus::new());
     crate::state::init_concurrency_gate(crate::agent::concurrency::ConcurrencyGate::new(
-        crate::agent::concurrency::DEFAULT_MAX_ACTIVE_AGENTS,
-        crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_AGENTS,
         crate::agent::concurrency::DEFAULT_MAX_ACTIVE_PROCESSES,
         crate::agent::concurrency::DEFAULT_MAX_SUSPENDED_PROCESSES,
     ));

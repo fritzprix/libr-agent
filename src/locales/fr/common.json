@@ -162,10 +162,7 @@
     "playbooks": "Scénarios",
     "extensions": "Extensions",
     "recentSessions": "Sessions récentes",
-    "scheduled": "Planifié",
     "scheduledPaused": "En pause",
-    "expandScheduled": "Développer le groupe Planifié",
-    "collapseScheduled": "Réduire le groupe Planifié",
     "seeAllSessions": "Voir toutes les sessions →",
     "settings": "Paramètres",
     "history": "Historique",
@@ -199,7 +196,6 @@
     "clearLineageFocus": "Effacer le focus sur la lignée",
     "noSessionsMatching": "Aucune session trouvée pour \"{{query}}\"",
     "clearSearch": "Effacer la recherche",
-    "bookmarkedCountSummary": "{{count}} sessions enregistrées dans les favoris",
     "bookmarkedSection": {
       "heading": "Sessions favorites",
       "description": "Les sessions épinglées restent ici pour un accès rapide, tandis que l'historique complet reste disponible en dessous.",
@@ -219,6 +215,7 @@
     "tabs": {
       "all": "Tout",
       "bookmarked": "Favoris",
+      "scheduled": "Planifiées",
       "busy": "Occupé",
       "idle": "Inactif",
       "paused": "En pause",
@@ -233,6 +230,10 @@
       "focused": "Affichage des sessions favorites",
       "clear": "Afficher toutes les sessions",
       "empty": "Aucune session favorite pour le moment"
+    },
+    "scheduledFilter": {
+      "empty": "Aucune session planifiée",
+      "clear": "Afficher toutes les sessions"
     },
     "sort": {
       "label": "Trier les sessions",
@@ -319,8 +320,7 @@
       "subtitle": "Commencez une conversation pour créer votre première session"
     },
     "loadMore": "Charger plus",
-    "loadingMore": "Chargement...",
-    "moreAvailable": "plus disponibles"
+    "loadingMore": "Chargement..."
   },
   "orgHistory": {
     "heading": "Vue organisationnelle",
@@ -387,6 +387,16 @@
     "messageWindowSizePlaceholder": "ex: 50",
     "maxInputContext": "Contexte d'entrée max",
     "maxInputContextDescription": "Limite maximale de jetons avant le résumé des anciens messages.",
+    "contextWindow": {
+      "title": "Fenêtre de contexte",
+      "inputLegend": "Entrée (jusqu'à {{value}})",
+      "responseLegend": "Sortie ({{value}})",
+      "total": "Total {{value}} ({{label}})",
+      "windowSize": "Taille de la fenêtre",
+      "maxResponseTokens": "Tokens de sortie max",
+      "maxResponseTokensNote": "Défaut. Un assistant peut utiliser ses propres valeurs.",
+      "summaryAt": "Les anciens messages sont résumés lorsque l'entrée atteint {{value}}."
+    },
     "toolCallGroupVisibleCount": "Nombre d'appels d'outils visibles",
     "toolCallGroupVisibleCountDescription": "Nombre d'appels d'outils à afficher dans la vue groupée réduite",
     "toolCallGroupVisibleCountPlaceholder": "ex: 4",
@@ -480,7 +490,12 @@
       "baseUrl": "URL de base",
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (proxy optionnel)",
-      "openaiBaseUrlHint": "Pour vLLM, LM Studio, LocalAI et d'autres serveurs compatibles OpenAI, ajoutez un fournisseur OpenAI personnalisé ci-dessous."
+      "openaiBaseUrlHint": "Pour vLLM, LM Studio, LocalAI et d'autres serveurs compatibles OpenAI, ajoutez un fournisseur OpenAI personnalisé ci-dessous.",
+      "concurrencyLimit": "Limite de concurrence des requêtes",
+      "concurrencyLimitToggle": "Basculer la limite de concurrence",
+      "concurrencyLimitValue": "Requêtes simultanées maximales",
+      "concurrencyLimitDescription": "Requêtes LLM simultanées maximales vers ce fournisseur. Illimité lorsque la limite est désactivée.",
+      "unlimited": "Illimité"
     },
     "chatInterface": {
       "diffContextLines": "Lignes de contexte (comparaison)",
@@ -550,12 +565,6 @@
       "defaultSessionMaxFanout": "Limite d'enfants de session (Avancé)",
       "defaultSessionMaxFanoutDescription": "Contrôle combien de sessions enfants directes chaque parent peut créer par défaut. Réglez sur 0 pour illimité. La plupart des utilisateurs peuvent laisser tel quel.",
       "defaultSessionMaxFanoutPlaceholder": "0 = illimité",
-      "maxConcurrentActiveSessions": "Nombre max de sessions d'agents simultanées",
-      "maxConcurrentActiveSessionsDescription": "Nombre maximum de sessions d'agents exécutant leur boucle LLM simultanément. Des valeurs plus élevées utilisent plus de quota API et de mémoire.",
-      "maxConcurrentActiveSessionsPlaceholder": "ex. 4",
-      "maxSuspendedSessions": "Nombre max de sessions d'agents suspendues",
-      "maxSuspendedSessionsDescription": "Nombre maximum de sessions d'agents pouvant être mises en pause en attendant qu'un agent enfant se termine. Doit être ≥ aux sessions actives.",
-      "maxSuspendedSessionsPlaceholder": "ex. 8",
       "maxConcurrentActiveProcesses": "Nombre max de processus Shell simultanés",
       "maxConcurrentActiveProcessesDescription": "Nombre maximum de processus shell/code s'exécutant simultanément sur toutes les sessions d'agents.",
       "maxConcurrentActiveProcessesPlaceholder": "ex. 10",
@@ -583,6 +592,8 @@
       "allowLinkedWorktreesDescription": "Si l'espace de travail est un dépôt git, les outils de fichiers peuvent aussi lire et modifier les fichiers des autres dossiers de travail du même dépôt (worktrees git). Désactivez pour n'autoriser que le dossier de l'espace de travail.",
       "performance": "Performance et concurrence",
       "performanceDescription": "Ces limites d'exécution contrôlent combien d'agents et de processus d'espace de travail peuvent tourner en même temps.",
+      "preserveReasoningDuringCompaction": "Conserver la réflexion pendant le résumé automatique",
+      "preserveReasoningDuringCompactionDescription": "Le résumé automatique garde la réflexion du modèle activée par défaut. Le fournisseur peut alors réutiliser le contexte mis en cache et répondre plus vite dans les longues conversations. Les résumés consomment plus de tokens et peuvent être interrompus à l'approche de la limite de sortie. Désactivez cette option pour économiser des tokens sur les résumés, mais le fournisseur reconstruit alors tout le contexte, ce qui ralentit les réponses.",
       "title": "Contrôles d'exécution avancés",
       "summary": "Ces paramètres modifient les garde-fous d'exécution, les limites multi-agents et l'isolation du shell. La plupart des utilisateurs devraient les laisser tels quels.",
       "loopPreventionThreshold": "Seuil de prévention des boucles",
@@ -1481,6 +1492,8 @@
       "openInDefaultApp": "Ouvrir dans l'application par défaut",
       "copyContent": "Copier le contenu",
       "contentCopied": "Contenu copié dans le presse-papiers",
+      "contentCopyFailed": "Échec de la copie du contenu dans le presse-papiers",
+      "pathCopyFailed": "Échec de la copie du chemin du fichier dans le presse-papiers",
       "unsupportedEncoding": "Fichier binaire ou encodage non pris en charge. Veuillez l'ouvrir avec l'application par défaut.",
       "fileTooLarge": "Le fichier est trop volumineux pour l'aperçu intégré.",
       "syntaxHighlightDisabled": "Fichier volumineux (>200 Ko) - coloration syntaxique désactivée pour des raisons de performance"
@@ -1506,18 +1519,38 @@
       "submitNotReady": "La session n'était pas encore prête. Veuillez renvoyer dans un instant.",
       "duplicateSubmit": "Votre réponse est déjà en cours d'envoi."
     },
+    "contextGauge": {
+      "cache": "Cache {{value}}",
+      "compactingShort": "Résumé en cours…",
+      "tooltip": {
+        "title": "Contexte {{percent}} %",
+        "compacting": "Résumé de la conversation précédente…",
+        "noData": "Affiché après le prochain message.",
+        "input": "Entrée : {{value}}",
+        "reserve": "Réserve de sortie : {{value}}",
+        "window": "Fenêtre de contexte : {{value}}",
+        "cached": "Jetons en cache : {{value}}",
+        "lastReply": "Dernière réponse : {{value}}",
+        "summaryAtFull": "À 100 %, la conversation précédente est résumée.",
+        "nearFull": "Le résumé va bientôt commencer. Votre travail continue."
+      }
+    },
     "statusBar": {
       "retryError": "Échec de la nouvelle tentative du message",
       "resumeError": "Échec de la reprise de la session",
       "loadingTools": "Chargement des outils...",
       "toolsError": "Erreur d'outils",
-      "toolsCount": "{{totalCount}}({{mcpCount}}) disponibles • intégrés {{builtinCount}}",
+      "toolsCount_one": "{{count}} outil",
+      "toolsCount_other": "{{count}} outils",
+      "toolsCountWithMcp_one": "{{count}} outil ({{mcpCount}} MCP)",
+      "toolsCountWithMcp_other": "{{count}} outils ({{mcpCount}} MCP)",
+      "toolsBreakdown": "Outils intégrés : {{builtinCount}} · Outils MCP externes : {{mcpCount}}",
       "statusCompacting": "Compression du contexte de conversation en arrière-plan...",
       "statusAwaitingCompact": "Attente de la fin de la compression du contexte...",
       "statusAwaitingApproval": "En attente d'approbation — vérifiez les actions d'outils en attente.",
-      "statusError": "Une erreur est survenue : {{error}}",
       "statusIdle": "Prêt pour l'entrée. Tapez un message pour commencer.",
       "statusBusy": "Traitement de votre demande... L'agent réfléchit et utilise des outils.",
+      "statusReconnecting": "Reconnexion au service d'IA… (tentative {{attempt}} sur {{maxRetries}})",
       "statusPaused": "Flux de travail en pause. Cliquez sur Continuer pour reprendre le traitement.",
       "statusWorkflowError": "Le flux de travail a rencontré une erreur.",
       "statusUnknown": "Statut : {{status}}",
@@ -1532,21 +1565,22 @@
       "toolsLabel": "Outils :",
       "viewToolsTitle": "Cliquez pour voir les outils disponibles",
       "statusQueued": "En file d'attente (en attente d'un emplacement d'agent disponible...)",
-      "mcpServerTimeout": "Le serveur MCP « {{serverName}} » a expiré ({{transport}})",
-      "mcpServerFailed": "Échec du chargement du serveur MCP « {{serverName}} » ({{transport}})",
-      "mcpServerTimeoutDescription": "{{error}}",
-      "mcpServerFailedDescription": "{{error}}",
       "mcpServerConnecting": "Connexion…",
       "mcpServerDiscovering": "Découverte des outils…",
       "mcpServerReadyTools": "{{count}} outils",
       "mcpServerTimedOut": "Délai dépassé",
       "mcpServerStarting": "Démarrage en cours",
       "mcpServerFailedShort": "Échec",
+      "executionModeLabel": "Exécution",
+      "executionModeNormal": "Normal",
+      "executionModeYolo": "YOLO",
+      "executionModeUnsafe": "Auto complet",
       "executionModeNormalTitle": "Mode normal. Les blocages de stratégie et les règles d'approbation sont appliqués.",
       "executionModeYoloTitle": "Mode YOLO. Les approbations standard sont automatiques, mais les actions critiques nécessitent toujours une validation manuelle.",
       "executionModeUnsafeTitle": "Mode tout automatique. Toutes les exécutions d'outils sont automatiquement approuvées pour un flux ininterrompu.",
       "mcpResultSuccess": "Serveurs MCP prêts",
-      "mcpResultPartial": "Certains serveurs MCP ont échoué ou ont expiré",
+      "mcpServersFailed_one": "{{count}} serveur d'outils n'a pas démarré",
+      "mcpServersFailed_other": "{{count}} serveurs d'outils n'ont pas démarré",
       "mcpResultFailed": "Échec du chargement des serveurs MCP",
       "mcpResultDismiss": "Fermer",
       "batchModelUpdate": {
@@ -1600,10 +1634,16 @@
       "errorDetails": "Détails de l'erreur",
       "result": "Résultat",
       "executing": "Exécution de l'outil...",
-      "calling": "Appel de l'outil..."
+      "calling": "Appel de l'outil...",
+      "moreDetails": "Détails",
+      "copyDetails": "Copier les détails"
     },
     "toolCalling": "Appel de l'outil...",
     "toolExecuting": "Exécution de l'outil...",
+    "compact": {
+      "failed": "Impossible de compresser la conversation",
+      "succeeded": "Contexte compressé"
+    },
     "compactDivider": {
       "label": "Contexte compressé ci-dessus",
       "ariaLabel": "Contexte compressé à ce point"
@@ -1730,7 +1770,7 @@
       "more": "+{{count}} de plus"
     },
     "bubble": {
-      "toolError": "Erreur d'exécution de l'outil",
+      "toolError": "L'appel d'outil n'est pas terminé",
       "fallbackNoticeLabel": "Repli de modèle",
       "fallbackNotice": "Le serveur a rejeté la requête (HTTP {{status}}). Nouvelle tentative avec le modèle de repli {{model}}.",
       "fallbackNoticeNoStatus": "Le modèle principal a échoué. Nouvelle tentative avec le modèle de repli {{model}}.",
@@ -1821,7 +1861,11 @@
       "effortOmittedNotice": "Ce serveur ne prend pas en charge {{effort}}. La valeur par défaut est appliquée.",
       "sessionNotFoundOrFailed": "Session introuvable ou chargement impossible.",
       "yoloModeActive": "Mode YOLO actif",
-      "fullAutoModeActive": "Mode Full Auto actif"
+      "fullAutoModeActive": "Mode Full Auto actif",
+      "firstInputTooLarge": "La première saisie est trop volumineuse pour démarrer cette session. Divisez-la ou augmentez Max Input Context dans les paramètres.",
+      "fileUploadFailed": "Échec du téléversement des fichiers. Veuillez réessayer.",
+      "commandFailed": "La commande a échoué",
+      "commandExecutionFailed": "L'exécution de la commande a échoué"
     },
     "mediaRenderer": {
       "failedToLoadImage": "Échec du chargement de l'image",
@@ -1996,6 +2040,7 @@
     "goToSettings": "Configurer la clé API dans les Paramètres",
     "invalidContextState": "Cette session nécessite une limite de contexte plus élevée. Augmentez le contexte d’entrée max dans les paramètres, puis réessayez.",
     "openContextSettings": "Ouvrir les paramètres de contexte",
+    "openSettings": "Ouvrir les paramètres",
     "reasoningStop": {
       "budgetReason": "Le modèle a dépensé son budget de sortie en raisonnement sans donner de réponse ni appeler d'outil. Le tour a donc été arrêté.",
       "budgetNumbers": "Environ {{used}} tokens utilisés. Le seuil est de {{budget}} tokens, soit 90 % des tokens de sortie max.",
@@ -2014,7 +2059,44 @@
       "autoRetries": "Nouvelles tentatives automatiques déjà utilisées : {{retries}}.",
       "openOutputTokenSettings": "Ouvrir les paramètres des tokens de sortie max",
       "openLoopSettings": "Ouvrir les paramètres avancés"
-    }
+    },
+    "guide": {
+      "authentication": {
+        "title": "Problème de clé API",
+        "body": "La clé API est manquante ou le service ne l'a pas acceptée. Ouvre les Réglages, vérifie la clé de cet assistant, puis réessaie."
+      },
+      "quota": {
+        "title": "Limite d'utilisation atteinte",
+        "body": "La limite d'utilisation de ce compte est épuisée. Attends la nouvelle période, augmente la limite ou utilise un autre compte, puis réessaie."
+      },
+      "contextLimit": {
+        "title": "Requête trop grande",
+        "body": "Cette requête dépasse la limite de contexte de la session. Retire du contenu, augmente Max Input Context dans les Réglages, puis réessaie."
+      },
+      "requestRejected": {
+        "title": "Requête refusée",
+        "body": "Le service n'a pas accepté cette requête. Vérifie la requête et réessaie."
+      },
+      "rateLimit": {
+        "title": "Trop de requêtes",
+        "body": "Le service reçoit trop de requêtes en ce moment. Attends un instant et réessaie. Attendre aide."
+      },
+      "network": {
+        "title": "Problème de connexion",
+        "body": "La connexion au service a échoué. Vérifie ton réseau et réessaie."
+      },
+      "serverFault": {
+        "title": "Problème de service",
+        "body": "Le service IA a eu un problème. Ce n'est pas de ta faute. Attends un instant et réessaie."
+      },
+      "generic": {
+        "title": "Erreur",
+        "body": "La requête a échoué et la raison n'est pas encore connue. Ouvre Détails pour voir le texte brut, puis réessaie."
+      }
+    },
+    "details": "Détails",
+    "changeModel": "Changer de modèle",
+    "copyDetails": "Copier les détails"
   },
   "knowledge": {
     "untitledEntry": "Entrée de connaissance sans titre",
@@ -2202,6 +2284,21 @@
         "title": "Gérez vos extensions depuis Plugins",
         "body": "Le panneau Extensions est désormais axé sur les plugins : chaque ligne indique les skills, sous-agents, serveurs et hooks inclus, et la suppression affiche exactement ce qui sera retiré.",
         "cta": "Ouvrir Extensions"
+      },
+      "preserveReasoningCompaction": {
+        "title": "Répondre plus vite dans les longues conversations",
+        "body": "La nouvelle option dans Paramètres → Avancé conserve la réflexion pendant le résumé automatique — les longues conversations réutilisent le contexte en cache et répondent plus vite.",
+        "cta": "Ouvrir les paramètres avancés"
+      },
+      "providerRequestLimit": {
+        "title": "Limiter les requêtes IA simultanées par fournisseur",
+        "body": "Si plusieurs discussions ou sous-agents tournent en parallèle, activez une limite optionnelle par fournisseur dans Paramètres → IA et modèles pour éviter les quotas dépassés.",
+        "cta": "Ouvrir les paramètres IA et modèles"
+      },
+      "contextGauge": {
+        "title": "Suivre la mémoire de conversation en un coup d'œil",
+        "body": "La nouvelle jauge de contexte dans l'en-tête affiche l'espace utilisé, et Paramètres → Général regroupe les options de fenêtre de contexte dans une seule carte.",
+        "cta": "Ouvrir les paramètres généraux"
       }
     }
   }

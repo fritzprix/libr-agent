@@ -1,10 +1,10 @@
-//! Argument model, exit codes, and usage errors for `liblet` (#2889).
+//! Argument model, exit codes, and usage errors for `libragent-cli` (#2889).
 
 use crate::execution_mode::ExecutionMode;
 use crate::models::workspace_isolation::WorkspaceIsolationMode;
 use std::path::PathBuf;
 
-/// Exit codes defined in `docs/specs/liblet-cli-interface.md` §3.6.
+/// Exit codes defined in `docs/specs/libragent-cli-interface.md` §3.6.
 pub mod exit_codes {
     pub const SUCCESS: i32 = 0;
     pub const ERROR: i32 = 1;
@@ -63,6 +63,14 @@ pub struct HeadlessArgs {
     pub execution_mode: Option<ExecutionMode>,
     pub output_format: OutputFormat,
     pub timeout_secs: Option<u64>,
+    /// Session-scoped context window override in tokens for this run (#3342):
+    /// `--context-window` or `LIBRAGENT_LLM_CONTEXT_WINDOW`. Runtime-only —
+    /// never written to the profile's `maxInputContext` settings row.
+    pub context_window: Option<u64>,
+    /// Maximum output tokens for this run (#3342): `--max-output-tokens` or
+    /// `LIBRAGENT_LLM_MAX_OUTPUT_TOKENS`. Runtime-only — never written to the
+    /// assistant config or the profile's `defaultMaxOutputTokens` row.
+    pub max_output_tokens: Option<u32>,
     /// Persisted session to continue (#2859). The snapshot keeps this session's
     /// rows; the run executes under its id and the write-back seam merges it
     /// back into the profile DB.
@@ -112,7 +120,7 @@ pub struct InspectSessionArgs {
 
 /// Top-level command resolved from CLI flags, TTY state, and piped `stdin`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LibletCommand {
+pub enum CliCommand {
     Help(String),
     Version(String),
     Headless(HeadlessArgs),
@@ -143,7 +151,7 @@ impl std::fmt::Display for CliUsageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "error: {}\n\nRun 'liblet --help' for usage information.",
+            "error: {}\n\nRun 'libragent-cli --help' for usage information.",
             self.message
         )
     }

@@ -52,3 +52,17 @@ export function useIsMobile(breakpoint = MOBILE_BREAKPOINT) {
   );
   return !!isMobile;
 }
+
+export function useIsPortrait() {
+  const mediaQueryStore = React.useMemo(
+    () => getMediaQueryStore('(orientation: portrait)'),
+    [],
+  );
+
+  const isPortrait = React.useSyncExternalStore(
+    mediaQueryStore.subscribe,
+    mediaQueryStore.getSnapshot,
+    getServerSnapshot,
+  );
+  return !!isPortrait;
+}

@@ -20,6 +20,13 @@ export interface ServiceConfig {
   safetySettings?: SafetySetting[];
   use3rdParty?: boolean;
   customModelId?: string;
+  /**
+   * Per-provider LLM request concurrency limit (#3482).
+   * - `undefined` (unset): default limit (4)
+   * - `number >= 1`: enabled with that cap
+   * - `null`: unlimited (disabled)
+   */
+  maxConcurrentRequests?: number | null;
 }
 
 /** User-defined OpenAI-compatible endpoint (vLLM, LM Studio, LocalAI, etc.). */
@@ -34,6 +41,13 @@ export interface CustomOpenAIProvider {
   apiKey?: string;
   /** Optional manual model IDs when /v1/models is unavailable. */
   models?: string[];
+  /**
+   * Per-provider LLM request concurrency limit (#3482).
+   * - `undefined` (unset): default limit (4)
+   * - `number >= 1`: enabled with that cap
+   * - `null`: unlimited (disabled)
+   */
+  maxConcurrentRequests?: number | null;
 }
 
 export interface ModelChoice {

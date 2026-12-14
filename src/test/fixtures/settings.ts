@@ -19,8 +19,6 @@ export const TEST_ADVANCED_SETTINGS: AdvancedSettings = {
   toolResultInlineLimitBytes: 16 * 1024,
   defaultSessionMaxDepth: 0,
   defaultSessionMaxFanout: 0,
-  maxConcurrentActiveSessions: 4,
-  maxSuspendedSessions: 8,
   maxConcurrentActiveProcesses: 10,
   maxSuspendedProcesses: 20,
   loopPreventionThreshold: 3,
@@ -30,8 +28,8 @@ export const TEST_ADVANCED_SETTINGS: AdvancedSettings = {
   toolWaitBreakCount: 10,
   thinkingLoopMinPatternLength: 256,
   thinkingLoopMinRepetitions: 4,
-  maxRecentMediaMessages: 1,
   thinkingEffort: 'off',
+  preserveReasoningDuringCompaction: true,
 };
 
 /** Test data only: Rust owns `display` (`get_display_settings`). */

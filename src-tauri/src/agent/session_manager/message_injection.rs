@@ -1,7 +1,5 @@
 use super::AgentSessionManager;
-use crate::agent::concurrency::{acquire_queued_permit, QueuedPermitError};
 use crate::agent::events::AgentEventDispatcher;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::models::chat::Message;
 use crate::repositories::SessionStatus;
 use std::sync::Arc;
@@ -211,7 +209,7 @@ pub async fn inject_messages_with_dispatcher(
 
     // Delegate message persistence, caching, and event emission to MessageService
     // On error the guard releases the claim on the way out (#3276 G2.1).
-    crate::services::MessageService::inject_messages_to_session_with_dispatcher(
+    crate::services::MessageService::inject_messages_to_session(
         active_sessions,
         dispatcher,
         &session_id,
@@ -347,12 +345,12 @@ pub async fn inject_messages(
     session_id: String,
     messages: Vec<Message>,
 ) -> Result<MessageInjectionOutcome, String> {
-    let dispatcher = TauriEventDispatcher::from_handle(&manager.app_handle);
+    let dispatcher = manager.event_dispatcher();
     let outcome = inject_messages_with_dispatcher(
         &manager.session_repo,
         &manager.active_sessions,
         &manager.proxy_manager,
-        &dispatcher,
+        dispatcher.as_ref(),
         session_id.clone(),
         messages,
     )
@@ -362,58 +360,17 @@ pub async fn inject_messages(
         let session_repo = Arc::clone(&manager.session_repo);
         let active_sessions = Arc::clone(&manager.active_sessions);
         let proxy_manager = Arc::clone(&manager.proxy_manager);
-        let app_handle = manager.app_handle.clone();
+        let events = manager.event_dispatcher();
         let session_id_clone = session_id.clone();
 
         tokio::spawn(async move {
-            // 1. Acquire active agent permit first (blocks safely outside
-            //    transition lock). One shared queued-acquire helper (#3086 G1.4).
-            let permit = match acquire_queued_permit(
-                crate::state::get_concurrency_gate(),
-                &active_sessions,
-                &session_id_clone,
-            )
-            .await
-            {
-                Ok(p) => p,
-                Err(QueuedPermitError::Cancelled) => {
-                    log::info!(
-                        "Session {} cancelled while waiting in concurrency queue. Aborting background injection.",
-                        session_id_clone
-                    );
-                    return;
-                }
-                Err(QueuedPermitError::MissingSession) => {
-                    log::warn!(
-                        "Session {} disappeared while waiting in concurrency queue. Aborting background injection.",
-                        session_id_clone
-                    );
-                    return;
-                }
-                Err(QueuedPermitError::Gate(e)) => {
-                    log::error!(
-                        "Failed to acquire active agent permit for session {}: {}",
-                        session_id_clone,
-                        e
-                    );
-                    let error_event = crate::agent::events::AgentEvent::WorkflowError {
-                        session_id: session_id_clone.clone(),
-                        error: crate::agent::llm::types::AgentRuntimeError::new(
-                            crate::agent::llm::types::AgentRuntimeErrorType::AiServiceError,
-                            e.to_string(),
-                        )
-                        .with_code("BACKGROUND_INJECTION_FAILED"),
-                    };
-                    let _ = TauriEventDispatcher::from_handle(&app_handle)
-                        .emit_agent_event(error_event);
-                    return;
-                }
-            };
+            // Per-provider LLM request permits are acquired inside the
+            // rust_executor immediately before each HTTP call (#3482).
 
-            // 2. Put permit into memory and verify not cancelled/changed
+            // Verify not cancelled/changed before promoting to Busy.
             {
-                let mut active = active_sessions.write().await;
-                if let Some(session) = active.get_mut(&session_id_clone) {
+                let active = active_sessions.read().await;
+                if let Some(session) = active.get(&session_id_clone) {
                     if session.cancellation_token.is_cancelled()
                         || session.metadata.status != SessionStatus::Queued
                     {
@@ -421,25 +378,22 @@ pub async fn inject_messages(
                             "Session {} cancelled or status changed while queued. Aborting background injection.",
                             session_id_clone
                         );
-                        drop(permit);
                         return;
                     }
-                    session.active_permit = Some(permit);
                 } else {
                     log::warn!(
                         "Session {} not found in active sessions during background injection. Aborting.",
                         session_id_clone
                     );
-                    drop(permit);
                     return;
                 }
             }
 
-            // Transition status to Busy (bypasses concurrency gate block since permit is held)
-            let promoted = crate::agent::lifecycle::promote_queued_session_to_busy(
+            // Transition status to Busy.
+            let promoted = crate::agent::lifecycle::promote_queued_session_to_busy_with_dispatcher(
                 &session_repo,
                 &active_sessions,
-                &app_handle,
+                events.as_ref(),
                 &session_id_clone,
             )
             .await;
@@ -456,12 +410,6 @@ pub async fn inject_messages(
                     session_id_clone,
                     e
                 );
-                {
-                    let mut active = active_sessions.write().await;
-                    if let Some(session) = active.get_mut(&session_id_clone) {
-                        session.active_permit.take();
-                    }
-                }
                 let error_event = crate::agent::events::AgentEvent::WorkflowError {
                     session_id: session_id_clone.clone(),
                     error: crate::agent::llm::types::AgentRuntimeError::new(
@@ -470,8 +418,7 @@ pub async fn inject_messages(
                     )
                     .with_code("BACKGROUND_INJECTION_FAILED"),
                 };
-                let _ =
-                    TauriEventDispatcher::from_handle(&app_handle).emit_agent_event(error_event);
+                let _ = events.emit_agent_event(error_event);
                 return;
             }
 
@@ -479,7 +426,7 @@ pub async fn inject_messages(
             let proxy_ready_timeout = proxy_manager.startup_timeout_secs().await;
             if let Err(e) = crate::agent::workflow::start::ensure_proxy_ready(
                 &proxy_manager,
-                &app_handle,
+                &events,
                 &session_id_clone,
                 proxy_ready_timeout,
             )
@@ -498,7 +445,7 @@ pub async fn inject_messages(
                 let _ = crate::agent::workflow::finish::finalize_session_error(
                     &session_repo,
                     &active_sessions,
-                    &app_handle,
+                    events.as_ref(),
                     &session_id_clone,
                     error,
                 )
@@ -511,7 +458,7 @@ pub async fn inject_messages(
                 &session_repo,
                 &active_sessions,
                 &proxy_manager,
-                &app_handle,
+                events.as_ref(),
                 session_id_clone.clone(),
             )
             .await
@@ -529,7 +476,7 @@ pub async fn inject_messages(
                 let _ = crate::agent::workflow::finish::finalize_session_error(
                     &session_repo,
                     &active_sessions,
-                    &app_handle,
+                    events.as_ref(),
                     &session_id_clone,
                     error,
                 )
@@ -562,7 +509,7 @@ impl AgentSessionManager {
         self.ensure_session_active(session_id).await?;
         crate::services::MessageService::append_messages_without_workflow(
             &self.active_sessions,
-            &self.app_handle,
+            self.events.as_ref(),
             session_id,
             messages,
         )
@@ -582,7 +529,7 @@ impl AgentSessionManager {
         self.ensure_session_active(session_id).await?;
         crate::agent::pending_queue::cancel_pending_message(
             &self.active_sessions,
-            &TauriEventDispatcher::from_handle(&self.app_handle),
+            self.events.as_ref(),
             session_id,
             message_id,
         )

@@ -17,7 +17,7 @@ defaultSessionMaxDepth: number,
 /**
  * `0` means no default limit.
  */
-defaultSessionMaxFanout: number, maxConcurrentActiveSessions: number, maxSuspendedSessions: number, maxConcurrentActiveProcesses: number, maxSuspendedProcesses: number, loopPreventionThreshold: number, loopPreventionHardBreakOffset: number, 
+defaultSessionMaxFanout: number, maxConcurrentActiveProcesses: number, maxSuspendedProcesses: number, loopPreventionThreshold: number, loopPreventionHardBreakOffset: number, 
 /**
  * A tool call whose execution time reaches this many seconds counts as a
  * deliberate wait; identical waits use the wait ladder instead of the fast rule.
@@ -30,4 +30,11 @@ toolWaitGuideCount: number,
 /**
  * Further identical wait calls after guidance before the hard break trips.
  */
-toolWaitBreakCount: number, thinkingLoopMinPatternLength: number, thinkingLoopMinRepetitions: number, maxRecentMediaMessages: number, thinkingEffort: ThinkingEffort, };
+toolWaitBreakCount: number, thinkingLoopMinPatternLength: number, thinkingLoopMinRepetitions: number, thinkingEffort: ThinkingEffort, 
+/**
+ * Keeps the configured thinking effort during compaction instead of
+ * forcing it off (#2760), so the provider's prompt-cache prefix stays
+ * valid across compaction turns (#3314). Opt-in; `false` keeps the old
+ * behavior.
+ */
+preserveReasoningDuringCompaction: boolean, };

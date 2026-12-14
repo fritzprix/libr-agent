@@ -15,11 +15,14 @@ use crate::repositories::{
     SqlitePlaybookRepository, SqliteScheduledTaskRepository, SqliteSessionRepository,
     SqliteSettingsRepository,
 };
+use crate::services::InteractiveBrowserServer;
 use sea_orm::DatabaseConnection;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
+#[cfg(feature = "gui")]
 use tauri::AppHandle;
 use tokio::sync::{Notify, RwLock as TokioRwLock};
 
@@ -72,7 +75,13 @@ static SCHEDULED_TASK_REPOSITORY: OnceLock<SqliteScheduledTaskRepository> = Once
 static COMPACT_CONTEXT_REPOSITORY: OnceLock<SqliteCompactContextRepository> = OnceLock::new();
 
 /// A global, thread-safe, once-initialized Tauri AppHandle for event emission.
+#[cfg(feature = "gui")]
 static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+/// A global, thread-safe, once-initialized event dispatcher (#3345).
+/// Filled by the host at startup so runtime code can emit events without
+/// naming Tauri types.
+static EVENT_DISPATCHER: OnceLock<Arc<dyn crate::agent::events::AgentEventDispatcher>> =
+    OnceLock::new();
 
 /// A global, thread-safe, once-initialized session event bus (SP1).
 static SESSION_BUS: OnceLock<SessionBus> = OnceLock::new();
@@ -87,6 +96,14 @@ static ACTIVE_SESSIONS: OnceLock<Arc<TokioRwLock<HashMap<String, AgentSession>>>
 
 /// Shared clone of AgentSessionManager for native channel notification dispatch.
 static CHANNEL_DISPATCH_AGENT: OnceLock<AgentSessionManager> = OnceLock::new();
+/// Shared clone of the InteractiveBrowserServer so builtin browser tools can
+/// reach it without Tauri managed-state access (#3343). `app.manage` keeps the
+/// Tauri-command copy; this slot serves the MCP side.
+static INTERACTIVE_BROWSER_SERVER: OnceLock<InteractiveBrowserServer> = OnceLock::new();
+/// The app resource directory, set once by the host at startup (#3344), so
+/// runtime services (e.g. factory reset) can find bundled resources without
+/// naming Tauri types.
+static RESOURCE_DIR: OnceLock<PathBuf> = OnceLock::new();
 /// A global revision for skill-directory derived caches.
 static SKILLS_CATALOG_REVISION: OnceLock<AtomicU64> = OnceLock::new();
 /// Coordinates background startup preparation of managed skills directories.
@@ -111,6 +128,7 @@ fn managed_skills_sync_state() -> &'static ManagedSkillsSyncState {
 
 /// Initialize the global AppHandle
 /// Should be called once during application setup
+#[cfg(feature = "gui")]
 pub fn init_app_handle(handle: AppHandle) {
     if APP_HANDLE.set(handle).is_err() {
         log::warn!("AppHandle already initialized");
@@ -119,8 +137,37 @@ pub fn init_app_handle(handle: AppHandle) {
 
 /// Get the global AppHandle for event emission
 /// Returns None if not initialized yet
+#[cfg(feature = "gui")]
 pub fn get_app_handle() -> Option<&'static AppHandle> {
     APP_HANDLE.get()
+}
+
+/// Initialize the global event dispatcher (#3345).
+/// Should be called once during application setup, next to `init_app_handle`.
+pub fn init_event_dispatcher(dispatcher: Arc<dyn crate::agent::events::AgentEventDispatcher>) {
+    if EVENT_DISPATCHER.set(dispatcher).is_err() {
+        log::warn!("EventDispatcher already initialized");
+    }
+}
+
+/// Get the global event dispatcher if initialized.
+/// Returns None if not initialized yet (e.g. in tests).
+pub fn try_get_event_dispatcher() -> Option<Arc<dyn crate::agent::events::AgentEventDispatcher>> {
+    EVENT_DISPATCHER.get().cloned()
+}
+
+/// Initialize the global resource directory.
+/// Should be called once during application setup, next to `init_app_handle`.
+pub fn init_resource_dir(path: PathBuf) {
+    if RESOURCE_DIR.set(path).is_err() {
+        log::warn!("Resource dir already initialized");
+    }
+}
+
+/// Get the global resource directory.
+/// Returns None if not initialized yet (e.g. in tests).
+pub fn try_get_resource_dir() -> Option<&'static Path> {
+    RESOURCE_DIR.get().map(PathBuf::as_path)
 }
 
 /// Sets the global SQLite database URL.
@@ -618,6 +665,19 @@ pub fn try_get_channel_dispatch_agent() -> Option<&'static AgentSessionManager> 
     CHANNEL_DISPATCH_AGENT.get()
 }
 
+/// Store a clone of the InteractiveBrowserServer for builtin browser tools.
+/// Hosts call this where they create the server, next to `app.manage`.
+pub fn init_interactive_browser_server(server: InteractiveBrowserServer) {
+    if INTERACTIVE_BROWSER_SERVER.set(server).is_err() {
+        log::warn!("INTERACTIVE_BROWSER_SERVER already initialized");
+    }
+}
+
+/// Return the InteractiveBrowserServer when initialization has completed.
+pub fn try_get_interactive_browser_server() -> Option<&'static InteractiveBrowserServer> {
+    INTERACTIVE_BROWSER_SERVER.get()
+}
+
 /// Return a reference to the global active sessions map.
 ///
 /// # Panics
@@ -674,11 +734,15 @@ pub fn reset_state() {
         reset_lock(&PLANNING_REPOSITORY);
         reset_lock(&SCHEDULED_TASK_REPOSITORY);
         reset_lock(&COMPACT_CONTEXT_REPOSITORY);
+        #[cfg(feature = "gui")]
         reset_lock(&APP_HANDLE);
+        reset_lock(&EVENT_DISPATCHER);
+        reset_lock(&RESOURCE_DIR);
         reset_lock(&SESSION_BUS);
         reset_lock(&CONCURRENCY_GATE);
         reset_lock(&ACTIVE_SESSIONS);
         reset_lock(&CHANNEL_DISPATCH_AGENT);
+        reset_lock(&INTERACTIVE_BROWSER_SERVER);
         reset_lock(&SKILLS_CATALOG_REVISION);
         reset_lock(&MANAGED_SKILLS_SYNC_STATE);
         reset_lock(&STARTUP_TIMER);
@@ -715,5 +779,24 @@ mod tests {
 
         reset_state();
         assert!(try_get_pending_queue_repository().is_none());
+    }
+
+    #[tokio::test]
+    async fn test_resource_dir_lifecycle_reset_state() {
+        let _guard = lock_test_global_state().await;
+
+        reset_state();
+        assert!(try_get_resource_dir().is_none());
+
+        let resource_dir = std::env::temp_dir().join("libragent-resource-dir-test");
+        init_resource_dir(resource_dir.clone());
+        assert_eq!(try_get_resource_dir(), Some(resource_dir.as_path()));
+
+        // A second init must not overwrite the already-set value (#3344).
+        init_resource_dir(std::env::temp_dir().join("libragent-resource-dir-other"));
+        assert_eq!(try_get_resource_dir(), Some(resource_dir.as_path()));
+
+        reset_state();
+        assert!(try_get_resource_dir().is_none());
     }
 }

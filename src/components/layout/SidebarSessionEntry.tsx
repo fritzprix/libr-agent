@@ -10,9 +10,12 @@ import { Link } from 'react-router-dom';
 import { Badge } from '../ui/badge';
 import { SidebarMenuButton } from '../ui/sidebar';
 import type { AgentSession } from '@/models/agent';
-import { describeCron } from '@/features/scheduled-tasks/components/ScheduleBuilder';
+import { buildScheduledTaskTooltip } from '@/features/scheduled-tasks/scheduled-task-utils';
 import type { ScheduledTask } from '@/lib/backend/scheduled-tasks';
-import { getDateTimeFormatter } from '@/lib/date-utils';
+import {
+  deriveSessionDisplayStatus,
+  useWaitingForSlot,
+} from '@/lib/waiting-slot';
 
 /** Maps session status to a semantically meaningful dot */
 export function StatusDot({ status }: { status: string }) {
@@ -61,8 +64,9 @@ interface SidebarSessionEntryProps {
  * One Recent Sessions entry. A session owned by another frontend process
  * (#2759) is shown with an "Open elsewhere" badge and is not a link: the
  * backend refuses entry, so the sidebar must not offer it. A session owned by
- * a scheduled task (#3265) shows a monochrome CalendarClock icon and a tooltip
- * with the schedule, next run, and paused state.
+ * a scheduled task (#3265, one list since #3326) keeps its status dot and adds
+ * a monochrome CalendarClock icon plus a tooltip with the schedule, next run,
+ * and paused state.
  */
 export function SidebarSessionEntry({
   session,
@@ -70,6 +74,14 @@ export function SidebarSessionEntry({
   scheduledTask,
 }: SidebarSessionEntryProps) {
   const { t } = useTranslation();
+  // #3435: display-only queued state — a stored-busy session waiting for an
+  // active slot shows the queued dot. The stored status (and the
+  // openElsewhere guard below) stays busy.
+  const waitingForSlot = useWaitingForSlot(session.id);
+  const displayStatus = deriveSessionDisplayStatus(
+    session.status,
+    waitingForSlot,
+  );
   const label =
     session.name || `${t('sidebar.session')} ${session.id.slice(0, 8)}`;
 
@@ -84,7 +96,7 @@ export function SidebarSessionEntry({
         )}
         className="min-w-0 flex-1"
       >
-        <StatusDot status={session.status} />
+        <StatusDot status={displayStatus} />
         <span className="truncate text-xs">{label}</span>
         <Badge
           variant="outline"
@@ -98,20 +110,7 @@ export function SidebarSessionEntry({
   }
 
   const tooltip = scheduledTask
-    ? [
-        label,
-        `${t('scheduledTasks.schedule.summary', 'Schedule: ')}${describeCron(scheduledTask.cronExpression, t)}`,
-        scheduledTask.nextRunAt
-          ? t('scheduledTasks.nextRun', 'Next run: {{time}}', {
-              time: getDateTimeFormatter().format(
-                new Date(scheduledTask.nextRunAt),
-              ),
-            })
-          : t('scheduledTasks.nextRunNone', '—'),
-        scheduledTask.enabled ? null : t('sidebar.scheduledPaused', 'Paused'),
-      ]
-        .filter((part): part is string => part !== null)
-        .join(' · ')
+    ? buildScheduledTaskTooltip(scheduledTask, t, label)
     : label;
 
   return (
@@ -125,14 +124,15 @@ export function SidebarSessionEntry({
         to={`/agent/${session.id}`}
         className="flex min-w-0 items-center gap-2"
       >
-        {scheduledTask ? (
-          <CalendarClock
-            className={`h-3.5 w-3.5 shrink-0 text-muted-foreground${scheduledTask.enabled ? '' : ' opacity-50'}`}
-            aria-hidden="true"
-          />
-        ) : (
-          <StatusDot status={session.status} />
-        )}
+        <span className="flex shrink-0 items-center gap-1">
+          <StatusDot status={displayStatus} />
+          {scheduledTask ? (
+            <CalendarClock
+              className={`h-3.5 w-3.5 text-muted-foreground${scheduledTask.enabled ? '' : ' opacity-50'}`}
+              aria-hidden="true"
+            />
+          ) : null}
+        </span>
         <span className="truncate text-xs">{label}</span>
         {session.forkedFrom && (
           <Badge

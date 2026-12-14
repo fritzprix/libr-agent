@@ -6,15 +6,22 @@
 
 ---
 
+> **Update (#3482, 2026-04):** `ConcurrencyGate` no longer has session
+> `active_agent` / `suspended_agent` semaphores. LLM request concurrency is
+> per-provider (`maxConcurrentRequests` on `serviceConfigs` /
+> `customProviders`; unset = unlimited, opt-in cap since #3496). Process slots
+> are unchanged. Sections that
+> describe session-slot acquire/release are historical.
+
 ## Overview
 
 Two orthogonal systems work together to eliminate polling and bound concurrency:
 
-| System                        | What it solves                                | Core primitive                        |
-| ----------------------------- | --------------------------------------------- | ------------------------------------- |
-| **SessionBus**                | `awaitAgent` was polling every N seconds      | `tokio::sync::Notify` per session     |
-| **ProcessRegistry notifiers** | `waitForProcess` was busy-polling every 100ms | `tokio::sync::Notify` per process     |
-| **ConcurrencyGate**           | No upper bound on parallel agents / processes | `tokio::sync::Semaphore` (4 variants) |
+| System                        | What it solves                                | Core primitive                                   |
+| ----------------------------- | --------------------------------------------- | ------------------------------------------------ |
+| **SessionBus**                | `awaitAgent` was polling every N seconds      | `tokio::sync::Notify` per session                |
+| **ProcessRegistry notifiers** | `waitForProcess` was busy-polling every 100ms | `tokio::sync::Notify` per process                |
+| **ConcurrencyGate**           | Bound per-provider LLM requests + processes   | per-provider LLM semaphores + process semaphores |
 
 ---
 

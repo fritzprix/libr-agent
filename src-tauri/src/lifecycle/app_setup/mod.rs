@@ -34,8 +34,6 @@ struct StartupSettingsSnapshot {
     http_port: u16,
     http_expose: bool,
     search_index_frequency_minutes: u64,
-    active_agents: u32,
-    suspended_agents: u32,
     active_processes: u32,
     suspended_processes: u32,
 }
@@ -60,8 +58,6 @@ async fn load_startup_settings() -> StartupSettingsSnapshot {
         http_port: system_settings.http_server_port,
         http_expose: system_settings.http_server_expose,
         search_index_frequency_minutes: system_settings.search_index_frequency_minutes,
-        active_agents: advanced_settings.max_concurrent_active_sessions,
-        suspended_agents: advanced_settings.max_suspended_sessions,
         active_processes: advanced_settings.max_concurrent_active_processes,
         suspended_processes: advanced_settings.max_suspended_processes,
     }
@@ -226,6 +222,9 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .map_err(std::io::Error::other)?
         .clone();
     let resource_dir = app.path().resource_dir()?;
+    // Runtime services read the resource dir from global state instead of the
+    // Tauri handle (#3344).
+    crate::state::init_resource_dir(resource_dir.clone());
 
     // Ensure default assistants are loaded from the resource directory (Fixes Correctness #2)
     let assistants_start = std::time::Instant::now();
@@ -238,6 +237,16 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         "ensure_default_assistants",
         Some(assistants_start.elapsed().as_millis()),
     );
+
+    // Seed external MCP servers from env after assistants exist so an optional
+    // `assistant` field can append the server id to that assistant's mcpServerIds
+    // (CI UI snapshots / #3471).
+    let mcp_seed_start = std::time::Instant::now();
+    tauri::async_runtime::block_on(async {
+        let db = state::get_database_connection();
+        crate::lifecycle::mcp_env_seed::seed_mcp_servers_from_env(db).await;
+    });
+    crate::state::log_startup_phase("mcp_env_seed", Some(mcp_seed_start.elapsed().as_millis()));
 
     let base_data_dir = session_manager.get_base_data_dir().clone();
     let bundled_skills_start = std::time::Instant::now();
@@ -279,6 +288,7 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let browser_server = InteractiveBrowserServer::new(startup_settings.web_action_timeout);
+    crate::state::init_interactive_browser_server(browser_server.clone());
     app.manage(browser_server);
     info!(
         "✅ Interactive Browser Server initialized with timeout: {:?}",
@@ -305,8 +315,9 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .with_pending_queue(pending_queue_repo_arc)
         .with_compact_context(compact_context_repo_arc);
 
+    let app_event_dispatcher = agent::tauri_events::shared_event_dispatcher(app.handle());
     let agent_session_manager = agent::AgentSessionManager::new_with_repositories(
-        app.handle().clone(),
+        Arc::clone(&app_event_dispatcher),
         proxy_manager_arc,
         repositories,
         Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
@@ -325,24 +336,19 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
         crate::state::init_session_bus(SessionBus::new());
         crate::state::init_concurrency_gate(ConcurrencyGate::new(
-            startup_settings.active_agents,
-            startup_settings.suspended_agents,
             startup_settings.active_processes,
             startup_settings.suspended_processes,
         ));
 
         info!(
-            "✅ ConcurrencyGate initialized: active_agents={} suspended_agents={} \
-             active_processes={} suspended_processes={}",
-            startup_settings.active_agents,
-            startup_settings.suspended_agents,
-            startup_settings.active_processes,
-            startup_settings.suspended_processes,
+            "✅ ConcurrencyGate initialized: active_processes={} suspended_processes={}",
+            startup_settings.active_processes, startup_settings.suspended_processes,
         );
     }
 
-    // Initialize global AppHandle for event emission from builtin tools
+    // Initialize global AppHandle and event dispatcher for event emission from builtin tools
     crate::state::init_app_handle(app.handle().clone());
+    crate::state::init_event_dispatcher(app_event_dispatcher);
     info!("✅ Global AppHandle initialized for event emission");
 
     // Each GUI hosts its own backend (#2853). A new window starts its own
@@ -355,6 +361,10 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .inner()
         .clone_for_task();
     let recovery_manager = app
+        .state::<agent::AgentSessionManager>()
+        .inner()
+        .clone_for_task();
+    let scheduler_manager = app
         .state::<agent::AgentSessionManager>()
         .inner()
         .clone_for_task();
@@ -423,7 +433,8 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         },
         move || {
             let scheduler_worker = crate::scheduled::SchedulerWorker::new(
-                app_handle.clone(),
+                scheduler_manager,
+                crate::agent::tauri_events::shared_event_dispatcher(&app_handle),
                 std::time::Duration::from_secs(60),
             );
             app_handle.manage(scheduler_worker);

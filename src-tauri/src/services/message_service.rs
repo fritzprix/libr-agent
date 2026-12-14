@@ -1,7 +1,6 @@
 use crate::agent::events::AgentEventDispatcher;
 use crate::agent::session_manager::AgentSessionManager;
 use crate::agent::state::AgentSession;
-use crate::agent::tauri_events::TauriEventDispatcher;
 use crate::models::chat::Message;
 use crate::repositories::{MessageRepository, SessionStatus};
 use crate::search::message_index::{MessageSearchEngine, SearchResult};
@@ -10,7 +9,6 @@ use crate::utils::pagination::{paginate_in_memory, Page};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::Mutex;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 /// Soft cap for in-memory BM25 engines (desktop: few concurrent sessions).
@@ -304,15 +302,15 @@ impl MessageService {
 
     /// Queues a user message for a busy session.
     /// Persists to DB + durable pending_queue index without touching `session.messages`.
-    pub async fn queue_user_message<R: tauri::Runtime>(
+    pub async fn queue_user_message(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-        app_handle: &AppHandle<R>,
+        dispatcher: &dyn AgentEventDispatcher,
         session_id: &str,
         user_message: &Message,
     ) -> Result<(), String> {
         crate::agent::pending_queue::enqueue_pending_user_message(
             active_sessions,
-            &TauriEventDispatcher::from_handle(app_handle),
+            dispatcher,
             session_id,
             user_message,
         )
@@ -325,7 +323,7 @@ impl MessageService {
     /// Callers must ensure `ensure_cache_initialized` has been called before invoking this.
     pub async fn append_user_message_to_session(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-        app_handle: &AppHandle,
+        dispatcher: &dyn AgentEventDispatcher,
         session_id: &str,
         user_message: &Message,
     ) -> Result<(), String> {
@@ -363,7 +361,7 @@ impl MessageService {
             session_id: session_id.to_string(),
             message: Box::new(user_message.clone()),
         };
-        TauriEventDispatcher::from_handle(app_handle)
+        dispatcher
             .emit_agent_event(message_added_event)
             .map_err(|e| format!("Failed to emit MessageAdded event: {}", e))?;
 
@@ -383,38 +381,19 @@ impl MessageService {
     }
 
     /// Append messages into a session cache and DB without triggering workflow or touching pending_queue.
-    pub async fn append_messages_without_workflow<R: tauri::Runtime>(
+    pub async fn append_messages_without_workflow(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-        app_handle: &AppHandle<R>,
+        dispatcher: &dyn AgentEventDispatcher,
         session_id: &str,
         messages: Vec<Message>,
     ) -> Result<(), String> {
-        Self::inject_messages_to_session(active_sessions, app_handle, session_id, messages, true)
+        Self::inject_messages_to_session(active_sessions, dispatcher, session_id, messages, true)
             .await
     }
 
     /// Injects messages into a session cache, optionally triggering events immediately
     /// or queueing them for a running workflow.
-    pub async fn inject_messages_to_session<R: tauri::Runtime>(
-        active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
-        app_handle: &AppHandle<R>,
-        session_id: &str,
-        messages: Vec<Message>,
-        emit_events_immediately: bool,
-    ) -> Result<(), String> {
-        let dispatcher = TauriEventDispatcher::from_handle(app_handle);
-        Self::inject_messages_to_session_with_dispatcher(
-            active_sessions,
-            &dispatcher,
-            session_id,
-            messages,
-            emit_events_immediately,
-        )
-        .await
-    }
-
-    /// Dispatcher-injected core of [`Self::inject_messages_to_session`].
-    pub async fn inject_messages_to_session_with_dispatcher(
+    pub async fn inject_messages_to_session(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
         dispatcher: &dyn AgentEventDispatcher,
         session_id: &str,

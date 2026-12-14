@@ -134,13 +134,12 @@ impl AgentService {
             }
         }
 
-        use tauri::Manager;
-        let resource_dir = crate::state::get_app_handle()
-            .and_then(|app_handle| app_handle.path().resource_dir().ok());
+        // The host stores the resource dir at startup (#3344); this runtime
+        // module must not name Tauri types.
+        let resource_dir = crate::state::try_get_resource_dir();
 
         if let Err(error) =
-            crate::services::assistant_init::ensure_default_assistants(resource_dir.as_deref())
-                .await
+            crate::services::assistant_init::ensure_default_assistants(resource_dir).await
         {
             return Err(format!(
                 "Factory reset failed to restore default assistants: {}",

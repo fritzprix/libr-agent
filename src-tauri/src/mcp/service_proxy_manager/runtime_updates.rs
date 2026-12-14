@@ -4,10 +4,8 @@ use crate::agent::runtime_state::{
     SessionRuntimeServerState, SessionRuntimeServerStatus, SessionRuntimeState,
     SessionRuntimeTransport,
 };
-use crate::agent::tauri_events::TauriEventDispatcher;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::RwLock;
 
 #[derive(Debug, Clone)]
@@ -20,14 +18,14 @@ pub(crate) struct RuntimeStateUpdateResult {
 pub(super) fn emit_runtime_state(
     session_id: &str,
     runtime_state: &SessionRuntimeState,
-    app_handle: Option<&AppHandle>,
+    dispatcher: Option<&dyn AgentEventDispatcher>,
 ) -> bool {
-    if let Some(app) = app_handle {
+    if let Some(dispatcher) = dispatcher {
         let event = AgentEvent::SessionRuntimeStateUpdated {
             session_id: session_id.to_string(),
             runtime_state: runtime_state.clone(),
         };
-        if let Err(error) = TauriEventDispatcher::from_handle(app).emit_agent_event(event) {
+        if let Err(error) = dispatcher.emit_agent_event(event) {
             log::warn!(
                 "Failed to emit runtime state update for session {}: {}",
                 session_id,
@@ -106,7 +104,7 @@ pub(super) async fn replace_runtime_state_store(
 pub(super) async fn update_runtime_state_store<F>(
     runtime_states: &Arc<RwLock<HashMap<String, SessionRuntimeState>>>,
     session_id: &str,
-    app_handle: Option<&AppHandle>,
+    dispatcher: Option<&dyn AgentEventDispatcher>,
     update: F,
 ) -> RuntimeStateUpdateResult
 where
@@ -114,7 +112,7 @@ where
 {
     let mut result = mutate_runtime_state_store(runtime_states, session_id, update).await;
     if result.changed {
-        result.emitted = emit_runtime_state(session_id, &result.runtime_state, app_handle);
+        result.emitted = emit_runtime_state(session_id, &result.runtime_state, dispatcher);
     }
     result
 }

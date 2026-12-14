@@ -14,6 +14,7 @@ import {
 } from '@/components/ui';
 import { Eye, EyeOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { ConcurrencyLimitControl } from './ConcurrencyLimitControl';
 
 export interface ProviderCardProps {
   provider: AIServiceProvider;
@@ -22,6 +23,8 @@ export interface ProviderCardProps {
   description?: string;
   apiKey: string;
   baseUrl?: string;
+  /** Per-provider LLM request concurrency limit (#3482). */
+  maxConcurrentRequests?: number | null;
   onPendingChange: (
     provider: AIServiceProvider,
     patch: Partial<ServiceConfig>,
@@ -34,6 +37,7 @@ function ProviderCardBase({
   description,
   apiKey,
   baseUrl,
+  maxConcurrentRequests,
   onPendingChange,
 }: ProviderCardProps) {
   const [showApiKey, setShowApiKey] = useState(false);
@@ -137,6 +141,13 @@ function ProviderCardBase({
             )}
           </div>
         )}
+
+        <ConcurrencyLimitControl
+          maxConcurrentRequests={maxConcurrentRequests}
+          onChange={(value) =>
+            onPendingChange(provider, { maxConcurrentRequests: value })
+          }
+        />
       </CardContent>
     </Card>
   );
@@ -147,6 +158,7 @@ export const ProviderCard = React.memo(ProviderCardBase, (prev, next) => {
     prev.apiKey === next.apiKey &&
     (prev.baseUrl || '') === (next.baseUrl || '') &&
     prev.description === next.description &&
+    prev.maxConcurrentRequests === next.maxConcurrentRequests &&
     prev.onPendingChange === next.onPendingChange // Critical: check callback stability
   );
 });

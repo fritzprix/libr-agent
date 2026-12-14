@@ -138,7 +138,7 @@ pub async fn respond_channel_permission(
         body,
         manager.active_sessions().as_ref(),
         &manager.repositories().session,
-        Some(manager.app_handle()),
+        Some(manager.event_dispatcher()),
     )
     .await)
 }
@@ -148,7 +148,7 @@ async fn respond_channel_permission_reply(
     body: ChannelPermissionRequestBody,
     active_sessions: &RwLock<HashMap<String, AgentSession>>,
     session_repo: &Arc<dyn SessionRepository>,
-    app_handle: Option<&tauri::AppHandle>,
+    dispatcher: Option<Arc<dyn crate::agent::events::AgentEventDispatcher>>,
 ) -> warp::reply::WithStatus<warp::reply::Json> {
     let id = match resolve_session_ref_in(session_repo.as_ref(), id).await {
         Ok(id) => id,
@@ -183,7 +183,7 @@ async fn respond_channel_permission_reply(
         (Some(request_id), _) => {
             match respond_channel_permission_in(
                 active_sessions,
-                app_handle,
+                dispatcher,
                 &id,
                 &request_id,
                 approved,
@@ -209,7 +209,7 @@ async fn respond_channel_permission_reply(
         (None, Some(tool_call_id)) => {
             match respond_tool_approval_in(
                 active_sessions,
-                app_handle,
+                dispatcher,
                 &id,
                 &tool_call_id,
                 approved,

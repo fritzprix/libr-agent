@@ -7,10 +7,13 @@
 mod atif;
 mod markdown;
 
+#[cfg(feature = "gui")]
 use crate::commands::download_commands::save_bytes_via_dialog;
 use crate::models::chat::Message;
 use crate::repositories::message_repository::MessageRepository;
+#[cfg(feature = "gui")]
 use crate::repositories::session_repository::SessionRepository;
+#[cfg(feature = "gui")]
 use crate::state::{get_message_repository, get_session_repository};
 use serde::Deserialize;
 
@@ -241,6 +244,7 @@ async fn render_session_export_from_storage(
 }
 
 /// Load the current SQLite snapshot and prompt the native save dialog.
+#[cfg(feature = "gui")]
 pub async fn export_session_file(
     app_handle: tauri::AppHandle,
     session_id: String,
