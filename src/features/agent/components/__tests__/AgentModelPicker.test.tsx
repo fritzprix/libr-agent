@@ -3,6 +3,27 @@ import '@testing-library/jest-dom';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/components/ui/tooltip', () => ({
+  Tooltip: ({
+    children,
+    open,
+  }: {
+    children: ReactNode;
+    open?: boolean;
+  }) => (
+    <div data-open={open === false ? 'false' : 'true'}>{children}</div>
+  ),
+  TooltipTrigger: ({ children }: { children: ReactNode }) => (
+    <>{children}</>
+  ),
+  TooltipContent: ({ children }: { children: ReactNode }) => (
+    <span role="tooltip">{children}</span>
+  ),
+  TooltipProvider: ({ children }: { children: ReactNode }) => (
+    <>{children}</>
+  ),
+}));
+
 import { encodeModelChoice } from '@/lib/ai-service/model-choice-encoding';
 import type { ModelInfo } from '@/lib/llm-config-manager';
 import { AgentModelPicker } from '../AgentModelPicker';
@@ -117,6 +138,15 @@ vi.mock('@/components/ui/select', () => ({
           close
         </button>
       ) : null}
+      {onOpenChange ? (
+        <button
+          type="button"
+          data-testid="model-select-open"
+          onClick={() => onOpenChange(true)}
+        >
+          open
+        </button>
+      ) : null}
     </div>
   ),
   SelectContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -169,8 +199,13 @@ vi.mock('@/hooks/use-settings', () => ({
         },
       ],
       serviceConfigs: {},
+      temperature: 0.7,
+      temperatureOverrideEnabled: false,
+      contextStrategy: 'compact',
+      maxInputContext: 49152,
       advanced: {
         thinkingEffort: 'medium',
+        defaultMaxOutputTokens: 4096,
       },
     },
   }),
@@ -469,5 +504,95 @@ describe('AgentModelPicker', () => {
       'data-open',
       'false',
     );
+  });
+
+  it('shows tooltip with model config when a model is selected', () => {
+    mockGroupedModelsState.getModelInfo.mockReturnValue({
+      id: 'model-1',
+      name: 'Model 1',
+      contextWindow: 128000,
+      supportReasoning: true,
+      supportTools: true,
+      supportStreaming: true,
+      cost: { input: 0, output: 0 },
+      description: 'Test model',
+    });
+
+    render(
+      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+    );
+
+    // Find tooltip content containing model config keys
+    const tooltips = screen.getAllByRole('tooltip');
+    const modelTooltip = tooltips.find((el) =>
+      el.textContent?.includes('agent.modelPicker.tooltip.maxInputContext'),
+    );
+    expect(modelTooltip).toBeInTheDocument();
+    expect(modelTooltip?.textContent).toContain(
+      'agent.modelPicker.tooltip.maxOutputTokens',
+    );
+    expect(modelTooltip?.textContent).toContain(
+      'agent.modelPicker.tooltip.temperature',
+    );
+    expect(modelTooltip?.textContent).toContain(
+      'agent.modelPicker.tooltip.thinkingEffort',
+    );
+    expect(modelTooltip?.textContent).toContain(
+      'agent.modelPicker.tooltip.contextStrategy',
+    );
+    // Trigger label is shown at top of tooltip
+    expect(modelTooltip?.textContent).toContain('Ollama · Model 1');
+    // native context is shown because contextWindow is set
+    expect(modelTooltip?.textContent).toContain(
+      'agent.modelPicker.tooltip.nativeContext',
+    );
+  });
+
+  it('shows no model-config tooltip when no model is selected', () => {
+    render(<AgentModelPicker currentProvider="ollama" />);
+
+    const tooltips = screen.queryAllByRole('tooltip');
+    const hasModelTooltip = tooltips.some((el) =>
+      el.textContent?.includes('agent.modelPicker.tooltip.maxInputContext'),
+    );
+    expect(hasModelTooltip).toBe(false);
+  });
+
+  it('suppresses tooltip while the dropdown is open', () => {
+    mockGroupedModelsState.getModelInfo.mockReturnValue({
+      id: 'model-1',
+      name: 'Model 1',
+      contextWindow: 128000,
+      supportReasoning: true,
+      supportTools: true,
+      supportStreaming: true,
+      cost: { input: 0, output: 0 },
+      description: 'Test model',
+    });
+
+    render(
+      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+    );
+
+    // Before opening: tooltip wrapper should be open (data-open="true")
+    const tooltips = screen.getAllByRole('tooltip');
+    const modelTooltip = tooltips.find((el) =>
+      el.textContent?.includes('agent.modelPicker.tooltip.maxInputContext'),
+    );
+    expect(modelTooltip).toBeInTheDocument();
+    const tooltipWrapper = modelTooltip?.closest('[data-open]');
+    expect(tooltipWrapper).toHaveAttribute('data-open', 'true');
+
+    // Open the dropdown
+    fireEvent.click(screen.getByTestId('model-select-open'));
+
+    // Tooltip wrapper should now have data-open="false"
+    expect(tooltipWrapper).toHaveAttribute('data-open', 'false');
+
+    // Close the dropdown
+    fireEvent.click(screen.getByTestId('model-select-close'));
+
+    // Tooltip wrapper should be enabled again
+    expect(tooltipWrapper).toHaveAttribute('data-open', 'true');
   });
 });

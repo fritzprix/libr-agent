@@ -1654,7 +1654,18 @@
       "loading": "正在加载...",
       "refreshModels": "刷新模型",
       "refreshRequiresApiKey": "添加 API 密钥以启用模型刷新",
-      "configureRequired": "配置 AI 模型"
+      "configureRequired": "配置 AI 模型",
+      "tooltip": {
+        "maxInputContext": "最大输入上下文",
+        "nativeContext": "模型原生: {{tokens}}",
+        "maxOutputTokens": "最大输出 Token 数",
+        "temperature": "温度",
+        "temperatureDefault": "默认",
+        "thinkingEffort": "思考强度",
+        "contextStrategy": "上下文策略",
+        "contextStrategyCompact": "压缩",
+        "contextStrategyWindow": "滑动窗口"
+      }
     },
     "toolsModal": {
       "title": "可用工具",

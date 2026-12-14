@@ -83,10 +83,18 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
   const { t } = useTranslation('common');
   const navigate = useNavigate();
   const {
-    value: { advanced },
+    value: {
+      advanced,
+      temperature,
+      temperatureOverrideEnabled,
+      contextStrategy,
+      maxInputContext,
+    },
   } = useSettings();
 
   const effectiveThinkingEffort = thinkingEffort ?? advanced.thinkingEffort;
+
+  const formatTokens = (n: number) => n.toLocaleString();
 
   const {
     groupedModels,
@@ -260,10 +268,61 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
         onOpenChange={setSelectOpen}
         disabled={disabled || !hasConfiguredProviders}
       >
-        <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
-          {triggerLabel ? (
-            <span className="truncate">{triggerLabel}</span>
-          ) : (
+        {triggerLabel ? (
+          <Tooltip open={selectOpen ? false : undefined}>
+            <TooltipTrigger asChild>
+              <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
+                <span className="truncate">{triggerLabel}</span>
+              </SelectTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="top" className="max-w-xs space-y-1 p-2.5">
+              <p className="font-semibold leading-tight">{triggerLabel}</p>
+              {selectedModelInfo != null &&
+                selectedModelInfo.name !== currentModel && (
+                  <p className="opacity-70 text-xs">
+                    ID: {currentModel}
+                  </p>
+                )}
+              <div className="mt-1 space-y-0.5 border-t border-primary-foreground/20 pt-1 text-xs">
+                <p>
+                  {t('agent.modelPicker.tooltip.maxInputContext')}:{' '}
+                  {formatTokens(maxInputContext)}
+                  {selectedModelInfo?.contextWindow != null && (
+                    <>
+                      {' '}
+                      (
+                      {t('agent.modelPicker.tooltip.nativeContext', {
+                        tokens: formatTokens(selectedModelInfo.contextWindow),
+                      })}
+                      )
+                    </>
+                  )}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.maxOutputTokens')}:{' '}
+                  {formatTokens(advanced.defaultMaxOutputTokens)}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.temperature')}:{' '}
+                  {temperatureOverrideEnabled
+                    ? temperature
+                    : t('agent.modelPicker.tooltip.temperatureDefault')}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.thinkingEffort')}:{' '}
+                  {effectiveThinkingEffort}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.contextStrategy')}:{' '}
+                  {contextStrategy === 'compact'
+                    ? t('agent.modelPicker.tooltip.contextStrategyCompact')
+                    : t('agent.modelPicker.tooltip.contextStrategyWindow')}
+                </p>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
             <SelectValue
               placeholder={
                 hasConfiguredProviders
@@ -275,8 +334,8 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
                     })
               }
             />
-          )}
-        </SelectTrigger>
+          </SelectTrigger>
+        )}
         <SelectContent className="max-h-[300px]">
           {groupedModels.map((group) => {
             const modelEntries = Object.entries(group.models);
