@@ -460,7 +460,9 @@ try {
             ? value.name
             : undefined;
       const wantedAssistant =
-        value && typeof value === 'object' && typeof value.assistant === 'string'
+        value &&
+        typeof value === 'object' &&
+        typeof value.assistant === 'string'
           ? value.assistant.trim()
           : '';
       if (!name || !String(name).trim()) {
@@ -770,6 +772,19 @@ try {
     throw new Error(`screens not captured: ${failed.join(', ')}`);
   }
 
+  // #3525: the duplicate guard catches a capture that kept the previous
+  // screen's state, so it must not reject two screens designed to end in the
+  // same visual state. `session-reopen-error` proves the reopened session
+  // shows the same guide as the live `chat-error-bubble` (#3399), so when the
+  // captures settle identically the PNGs are byte-identical — observed on
+  // macOS and Windows at run 49401673246 (head c243ea67) after the base
+  // merges made the two states converge. Same-state pairs are logged and
+  // skipped; any other screen matching a seen hash is still flagged against
+  // the first-seen screen, so the guard keeps its full force everywhere else.
+  const SAME_STATE_PAIRS = new Set([
+    ['chat-error-bubble', 'session-reopen-error'].sort().join('=='),
+  ]);
+
   const seenHashes = new Map();
   const duplicates = [];
   for (const { name } of SCREENS) {
@@ -780,7 +795,14 @@ try {
     summary(`${name}: sha256=${hash}`);
     const prev = seenHashes.get(hash);
     if (prev) {
-      duplicates.push(`${name} == ${prev} (${hash})`);
+      const pair = [prev, name].sort().join('==');
+      if (SAME_STATE_PAIRS.has(pair)) {
+        summary(`${name}: same state as ${prev} (intentional)`);
+      } else {
+        duplicates.push(`${name} == ${prev} (${hash})`);
+      }
+      // The first-seen screen keeps ownership of the hash so a later match
+      // reports against it.
     } else {
       seenHashes.set(hash, name);
     }
