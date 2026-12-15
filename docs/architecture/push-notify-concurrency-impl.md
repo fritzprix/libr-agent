@@ -13,6 +13,16 @@
 > are unchanged. Sections that
 > describe session-slot acquire/release are historical.
 
+> **Update (#3538):** the per-provider slot is held by the **session**, not by
+> one HTTP request. A `Busy` session takes it lazily before its first LLM call
+> (`ensure_session_provider_permit`) and keeps it across its tool ↔ LLM turns;
+> it is released when the status leaves `Busy` (`apply_session_status`), on
+> delete / `AgentSession::clear`, and right before a blocking wait that needs no
+> provider capacity (`release_session_provider_permit_for_wait`): delegated
+> child wait, blocking `waitForProcess`, tool approval, user prompt. The permit
+> lives in `AgentSession::provider_llm_permit`, and `maxConcurrentRequests` caps
+> concurrent slot-holding sessions per provider.
+
 ## Overview
 
 Two orthogonal systems work together to eliminate polling and bound concurrency:
@@ -21,7 +31,7 @@ Two orthogonal systems work together to eliminate polling and bound concurrency:
 | ----------------------------- | --------------------------------------------- | ------------------------------------------------ |
 | **SessionBus**                | `awaitAgent` was polling every N seconds      | `tokio::sync::Notify` per session                |
 | **ProcessRegistry notifiers** | `waitForProcess` was busy-polling every 100ms | `tokio::sync::Notify` per process                |
-| **ConcurrencyGate**           | Bound per-provider LLM requests + processes   | per-provider LLM semaphores + process semaphores |
+| **ConcurrencyGate**           | Bound per-provider LLM slot-holding sessions + processes   | per-provider LLM semaphores + process semaphores |
 
 ---
 

@@ -43,7 +43,7 @@ Deleted sessions cannot be restored. Sub-agents: [Sub-agents](sub-agents.md)
 
 **History** searches name/ID and content on the server (cursor pagination, status filters, and the **All / Bookmarked / Scheduled** segmented filter). Sessions created by scheduled tasks display a scheduled marker in both the sidebar and History. Open a card to continue.  
 Recently switched sessions stay warm in memory so the chat view switches without a full reload.  
-During a session, the Chat picker changes **Provider/Model for this session only**. The chat header displays a **context gauge** showing current conversation memory usage (configure context-window options in **Settings → General**). If you enable an optional per-provider request limit under **Settings → AI & Models**, sessions waiting for an active slot show a **Queued** state.
+During a session, the Chat picker changes **Provider/Model for this session only**. The chat header displays a **context gauge** showing current conversation memory usage (configure context-window options in **Settings → General**). If you enable an optional per-provider session limit under **Settings → AI & Models**, a session keeps its place between its tool calls, and sessions waiting for a free place show a **Queued** state.
 
 ### Workspace override & `/reload`
 

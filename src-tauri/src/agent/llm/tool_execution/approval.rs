@@ -299,6 +299,15 @@ impl ToolExecutionContext<'_> {
             }
         }
 
+        // The wait for a human does not need provider capacity (#3538): give the
+        // slot back now, so another session on this provider can run LLM work
+        // while this one is blocked. The next LLM call re-acquires it lazily.
+        crate::agent::concurrency::release_session_provider_permit_for_wait(
+            self.active_sessions,
+            self.session_id,
+        )
+        .await;
+
         match rx.await {
             Ok(true) => ApprovalOutcome::Approved,
             Ok(false) => ApprovalOutcome::Rejected,

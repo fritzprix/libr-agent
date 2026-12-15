@@ -86,6 +86,16 @@ impl AgentSessionManager {
             request_id
         );
 
+        // Waiting for a human answer holds no provider capacity (#3538): release
+        // the slot first, so a session blocked on `askUser` / a secret prompt
+        // never starves other sessions of the same provider. The next LLM call
+        // re-acquires it lazily.
+        crate::agent::concurrency::release_session_provider_permit_for_wait(
+            self.active_sessions(),
+            session_id,
+        )
+        .await;
+
         let outcome = wait_for_user_prompt(&slot, &request_id, receiver).await;
         waiting_record.close().await;
 

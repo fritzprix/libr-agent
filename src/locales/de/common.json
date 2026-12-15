@@ -491,10 +491,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (optionaler Proxy)",
       "openaiBaseUrlHint": "Für vLLM, LM Studio, LocalAI und andere OpenAI-kompatible Server fügen Sie unten einen benutzerdefinierten OpenAI-Anbieter hinzu.",
-      "concurrencyLimit": "Anfrage-Parallelitätslimit",
-      "concurrencyLimitToggle": "Parallelitätslimit umschalten",
-      "concurrencyLimitValue": "Max. gleichzeitige Anfragen",
-      "concurrencyLimitDescription": "Maximale gleichzeitige LLM-Anfragen an diesen Anbieter. Aus = unbegrenzt.",
+      "concurrencyLimit": "Sitzungs-Parallelitätslimit",
+      "concurrencyLimitToggle": "Parallelitätslimit für Sitzungen umschalten",
+      "concurrencyLimitValue": "Max. gleichzeitige Sitzungen",
+      "concurrencyLimitDescription": "Wie viele Sitzungen dieser Anbieter gleichzeitig bedienen darf. Eine Sitzung behält ihren Platz zwischen ihren Werkzeugaufrufen. Aus bedeutet kein Limit.",
       "unlimited": "Unbegrenzt"
     },
     "chatInterface": {

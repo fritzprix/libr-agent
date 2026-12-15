@@ -177,6 +177,21 @@ pub async fn run_delegated_wait(
         ));
     }
 
+    // Waiting for a child holds no provider capacity (#3538): release the
+    // caller's slot first so another session on the same provider can run LLM
+    // work. An already-finished child is the fast path and keeps its slot.
+    let child_already_finished = match fetch_session_value(deps.session_repo, session_id).await {
+        Ok(Some(child)) => is_wait_complete_status(&extract_session_status(&child)),
+        _ => false,
+    };
+    if !child_already_finished {
+        crate::agent::concurrency::release_session_provider_permit_for_wait(
+            deps.active_sessions,
+            caller_session_id,
+        )
+        .await;
+    }
+
     wait_until_session_terminal(
         deps.session_repo,
         session_id,

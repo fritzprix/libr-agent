@@ -172,6 +172,7 @@ fn runtime_agent_session(metadata: SessionMetadata) -> AgentSession {
         metadata,
         is_running: true,
         waiting_for_slot: false,
+        provider_llm_permit: None,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),

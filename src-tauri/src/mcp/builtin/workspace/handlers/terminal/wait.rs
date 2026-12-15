@@ -257,6 +257,11 @@ impl WorkspaceServer {
             }
 
             // 4. Wait before next loop iteration.
+            // A blocking wait holds no provider capacity (#3538): release this
+            // session's slot first so another session on the same provider can
+            // run LLM work while the process runs. Polling mode (`timeout == 0`)
+            // and the finished fast paths above never reach this point.
+            crate::agent::concurrency::release_own_provider_slot(session_id).await;
             // Use push-notification (notifier) with a 30s heartbeat fallback so the loop
             // wakes up immediately when the process finishes instead of busy-polling every 100ms.
             let remaining = timeout.saturating_sub(start_time.elapsed());

@@ -9,7 +9,8 @@ const MIN_LIMIT = 1;
 
 export interface ConcurrencyLimitControlProps {
   /**
-   * Per-provider concurrency limit value.
+   * Per-provider session concurrency limit value (#3538: sessions holding a
+   * slot, not HTTP requests).
    * - `undefined`: unset → unlimited (switch OFF; the default, #3496)
    * - `number >= 1`: that cap
    * - `null`: unlimited
@@ -19,7 +20,9 @@ export interface ConcurrencyLimitControlProps {
 }
 
 /**
- * Switch + number input for per-provider LLM request concurrency.
+ * Switch + number input for the per-provider session concurrency limit: how many
+ * sessions may hold a slot on one provider at the same time (#3538). A session
+ * keeps its slot across its tool calls, so this is not a per-request cap.
  * OFF = unlimited (unset or `null`; the default, #3496)
  * ON  = limited — toggling on writes 4, editable ≥ 1
  */
