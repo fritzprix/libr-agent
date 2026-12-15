@@ -27,11 +27,11 @@
 
 Two orthogonal systems work together to eliminate polling and bound concurrency:
 
-| System                        | What it solves                                | Core primitive                                   |
-| ----------------------------- | --------------------------------------------- | ------------------------------------------------ |
-| **SessionBus**                | `awaitAgent` was polling every N seconds      | `tokio::sync::Notify` per session                |
-| **ProcessRegistry notifiers** | `waitForProcess` was busy-polling every 100ms | `tokio::sync::Notify` per process                |
-| **ConcurrencyGate**           | Bound per-provider LLM slot-holding sessions + processes   | per-provider LLM semaphores + process semaphores |
+| System                        | What it solves                                           | Core primitive                                   |
+| ----------------------------- | -------------------------------------------------------- | ------------------------------------------------ |
+| **SessionBus**                | `awaitAgent` was polling every N seconds                 | `tokio::sync::Notify` per session                |
+| **ProcessRegistry notifiers** | `waitForProcess` was busy-polling every 100ms            | `tokio::sync::Notify` per process                |
+| **ConcurrencyGate**           | Bound per-provider LLM slot-holding sessions + processes | per-provider LLM semaphores + process semaphores |
 
 ---
 

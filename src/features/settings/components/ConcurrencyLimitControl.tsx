@@ -59,7 +59,7 @@ export function ConcurrencyLimitControl({
     <div className="min-w-0 space-y-2">
       <div className="flex items-center justify-between gap-2">
         <label className="block text-muted-foreground text-sm font-medium">
-          {t('settings.provider.concurrencyLimit', 'Request Concurrency Limit')}
+          {t('settings.provider.concurrencyLimit', 'Session Concurrency Limit')}
         </label>
         <div className="flex items-center gap-2">
           {!isLimited && (
@@ -72,7 +72,7 @@ export function ConcurrencyLimitControl({
             onCheckedChange={handleSwitchChange}
             aria-label={t(
               'settings.provider.concurrencyLimitToggle',
-              'Toggle concurrency limit',
+              'Toggle session concurrency limit',
             )}
           />
         </div>
@@ -106,14 +106,14 @@ export function ConcurrencyLimitControl({
           className="bg-background border text-foreground w-full max-w-[8rem]"
           aria-label={t(
             'settings.provider.concurrencyLimitValue',
-            'Max concurrent requests',
+            'Max concurrent sessions',
           )}
         />
       )}
       <p className="text-xs text-muted-foreground">
         {t(
           'settings.provider.concurrencyLimitDescription',
-          'Maximum simultaneous LLM requests to this provider. Turn off for unlimited.',
+          'How many sessions this provider may serve at the same time. A session keeps its place between its tool calls. Off means no limit.',
         )}
       </p>
     </div>

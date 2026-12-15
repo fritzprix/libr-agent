@@ -29,7 +29,7 @@ pub async fn update_session_status_with_reason_and_dispatcher(
 
 /// Sets `Error` with `reason` for a session that may not be loaded in memory (for example when
 /// loading it failed). Loaded sessions take the normal status transition. A `Busy` session is
-/// not changed: its running workflow owns the status and the active agent permit.
+/// not changed: its running workflow owns the status.
 pub async fn record_session_error_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -108,7 +108,7 @@ pub async fn update_session_status_with_dispatcher(
     .map(|_| ())
 }
 
-/// Moves a `Queued` session to `Busy` for the task that holds its active agent permit. Returns
+/// Moves a `Queued` session to `Busy` for the task that owns the session. Returns
 /// `Ok(false)` and drops that permit when the session is no longer `Queued` (for example a failed
 /// resume set `Error` meanwhile); its status and reason stay, and the work must not start.
 pub async fn promote_queued_session_to_busy_with_dispatcher(
