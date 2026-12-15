@@ -1654,7 +1654,18 @@
       "loading": "Carregando...",
       "refreshModels": "Atualizar modelos",
       "refreshRequiresApiKey": "Adicione uma chave de API para habilitar a atualização de modelos",
-      "configureRequired": "Configurar modelo de IA"
+      "configureRequired": "Configurar modelo de IA",
+      "tooltip": {
+        "maxInputContext": "Contexto de entrada máximo",
+        "nativeContext": "nativo: {{tokens}}",
+        "maxOutputTokens": "Tokens de saída máximos",
+        "temperature": "Temperatura",
+        "temperatureDefault": "Padrão",
+        "thinkingEffort": "Esforço de raciocínio",
+        "contextStrategy": "Estratégia de contexto",
+        "contextStrategyCompact": "Compacto",
+        "contextStrategyWindow": "Janela deslizante"
+      }
     },
     "toolsModal": {
       "title": "Ferramentas Disponíveis",

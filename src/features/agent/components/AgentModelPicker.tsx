@@ -23,12 +23,16 @@ import {
   decodeModelChoice,
   encodeModelChoice,
 } from '@/lib/ai-service/model-choice-encoding';
-import type { ThinkingEffort } from '@/lib/ai-service/thinking-effort-mapping';
+import {
+  THINKING_EFFORT_DEFAULT_LABELS,
+  THINKING_EFFORT_LABEL_KEYS,
+  type ThinkingEffort,
+} from '@/lib/ai-service/thinking-effort-mapping';
 import type {
   CustomOpenAIProvider,
   ServiceConfig,
 } from '@/lib/services/settings-service';
-import { cn } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
 import { STATUS_BAR_PILL_CLASS } from '@/features/agent/components/agent-chat-status-bar/statusBarChrome';
 import { useSettings } from '@/hooks/use-settings';
 import { ThinkingEffortControl } from '@/features/settings/components/ThinkingEffortControl';
@@ -83,7 +87,13 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
   const { t } = useTranslation('common');
   const navigate = useNavigate();
   const {
-    value: { advanced },
+    value: {
+      advanced,
+      temperature,
+      temperatureOverrideEnabled,
+      contextStrategy,
+      maxInputContext,
+    },
   } = useSettings();
 
   const effectiveThinkingEffort = thinkingEffort ?? advanced.thinkingEffort;
@@ -260,10 +270,66 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
         onOpenChange={setSelectOpen}
         disabled={disabled || !hasConfiguredProviders}
       >
-        <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
-          {triggerLabel ? (
-            <span className="truncate">{triggerLabel}</span>
-          ) : (
+        {triggerLabel ? (
+          <Tooltip open={selectOpen ? false : undefined}>
+            <TooltipTrigger asChild>
+              <SelectTrigger
+                data-testid="agent-model-picker-trigger"
+                className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate"
+              >
+                <span className="truncate">{triggerLabel}</span>
+              </SelectTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="max-w-xs space-y-1 p-2.5">
+              <p className="font-semibold leading-tight">{triggerLabel}</p>
+              {selectedModelInfo != null &&
+                selectedModelInfo.name !== currentModel && (
+                  <p className="opacity-70 text-xs">ID: {currentModel}</p>
+                )}
+              <div className="mt-1 space-y-0.5 border-t border-primary-foreground/20 pt-1 text-xs">
+                <p>
+                  {t('agent.modelPicker.tooltip.maxInputContext')}:{' '}
+                  {formatNumber(maxInputContext)}
+                  {selectedModelInfo?.contextWindow != null &&
+                    selectedModelInfo.contextWindow > 0 && (
+                      <>
+                        {' '}
+                        (
+                        {t('agent.modelPicker.tooltip.nativeContext', {
+                          tokens: formatNumber(selectedModelInfo.contextWindow),
+                        })}
+                        )
+                      </>
+                    )}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.maxOutputTokens')}:{' '}
+                  {formatNumber(advanced.defaultMaxOutputTokens)}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.temperature')}:{' '}
+                  {temperatureOverrideEnabled
+                    ? temperature
+                    : t('agent.modelPicker.tooltip.temperatureDefault')}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.thinkingEffort')}:{' '}
+                  {t(
+                    THINKING_EFFORT_LABEL_KEYS[effectiveThinkingEffort],
+                    THINKING_EFFORT_DEFAULT_LABELS[effectiveThinkingEffort],
+                  )}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.contextStrategy')}:{' '}
+                  {contextStrategy === 'compact'
+                    ? t('agent.modelPicker.tooltip.contextStrategyCompact')
+                    : t('agent.modelPicker.tooltip.contextStrategyWindow')}
+                </p>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
             <SelectValue
               placeholder={
                 hasConfiguredProviders
@@ -275,8 +341,8 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
                     })
               }
             />
-          )}
-        </SelectTrigger>
+          </SelectTrigger>
+        )}
         <SelectContent className="max-h-[300px]">
           {groupedModels.map((group) => {
             const modelEntries = Object.entries(group.models);

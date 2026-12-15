@@ -1654,7 +1654,18 @@
       "loading": "Loading...",
       "refreshModels": "Refresh models",
       "refreshRequiresApiKey": "Add an API key to enable model refresh",
-      "configureRequired": "Configure AI Model"
+      "configureRequired": "Configure AI Model",
+      "tooltip": {
+        "maxInputContext": "Max Input Context",
+        "nativeContext": "native: {{tokens}}",
+        "maxOutputTokens": "Max Output Tokens",
+        "temperature": "Temperature",
+        "temperatureDefault": "Default",
+        "thinkingEffort": "Thinking Effort",
+        "contextStrategy": "Context Strategy",
+        "contextStrategyCompact": "Compact",
+        "contextStrategyWindow": "Window"
+      }
     },
     "toolsModal": {
       "title": "Available Tools",

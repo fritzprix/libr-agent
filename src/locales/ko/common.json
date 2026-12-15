@@ -1644,7 +1644,18 @@
       "loading": "로딩 중...",
       "refreshModels": "모델 새로고침",
       "refreshRequiresApiKey": "모델 새로고침을 사용하려면 API 키를 추가하세요",
-      "configureRequired": "AI 모델 설정 필요"
+      "configureRequired": "AI 모델 설정 필요",
+      "tooltip": {
+        "maxInputContext": "최대 입력 길이",
+        "nativeContext": "모델 기본값: {{tokens}}",
+        "maxOutputTokens": "최대 출력 토큰",
+        "temperature": "온도",
+        "temperatureDefault": "기본값",
+        "thinkingEffort": "사고 강도",
+        "contextStrategy": "컨텍스트 전략",
+        "contextStrategyCompact": "압축",
+        "contextStrategyWindow": "슬라이딩 창"
+      }
     },
     "toolsModal": {
       "title": "사용 가능한 도구",

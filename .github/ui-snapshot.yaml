@@ -417,7 +417,12 @@ screens:
     steps:
       - session: thinking-demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - llm: { reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.', text: 'Hello! How can I help you today?', delayMs: 20000 }
+      - llm:
+          {
+            reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.',
+            text: 'Hello! How can I help you today?',
+            delayMs: 20000,
+          }
       - send: Show the thinking bubble.
       - waitFor: '[data-testid="thinking-bubble"]'
   # #3399: the same scripted 401 failing send as chat-error-bubble (the mock
@@ -431,7 +436,7 @@ screens:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { status: 401 }
-      - input: {action: type, selector: 'form textarea', text: 'hello'}
+      - input: { action: type, selector: 'form textarea', text: 'hello' }
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - goto: /history
@@ -440,6 +445,36 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
+  # #3525: the status bar picker truncates `Provider · Model`
+  # (sm:w-[11.5rem]) and moves the active model settings into a hover
+  # tooltip (AgentModelPicker.tsx). The hover step is the same one the
+  # tools-count tooltip uses (#3468); the PNG shows the full provider/model
+  # identity plus Max Input Context, Max Output Tokens, Temperature, Thinking
+  # Effort, and Context Strategy.
+  # These screens run after session-reopen-error. An earlier attempt to dodge
+  # the `duplicate screenshots:` guard by order alone did not work: the pair
+  # chat-error-bubble == session-reopen-error is an intentional same-state
+  # pair (#3399), and the runner now recognizes it via SAME_STATE_PAIRS in
+  # scripts/ci-ui-snapshot.mjs (run 49401673246, head c243ea67).
+  - name: chat-session-model-picker-tooltip
+    steps:
+      - session: model-picker-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input:
+          {
+            action: hover,
+            selector: '[data-testid="agent-model-picker-trigger"]',
+          }
+      - waitFor: '[data-slot="tooltip-content"]'
+  # #3525 acceptance 2: the tooltip is suppressed while the model dropdown is
+  # open (`Tooltip open={selectOpen ? false : undefined}`), so this capture
+  # shows the dropdown list without a tooltip over the trigger.
+  - name: chat-session-model-picker-open
+    steps:
+      - session: model-picker-open-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: '[data-testid="agent-model-picker-trigger"]'
+      - waitFor: '[data-slot="select-content"]'
   # #3433 round 2 (G2.2): the header gauge reads PreflightTokenMetrics
   # (calculateContextGauge in token-metrics.ts), which the backend computes
   # locally and emits before the request (token_limit.rs:53-70), so the
