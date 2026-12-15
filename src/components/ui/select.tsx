@@ -22,16 +22,20 @@ function SelectValue({
   return <SelectPrimitive.Value data-slot="select-value" {...props} />;
 }
 
-function SelectTrigger({
-  className,
-  size = 'default',
-  children,
-  ...props
-}: React.ComponentProps<typeof SelectPrimitive.Trigger> & {
-  size?: 'sm' | 'default';
-}) {
+// #3525 gatekeeper G1.1: React 18 drops a ref passed to a plain function
+// component, so <TooltipTrigger asChild><SelectTrigger> (AgentModelPicker)
+// lost Radix Popper's anchor ref and the hover tooltip rendered off-screen.
+// forwardRef matches the other Radix wrappers in this directory (tooltip.tsx,
+// dropdown-menu.tsx); SelectTrigger.test.tsx guards it.
+const SelectTrigger = React.forwardRef<
+  React.ElementRef<typeof SelectPrimitive.Trigger>,
+  React.ComponentProps<typeof SelectPrimitive.Trigger> & {
+    size?: 'sm' | 'default';
+  }
+>(({ className, size = 'default', children, ...props }, ref) => {
   return (
     <SelectPrimitive.Trigger
+      ref={ref}
       data-slot="select-trigger"
       data-size={size}
       className={cn(
@@ -46,7 +50,8 @@ function SelectTrigger({
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   );
-}
+});
+SelectTrigger.displayName = 'SelectTrigger';
 
 function SelectContent({
   className,
