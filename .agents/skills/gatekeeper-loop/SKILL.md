@@ -11,7 +11,7 @@ Run the gatekeeper in a different agent chat from the worker. The chat that wrot
 
 ## Procedure
 
-1. Look at PRs. When a PR has an update after your last verdict (new head, `worker:done`, owner comment, or CI passed after `clean`), review it and post a verdict. Failing head checks (main CI, `UI snapshot`, `Build check`) go to the worker, not to you; an in-progress run waits. After your `changes-requested`, the worker acts until it adds `worker:done`, also when CI runs; newer head pushes stay with the worker too, unless an owner comment after the verdict makes the new head an update.
+1. Look at PRs. When a PR has an update after your last verdict (new head, `worker:done`, a `response` marker at the current head (#3540), owner comment, or CI passed after `clean`), review it and post a verdict. Failing head checks (main CI, `UI snapshot`, `Build check`) go to the worker, not to you; an in-progress run waits. After your `changes-requested`, the worker acts until it answers — the `worker:done` label or a `response` marker at the current head (#3540) — also when CI runs; newer head pushes stay with the worker too, unless the worker answers at that head or an owner comment after the verdict makes the new head an update.
 2. When no PR needs review, validate `auto:producer` issues (`validated` or `rejected`).
 3. Escalate when the worker and the gatekeeper do not agree (the worker declined the same `G` item twice), or when the decision is about security or unclear intent. Verified `UI evidence: not producible` uses `gatekeeper:needs-human` on approve when the Review conditions hold; keep hard `escalate` only when those conditions fail or the item is disputed.
 
@@ -25,7 +25,7 @@ Run the gatekeeper in a different agent chat from the worker. The chat that wrot
 ## Items
 
 - **PR `review`**: review the code (see Review). Then post one verdict. Each verdict command removes `worker:done`, so the label always means the worker answered after your last verdict:
-  - One or more required `G` items: `changes-requested`. `gh pr edit N --add-label gatekeeper:changes-requested --remove-label gatekeeper:review-clean,gatekeeper:approved,gatekeeper:escalated,worker:done`. Without `worker:done`, the PR goes to the worker.
+  - One or more required `G` items: `changes-requested`. `gh pr edit N --add-label gatekeeper:changes-requested --remove-label gatekeeper:review-clean,gatekeeper:approved,gatekeeper:escalated,worker:done`. Without `worker:done` and without a `response` marker at the head, the PR goes to the worker.
   - No `G` item and `ciRan` is false: `clean`. Then `gh pr edit N --remove-label gatekeeper:review-clean` and `gh pr edit N --add-label gatekeeper:review-clean --remove-label gatekeeper:changes-requested,gatekeeper:escalated,worker:done`. This label is the only CI trigger for PRs.
   - No `G` item and `ciRan` is true (every head check passed; failing CI goes to the worker): `approve`. `gh pr edit N --add-label gatekeeper:approved --remove-label gatekeeper:changes-requested,gatekeeper:escalated,worker:done`. Also add `gatekeeper:needs-human` when the diff changes a loop skill (`.agents/skills/*-loop`, `loop-shared`), security-sensitive code, or the review accepted a verified `UI evidence: not producible` under the Review rules below.
   - Remove `needs-owner` when the update is the owner's answer to it.

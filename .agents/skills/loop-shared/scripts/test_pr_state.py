@@ -47,8 +47,8 @@ def verdict(at, kind, head=HEAD, rnd=1):
     return marker(at, f"gatekeeper-loop: round={rnd} verdict={kind} head={head} base=dev/0.9.x")
 
 
-def response(at, rnd=1, lines=""):
-    return marker(at, f"worker-loop: response round={rnd} head={HEAD}", lines)
+def response(at, rnd=1, lines="", head=HEAD):
+    return marker(at, f"worker-loop: response round={rnd} head={head}", lines)
 
 
 def pr(comments=(), checks=None, labels=(), mergeable="MERGEABLE"):
@@ -123,9 +123,33 @@ class ChangesRequestedTest(unittest.TestCase):
         comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
         self.assertEqual(decide(pr(comments, rollup(3129), labels=["worker:done"])), "wait-ci")
 
-    def test_response_without_worker_done_stays_with_the_worker(self):
-        # The label, not the response comment, gives the PR back to the gatekeeper.
+    def test_response_at_the_head_without_worker_done_gives_the_pr_back(self):
+        # #3540: a response marker at the current head is itself a valid answer;
+        # the label is no longer the only way back to the gatekeeper.
         comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"), response("2026-11-29T10:30:00Z")]
+        self.assertEqual(decide(pr(comments)), "review")
+
+    def test_response_with_a_short_sha_at_the_head_counts(self):
+        # #3540: workers routinely write short SHAs in the response marker.
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"),
+                    marker("2026-11-29T10:30:00Z", f"worker-loop: response round=1 head={HEAD[:9]}")]
+        self.assertEqual(decide(pr(comments)), "review")
+
+    def test_response_before_the_verdict_does_not_count(self):
+        comments = [response("2026-11-29T09:00:00Z"),
+                    verdict("2026-11-29T10:00:00Z", "changes-requested")]
+        self.assertEqual(decide(pr(comments)), "address-gatekeeper")
+
+    def test_response_without_a_head_does_not_count(self):
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"),
+                    marker("2026-11-29T10:30:00Z", "worker-loop: response round=1")]
+        self.assertEqual(decide(pr(comments)), "address-gatekeeper")
+
+    def test_response_at_an_old_head_does_not_unlock_a_new_head(self):
+        # #3473 protection kept (#3540): a WIP push after the response is
+        # still the worker's until it answers at the new head or labels it.
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested", OLD),
+                    response("2026-11-29T10:30:00Z", head=OLD)]
         self.assertEqual(decide(pr(comments)), "address-gatekeeper")
 
     def test_new_head_without_worker_done_stays_with_the_worker(self):
@@ -344,6 +368,15 @@ class EscalateTest(unittest.TestCase):
                     verdict("2026-11-29T10:20:00Z", "changes-requested", rnd=2),
                     response("2026-11-29T10:30:00Z", 2, "- **G1.1** declined — still out of scope")]
         self.assertEqual(decide(pr(comments, labels=["worker:done"])), "escalate")
+
+    def test_same_item_declined_twice_without_worker_done(self):
+        # #3540: a decline-only response at the verdict head reaches the
+        # escalate check too; the label is not required.
+        comments = [verdict("2026-11-29T10:00:00Z", "changes-requested"),
+                    response("2026-11-29T10:10:00Z", 1, "- **G1.1** declined — out of scope"),
+                    verdict("2026-11-29T10:20:00Z", "changes-requested", rnd=2),
+                    response("2026-11-29T10:30:00Z", 2, "- **G1.1** declined — still out of scope")]
+        self.assertEqual(decide(pr(comments, rollup(3133))), "escalate")
 
     def test_declines_before_the_last_escalate_do_not_count(self):
         comments = [response("2026-11-29T09:00:00Z", 1, "- **G1.1** declined — a"),

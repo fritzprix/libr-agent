@@ -5,25 +5,31 @@ Rules, in this order:
 1. Failing CI on the head goes to the worker (`fix-ci`). An open blocker,
    `needs-owner`, and the last verdict do not stop it.
 2. A `changes-requested` verdict goes to the worker (`address-gatekeeper`)
-   until the PR has the `worker:done` label, at the verdict head and across
-   later pushes; only an owner comment after the verdict on a newer head
-   sends it to the gatekeeper. CI runs only after a `clean` verdict. A later
-   `changes-requested` replaces that `clean`, so CI that still runs is
-   ignored. The worker reads owner comments when it addresses the verdict.
+   until the PR has the `worker:done` label or a `worker-loop: response`
+   marker at the current head posted after the verdict (#3540), at the
+   verdict head and across later pushes; only an owner comment after the
+   verdict on a newer head sends it to the gatekeeper. CI runs only after a
+   `clean` verdict. A later `changes-requested` replaces that `clean`, so CI
+   that still runs is ignored. The worker reads owner comments when it
+   addresses the verdict.
 3. When a PR has an update after the last gatekeeper verdict, the gatekeeper
-   reviews it. An update is a new head commit, `worker:done`, an owner
+   reviews it. An update is a new head commit, `worker:done`, a `response`
+   marker answering the verdict at the current head (#3540), an owner
    comment, or CI that passed after `clean` (the gatekeeper can approve only
    then).
 4. Without an update, the last verdict tells who acts next.
 
 Labels: the worker adds `worker:done` each time it pushes or answers. The
-gatekeeper removes it with every verdict.
+gatekeeper removes it with every verdict. A `response` marker whose `head`
+matches the current head also counts as the answer (#3540); the label stays
+the canonical signal.
 
 `action` (each action belongs to one loop at most, so no PR goes to both):
   review              gatekeeper  Not reviewed yet, or an update after the last verdict.
   escalate            gatekeeper  The worker declined the same `G` item twice.
-  address-gatekeeper  worker      The last verdict is `changes-requested` without `worker:done`, at the head
-                                  or a newer head the owner has not commented on.
+  address-gatekeeper  worker      The last verdict is `changes-requested` without `worker:done` and without
+                                  a `response` marker at the head, at the head or a newer head the owner
+                                  has not commented on.
   resolve-conflict    worker      The PR has a merge conflict.
   fix-ci              worker      A CI check failed on the head.
   wait-ci             -           CI runs on the head, or the last verdict is `clean`.
@@ -131,6 +137,30 @@ def declined_twice(bodies: list[str]) -> list[str]:
     return sorted(item for item, n in counts.items() if n >= 2)
 
 
+def has_response_for_head(worker: list[dict], last: dict | None, pr: dict) -> bool:
+    """True when a worker `response` marker answers `last` at the current head (#3540).
+
+    The marker must be newer than the verdict and its `head` field (full SHA
+    or a short SHA of 7+ characters, as workers routinely write) must be a
+    prefix of `pr["headRefOid"]`, so WIP pushes and responses at an older SHA
+    do not unlock a newer head (#3473 protection).
+    """
+    if last is None:
+        return False
+    head = pr.get("headRefOid") or ""
+    if not head:
+        return False
+    for entry in worker:
+        if entry.get("kind") != "response":
+            continue
+        if entry.get("createdAt", "") <= last.get("createdAt", ""):
+            continue
+        marker_head = entry.get("head", "")
+        if len(marker_head) >= 7 and head.startswith(marker_head):
+            return True
+    return False
+
+
 def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
     """Return (action, reason) for one PR. See the module docstring."""
     comments = pr.get("comments") or []
@@ -150,7 +180,9 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
     if pr.get("mergeable") == "CONFLICTING":
         return "resolve-conflict", "merge conflict"
     done = WORKER_DONE_LABEL in labels
-    if last is not None and last["verdict"] == "changes-requested" and not done:
+    answered = done or (last is not None and last["verdict"] == "changes-requested"
+                        and has_response_for_head(worker, last, pr))
+    if last is not None and last["verdict"] == "changes-requested" and not answered:
         if last.get("head") == pr["headRefOid"]:
             return "address-gatekeeper", "changes requested; the worker answers"
         if not owner_comments(comments, me, last["createdAt"]):
@@ -164,13 +196,15 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
         return "review", "new head after the last verdict"
     if owner_comments(comments, me, last["createdAt"]):
         return "review", "owner comment after the last verdict"
-    if done:
+    if answered:
         escalated = max((v["createdAt"] for v in verdicts if v["verdict"] == "escalate"), default="")
         declined = declined_twice([w["body"] for w in worker
                                    if w["kind"] == "response" and w["createdAt"] > escalated])
         if declined:
             return "escalate", f"the worker declined {', '.join(declined)} twice"
-        return "review", f"{WORKER_DONE_LABEL} after the last verdict"
+        if done:
+            return "review", f"{WORKER_DONE_LABEL} after the last verdict"
+        return "review", "worker response answers the verdict at the head"
     if last["verdict"] == "clean" and ci:
         return "review", "CI passed after the clean verdict"
     return WAIT_AFTER[last["verdict"]]
