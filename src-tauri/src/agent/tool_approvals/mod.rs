@@ -9,6 +9,7 @@ mod mcp_server;
 mod tests;
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use crate::agent::state::PendingApprovalKind;
 use crate::mcp::builtin::workspace::code_execution::shell::policy::{
@@ -51,6 +52,12 @@ pub struct ToolApprovalRequest {
     /// Display-safe arguments for the approval card when the raw arguments may
     /// carry secrets (#2968). None keeps the raw arguments.
     pub masked_arguments: Option<String>,
+    /// Enforced by code, not by `tool_approvals.json`: no execution mode
+    /// (Normal, YOLO, or Full Auto) may skip this card (#3523).
+    pub enforced_in_unsafe: bool,
+    /// How long the card waits for the user before the agent continues without
+    /// the call. `None` waits until the user answers or the channel closes.
+    pub timeout: Option<Duration>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,13 +72,15 @@ pub fn approval_request_for_runtime(
     yolo_enabled: bool,
     unsafe_enabled: bool,
 ) -> Option<&ToolApprovalRequest> {
-    if unsafe_enabled {
-        return None;
-    }
-
     match decision {
-        ToolExecutionPolicyDecision::RequireApproval(request) if !yolo_enabled => Some(request),
-        ToolExecutionPolicyDecision::RequireHardApproval(request) => Some(request),
+        // A code-enforced card outlives every mode: Full Auto (`Unsafe`) is the
+        // only place where it would otherwise disappear (#3523).
+        ToolExecutionPolicyDecision::RequireHardApproval(request) => {
+            (!unsafe_enabled || request.enforced_in_unsafe).then_some(request)
+        }
+        ToolExecutionPolicyDecision::RequireApproval(request) => {
+            (!yolo_enabled && !unsafe_enabled).then_some(request)
+        }
         _ => None,
     }
 }
@@ -103,6 +112,34 @@ pub fn requests_root_execution(tool_name: &str, args: &serde_json::Value) -> boo
 /// direct builtin calls): a root command needs the user's approval in the app.
 pub const ROOT_EXECUTION_NEEDS_APPROVAL: &str =
     "runShell with asRoot needs the user's approval in a LibrAgent agent session; this entry point cannot ask for it";
+
+/// Tools that always ask the user, in every execution mode, whatever
+/// `tool_approvals.json` says (#3523). A user config can add approvals; it can
+/// never take one of these away, and neither can Full Auto.
+const UNCONDITIONAL_APPROVAL_TOOLS: &[&str] = &["tool__selectTools"];
+
+/// How long a code-enforced card waits for the user. The agent then continues
+/// with the tools it already has instead of stalling on a dialog nobody answered.
+pub const UNCONDITIONAL_APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// Does `tool_name` need the user's confirmation by code alone?
+pub fn requires_unconditional_approval(tool_name: &str) -> bool {
+    UNCONDITIONAL_APPROVAL_TOOLS.contains(&tool_name)
+}
+
+/// Error for an entry point that runs tools without an approval card: a code-enforced tool
+/// needs the user's answer, which these entry points cannot collect.
+pub const UNCONDITIONAL_APPROVAL_NEEDS_APPROVAL: &str =
+    "this tool always needs the user's approval in a LibrAgent agent session; this entry point cannot ask for it";
+
+/// Why `tool_name` may not run on an entry point that has no approval card (the MCP endpoint
+/// and direct builtin calls), or `None` when the call may proceed.
+pub fn direct_call_refusal(tool_name: &str, args: &serde_json::Value) -> Option<&'static str> {
+    if requests_root_execution(tool_name, args) {
+        return Some(ROOT_EXECUTION_NEEDS_APPROVAL);
+    }
+    requires_unconditional_approval(tool_name).then_some(UNCONDITIONAL_APPROVAL_NEEDS_APPROVAL)
+}
 
 /// A root request that a session can never run, whatever its approval tier.
 ///
@@ -138,17 +175,40 @@ pub async fn is_approval_required(tool_name: &str) -> bool {
     let config = get_tool_approvals_config().await;
     requires_approval_by_config(config, tool_name)
         || requires_hard_approval_by_config(config, tool_name)
+        || requires_unconditional_approval(tool_name)
 }
 
 pub async fn is_hard_approval_required(tool_name: &str) -> bool {
     let config = get_tool_approvals_config().await;
     requires_hard_approval_by_config(config, tool_name)
+        || requires_unconditional_approval(tool_name)
+}
+
+/// The approval card of one policy decision. `enforced` marks a code-enforced
+/// row: it keeps its card in every mode and stops waiting after
+/// [`UNCONDITIONAL_APPROVAL_TIMEOUT`] (#3523).
+fn build_approval_request(
+    description: String,
+    input_preview: String,
+    masked_arguments: Option<String>,
+    enforced: bool,
+) -> ToolApprovalRequest {
+    ToolApprovalRequest {
+        description,
+        input_preview,
+        masked_arguments,
+        enforced_in_unsafe: enforced,
+        timeout: enforced.then_some(UNCONDITIONAL_APPROVAL_TIMEOUT),
+    }
 }
 
 pub async fn evaluate_tool_execution_policy(
     tool_name: &str,
     args: &serde_json::Value,
 ) -> ToolExecutionPolicyDecision {
+    // Code-enforced approvals are not a config row: a user `tool_approvals.json`
+    // can add approvals, never remove these (#3523).
+    let unconditional = requires_unconditional_approval(tool_name);
     let requires_hard_approval = is_hard_approval_required(tool_name).await;
     let requires_approval = is_approval_required(tool_name).await;
 
@@ -185,25 +245,32 @@ pub async fn evaluate_tool_execution_policy(
             ShellPolicyAction::Allow | ShellPolicyAction::RequireApproval if as_root => {
                 ToolExecutionPolicyDecision::RunAsRoot
             }
-            ShellPolicyAction::Allow => ToolExecutionPolicyDecision::Allow,
-            ShellPolicyAction::RequireApproval => {
-                ToolExecutionPolicyDecision::RequireApproval(ToolApprovalRequest {
-                    description: decision.description,
-                    input_preview: decision.input_preview,
-                    masked_arguments: None,
-                })
+            // A code-enforced tool asks in every mode, whatever tier the shell
+            // policy picked for this command (#3523).
+            ShellPolicyAction::Allow | ShellPolicyAction::RequireApproval if unconditional => {
+                ToolExecutionPolicyDecision::RequireHardApproval(build_approval_request(
+                    decision.description,
+                    decision.input_preview,
+                    None,
+                    true,
+                ))
             }
+            ShellPolicyAction::Allow => ToolExecutionPolicyDecision::Allow,
+            ShellPolicyAction::RequireApproval => ToolExecutionPolicyDecision::RequireApproval(
+                build_approval_request(decision.description, decision.input_preview, None, false),
+            ),
             ShellPolicyAction::RequireHardApproval => {
-                ToolExecutionPolicyDecision::RequireHardApproval(ToolApprovalRequest {
-                    description: decision.description,
-                    input_preview: decision.input_preview,
-                    masked_arguments: None,
-                })
+                ToolExecutionPolicyDecision::RequireHardApproval(build_approval_request(
+                    decision.description,
+                    decision.input_preview,
+                    None,
+                    unconditional,
+                ))
             }
             // A blocked root command stays blocked in Unsafe mode too.
             ShellPolicyAction::Block => ToolExecutionPolicyDecision::Block(BlockedToolExecution {
                 message: decision.reason,
-                enforced_in_unsafe: decision.enforced_in_unsafe || as_root,
+                enforced_in_unsafe: decision.enforced_in_unsafe || as_root || unconditional,
             }),
         };
     }
@@ -230,24 +297,24 @@ pub async fn evaluate_tool_execution_policy(
         };
         let preview_source = mcp_server_transport_summary(tool_name, args, &reused)
             .unwrap_or_else(|| args.to_string());
-        return ToolExecutionPolicyDecision::RequireHardApproval(ToolApprovalRequest {
-            description: build_channel_permission_description(tool_name, &preview_source),
-            input_preview: build_channel_permission_input_preview(&preview_source),
-            masked_arguments: is_mcp_server_mutation(tool_name)
-                .then(|| masked_mcp_server_arguments(args)),
-        });
+        return ToolExecutionPolicyDecision::RequireHardApproval(build_approval_request(
+            build_channel_permission_description(tool_name, &preview_source),
+            build_channel_permission_input_preview(&preview_source),
+            is_mcp_server_mutation(tool_name).then(|| masked_mcp_server_arguments(args)),
+            unconditional,
+        ));
     }
 
     if requires_approval {
         // A server transport may hold a plain secret, so its preview is the masked summary.
         let preview_source =
             mcp_server_transport_summary(tool_name, args, &[]).unwrap_or_else(|| args.to_string());
-        return ToolExecutionPolicyDecision::RequireApproval(ToolApprovalRequest {
-            description: build_channel_permission_description(tool_name, &preview_source),
-            input_preview: build_channel_permission_input_preview(&preview_source),
-            masked_arguments: is_mcp_server_mutation(tool_name)
-                .then(|| masked_mcp_server_arguments(args)),
-        });
+        return ToolExecutionPolicyDecision::RequireApproval(build_approval_request(
+            build_channel_permission_description(tool_name, &preview_source),
+            build_channel_permission_input_preview(&preview_source),
+            is_mcp_server_mutation(tool_name).then(|| masked_mcp_server_arguments(args)),
+            unconditional,
+        ));
     }
 
     ToolExecutionPolicyDecision::Allow

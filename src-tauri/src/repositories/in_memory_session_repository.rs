@@ -564,6 +564,21 @@ impl SessionRepository for InMemorySessionRepository {
         }
         Ok(())
     }
+
+    async fn clear_attention(
+        &self,
+        session_id: &str,
+        reason: SessionAttentionReason,
+    ) -> Result<(), DbError> {
+        let mut sessions = self.sessions.write().await;
+        if let Some(session) = sessions.get_mut(session_id) {
+            if session.last_attention_reason == Some(reason) {
+                session.last_attention_at = None;
+                session.last_attention_reason = None;
+            }
+        }
+        Ok(())
+    }
 }
 #[cfg(test)]
 mod tests {

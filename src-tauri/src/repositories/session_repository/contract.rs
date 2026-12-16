@@ -169,4 +169,13 @@ pub trait SessionRepository: Send + Sync {
         last_attention_at: i64,
         reason: SessionAttentionReason,
     ) -> Result<(), DbError>;
+
+    /// Clear the session's attention marker when it still reports `reason`:
+    /// what raised it no longer waits for the user (a timed-out tool approval,
+    /// #3523).
+    async fn clear_attention(
+        &self,
+        session_id: &str,
+        reason: SessionAttentionReason,
+    ) -> Result<(), DbError>;
 }

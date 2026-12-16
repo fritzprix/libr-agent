@@ -607,4 +607,23 @@ impl SessionRepository for SqliteSessionRepository {
 
         Ok(())
     }
+
+    async fn clear_attention(
+        &self,
+        session_id: &str,
+        reason: SessionAttentionReason,
+    ) -> Result<(), DbError> {
+        session::Entity::update_many()
+            .col_expr(session::Column::LastAttentionAt, Expr::value(None::<i64>))
+            .col_expr(
+                session::Column::LastAttentionReason,
+                Expr::value(None::<String>),
+            )
+            .filter(session::Column::Id.eq(session_id.to_string()))
+            .filter(session::Column::LastAttentionReason.eq(reason.as_str()))
+            .exec(&self.db)
+            .await?;
+
+        Ok(())
+    }
 }

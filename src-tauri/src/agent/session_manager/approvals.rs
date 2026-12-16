@@ -321,10 +321,13 @@ fn pending_approval_ids(
     approvals
         .iter()
         .filter(|(_, approval)| {
-            include_hard_approvals
-                || crate::agent::tool_approvals::pending_approval_is_auto_approvable_in_yolo(
-                    approval.approval_kind,
-                )
+            // A code-enforced approval is never auto-approved, not even by Full
+            // Auto: only the user may answer it (#3523).
+            !crate::agent::tool_approvals::requires_unconditional_approval(&approval.tool_name)
+                && (include_hard_approvals
+                    || crate::agent::tool_approvals::pending_approval_is_auto_approvable_in_yolo(
+                        approval.approval_kind,
+                    ))
         })
         .map(|(tool_call_id, _)| tool_call_id.clone())
         .collect()
@@ -421,17 +424,21 @@ mod tests {
         assert_eq!(approved_ids.len(), 2);
     }
 
-    fn sample_approval(kind: PendingApprovalKind) -> PendingApprovalData {
+    fn approval_for_tool(tool_name: &str, kind: PendingApprovalKind) -> PendingApprovalData {
         let (sender, _rx) = oneshot::channel();
         PendingApprovalData {
             sender,
-            tool_name: "runShell".to_string(),
+            tool_name: tool_name.to_string(),
             arguments: "{}".to_string(),
             approval_kind: kind,
             request_id: None,
             description: None,
             input_preview: None,
         }
+    }
+
+    fn sample_approval(kind: PendingApprovalKind) -> PendingApprovalData {
+        approval_for_tool("runShell", kind)
     }
 
     #[test]
@@ -468,6 +475,25 @@ mod tests {
         let drained = drain_matching_approvals(&mut approvals, true);
         assert_eq!(drained.len(), 2);
         assert!(approvals.is_empty());
+    }
+
+    /// #3523: even Full Auto may not answer a code-enforced card for the user.
+    #[test]
+    fn drain_unsafe_leaves_a_code_enforced_tool_waiting() {
+        let mut approvals = HashMap::new();
+        approvals.insert(
+            "policy-tool".to_string(),
+            approval_for_tool("workspace__runShell", PendingApprovalKind::Hard),
+        );
+        approvals.insert(
+            "enforced-tool".to_string(),
+            approval_for_tool("tool__selectTools", PendingApprovalKind::Hard),
+        );
+
+        let drained = drain_matching_approvals(&mut approvals, true);
+        let drained_ids: Vec<_> = drained.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(drained_ids, vec!["policy-tool"]);
+        assert!(approvals.contains_key("enforced-tool"));
     }
 
     #[tokio::test]

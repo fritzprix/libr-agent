@@ -8,7 +8,7 @@ use super::post_tool_hooks::{
 };
 use super::results::{
     cancelled_tool_result, error_result, inject_cancel_tombstones_for_remaining,
-    session_cancel_requested,
+    session_cancel_requested, timed_out_result,
 };
 use crate::agent::state::PendingApprovalKind;
 use crate::agent::types::ToolCall;
@@ -59,6 +59,16 @@ pub(super) async fn handle_approval_outcome(
                 .continue_after_tool(call.id, error_result(reason), "tool rejection")
                 .await;
             // User rejected this tool — cancel remaining calls in the batch too.
+            inject_cancel_tombstones_for_remaining(context, remaining_calls).await;
+            GateStep::StopBatch
+        }
+        ApprovalOutcome::TimedOut => {
+            // The user never answered the code-enforced card (#3523). Close this
+            // call with guidance instead of stalling, and tombstone the rest of
+            // the batch exactly like a rejection.
+            context
+                .continue_after_tool(call.id, timed_out_result(call.name), "approval timeout")
+                .await;
             inject_cancel_tombstones_for_remaining(context, remaining_calls).await;
             GateStep::StopBatch
         }

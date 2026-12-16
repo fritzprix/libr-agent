@@ -350,6 +350,14 @@ impl SessionRepository for StatusWriteFailingRepository {
             .update_attention(session_id, last_attention_at, reason)
             .await
     }
+
+    async fn clear_attention(
+        &self,
+        session_id: &str,
+        reason: crate::repositories::session_repository::SessionAttentionReason,
+    ) -> Result<(), DbError> {
+        self.inner.clear_attention(session_id, reason).await
+    }
 }
 
 #[test]

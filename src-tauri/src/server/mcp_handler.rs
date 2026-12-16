@@ -101,12 +101,8 @@ async fn handle_tools_call(
         .arguments
         .unwrap_or_else(|| serde_json::Value::Object(Default::default()));
 
-    if crate::agent::tool_approvals::requests_root_execution(&call.name, &args) {
-        return error_response(
-            id,
-            -32602,
-            crate::agent::tool_approvals::ROOT_EXECUTION_NEEDS_APPROVAL.to_string(),
-        );
+    if let Some(refusal) = crate::agent::tool_approvals::direct_call_refusal(&call.name, &args) {
+        return error_response(id, -32602, refusal.to_string());
     }
 
     let proxy_manager = get_mcp_service_proxy_manager();
@@ -376,5 +372,28 @@ mod tests {
                 crate::agent::tool_approvals::ROOT_EXECUTION_NEEDS_APPROVAL
             );
         }
+    }
+
+    /// #3523: the endpoint has no approval card, so a tool the code always asks
+    /// the user about must be refused here instead of running.
+    #[tokio::test]
+    async fn the_mcp_endpoint_refuses_code_enforced_tools() {
+        let response = handle_tools_call(
+            "no-such-session",
+            Some(serde_json::json!(1)),
+            Some(serde_json::json!({
+                "name": "tool__selectTools",
+                "arguments": {}
+            })),
+        )
+        .await;
+
+        let error = response
+            .error
+            .expect("a code-enforced tool must be refused");
+        assert_eq!(
+            error.message,
+            crate::agent::tool_approvals::UNCONDITIONAL_APPROVAL_NEEDS_APPROVAL
+        );
     }
 }
