@@ -483,4 +483,23 @@ mod tests {
             "tag must be a release version, got '{tag}'"
         );
     }
+
+    /// #3523 AC3: the direct-call helper refuses a code-enforced tool before it
+    /// reaches the proxy, so every platform runs this check (the same case in
+    /// `tests/integration/approval_runtime_tests.rs` is `#![cfg(not(windows))]`).
+    #[tokio::test]
+    async fn call_builtin_tool_refuses_a_code_enforced_tool() {
+        let error = AgentService::call_builtin_tool(
+            "no-such-session".to_string(),
+            "tool__selectTools".to_string(),
+            serde_json::json!({}),
+        )
+        .await
+        .expect_err("a code-enforced tool cannot run without the user's approval");
+
+        assert_eq!(
+            error,
+            crate::agent::tool_approvals::UNCONDITIONAL_APPROVAL_NEEDS_APPROVAL
+        );
+    }
 }

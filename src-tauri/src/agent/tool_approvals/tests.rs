@@ -721,3 +721,36 @@ fn a_direct_call_names_the_approval_it_cannot_collect() {
         None
     );
 }
+
+/// #3523 AC2: the code-enforced hard approval survives Normal, YOLO, and
+/// Unsafe modes. Kept in the lib test module so every platform runs it; the
+/// same check lives in `tests/integration/approval_runtime_tests.rs`, which is
+/// `#![cfg(not(windows))]`.
+#[test]
+fn a_code_enforced_hard_approval_survives_every_execution_mode() {
+    let enforced = ToolExecutionPolicyDecision::RequireHardApproval(ToolApprovalRequest {
+        description: "always ask".to_string(),
+        input_preview: "args".to_string(),
+        masked_arguments: None,
+        enforced_in_unsafe: true,
+        timeout: None,
+    });
+
+    for (yolo, unsafe_mode) in [(false, false), (true, false), (false, true)] {
+        let request = approval_request_for_runtime(&enforced, yolo, unsafe_mode)
+            .unwrap_or_else(|| panic!("yolo={yolo} unsafe={unsafe_mode} must still ask"));
+        assert!(request.enforced_in_unsafe);
+    }
+
+    // A policy-row hard approval is still bypassed by Unsafe, as before.
+    let policy_row = ToolExecutionPolicyDecision::RequireHardApproval(ToolApprovalRequest {
+        description: "policy".to_string(),
+        input_preview: "args".to_string(),
+        masked_arguments: None,
+        enforced_in_unsafe: false,
+        timeout: None,
+    });
+    assert!(approval_request_for_runtime(&policy_row, false, false).is_some());
+    assert!(approval_request_for_runtime(&policy_row, true, false).is_some());
+    assert!(approval_request_for_runtime(&policy_row, false, true).is_none());
+}
