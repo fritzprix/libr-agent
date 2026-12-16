@@ -105,6 +105,7 @@ async fn upsert_inventory_session(db: &DatabaseConnection, session_id: &str) {
             docker_host_workspace_path: None,
             status_reason: None,
             forked_from: None,
+            tool_config_override: None,
         })
         .await
         .expect("session should insert");

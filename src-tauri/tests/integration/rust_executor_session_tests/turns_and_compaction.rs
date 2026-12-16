@@ -622,6 +622,7 @@ async fn a_cancelled_dispatch_ends_quietly_without_llm_error() {
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     };
     let mut session = AgentSession::new(metadata, Arc::new(ContextRegistry::new()), None);
     session.cancellation_token.cancel();

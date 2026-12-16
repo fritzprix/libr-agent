@@ -94,6 +94,7 @@ async fn seed_in_memory_session(
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     };
     session_repo
         .upsert_session(&metadata)
@@ -318,6 +319,16 @@ impl SessionRepository for StatusWriteFailingRepository {
             .await
     }
 
+    async fn update_session_tool_override(
+        &self,
+        session_id: &str,
+        override_config: Option<&crate::repositories::SessionToolOverride>,
+    ) -> Result<(), DbError> {
+        self.inner
+            .update_session_tool_override(session_id, override_config)
+            .await
+    }
+
     async fn update_org_identity(
         &self,
         session_id: &str,
@@ -504,6 +515,7 @@ fn build_session(session_id: &str) -> AgentSession {
             docker_host_workspace_path: None,
             status_reason: None,
             forked_from: None,
+            tool_config_override: None,
         },
         is_running: true,
         waiting_for_slot: false,

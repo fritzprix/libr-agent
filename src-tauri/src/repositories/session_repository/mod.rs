@@ -9,4 +9,5 @@ pub use contract::SessionRepository;
 pub use sqlite::SqliteSessionRepository;
 pub use types::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionStatus,
+    SessionToolOverride,
 };

@@ -37,6 +37,11 @@ const MIN_SECRET_LEN: usize = 8;
 
 /// `sessions` columns written by the write-back, in fixed order. `forked_from`
 /// is appended separately because older profile databases predate it.
+///
+/// `tool_config_override_json` (#3517) is deliberately **not** copied: a
+/// headless run never edits a session's tool override, a merge leaves the
+/// original row untouched (so its override survives), and a fork must start
+/// with `None` so an override never leaks into a forked session.
 const SESSION_COLUMNS: &str = "id, name, status, model, provider, assistant_id, \
     parent_session_id, lineage_id, depth, max_depth, max_fanout, org_id, org_name, \
     org_root_session_id, created_at, updated_at, last_viewed_at, last_message_at, \

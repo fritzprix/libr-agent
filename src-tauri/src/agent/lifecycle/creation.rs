@@ -229,6 +229,13 @@ pub(crate) async fn create_session_with_runtime(
     let existing_session = session_repo.get_session(&session_id).await.ok().flatten();
     let workspace_override =
         resolve_workspace_override(&session_id, existing_session.as_ref()).await;
+    // Preserve a session-scoped tool config override across re-open (#3517). The
+    // SQLite upsert keeps the column, but `InMemorySessionRepository::upsert_session`
+    // and the in-memory metadata swap below replace the whole record, so carry it
+    // explicitly. Fresh, forked and child sessions get `None` (no existing record).
+    let tool_config_override = existing_session
+        .as_ref()
+        .and_then(|session| session.tool_config_override.clone());
 
     let docker_host_workspace_path = if workspace_isolation == WorkspaceIsolationMode::Docker {
         let host_workspace = if let Some(override_path) = workspace_override.as_ref() {
@@ -316,6 +323,7 @@ pub(crate) async fn create_session_with_runtime(
         docker_container_name,
         docker_host_workspace_path,
         status_reason: None,
+        tool_config_override,
         forked_from: None,
     };
 
@@ -559,5 +567,93 @@ mod tests {
         assert_eq!(observed.event, HookEvent::SubagentStart);
         assert_eq!(observed.session_id, child_id);
         assert_eq!(observed.matcher_value, "worker-child");
+    }
+
+    /// #3517: re-opening an existing session through `create_session_with_runtime`
+    /// carries the stored tool override forward, while a brand-new (or child)
+    /// session starts with `None`.
+    #[tokio::test]
+    async fn create_session_preserves_tool_override_on_reopen_and_starts_children_empty() {
+        let _lock = crate::state::lock_test_global_state().await;
+        let _env = init_isolated_test_env().await;
+        let session_repo: Arc<dyn SessionRepository> = Arc::new(InMemorySessionRepository::new());
+        let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+        let context_registry = Arc::new(ContextRegistry::new());
+        let runtime = Arc::new(RecordingCreationRuntime::default());
+        let hooks = Arc::new(RecordingHookDispatcher::new());
+
+        let session_id = format!("tool-override-reopen-{}", uuid::Uuid::new_v4());
+        let override_config = crate::repositories::SessionToolOverride {
+            builtin_services: Some(vec!["planning".to_string()]),
+            mcp_server_ids: Some(vec!["github".to_string()]),
+        };
+
+        let create = |session_id: String, parent: Option<String>| {
+            let session_repo = Arc::clone(&session_repo);
+            let active_sessions = Arc::clone(&active_sessions);
+            let context_registry = Arc::clone(&context_registry);
+            let runtime = Arc::clone(&runtime);
+            let hooks = Arc::clone(&hooks);
+            async move {
+                let mut agent_config = crate::agent::AgentConfig::default();
+                agent_config.parent_session_id = parent;
+                create_session_with_runtime(
+                    CreateSessionCoreParams {
+                        session_repo,
+                        active_sessions,
+                        context_registry,
+                        session_id,
+                        name: Some("tool-override".to_string()),
+                        model: Some("gpt-4".to_string()),
+                        provider: Some("openai".to_string()),
+                        agent_config,
+                        workspace_isolation: WorkspaceIsolationMode::default(),
+                        docker_config: None,
+                    },
+                    runtime,
+                    hooks,
+                )
+                .await
+            }
+        };
+
+        let created = create(session_id.clone(), None)
+            .await
+            .expect("first create");
+        assert!(
+            created.tool_config_override.is_none(),
+            "a fresh session must start without a tool override"
+        );
+
+        session_repo
+            .update_session_tool_override(&session_id, Some(&override_config))
+            .await
+            .expect("store override");
+
+        let reopened = create(session_id.clone(), None).await.expect("reopen");
+        assert_eq!(
+            reopened.tool_config_override,
+            Some(override_config.clone()),
+            "re-opening must carry the stored override forward"
+        );
+        assert_eq!(
+            session_repo
+                .get_session(&session_id)
+                .await
+                .expect("load")
+                .expect("session")
+                .tool_config_override,
+            Some(override_config),
+            "the upsert must not wipe the stored override"
+        );
+
+        let child_id = format!("tool-override-child-{}", uuid::Uuid::new_v4());
+        let child = create(child_id, Some(session_id))
+            .await
+            .expect("create child");
+        assert!(
+            child.tool_config_override.is_none(),
+            "a child session must not inherit the parent's tool override"
+        );
     }
 }

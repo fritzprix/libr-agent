@@ -132,6 +132,7 @@ async fn headless_text_and_stream_json_trace_and_ephemeral_isolation() {
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     };
     shared_sessions.upsert_session(&gui_session).await.unwrap();
 

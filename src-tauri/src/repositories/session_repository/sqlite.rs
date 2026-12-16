@@ -18,6 +18,7 @@ use super::contract::SessionRepository;
 use super::search::session_search_condition;
 use super::types::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionStatus,
+    SessionToolOverride,
 };
 
 const SESSION_UPSERT_COLUMNS: [session::Column; 25] = [
@@ -108,6 +109,17 @@ impl SqliteSessionRepository {
                     session.id, e
                 ))
             })?;
+        let tool_config_override_json = session
+            .tool_config_override
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| {
+                DbError::InvalidInput(format!(
+                    "Failed to serialize tool config override for session {}: {}",
+                    session.id, e
+                ))
+            })?;
 
         Ok(session::ActiveModel {
             id: Set(session.id.clone()),
@@ -146,6 +158,10 @@ impl SqliteSessionRepository {
             docker_container_name: Set(session.docker_container_name.clone()),
             docker_host_workspace_path: Set(session.docker_host_workspace_path.clone()),
             status_reason: Set(session.status_reason.clone()),
+            // Written on insert only: `ToolConfigOverrideJson` stays out of
+            // `SESSION_UPSERT_COLUMNS` (#3517) so a stale metadata copy can
+            // never clear an override stored by `update_session_tool_override`.
+            tool_config_override_json: Set(tool_config_override_json),
             forked_from: Set(session.forked_from.clone()),
             // `last_error` is owned by `set_last_error`/`update_status` (#3399):
             // never write it from a metadata copy, or a stale `upsert_session`
@@ -534,6 +550,28 @@ impl SessionRepository for SqliteSessionRepository {
         self.apply_partial_update(session::ActiveModel {
             id: Set(session_id.to_string()),
             workspace_override: Set(override_path),
+            ..Default::default()
+        })
+        .await
+    }
+
+    async fn update_session_tool_override(
+        &self,
+        session_id: &str,
+        override_config: Option<&SessionToolOverride>,
+    ) -> Result<(), DbError> {
+        let override_json = override_config
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| {
+                DbError::InvalidInput(format!(
+                    "Failed to serialize tool config override for session {session_id}: {e}"
+                ))
+            })?;
+
+        self.apply_partial_update(session::ActiveModel {
+            id: Set(session_id.to_string()),
+            tool_config_override_json: Set(override_json),
             ..Default::default()
         })
         .await

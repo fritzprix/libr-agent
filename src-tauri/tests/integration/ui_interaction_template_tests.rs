@@ -187,6 +187,7 @@ fn report_result_test_session(session_id: &str) -> SessionMetadata {
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 

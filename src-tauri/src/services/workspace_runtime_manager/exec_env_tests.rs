@@ -94,6 +94,7 @@ fn docker_session(env: Vec<(&str, &str)>) -> SessionMetadata {
         docker_host_workspace_path: Some("/tmp/s1".to_string()),
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 

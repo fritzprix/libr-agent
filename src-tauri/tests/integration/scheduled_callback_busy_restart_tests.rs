@@ -219,6 +219,7 @@ fn build_session_metadata(session_id: &str, status: SessionStatus) -> SessionMet
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 

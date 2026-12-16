@@ -32,6 +32,10 @@ pub struct Model {
     pub docker_container_name: Option<String>,
     pub docker_host_workspace_path: Option<String>,
     pub status_reason: Option<String>,
+    /// JSON of the session-scoped tool configuration override (#3517):
+    /// builtin service aliases and MCP server ids the user picked for this
+    /// session with `tool__selectTools`. NULL means "no override".
+    pub tool_config_override_json: Option<String>,
     /// JSON summary of the error that ended the last turn (#3399): type,
     /// class, code, and `recoverable`. Cleared on every status change; never
     /// holds provider raw text.
