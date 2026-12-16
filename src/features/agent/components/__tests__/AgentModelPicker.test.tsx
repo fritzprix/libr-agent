@@ -522,7 +522,11 @@ describe('AgentModelPicker', () => {
     });
 
     render(
-      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+      />,
     );
 
     // Find tooltip content containing model config keys
@@ -561,6 +565,50 @@ describe('AgentModelPicker', () => {
     expect(hasModelTooltip).toBe(false);
   });
 
+  it('renders no model-config tooltip when the picker is enabled', () => {
+    render(
+      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+    );
+
+    // #3543: an enabled picker is opened directly, so hovering it must not
+    // show the model-config tooltip.
+    const tooltips = screen.queryAllByRole('tooltip');
+    const modelTooltip = tooltips.find((el) =>
+      el.textContent?.includes('agent.modelPicker.tooltip.maxInputContext'),
+    );
+    expect(modelTooltip).toBeUndefined();
+  });
+
+  it('wraps the disabled model trigger in a focusable tooltip trigger', () => {
+    const { container } = render(
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+      />,
+    );
+
+    // #3543: while disabled, the model-config tooltip renders with its
+    // trigger wrapped in a focusable span so hover and keyboard focus open
+    // it (a disabled native button swallows pointer events).
+    const modelTooltip = screen
+      .getAllByRole('tooltip')
+      .find((el) =>
+        el.textContent?.includes('agent.modelPicker.tooltip.maxInputContext'),
+      );
+    expect(modelTooltip).toBeInTheDocument();
+
+    const tooltipWrapper = modelTooltip?.closest('[data-open]');
+    expect(tooltipWrapper).toHaveAttribute('data-open', 'true');
+    expect(tooltipWrapper?.querySelector('[tabindex="0"]')).not.toBeNull();
+
+    // The outer pill stays visible but interactive: `opacity-50` only,
+    // never `pointer-events-none` (#3543).
+    const pill = container.firstElementChild;
+    expect(pill).toHaveClass('opacity-50');
+    expect(pill?.className).not.toContain('pointer-events-none');
+  });
+
   it('suppresses tooltip while the dropdown is open', () => {
     mockGroupedModelsState.getModelInfo.mockReturnValue({
       id: 'model-1',
@@ -574,7 +622,11 @@ describe('AgentModelPicker', () => {
     });
 
     render(
-      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+      />,
     );
 
     // Before opening: tooltip wrapper should be open (data-open="true")
@@ -601,7 +653,11 @@ describe('AgentModelPicker', () => {
 
   it('shows a localized thinking effort label instead of the raw enum', () => {
     render(
-      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+      />,
     );
 
     const modelTooltip = screen
@@ -620,7 +676,11 @@ describe('AgentModelPicker', () => {
     mockSettingsState.temperatureOverrideEnabled = true;
 
     render(
-      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+      />,
     );
 
     const modelTooltip = screen
@@ -639,7 +699,11 @@ describe('AgentModelPicker', () => {
     mockSettingsState.contextStrategy = 'window';
 
     render(
-      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+      />,
     );
 
     const modelTooltip = screen
@@ -669,7 +733,11 @@ describe('AgentModelPicker', () => {
     });
 
     render(
-      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+      />,
     );
 
     const modelTooltip = screen
@@ -694,7 +762,11 @@ describe('AgentModelPicker', () => {
     });
 
     render(
-      <AgentModelPicker currentModel="model-1" currentProvider="ollama" />,
+      <AgentModelPicker
+        currentModel="model-1"
+        currentProvider="ollama"
+        disabled
+      />,
     );
 
     const modelTooltip = screen

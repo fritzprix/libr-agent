@@ -257,7 +257,11 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
       className={cn(
         STATUS_BAR_PILL_CLASS,
         'font-mono',
-        disabled && 'pointer-events-none opacity-50',
+        // #3543: no `pointer-events-none` here — the child Select,
+        // ThinkingEffortControl, and refresh button each handle `disabled`
+        // individually, and the disabled model trigger's tooltip wrapper
+        // must stay hoverable and focusable.
+        disabled && 'opacity-50',
         className,
       )}
     >
@@ -270,15 +274,25 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
         onOpenChange={setSelectOpen}
         disabled={disabled || !hasConfiguredProviders}
       >
-        {triggerLabel ? (
+        {triggerLabel && disabled ? (
+          // #3543: the model-config tooltip exists only while the picker is
+          // disabled (workflow busy). A disabled native button swallows
+          // pointer events, so the trigger is wrapped in a focusable span —
+          // the same pattern as the refresh button below — so hover and
+          // keyboard focus reliably open the tooltip.
           <Tooltip open={selectOpen ? false : undefined}>
             <TooltipTrigger asChild>
-              <SelectTrigger
-                data-testid="agent-model-picker-trigger"
-                className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate"
+              <span
+                tabIndex={0}
+                className="inline-flex min-w-0 flex-1 rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:w-[11.5rem] sm:flex-none"
               >
-                <span className="truncate">{triggerLabel}</span>
-              </SelectTrigger>
+                <SelectTrigger
+                  data-testid="agent-model-picker-trigger"
+                  className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate pointer-events-none"
+                >
+                  <span className="truncate">{triggerLabel}</span>
+                </SelectTrigger>
+              </span>
             </TooltipTrigger>
             <TooltipContent side="bottom" className="max-w-xs space-y-1 p-2.5">
               <p className="font-semibold leading-tight">{triggerLabel}</p>
@@ -328,6 +342,15 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
               </div>
             </TooltipContent>
           </Tooltip>
+        ) : triggerLabel ? (
+          // #3543: an enabled picker is opened directly, so it renders no
+          // tooltip — the trigger stands alone.
+          <SelectTrigger
+            data-testid="agent-model-picker-trigger"
+            className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate"
+          >
+            <span className="truncate">{triggerLabel}</span>
+          </SelectTrigger>
         ) : (
           <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
             <SelectValue
