@@ -763,7 +763,7 @@ async fn session_tool_override_keeps_unset_fields_as_none() {
 }
 
 /// #3517: the migration adds the column only on top of a pre-change database,
-/// and re-running it is a no-op.
+/// and both `up` and `down` are idempotent (`column_exists` guards).
 #[tokio::test]
 async fn tool_override_migration_adds_column_to_a_pre_change_database() {
     let db = common::setup_test_db().await;
@@ -794,5 +794,24 @@ async fn tool_override_migration_adds_column_to_a_pre_change_database() {
     assert_eq!(
         sessions_column_count(&db, "tool_config_override_json").await,
         1
+    );
+
+    // `down` drops the column, and a second `down` is a no-op (no
+    // "no such column" error from the guarded drop).
+    latest
+        .down(&manager)
+        .await
+        .expect("drop tool_config_override");
+    assert_eq!(
+        sessions_column_count(&db, "tool_config_override_json").await,
+        0,
+        "down must drop the column"
+    );
+
+    latest.down(&manager).await.expect("idempotent down re-run");
+    assert_eq!(
+        sessions_column_count(&db, "tool_config_override_json").await,
+        0,
+        "a second down must leave the schema unchanged"
     );
 }

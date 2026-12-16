@@ -118,7 +118,15 @@ impl SessionRepository for InMemorySessionRepository {
     /// This operation is instant (no DB I/O) and idempotent.
     async fn upsert_session(&self, session: &SessionMetadata) -> Result<(), DbError> {
         let mut sessions = self.sessions.write().await;
-        sessions.insert(session.id.clone(), session.clone());
+        let mut stored = session.clone();
+        // `ToolConfigOverrideJson` is out of `SESSION_UPSERT_COLUMNS` (#3517), so
+        // an upsert never writes the column. Mirror that here: keep the stored
+        // override when the session already exists, or a stale metadata copy
+        // would wipe the value `update_session_tool_override` wrote.
+        if let Some(existing) = sessions.get(&session.id) {
+            stored.tool_config_override = existing.tool_config_override.clone();
+        }
+        sessions.insert(session.id.clone(), stored);
         log::debug!(
             "InMemory: Upserted session {} (name: {:?})",
             session.id,
@@ -761,7 +769,21 @@ mod tests {
                 .unwrap()
                 .unwrap()
                 .tool_config_override,
-            Some(override_config)
+            Some(override_config.clone())
+        );
+
+        // A stale metadata upsert (carrying `None`) must not wipe the stored
+        // override — the same guarantee `SqliteSessionRepository` gets by
+        // leaving the column out of `SESSION_UPSERT_COLUMNS` (#3517).
+        repo.upsert_session(&session).await.unwrap();
+        assert_eq!(
+            repo.get_session("tool-override")
+                .await
+                .unwrap()
+                .unwrap()
+                .tool_config_override,
+            Some(override_config),
+            "upsert_session must preserve a stored tool override"
         );
 
         repo.update_session_tool_override("tool-override", None)
