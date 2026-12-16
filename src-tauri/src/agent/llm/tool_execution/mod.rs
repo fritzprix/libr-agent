@@ -8,6 +8,8 @@ mod results;
 mod run;
 
 #[cfg(test)]
+mod approval_tests;
+#[cfg(test)]
 mod tests;
 
 pub use hook_stop::stop_turn_from_hook;
