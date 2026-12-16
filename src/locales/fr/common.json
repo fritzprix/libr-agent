@@ -491,10 +491,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (proxy optionnel)",
       "openaiBaseUrlHint": "Pour vLLM, LM Studio, LocalAI et d'autres serveurs compatibles OpenAI, ajoutez un fournisseur OpenAI personnalisé ci-dessous.",
-      "concurrencyLimit": "Limite de concurrence des requêtes",
-      "concurrencyLimitToggle": "Basculer la limite de concurrence",
-      "concurrencyLimitValue": "Requêtes simultanées maximales",
-      "concurrencyLimitDescription": "Requêtes LLM simultanées maximales vers ce fournisseur. Illimité lorsque la limite est désactivée.",
+      "concurrencyLimit": "Limite de concurrence des sessions",
+      "concurrencyLimitToggle": "Basculer la limite de concurrence des sessions",
+      "concurrencyLimitValue": "Sessions simultanées maximales",
+      "concurrencyLimitDescription": "Combien de sessions ce fournisseur peut servir en même temps. Une session garde sa place entre ses appels d'outils. Désactivé signifie aucune limite.",
       "unlimited": "Illimité"
     },
     "chatInterface": {

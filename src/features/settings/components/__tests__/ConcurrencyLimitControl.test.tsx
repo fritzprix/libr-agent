@@ -18,7 +18,7 @@ describe('ConcurrencyLimitControl', () => {
 
     expect(screen.getByRole('switch')).not.toBeChecked();
     expect(screen.getByText('Unlimited')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Max concurrent requests')).toBeNull();
+    expect(screen.queryByLabelText('Max concurrent sessions')).toBeNull();
   });
 
   it('shows Unlimited and hides the input when the value is null', () => {
@@ -32,7 +32,7 @@ describe('ConcurrencyLimitControl', () => {
 
     expect(screen.getByRole('switch')).not.toBeChecked();
     expect(screen.getByText('Unlimited')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Max concurrent requests')).toBeNull();
+    expect(screen.queryByLabelText('Max concurrent sessions')).toBeNull();
   });
 
   it('turning the switch off emits null', () => {
@@ -68,7 +68,7 @@ describe('ConcurrencyLimitControl', () => {
     const onChange = vi.fn();
     render(<ConcurrencyLimitControl maxConcurrentRequests={4} onChange={onChange} />);
 
-    fireEvent.change(screen.getByLabelText('Max concurrent requests'), {
+    fireEvent.change(screen.getByLabelText('Max concurrent sessions'), {
       target: { value: '7' },
     });
 
@@ -79,7 +79,7 @@ describe('ConcurrencyLimitControl', () => {
     const onChange = vi.fn();
     render(<ConcurrencyLimitControl maxConcurrentRequests={6} onChange={onChange} />);
 
-    const input = screen.getByLabelText('Max concurrent requests');
+    const input = screen.getByLabelText('Max concurrent sessions');
 
     // "0" is below the minimum: no emit mid-keystroke.
     fireEvent.change(input, { target: { value: '0' } });

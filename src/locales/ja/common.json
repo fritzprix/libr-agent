@@ -491,10 +491,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1（オプションのプロキシ）",
       "openaiBaseUrlHint": "vLLM、LM Studio、LocalAI、その他のOpenAI互換サーバーの場合は、以下にカスタムOpenAIプロバイダーを追加してください。",
-      "concurrencyLimit": "リクエスト同時実行制限",
-      "concurrencyLimitToggle": "同時実行制限の切り替え",
-      "concurrencyLimitValue": "最大同時リクエスト数",
-      "concurrencyLimitDescription": "このプロバイダーへの最大同時LLMリクエスト数。オフのときは無制限です。",
+      "concurrencyLimit": "セッション同時実行制限",
+      "concurrencyLimitToggle": "セッション同時実行制限の切り替え",
+      "concurrencyLimitValue": "最大同時セッション数",
+      "concurrencyLimitDescription": "このプロバイダーが同時に扱えるセッション数です。セッションはツール呼び出しの間も枠を保持します。オフのときは制限ありません。",
       "unlimited": "無制限"
     },
     "chatInterface": {

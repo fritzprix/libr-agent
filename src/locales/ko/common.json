@@ -491,10 +491,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (선택적 프록시)",
       "openaiBaseUrlHint": "vLLM, LM Studio, LocalAI 등 OpenAI 호환 서버는 아래 Custom OpenAI Provider를 추가하세요.",
-      "concurrencyLimit": "요청 동시 실행 제한",
-      "concurrencyLimitToggle": "동시 실행 제한 전환",
-      "concurrencyLimitValue": "최대 동시 요청 수",
-      "concurrencyLimitDescription": "이 프로바이더에 대한 최대 동시 LLM 요청 수입니다. 끄면 무제한입니다.",
+      "concurrencyLimit": "세션 동시 실행 제한",
+      "concurrencyLimitToggle": "세션 동시 실행 제한 전환",
+      "concurrencyLimitValue": "최대 동시 세션 수",
+      "concurrencyLimitDescription": "이 프로바이더를 동시에 사용할 수 있는 세션 수입니다. 세션은 도구 호출 사이에도 자리를 유지합니다. 끄면 제한이 없습니다.",
       "unlimited": "무제한"
     },
     "chatInterface": {

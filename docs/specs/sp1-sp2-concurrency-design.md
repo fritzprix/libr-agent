@@ -10,10 +10,22 @@
 > `suspended_agent`, `maxConcurrentActiveSessions` / `maxSuspendedSessions`) were
 > removed. LLM concurrency is now **per-`provider_id`** via
 > `maxConcurrentRequests` on each provider config (unset or `null` = unlimited;
-> integer ≥ 1 = opt-in cap, #3496),
-> acquired in `rust_executor` immediately before each HTTP call. Process
-> semaphores are unchanged. Historical sections below describe the pre-#3482
-> session-slot design.
+> integer ≥ 1 = opt-in cap, #3496). Process semaphores are unchanged.
+> Historical sections below describe the pre-#3482 session-slot design.
+
+> **Update (#3538):** the per-provider slot belongs to a **slot-holding
+> session**, not to a single HTTP request. A `Busy` session acquires the slot
+> lazily before its first LLM call, keeps it across the tool ↔ LLM turns (so
+> concurrent sessions cannot interleave and thrash the provider's prompt cache),
+> and releases it when the status leaves `Busy` (`Idle` / `Error` / `Paused`),
+> on session delete, or right before a blocking wait that needs no provider
+> capacity: delegated child wait, blocking `waitForProcess` (`timeout > 0`),
+> tool approval, and user prompts (`askUser` / secrets). The next LLM call
+> re-acquires it. `maxConcurrentRequests` therefore caps **concurrent
+> slot-holding sessions per provider**. The helpers live in
+> `src-tauri/src/agent/concurrency.rs`
+> (`ensure_session_provider_permit`, `release_session_provider_permit_for_wait`)
+> and the permit is stored in `AgentSession::provider_llm_permit`.
 
 ## 1. Problem Statement
 

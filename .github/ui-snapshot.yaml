@@ -506,9 +506,9 @@ screens:
   - name: settings-ai-models-concurrency-default-off
     steps:
       - goto: /settings?tab=ai-models
-      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
-      - reveal: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
-      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"][aria-checked="false"]'
+      - reveal: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"][aria-checked="false"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"][aria-checked="false"]'
   # Per-provider request concurrency control in Settings → AI Models (#3482;
   # gatekeeper #3484 G1.4): every provider card carries the Switch + number
   # input; the first card's control is revealed here. Since #3496 the limit is
@@ -523,11 +523,11 @@ screens:
   - name: settings-ai-models-concurrency
     steps:
       - goto: /settings?tab=ai-models
-      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
-      - click: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"]'
-      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"]'
-      - reveal: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"] + p'
-      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"][aria-checked="false"]'
+      - click: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent sessions"]'
+      - reveal: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent sessions"] + p'
+      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent sessions"]'
   # Settings → Advanced "Performance & Concurrency" after the session caps
   # were removed (#3482; gatekeeper #3484 G1.4): the section shows only the
   # shell/process limits. Reveal a process field (not the heading) so the

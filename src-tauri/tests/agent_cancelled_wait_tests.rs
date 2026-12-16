@@ -18,6 +18,7 @@ use std::time::SystemTime;
 use sea_orm::{ConnectionTrait, Database, DatabaseBackend, DatabaseConnection, Statement};
 use sea_orm_migration::MigratorTrait;
 use serde_json::json;
+use tauri_mcp_agent_lib::agent::concurrency::ConcurrencyGate;
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 use tauri_mcp_agent_lib::agent::state::{new_user_prompt_slot, AgentSession};
 use tauri_mcp_agent_lib::agent::ExecutionMode;
@@ -172,6 +173,7 @@ fn runtime_agent_session(metadata: SessionMetadata) -> AgentSession {
         metadata,
         is_running: true,
         waiting_for_slot: false,
+        provider_llm_permit: None,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),
@@ -421,6 +423,89 @@ fn timeout_returns_timeout_error() {
             .await
             .expect_err("non-settling child must time out");
         assert!(err.contains("timed out"), "got: {err}");
+        cleanup_active_sessions(&[caller, child]).await;
+    });
+}
+
+/// #3538 G1.3: a delegated wait on a non-finished child releases the caller's
+/// provider slot before blocking, so another session on the same provider can
+/// run LLM work while the child works.
+#[test]
+fn delegated_wait_releases_caller_slot_while_child_runs() {
+    run_test(async {
+        let caller = "caller-slot-block";
+        let child = "child-slot-block";
+        seed_sessions(caller, child, SessionStatus::Busy).await;
+
+        // The caller holds a provider slot on a test-local gate.
+        let gate = ConcurrencyGate::new(2, 4);
+        let permit = gate.acquire_llm_request("p1").await.expect("provider slot");
+        active_map()
+            .write()
+            .await
+            .get_mut(caller)
+            .expect("caller in active map")
+            .provider_llm_permit = Some(permit);
+
+        let repo: Arc<dyn SessionRepository> = session_repo();
+        let active = active_map();
+        let deps = wait_deps(&active, &repo);
+
+        // The child never settles: the wait blocks and then times out, and the
+        // release must have happened before the blocking wait.
+        let err = run_delegated_wait(&deps, caller, child, 5)
+            .await
+            .expect_err("non-settling child must time out");
+        assert!(err.contains("timed out"), "got: {err}");
+
+        let holder = active.read().await;
+        assert!(
+            holder
+                .get(caller)
+                .expect("caller in active map")
+                .provider_llm_permit
+                .is_none(),
+            "a blocking delegated wait must release the caller's provider slot (#3538)"
+        );
+        drop(holder);
+        cleanup_active_sessions(&[caller, child]).await;
+    });
+}
+
+/// #3538 G1.3: a delegated wait whose child already finished is the fast
+/// path — the caller keeps its provider slot.
+#[test]
+fn delegated_wait_keeps_caller_slot_when_child_finished() {
+    run_test(async {
+        let caller = "caller-slot-keep";
+        let child = "child-slot-keep";
+        seed_sessions(caller, child, SessionStatus::Idle).await;
+
+        let gate = ConcurrencyGate::new(2, 4);
+        let permit = gate.acquire_llm_request("p1").await.expect("provider slot");
+        active_map()
+            .write()
+            .await
+            .get_mut(caller)
+            .expect("caller in active map")
+            .provider_llm_permit = Some(permit);
+
+        let repo: Arc<dyn SessionRepository> = session_repo();
+        let active = active_map();
+        let deps = wait_deps(&active, &repo);
+
+        let _ = run_delegated_wait(&deps, caller, child, 30).await;
+
+        let holder = active.read().await;
+        assert!(
+            holder
+                .get(caller)
+                .expect("caller in active map")
+                .provider_llm_permit
+                .is_some(),
+            "the finished-child fast path must keep the caller's provider slot (#3538)"
+        );
+        drop(holder);
         cleanup_active_sessions(&[caller, child]).await;
     });
 }

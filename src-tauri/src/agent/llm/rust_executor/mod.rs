@@ -54,6 +54,18 @@ pub use events::ResponseSink;
 pub use llm_client::Endpoint;
 pub use tasks::cancel;
 
+/// A provider slot acquire that was cancelled is not a failure: the session was
+/// paused, stopped, or terminated while it queued (#3538). Delivering it as an
+/// LLM error would let `finalize_session_error` overwrite `Paused` / `Idle` with
+/// `Error`, so the turn just ends here.
+fn is_cancelled_slot_acquire(error: &AgentRuntimeError) -> bool {
+    error
+        .details
+        .as_ref()
+        .and_then(|details| details.error_code.as_deref())
+        == Some(crate::agent::concurrency::SLOT_CANCELLED_CODE)
+}
+
 /// Answer `request` in Rust with the session-manager lookup passed in.
 pub async fn dispatch_completion(
     request: &CompletionRequest,
@@ -75,6 +87,12 @@ pub async fn dispatch_completion(
         let session_id = request.session_id.clone();
         let delivered = match run_completion(&request, &config, sink.as_ref()).await {
             Ok(message) => sink.llm_response(session_id.clone(), message).await,
+            Err(error) if is_cancelled_slot_acquire(&error) => {
+                log::info!(
+                    "Rust LLM executor: cancelled while queued for a provider slot on session {session_id}; ending the turn quietly"
+                );
+                return;
+            }
             Err(error) => {
                 log::warn!(
                     "Rust LLM executor: completion failed for session {session_id}: {}",
@@ -137,6 +155,14 @@ pub async fn dispatch_compaction(
             Ok((summary, meta)) => {
                 sink.compact_response(&session_id, &request, summary, meta)
                     .await
+            }
+            // A cancelled slot acquire is a pause/stop, not a compaction
+            // failure (#3538): report nothing.
+            Err(error) if is_cancelled_slot_acquire(&error) => {
+                log::info!(
+                    "Rust LLM executor: cancelled while queued for a provider slot on session {session_id}; dropping the compaction quietly"
+                );
+                return;
             }
             Err(error) => {
                 log::warn!(

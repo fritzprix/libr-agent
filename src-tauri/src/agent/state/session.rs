@@ -29,6 +29,14 @@ pub struct AgentSession {
     /// slot (#3435). In-memory display state only: never written to storage,
     /// and the stored status stays `Busy` so busy-dependent actions keep working.
     pub waiting_for_slot: bool,
+
+    /// The per-provider LLM slot this `Busy` session holds across its tool ↔ LLM
+    /// turns (#3538). Kept for the workflow so concurrent sessions cannot
+    /// interleave and thrash the provider's prompt cache. Released when the
+    /// session stops being `Busy` (`Idle` / `Error` / `Paused`), before a
+    /// blocking wait that does not need provider capacity, and by
+    /// [`AgentSession::clear`].
+    pub provider_llm_permit: Option<crate::agent::concurrency::LlmRequestPermit>,
     pub status_transition: Arc<RwLock<Option<SessionStatusTransition>>>,
     pub transition_lock: Arc<Mutex<()>>,
     /// Cancellation token to abort running workflows
@@ -169,6 +177,7 @@ impl AgentSession {
             metadata,
             is_running: false,
             waiting_for_slot: false,
+            provider_llm_permit: None,
             status_transition: Arc::new(RwLock::new(None)),
             transition_lock: Arc::new(Mutex::new(())),
             cancellation_token: CancellationToken::new(),
@@ -209,6 +218,10 @@ impl AgentSession {
         self.pending_approvals.write().await.clear();
         self.pending_user_prompt.write().await.take();
         self.pending_execution = None;
+        // A cleared session holds no workflow, so its provider slot and its
+        // "queued" display flag must not outlive the reset (#3538).
+        self.provider_llm_permit = None;
+        self.waiting_for_slot = false;
         *self.compact_context.write().await = None;
         self.compaction.clear_runtime_state(true).await;
         self.compaction.clear_telemetry_events().await;
@@ -280,6 +293,7 @@ pub(crate) fn build_test_session(session_id: &str) -> AgentSession {
         },
         is_running: true,
         waiting_for_slot: false,
+        provider_llm_permit: None,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),

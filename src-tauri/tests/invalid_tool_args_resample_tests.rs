@@ -133,6 +133,8 @@ fn build_active_session(session_id: &str, messages: Vec<Message>) -> AgentSessio
         metadata: build_session_metadata(session_id),
         is_running: false,
         waiting_for_slot: false,
+
+        provider_llm_permit: None,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(Mutex::new(())),
         cancellation_token: CancellationToken::new(),

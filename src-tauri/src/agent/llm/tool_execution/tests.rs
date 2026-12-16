@@ -633,3 +633,111 @@ mod hook_input_rewrite_tests {
         .is_some());
     }
 }
+
+// ─── #3538 G1.3: provider-slot seam of the tool-approval wait ───────────────
+
+mod approval_slot_tests {
+    use crate::agent::concurrency::ConcurrencyGate;
+    use crate::agent::events::{AgentEvent, AgentEventDispatcher};
+    use crate::agent::llm::types::{CompactStateEvent, CompletionCancelRequest};
+    use crate::agent::state::{build_test_session, PendingApprovalKind};
+    use crate::agent::tool_approvals::ToolApprovalRequest;
+    use crate::mcp::service_proxy_manager::MCPServiceProxyManager;
+    use crate::repositories::{SessionRepository, SessionStatus, SqliteSessionRepository};
+    use crate::session::SessionManager;
+    use sea_orm::{ConnectOptions, Database};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+
+    use super::super::approval::{ApprovalOutcome, ToolExecutionContext};
+
+    struct NoopDispatcher;
+
+    impl AgentEventDispatcher for NoopDispatcher {
+        fn emit_agent_event(&self, _event: AgentEvent) -> Result<(), String> {
+            Ok(())
+        }
+        fn emit_compact_state(&self, _event: CompactStateEvent) -> Result<(), String> {
+            Ok(())
+        }
+        fn emit_completion_cancel(&self, _request: CompletionCancelRequest) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// The approval wait blocks on a human: the seam must release the
+    /// session's provider slot before `rx.await`, so another session on the
+    /// same provider can run LLM work while this one waits (#3538 G1.3).
+    #[tokio::test]
+    async fn request_approval_releases_the_session_provider_slot() {
+        let db = Database::connect(ConnectOptions::new("sqlite::memory:".to_string()))
+            .await
+            .expect("in-memory database");
+        let session_repo: Arc<dyn SessionRepository> =
+            Arc::new(SqliteSessionRepository::new(db.clone()));
+        let proxy_manager = Arc::new(MCPServiceProxyManager::new(
+            Arc::new(db),
+            Arc::new(SessionManager::new().expect("session manager")),
+        ));
+
+        let mut sessions = HashMap::new();
+        let mut session = build_test_session("s1");
+        session.metadata.status = SessionStatus::Busy;
+        let gate = ConcurrencyGate::new(2, 4);
+        session.provider_llm_permit = Some(gate.acquire_llm_request("p1").await.expect("slot"));
+        sessions.insert("s1".to_string(), session);
+        let sessions = Arc::new(RwLock::new(sessions));
+
+        let ctx = ToolExecutionContext {
+            session_repo: &session_repo,
+            active_sessions: &sessions,
+            proxy_manager: &proxy_manager,
+            dispatcher: &NoopDispatcher,
+            session_id: "s1",
+            workflow_execution: 0,
+        };
+        let approval = ToolApprovalRequest {
+            description: "policy requires approval".to_string(),
+            input_preview: "{\"cmd\":\"rm\"}".to_string(),
+            masked_arguments: None,
+        };
+
+        let wait = ctx.request_approval(
+            "tc1",
+            "workspace__runShell",
+            "{}",
+            &approval,
+            PendingApprovalKind::Standard,
+        );
+        let driver = async {
+            for _ in 0..200 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                let taken = match sessions.read().await.get("s1") {
+                    Some(session) => {
+                        let mut approvals = session.pending_approvals.write().await;
+                        approvals.remove("tc1")
+                    }
+                    None => None,
+                };
+                if let Some(data) = taken {
+                    let _ = data.sender.send(true);
+                    return;
+                }
+            }
+            panic!("the pending approval never appeared");
+        };
+        let (outcome, ()) = tokio::join!(wait, driver);
+
+        assert!(matches!(outcome, ApprovalOutcome::Approved));
+        let holder = sessions.read().await;
+        assert!(
+            holder
+                .get("s1")
+                .expect("session")
+                .provider_llm_permit
+                .is_none(),
+            "request_approval must release the provider slot before waiting (#3538)"
+        );
+    }
+}
