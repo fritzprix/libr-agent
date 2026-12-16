@@ -228,8 +228,9 @@ impl AgentService {
         use crate::mcp::types::MCPResponseResult;
         use crate::state::get_mcp_service_proxy_manager;
 
-        if crate::agent::tool_approvals::requests_root_execution(&tool_name, &args) {
-            return Err(crate::agent::tool_approvals::ROOT_EXECUTION_NEEDS_APPROVAL.to_string());
+        if let Some(refusal) = crate::agent::tool_approvals::direct_call_refusal(&tool_name, &args)
+        {
+            return Err(refusal.to_string());
         }
 
         let proxy_manager = get_mcp_service_proxy_manager();

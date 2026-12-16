@@ -9,6 +9,8 @@ mod pre_tool_hook_tests {
             description: "policy requires approval".to_string(),
             input_preview: "{\"cmd\":\"rm\"}".to_string(),
             masked_arguments: None,
+            enforced_in_unsafe: false,
+            timeout: None,
         }
     }
 
@@ -98,6 +100,8 @@ mod pre_tool_hook_tests {
                     description: "confirm shell command".to_string(),
                     input_preview: "{\"cmd\":\"ls\"}".to_string(),
                     masked_arguments: None,
+                    enforced_in_unsafe: false,
+                    timeout: None,
                 },
                 kind: PendingApprovalKind::Standard,
             }
@@ -227,6 +231,8 @@ mod pending_approval_tests {
             description: "run the thing".to_string(),
             input_preview: "preview".to_string(),
             masked_arguments: None,
+            enforced_in_unsafe: false,
+            timeout: None,
         };
         let raw = r#"{"command":"ls -la"}"#;
         let (tx, _rx) = oneshot::channel();
@@ -472,6 +478,8 @@ mod hook_input_rewrite_tests {
             description: "run the thing".to_string(),
             input_preview: "preview".to_string(),
             masked_arguments: None,
+            enforced_in_unsafe: false,
+            timeout: None,
         };
         let (tx, _rx) = oneshot::channel();
         let (stored, event) = build_pending_approval(
@@ -645,6 +653,7 @@ mod approval_slot_tests {
     use crate::mcp::service_proxy_manager::MCPServiceProxyManager;
     use crate::repositories::{SessionRepository, SessionStatus, SqliteSessionRepository};
     use crate::session::SessionManager;
+    use migration::{Migrator, MigratorTrait};
     use sea_orm::{ConnectOptions, Database};
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -701,6 +710,8 @@ mod approval_slot_tests {
             description: "policy requires approval".to_string(),
             input_preview: "{\"cmd\":\"rm\"}".to_string(),
             masked_arguments: None,
+            enforced_in_unsafe: false,
+            timeout: None,
         };
 
         let wait = ctx.request_approval(
@@ -738,6 +749,209 @@ mod approval_slot_tests {
                 .provider_llm_permit
                 .is_none(),
             "request_approval must release the provider slot before waiting (#3538)"
+        );
+    }
+
+    // ─── #3523: a code-enforced card that nobody answers ─────────────────────
+
+    /// Records the events a test asserts on.
+    #[derive(Default)]
+    struct RecordingDispatcher {
+        events: std::sync::Mutex<Vec<AgentEvent>>,
+    }
+
+    impl AgentEventDispatcher for RecordingDispatcher {
+        fn emit_agent_event(&self, event: AgentEvent) -> Result<(), String> {
+            self.events.lock().expect("lock").push(event);
+            Ok(())
+        }
+        fn emit_compact_state(&self, _event: CompactStateEvent) -> Result<(), String> {
+            Ok(())
+        }
+        fn emit_completion_cancel(&self, _request: CompletionCancelRequest) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// A code-enforced card that stops waiting after `timeout` (#3523).
+    fn enforced_approval(timeout: std::time::Duration) -> ToolApprovalRequest {
+        ToolApprovalRequest {
+            description: "code requires approval".to_string(),
+            input_preview: "{}".to_string(),
+            masked_arguments: None,
+            enforced_in_unsafe: true,
+            timeout: Some(timeout),
+        }
+    }
+
+    struct ApprovalHarness {
+        session_repo: Arc<dyn SessionRepository>,
+        sessions: Arc<RwLock<HashMap<String, crate::agent::state::AgentSession>>>,
+        proxy_manager: Arc<MCPServiceProxyManager>,
+        dispatcher: Arc<RecordingDispatcher>,
+    }
+
+    async fn approval_harness() -> ApprovalHarness {
+        crate::lifecycle::database::register_sqlite_vec();
+        let db = Database::connect(ConnectOptions::new("sqlite::memory:".to_string()))
+            .await
+            .expect("in-memory database");
+        Migrator::up(&db, None)
+            .await
+            .expect("migrations should run");
+        let session_repo: Arc<dyn SessionRepository> =
+            Arc::new(SqliteSessionRepository::new(db.clone()));
+        let mut session = build_test_session("s1");
+        session.metadata.status = SessionStatus::Busy;
+        session_repo
+            .upsert_session(&session.metadata)
+            .await
+            .expect("session row");
+        let sessions = Arc::new(RwLock::new(HashMap::from([("s1".to_string(), session)])));
+        ApprovalHarness {
+            session_repo,
+            sessions,
+            proxy_manager: Arc::new(MCPServiceProxyManager::new(
+                Arc::new(db),
+                Arc::new(SessionManager::new().expect("session manager")),
+            )),
+            dispatcher: Arc::new(RecordingDispatcher::default()),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_approval_dismisses_its_card_and_clears_attention() {
+        let harness = approval_harness().await;
+        let ctx = ToolExecutionContext {
+            session_repo: &harness.session_repo,
+            active_sessions: &harness.sessions,
+            proxy_manager: &harness.proxy_manager,
+            dispatcher: harness.dispatcher.as_ref(),
+            session_id: "s1",
+            workflow_execution: 0,
+        };
+
+        let outcome = ctx
+            .request_approval(
+                "tc1",
+                "tool__selectTools",
+                "{}",
+                &enforced_approval(std::time::Duration::from_millis(50)),
+                PendingApprovalKind::Hard,
+            )
+            .await;
+
+        assert!(
+            matches!(outcome, ApprovalOutcome::TimedOut),
+            "an unanswered card must time out instead of waiting forever"
+        );
+        let holder = harness.sessions.read().await;
+        assert!(
+            holder
+                .get("s1")
+                .expect("session")
+                .pending_approvals
+                .read()
+                .await
+                .is_empty(),
+            "the timed-out card must leave pending_approvals"
+        );
+        drop(holder);
+
+        let stored = harness
+            .session_repo
+            .get_session("s1")
+            .await
+            .expect("read session")
+            .expect("session row");
+        assert!(
+            stored.last_attention_reason.is_none(),
+            "nothing waits for the user any more, so the attention marker goes"
+        );
+
+        let events = harness.dispatcher.events.lock().expect("lock");
+        assert!(
+            events.iter().any(|event| matches!(
+                event,
+                AgentEvent::ToolExecutionApprovalResolved {
+                    tool_call_id,
+                    approved: false,
+                    ..
+                } if tool_call_id == "tc1"
+            )),
+            "the UI must be told to close the timed-out card"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_timed_out_approval_keeps_the_attention_of_another_waiting_card() {
+        let harness = approval_harness().await;
+        {
+            let holder = harness.sessions.read().await;
+            let mut approvals = holder
+                .get("s1")
+                .expect("session")
+                .pending_approvals
+                .write()
+                .await;
+            let (sender, _rx) = tokio::sync::oneshot::channel();
+            approvals.insert(
+                "tc2".to_string(),
+                crate::agent::state::PendingApprovalData {
+                    sender,
+                    tool_name: "workspace__runShell".to_string(),
+                    arguments: "{}".to_string(),
+                    approval_kind: PendingApprovalKind::Hard,
+                    request_id: None,
+                    description: None,
+                    input_preview: None,
+                },
+            );
+        }
+        let ctx = ToolExecutionContext {
+            session_repo: &harness.session_repo,
+            active_sessions: &harness.sessions,
+            proxy_manager: &harness.proxy_manager,
+            dispatcher: harness.dispatcher.as_ref(),
+            session_id: "s1",
+            workflow_execution: 0,
+        };
+
+        let outcome = ctx
+            .request_approval(
+                "tc1",
+                "tool__selectTools",
+                "{}",
+                &enforced_approval(std::time::Duration::from_millis(50)),
+                PendingApprovalKind::Hard,
+            )
+            .await;
+        assert!(matches!(outcome, ApprovalOutcome::TimedOut));
+
+        let holder = harness.sessions.read().await;
+        let approvals = holder
+            .get("s1")
+            .expect("session")
+            .pending_approvals
+            .read()
+            .await;
+        assert!(!approvals.contains_key("tc1"));
+        assert!(
+            approvals.contains_key("tc2"),
+            "another card still waits for the user"
+        );
+        drop(approvals);
+        drop(holder);
+
+        let stored = harness
+            .session_repo
+            .get_session("s1")
+            .await
+            .expect("read session")
+            .expect("session row");
+        assert!(
+            stored.last_attention_reason.is_some(),
+            "a card still waits, so the attention marker stays"
         );
     }
 }

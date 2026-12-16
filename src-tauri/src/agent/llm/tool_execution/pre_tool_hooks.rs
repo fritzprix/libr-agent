@@ -365,6 +365,8 @@ pub(crate) fn apply_pre_tool_hook_decision(
                     }),
                     input_preview: args_str.to_string(),
                     masked_arguments: None,
+                    enforced_in_unsafe: false,
+                    timeout: None,
                 }
             });
             PreToolHookResolution::RequestApproval { request, kind }

@@ -657,3 +657,67 @@ fn only_run_shell_with_as_root_true_requests_root() {
         &serde_json::json!({ "command": "id", "asRoot": false })
     ));
 }
+
+/// #3523: the code list is not a config row. A user config with empty lists —
+/// the shape that used to drop the bundled sensitive tools — leaves it enforced.
+#[test]
+fn a_code_enforced_tool_survives_an_empty_user_config() {
+    let empty = ToolApprovalsConfig::default();
+    assert!(!requires_approval_by_config(&empty, "tool__selectTools"));
+    assert!(!requires_hard_approval_by_config(
+        &empty,
+        "tool__selectTools"
+    ));
+    assert!(requires_unconditional_approval("tool__selectTools"));
+    assert!(!requires_unconditional_approval("tool__listServers"));
+}
+
+#[tokio::test]
+async fn a_code_enforced_tool_gets_a_hard_approval_that_stops_waiting() {
+    let decision =
+        evaluate_tool_execution_policy("tool__selectTools", &serde_json::json!({})).await;
+    let ToolExecutionPolicyDecision::RequireHardApproval(request) = decision else {
+        panic!("a code-enforced tool needs a hard approval, got {decision:?}");
+    };
+    assert!(request.enforced_in_unsafe);
+    assert_eq!(request.timeout, Some(UNCONDITIONAL_APPROVAL_TIMEOUT));
+
+    // A policy row keeps waiting for the user, as before.
+    let decision = evaluate_tool_execution_policy(
+        "tool__registerServer",
+        &serde_json::json!({
+            "name": "stocks",
+            "transport": { "type": "stdio", "command": "npx", "args": ["-y", "stocks"] }
+        }),
+    )
+    .await;
+    let ToolExecutionPolicyDecision::RequireHardApproval(request) = decision else {
+        panic!("expected hard approval, got {decision:?}");
+    };
+    assert!(!request.enforced_in_unsafe);
+    assert_eq!(request.timeout, None);
+}
+
+#[test]
+fn a_direct_call_names_the_approval_it_cannot_collect() {
+    let empty = serde_json::json!({});
+    assert_eq!(
+        direct_call_refusal("tool__selectTools", &empty),
+        Some(UNCONDITIONAL_APPROVAL_NEEDS_APPROVAL)
+    );
+    assert_eq!(
+        direct_call_refusal(
+            "workspace__runShell",
+            &serde_json::json!({ "command": "id", "asRoot": true })
+        ),
+        Some(ROOT_EXECUTION_NEEDS_APPROVAL)
+    );
+    assert_eq!(direct_call_refusal("tool__listServers", &empty), None);
+    assert_eq!(
+        direct_call_refusal(
+            "workspace__runShell",
+            &serde_json::json!({ "command": "ls" })
+        ),
+        None
+    );
+}
