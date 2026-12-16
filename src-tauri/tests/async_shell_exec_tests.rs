@@ -439,6 +439,7 @@ fn slot_test_metadata(id: &str) -> SessionMetadata {
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 

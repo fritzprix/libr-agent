@@ -1,7 +1,7 @@
 use super::error::DbError;
 use super::session_repository::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionRepository,
-    SessionStatus,
+    SessionStatus, SessionToolOverride,
 };
 use crate::agent::events::PreflightTokenMetrics;
 use crate::agent::llm::types::SessionLastError;
@@ -515,6 +515,18 @@ impl SessionRepository for InMemorySessionRepository {
         Ok(())
     }
 
+    async fn update_session_tool_override(
+        &self,
+        session_id: &str,
+        override_config: Option<&SessionToolOverride>,
+    ) -> Result<(), DbError> {
+        let mut sessions = self.sessions.write().await;
+        if let Some(session) = sessions.get_mut(session_id) {
+            session.tool_config_override = override_config.cloned();
+        }
+        Ok(())
+    }
+
     async fn update_org_identity(
         &self,
         session_id: &str,
@@ -724,5 +736,43 @@ mod tests {
         }
 
         assert_eq!(repo.count().await, 10);
+    }
+
+    /// #3517: the in-memory store round-trips the session tool override and
+    /// clears it on an explicit `None`.
+    #[tokio::test]
+    async fn test_session_tool_override_round_trip_and_clear() {
+        use crate::repositories::session_repository::SessionToolOverride;
+
+        let repo = InMemorySessionRepository::new();
+        let session = SessionMetadata::test_fixture("tool-override");
+        repo.upsert_session(&session).await.unwrap();
+
+        let override_config = SessionToolOverride {
+            builtin_services: Some(vec!["planning".to_string()]),
+            mcp_server_ids: Some(vec!["github".to_string()]),
+        };
+        repo.update_session_tool_override("tool-override", Some(&override_config))
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.get_session("tool-override")
+                .await
+                .unwrap()
+                .unwrap()
+                .tool_config_override,
+            Some(override_config)
+        );
+
+        repo.update_session_tool_override("tool-override", None)
+            .await
+            .unwrap();
+        assert!(repo
+            .get_session("tool-override")
+            .await
+            .unwrap()
+            .unwrap()
+            .tool_config_override
+            .is_none());
     }
 }

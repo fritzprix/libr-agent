@@ -84,6 +84,23 @@ impl FromStr for SessionAttentionReason {
     }
 }
 
+/// Session-scoped tool configuration override (#3517).
+///
+/// Each set field replaces the assistant's value for this session only; a
+/// `None` field leaves the assistant's value untouched. Stored as JSON in
+/// `sessions.tool_config_override_json`; nothing reads it yet (that is #3518).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionToolOverride {
+    /// Builtin service aliases (`["planning", "browser"]`) that replace the
+    /// assistant's builtin list.
+    #[serde(default)]
+    pub builtin_services: Option<Vec<String>>,
+    /// External MCP server ids that replace the assistant's list.
+    #[serde(default)]
+    pub mcp_server_ids: Option<Vec<String>>,
+}
+
 /// Session metadata stored in SQLite
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -120,6 +137,10 @@ pub struct SessionMetadata {
     /// Any status change without a reason clears it.
     #[serde(default)]
     pub status_reason: Option<String>,
+    /// Session-scoped tool configuration override (#3517). `None` means the
+    /// session uses the assistant's tool configuration unchanged.
+    #[serde(default)]
+    pub tool_config_override: Option<SessionToolOverride>,
     /// Original session id when a `--session` headless run was written back
     /// as a fork instead of merging (#2860); `None` for merged or fresh sessions.
     #[serde(default)]
@@ -163,6 +184,17 @@ impl TryFrom<session::Model> for SessionMetadata {
                     model.id, e
                 ))
             })?;
+        let tool_config_override = model
+            .tool_config_override_json
+            .as_deref()
+            .map(serde_json::from_str::<SessionToolOverride>)
+            .transpose()
+            .map_err(|e| {
+                DbError::InvalidInput(format!(
+                    "Invalid tool config override JSON for session {}: {}",
+                    model.id, e
+                ))
+            })?;
         Ok(SessionMetadata {
             id: model.id,
             name: model.name,
@@ -196,6 +228,7 @@ impl TryFrom<session::Model> for SessionMetadata {
             docker_container_name: model.docker_container_name,
             docker_host_workspace_path: model.docker_host_workspace_path,
             status_reason: model.status_reason,
+            tool_config_override,
             forked_from: model.forked_from,
         })
     }
@@ -234,7 +267,47 @@ impl SessionMetadata {
             docker_container_name: None,
             docker_host_workspace_path: None,
             status_reason: None,
+            tool_config_override: None,
             forked_from: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SessionMetadata, SessionToolOverride};
+
+    /// #3517: the new field is additive — a payload written before it existed
+    /// still deserializes (and reads as `None`), and the field is camelCase.
+    #[test]
+    fn session_metadata_accepts_payloads_without_tool_config_override() {
+        let fixture = SessionMetadata::test_fixture("payload");
+        let mut value = serde_json::to_value(&fixture).expect("serialize");
+        let object = value.as_object_mut().expect("object");
+        assert!(
+            object.contains_key("toolConfigOverride"),
+            "the field must serialize as camelCase"
+        );
+        object.remove("toolConfigOverride");
+
+        let decoded: SessionMetadata = serde_json::from_value(value).expect("deserialize");
+        assert!(decoded.tool_config_override.is_none());
+    }
+
+    /// #3517: the override round-trips through JSON and keeps unset fields `None`.
+    #[test]
+    fn session_tool_override_serialization_round_trips() {
+        let partial = SessionToolOverride {
+            builtin_services: None,
+            mcp_server_ids: Some(vec!["github".to_string()]),
+        };
+        let json = serde_json::to_string(&partial).expect("serialize");
+        assert!(
+            json.contains("mcpServerIds"),
+            "camelCase field name: {json}"
+        );
+        let decoded: SessionToolOverride = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(decoded, partial);
+        assert!(decoded.builtin_services.is_none());
     }
 }

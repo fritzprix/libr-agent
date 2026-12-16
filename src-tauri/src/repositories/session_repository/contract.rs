@@ -9,6 +9,7 @@ use crate::repositories::error::DbError;
 
 use super::types::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionStatus,
+    SessionToolOverride,
 };
 
 /// Session repository trait for abstraction and testability
@@ -144,6 +145,15 @@ pub trait SessionRepository: Send + Sync {
         &self,
         session_id: &str,
         override_path: Option<String>,
+    ) -> Result<(), DbError>;
+
+    /// Persist the session-scoped tool configuration override (#3517).
+    /// `None` clears the override so the session falls back to the assistant's
+    /// tool configuration.
+    async fn update_session_tool_override(
+        &self,
+        session_id: &str,
+        override_config: Option<&SessionToolOverride>,
     ) -> Result<(), DbError>;
 
     /// Persist org identity metadata for a session. Passing None clears the field.

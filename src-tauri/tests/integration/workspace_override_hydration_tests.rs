@@ -89,6 +89,7 @@ fn make_session(session_id: &str, workspace_override: Option<String>) -> Session
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 

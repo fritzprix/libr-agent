@@ -45,6 +45,7 @@ async fn snapshot_scrubs_session_rows_from_raw_pages_not_just_rows() {
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     };
     shared_sessions.upsert_session(&session).await.unwrap();
     drop(shared_db);

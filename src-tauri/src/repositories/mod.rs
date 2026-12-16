@@ -50,7 +50,7 @@ pub use session_child_context::{
 pub use session_org_context::build_explicit_org_layer_context;
 pub use session_repository::{
     SessionListCursor, SessionListPage, SessionMetadata, SessionRepository, SessionStatus,
-    SqliteSessionRepository,
+    SessionToolOverride, SqliteSessionRepository,
 };
 pub use settings_repository::{SettingsRepository, SqliteSettingsRepository};
 
