@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   activeTab: 'workspace' as 'workspace' | 'planning' | 'processes',
   searchParams: new URLSearchParams(),
   setSearchParams: vi.fn(),
+  navigate: vi.fn(),
   workflowStatus: 'idle' as 'idle' | 'busy' | 'queued' | 'paused' | 'error',
   injectMessages: vi.fn().mockResolvedValue(undefined),
   appendToolMessages: vi.fn().mockResolvedValue(undefined),
@@ -107,6 +108,7 @@ function createMockSession(): AgentSession {
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ sessionId: 'session-2' }),
   useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
+  useNavigate: () => mocks.navigate,
 }));
 
 vi.mock('@/context/AgentSessionContext', () => ({
@@ -343,6 +345,90 @@ describe('AgentChatView', () => {
 
     expect(screen.getAllByText('Loading session...')).not.toHaveLength(0);
     expect(screen.queryByText('mock-messages')).not.toBeInTheDocument();
+  });
+
+  it('renders alert semantics and retry/back recovery actions when session start fails', async () => {
+    // #3561: the failed blocking loader is no longer a dead end — the error
+    // block announces itself (role="alert") and offers session-level retry
+    // (agent_resume_session) and back-to-sessions actions.
+    mocks.agentSessionState = createSessionState({
+      isSessionLoading: true,
+      session: createMockSession(),
+      runtimeState: {
+        ...createBaseRuntimeState(),
+        phase: 'failed',
+        initialization: {
+          result: 'failed',
+          error: 'Docker failed to start',
+        },
+      },
+    });
+
+    render(<AgentChatView />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Docker failed to start',
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Back to sessions/i }),
+    );
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Retry session start/i }),
+    );
+    // The global test setup mocks the Tauri invoke spy on window.
+    const tauriInvoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: ReturnType<typeof vi.fn> };
+      }
+    ).__TAURI_INTERNALS__.invoke;
+    await waitFor(() => {
+      // The @tauri-apps invoke wrapper passes a trailing undefined options
+      // argument through to the internals spy.
+      expect(tauriInvoke).toHaveBeenCalledWith(
+        'agent_resume_session',
+        { sessionId: 'session-1' },
+        undefined,
+      );
+    });
+  });
+
+  it('keeps the retry action when the session row never hydrated', async () => {
+    // #3561: the blocking loader also shows when `session` is null (the row
+    // has not loaded yet). Retry needs an id to resume, so it falls back to
+    // the route param — otherwise the button vanishes exactly when the
+    // session failed to come up.
+    mocks.agentSessionState = createSessionState({
+      isSessionLoading: true,
+      session: null,
+      runtimeState: {
+        ...createBaseRuntimeState(),
+        phase: 'failed',
+        initialization: { result: 'failed' },
+      },
+    });
+
+    render(<AgentChatView />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Loading session...');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Retry session start/i }),
+    );
+    const tauriInvoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: ReturnType<typeof vi.fn> };
+      }
+    ).__TAURI_INTERNALS__.invoke;
+    await waitFor(() => {
+      expect(tauriInvoke).toHaveBeenCalledWith(
+        'agent_resume_session',
+        { sessionId: 'session-2' },
+        undefined,
+      );
+    });
   });
 
   it('keeps the current chat mounted while the next session is hydrating', () => {

@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   isPortrait: false,
   searchParams: new URLSearchParams(),
   setSearchParams: vi.fn(),
+  navigate: vi.fn(),
   injectMessages: vi.fn(),
   appendToolMessages: vi.fn(),
   submit: vi.fn(),
@@ -115,6 +116,9 @@ function createMockSession(): AgentSession {
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ sessionId: 'session-2' }),
   useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
+  // #3561: AgentChatView now imports useNavigate for the failed-state
+  // "Back to sessions" action, so the mock must define it.
+  useNavigate: () => mocks.navigate,
 }));
 
 // The panels context, the side-panel shell, and the sheet primitives are NOT

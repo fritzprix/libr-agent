@@ -1893,7 +1893,10 @@
       "firstInputTooLarge": "Die erste Eingabe ist zu groß, um diese Sitzung zu starten. Teile sie auf oder erhöhe Max Input Context in den Einstellungen.",
       "fileUploadFailed": "Dateien konnten nicht hochgeladen werden. Bitte versuche es erneut.",
       "commandFailed": "Befehl fehlgeschlagen",
-      "commandExecutionFailed": "Befehlsausführung fehlgeschlagen"
+      "commandExecutionFailed": "Befehlsausführung fehlgeschlagen",
+      "retrySessionStart": "Sessionstart wiederholen",
+      "backToSessions": "Zurück zu den Sessions",
+      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Bild konnte nicht geladen werden",

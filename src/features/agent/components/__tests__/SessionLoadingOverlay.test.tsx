@@ -86,4 +86,96 @@ describe('SessionLoadingOverlay', () => {
       screen.queryByRole('button', { name: /common\.retry/i }),
     ).not.toBeInTheDocument();
   });
+
+  it('renders the alert role and both recovery actions in the failed state', () => {
+    // #3561: the failed state was a dead end with no announcement; the
+    // error block carries role="alert" and the actions row offers
+    // session-level retry and back-to-sessions.
+    const onRetry = vi.fn();
+    const onBack = vi.fn();
+
+    render(
+      <SessionLoadingOverlay
+        label="Loading session"
+        sessionId="sess-123"
+        variant="blocking"
+        initializationError="Docker failed to start"
+        initResult="failed"
+        onRetry={onRetry}
+        onBack={onBack}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Docker failed to start',
+    );
+
+    const retryButton = screen.getByRole('button', {
+      name: /agent\.chat\.retrySessionStart/i,
+    });
+    const backButton = screen.getByRole('button', {
+      name: /agent\.chat\.backToSessions/i,
+    });
+
+    fireEvent.click(retryButton);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    fireEvent.click(backButton);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('announces the failed state even when no error message is provided', () => {
+    // #3561: `initResult === 'failed'` can arrive with no initializationError
+    // string. Before the fix the heading was aria-hidden and the alert region
+    // was empty, so screen readers announced nothing at all.
+    render(
+      <SessionLoadingOverlay
+        label="Loading session"
+        sessionId="sess-123"
+        variant="blocking"
+        initResult="failed"
+      />,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Loading session');
+    expect(alert).not.toHaveTextContent(/^\s*$/);
+  });
+
+  it('does not render the alert role or recovery actions while loading', () => {
+    render(
+      <SessionLoadingOverlay
+        label="Loading session"
+        sessionId="sess-123"
+        variant="blocking"
+        onRetry={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /agent\.chat\./i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('omits the retry action when no sessionId is available', () => {
+    render(
+      <SessionLoadingOverlay
+        label="Loading session"
+        variant="blocking"
+        initializationError="Startup failed"
+        initResult="failed"
+        onRetry={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /agent\.chat\.retrySessionStart/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /agent\.chat\.backToSessions/i }),
+    ).toBeInTheDocument();
+  });
 });

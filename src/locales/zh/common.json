@@ -1893,7 +1893,10 @@
       "firstInputTooLarge": "首次输入过大，无法启动此会话。请拆分输入，或在设置中提高 Max Input Context。",
       "fileUploadFailed": "文件上传失败。请重试。",
       "commandFailed": "命令失败",
-      "commandExecutionFailed": "命令执行失败"
+      "commandExecutionFailed": "命令执行失败",
+      "retrySessionStart": "重新启动会话",
+      "backToSessions": "返回会话列表",
+      "retrySessionStartFailed": "无法重新启动会话。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "无法加载图像",

@@ -1893,7 +1893,10 @@
       "firstInputTooLarge": "最初の入力が大きすぎて、このセッションを開始できません。分割するか、設定でMax Input Contextを大きくしてください。",
       "fileUploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。",
       "commandFailed": "コマンドが失敗しました",
-      "commandExecutionFailed": "コマンドの実行に失敗しました"
+      "commandExecutionFailed": "コマンドの実行に失敗しました",
+      "retrySessionStart": "セッションを再開始",
+      "backToSessions": "セッション一覧へ戻る",
+      "retrySessionStartFailed": "セッションを再開始できませんでした。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",

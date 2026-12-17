@@ -8,8 +8,9 @@ import {
   type ReactNode,
   type CSSProperties,
 } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentCallBuiltinTool } from '@/lib/backend/agent-commands';
+import { safeInvoke } from '@/lib/backend/core';
 import { MCPContent } from '@/lib/mcp';
 import { toast } from 'sonner';
 import { useAgentChatActions } from '@/context/AgentChatContext';
@@ -464,17 +465,42 @@ function AgentChatViewContent({
     currentStep: initializationStep,
   });
 
+  // #3561: recovery actions for the blocking loader's failed state — the
+  // failed state was a dead end (no session-level retry or back, and no
+  // alert semantics). Retry re-opens the session through the same
+  // agent_resume_session primitive the backend exposes for reopening.
+  // The blocking loader also shows when `!session` (the row has not loaded
+  // yet), so the id falls back to the route param — otherwise Retry vanishes
+  // exactly when the session failed to come up.
+  const retrySessionId = session?.id ?? routeSessionId;
+  const navigate = useNavigate();
+  const handleRetrySessionStart = useCallback(async () => {
+    if (!retrySessionId) return;
+    try {
+      await safeInvoke('agent_resume_session', { sessionId: retrySessionId });
+    } catch (error) {
+      logger.error('Failed to retry session start', error);
+      toast.error(t('agent.chat.retrySessionStartFailed'));
+    }
+  }, [retrySessionId, t]);
+
+  const handleBackToSessions = useCallback(() => {
+    navigate('/agent');
+  }, [navigate]);
+
   return (
     <AgentResourceAttachmentProvider sessionId={attachmentSessionId}>
       {shouldShowBlockingLoader ? (
         <SessionLoadingOverlay
           label={sessionLoadingLabel}
-          sessionId={session?.id}
+          sessionId={retrySessionId}
           initializationStep={initializationStep}
           initializationError={initializationError}
           servers={runtimeState.servers}
           initResult={runtimeState.initialization.result}
           variant="blocking"
+          onRetry={handleRetrySessionStart}
+          onBack={handleBackToSessions}
         />
       ) : !session ? (
         <div className="flex h-full items-center justify-center p-4">

@@ -1893,7 +1893,10 @@
       "firstInputTooLarge": "First input is too large to start this session. Split it up or raise Max Input Context in Settings.",
       "fileUploadFailed": "Failed to upload files. Please try again.",
       "commandFailed": "Command failed",
-      "commandExecutionFailed": "Command execution failed"
+      "commandExecutionFailed": "Command execution failed",
+      "retrySessionStart": "Retry session start",
+      "backToSessions": "Back to sessions",
+      "retrySessionStartFailed": "Could not retry the session start."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",

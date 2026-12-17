@@ -1893,7 +1893,10 @@
       "firstInputTooLarge": "A primeira entrada é muito grande para iniciar esta sessão. Divida-a ou aumente Max Input Context nas Configurações.",
       "fileUploadFailed": "Falha ao enviar os arquivos. Tente novamente.",
       "commandFailed": "O comando falhou",
-      "commandExecutionFailed": "A execução do comando falhou"
+      "commandExecutionFailed": "A execução do comando falhou",
+      "retrySessionStart": "Tentar iniciar a sessão novamente",
+      "backToSessions": "Voltar para as sessões",
+      "retrySessionStartFailed": "Não foi possível tentar iniciar a sessão novamente."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Falha ao carregar a imagem",
