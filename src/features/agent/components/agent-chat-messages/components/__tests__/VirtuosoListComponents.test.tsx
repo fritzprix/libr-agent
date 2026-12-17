@@ -3,6 +3,7 @@ import { createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AgentChatMessagesFooter,
   AgentChatMessagesHeader,
   AgentChatMessagesList,
 } from '../VirtuosoListComponents';
@@ -10,6 +11,29 @@ import {
   CHAT_LIST_HEADER_MIN_HEIGHT_PX,
   type AgentChatVirtuosoContext,
 } from '../../types';
+import type { MessageError } from '@/models/chat';
+
+// ErrorBubble (rendered by the footer) reaches for a router, i18n and the
+// logger; none of them matter for the guard under test.
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => vi.fn(),
+}));
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    i18n: { language: 'en' },
+    t: (_key: string, fallback?: string) => fallback ?? '',
+  }),
+}));
+
+vi.mock('@/lib/logger', () => ({
+  getLogger: () => ({
+    info: vi.fn(),
+    debug: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+  }),
+}));
 
 function createContext(
   overrides: Partial<AgentChatVirtuosoContext> = {},
@@ -174,6 +198,55 @@ describe('VirtuosoListComponents', () => {
     expect(list).toHaveStyle({
       paddingLeft: '24px',
       paddingRight: '24px',
+    });
+  });
+
+  describe('session error bubbles', () => {
+    const staleError: MessageError = {
+      displayMessage: 'The key expired.',
+      type: 'AUTHENTICATION_ERROR',
+      recoverable: false,
+      errorClass: 'userFixable',
+    };
+
+    it('shows the error bubble when the session is not running', () => {
+      render(
+        <AgentChatMessagesFooter
+          context={createContext({
+            workflowStatus: 'error',
+            agentError: staleError,
+          })}
+        />,
+      );
+
+      expect(screen.getByText('The key expired.')).toBeInTheDocument();
+    });
+
+    it('hides a stale error bubble while the session is busy', () => {
+      render(
+        <AgentChatMessagesFooter
+          context={createContext({
+            workflowStatus: 'busy',
+            agentError: staleError,
+            agentLlmError: staleError,
+          })}
+        />,
+      );
+
+      expect(screen.queryByText('The key expired.')).not.toBeInTheDocument();
+    });
+
+    it('hides a stale error bubble while the session is queued', () => {
+      render(
+        <AgentChatMessagesFooter
+          context={createContext({
+            workflowStatus: 'queued',
+            agentError: staleError,
+          })}
+        />,
+      );
+
+      expect(screen.queryByText('The key expired.')).not.toBeInTheDocument();
     });
   });
 });

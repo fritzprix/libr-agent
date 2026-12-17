@@ -92,10 +92,14 @@ export function AgentChatMessagesFooter({
     context.workflowStatus,
   );
   const isDocumentMode = isDocumentMessageLayout(context.messageLayout);
+  // A session that is running again has no error to show: any error still held
+  // here is the previous turn's, and the busy indicator already speaks (#3549).
+  const showSessionError =
+    context.workflowStatus !== 'busy' && context.workflowStatus !== 'queued';
 
   return (
     <div className={cn(isDocumentMode ? 'px-0' : 'px-4')}>
-      {context.agentError && (
+      {showSessionError && context.agentError && (
         <div className="self-start mt-2">
           <ErrorBubble
             error={context.agentError}
@@ -106,7 +110,7 @@ export function AgentChatMessagesFooter({
         </div>
       )}
 
-      {context.agentLlmError && (
+      {showSessionError && context.agentLlmError && (
         <div className="self-start mt-2">
           <ErrorBubble
             error={context.agentLlmError}

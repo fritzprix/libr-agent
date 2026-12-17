@@ -34,6 +34,7 @@ import {
   invalidateOpenSessionView,
   isWarmOpenSessionView,
   putOpenSessionView,
+  syncOpenSessionViewStatus,
 } from './openSessionViewCache';
 import {
   mergeOpenSessionMessages,
@@ -137,6 +138,13 @@ function applyOpenSessionPayload(
     if (storedError) {
       setters.setError(storedError);
     }
+  } else if (!options.mergeWithLiveState) {
+    // The session is running or settled again, so it has no error guide. A
+    // warm-cache paint may have restored a stale one a moment ago (#3549):
+    // leaving it mounted would show the previous ErrorBubble next to the busy
+    // indicator until the next statusChanged event arrives.
+    setters.setError(null);
+    setters.setLlmError(null);
   }
 
   // The context gauge is restored from the stored preflight numbers (#3526), so
@@ -268,6 +276,9 @@ export function useAgentSessionEvents(
               case 'workflowStarted': {
                 setters.setError(null);
                 setters.setLlmError(null);
+                // Keep the warm-switch cache off the stale `error` snapshot
+                // (#3549): switching back must not repaint the old error.
+                syncOpenSessionViewStatus(sessionId, 'busy');
                 logger.info('Workflow started');
                 break;
               }
@@ -275,6 +286,7 @@ export function useAgentSessionEvents(
               case 'statusChanged': {
                 const newStatus = payload.status;
                 setters.setWorkflowStatus(newStatus);
+                syncOpenSessionViewStatus(sessionId, newStatus);
                 // The turn moved on: the reconnecting line clears (#3398).
                 setters.setLlmRetry(null);
                 const statusReason = payload.statusReason ?? undefined;
@@ -577,6 +589,7 @@ export function useAgentSessionEvents(
                 const nextStatus =
                   payload.reason === 'cancelled' ? 'paused' : 'idle';
                 setters.setWorkflowStatus(nextStatus);
+                syncOpenSessionViewStatus(sessionId, nextStatus);
                 // The turn ended: the reconnecting line clears (#3398).
                 setters.setLlmRetry(null);
                 setters.setSession((prev) =>
