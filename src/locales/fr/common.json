@@ -1934,7 +1934,9 @@
       "cancelFailed": "Échec de l'annulation de la demande.",
       "submitFailed": "L'envoi de votre réponse a échoué.",
       "other": "Autre",
-      "otherInputLabel": "{{question}} (Autre)"
+      "otherInputLabel": "{{question}} (Autre)",
+      "cancelHint": "Si vous annulez, l’agent continue sans votre réponse.",
+      "cancelHintSecret": "Si vous annulez, l’agent continue sans cette valeur. Rien n’est enregistré."
     },
     "codeBlock": {
       "copy": "Copier le code",

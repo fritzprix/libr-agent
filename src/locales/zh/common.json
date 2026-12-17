@@ -1934,7 +1934,9 @@
       "cancelFailed": "取消提示失败。",
       "submitFailed": "发送您的回答失败。",
       "other": "其他",
-      "otherInputLabel": "{{question}} (其他)"
+      "otherInputLabel": "{{question}} (其他)",
+      "cancelHint": "取消后，代理将不带您的答案继续。",
+      "cancelHintSecret": "取消后，代理将不带此值继续。不会保存任何内容。"
     },
     "codeBlock": {
       "copy": "复制代码",

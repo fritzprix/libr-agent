@@ -1934,7 +1934,9 @@
       "cancelFailed": "No se pudo cancelar el mensaje.",
       "submitFailed": "No se pudo enviar tu respuesta.",
       "other": "Otro",
-      "otherInputLabel": "{{question}} (Otro)"
+      "otherInputLabel": "{{question}} (Otro)",
+      "cancelHint": "Al cancelar, el agente continúa sin tu respuesta.",
+      "cancelHintSecret": "Al cancelar, el agente continúa sin este valor. No se guarda nada."
     },
     "codeBlock": {
       "copy": "Copiar código",

@@ -1934,7 +1934,9 @@
       "cancelFailed": "Der Prompt konnte nicht abgebrochen werden.",
       "submitFailed": "Ihre Antwort konnte nicht gesendet werden.",
       "other": "Sonstiges",
-      "otherInputLabel": "{{question}} (Sonstiges)"
+      "otherInputLabel": "{{question}} (Sonstiges)",
+      "cancelHint": "Beim Abbrechen läuft der Agent ohne Ihre Antwort weiter.",
+      "cancelHintSecret": "Beim Abbrechen läuft der Agent ohne diesen Wert weiter. Es wird nichts gespeichert."
     },
     "codeBlock": {
       "copy": "Code kopieren",

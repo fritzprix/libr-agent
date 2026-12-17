@@ -1934,7 +1934,9 @@
       "cancelFailed": "Failed to cancel the prompt.",
       "submitFailed": "Failed to send your answer.",
       "other": "Other",
-      "otherInputLabel": "{{question}} (other)"
+      "otherInputLabel": "{{question}} (other)",
+      "cancelHint": "Cancel and the agent continues without your answer.",
+      "cancelHintSecret": "Cancel and the agent continues without this value. Nothing is saved."
     },
     "codeBlock": {
       "copy": "Copy code",

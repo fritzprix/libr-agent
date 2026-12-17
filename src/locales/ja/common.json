@@ -1934,7 +1934,9 @@
       "cancelFailed": "プロンプトのキャンセルに失敗しました。",
       "submitFailed": "回答の送信に失敗しました。",
       "other": "その他",
-      "otherInputLabel": "{{question}} (その他)"
+      "otherInputLabel": "{{question}} (その他)",
+      "cancelHint": "キャンセルすると、回答なしでエージェントが続行します。",
+      "cancelHintSecret": "キャンセルすると、この値なしでエージェントが続行します。何も保存されません。"
     },
     "codeBlock": {
       "copy": "コードをコピー",
