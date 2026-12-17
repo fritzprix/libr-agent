@@ -1623,7 +1623,9 @@
       "resumeAriaLabel": "Retomar fluxo de trabalho",
       "resumeTooltip": "Retomar",
       "sendAriaLabel": "Enviar mensagem",
-      "sendTooltip": "Enviar"
+      "sendTooltip": "Enviar",
+      "queueAriaLabel": "Enfileirar mensagem",
+      "queueTooltip": "Enfileirar mensagem"
     },
     "toolGroup": {
       "header_one": "Execuções de Ferramentas ({{count}} chamada)",

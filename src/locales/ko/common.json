@@ -1613,7 +1613,9 @@
       "resumeAriaLabel": "워크플로 재개",
       "resumeTooltip": "재개",
       "sendAriaLabel": "메시지 보내기",
-      "sendTooltip": "보내기"
+      "sendTooltip": "보내기",
+      "queueAriaLabel": "메시지 대기열에 추가",
+      "queueTooltip": "메시지 대기열에 추가"
     },
     "toolGroup": {
       "header_one": "도구 실행 ({{count}}회 호출)",

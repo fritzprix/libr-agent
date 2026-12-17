@@ -1623,7 +1623,9 @@
       "resumeAriaLabel": "ワークフローを再開",
       "resumeTooltip": "再開",
       "sendAriaLabel": "メッセージを送信",
-      "sendTooltip": "送信"
+      "sendTooltip": "送信",
+      "queueAriaLabel": "メッセージをキューに追加",
+      "queueTooltip": "メッセージをキューに追加"
     },
     "toolGroup": {
       "header_one": "ツール実行 ({{count}} 回呼び出し)",

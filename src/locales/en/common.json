@@ -1623,7 +1623,9 @@
       "resumeAriaLabel": "Resume workflow",
       "resumeTooltip": "Resume",
       "sendAriaLabel": "Send message",
-      "sendTooltip": "Send"
+      "sendTooltip": "Send",
+      "queueAriaLabel": "Queue message",
+      "queueTooltip": "Queue message"
     },
     "toolGroup": {
       "header_one": "Tool Executions ({{count}} call)",

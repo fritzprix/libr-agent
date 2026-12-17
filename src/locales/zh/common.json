@@ -1623,7 +1623,9 @@
       "resumeAriaLabel": "恢复工作流",
       "resumeTooltip": "恢复",
       "sendAriaLabel": "发送消息",
-      "sendTooltip": "发送"
+      "sendTooltip": "发送",
+      "queueAriaLabel": "将消息加入队列",
+      "queueTooltip": "将消息加入队列"
     },
     "toolGroup": {
       "header_one": "工具执行 ({{count}} 次调用)",
