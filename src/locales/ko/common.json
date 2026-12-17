@@ -1630,6 +1630,8 @@
     },
     "toolCalling": "도구 호출 중...",
     "toolExecuting": "도구 실행 중...",
+    "toolFailed": "도구 호출 실패",
+    "toolSucceeded": "도구 호출 성공",
     "compact": {
       "failed": "대화 컨텍스트를 압축하지 못했습니다",
       "succeeded": "대화 컨텍스트를 압축했습니다"

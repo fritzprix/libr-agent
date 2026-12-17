@@ -15,6 +15,8 @@ import {
   formatExecutionTime,
   parseToolArguments,
   formatToolArgumentsSummary,
+  getToolErrorText,
+  splitToolErrorText,
 } from '@/lib/tool-call-utils';
 import { AgentToolCallDetails } from './AgentToolCallDetails';
 import { useSettings } from '@/hooks/use-settings';
@@ -64,11 +66,21 @@ export const ToolStatusIcon: React.FC<ToolStatusIconProps> = ({
 
   if (hasError) {
     return (
-      <XCircle className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+      <XCircle
+        className="w-3.5 h-3.5 text-destructive flex-shrink-0"
+        role="img"
+        aria-label={t('agent.toolFailed', 'Tool failed')}
+      />
     );
   }
 
-  return <CheckCircle className="w-3.5 h-3.5 text-success flex-shrink-0" />;
+  return (
+    <CheckCircle
+      className="w-3.5 h-3.5 text-success flex-shrink-0"
+      role="img"
+      aria-label={t('agent.toolSucceeded', 'Tool succeeded')}
+    />
+  );
 };
 
 interface CompactHeaderRowProps {
@@ -167,6 +179,10 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
   );
 
   const hasError = hasToolCallError(toolResult);
+  // One-line failure summary for simple mode: keeps a failed call
+  // discoverable while the row stays collapsed (#3566).
+  const errorText = hasError ? getToolErrorText(toolResult) : '';
+  const { summary: errorSummary } = splitToolErrorText(errorText);
   const uiOverride = resolveToolResultUiOverride(
     toolCall.function.name,
     toolResult,
@@ -241,7 +257,19 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
               isStreaming={isStreaming}
             />
           </button>
-          {isExpanded ? details : null}
+          {isExpanded ? (
+            details
+          ) : errorSummary ? (
+            // Collapsed failed row: one-line truncated error summary so the
+            // failure is visible without expanding (#3566).
+            <p
+              className="truncate text-xs text-destructive"
+              data-testid="tool-error-summary"
+              title={errorText}
+            >
+              {errorSummary}
+            </p>
+          ) : null}
         </div>
       );
     }

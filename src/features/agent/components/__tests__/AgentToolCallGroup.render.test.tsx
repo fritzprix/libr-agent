@@ -5,9 +5,10 @@ import { AgentToolCallGroup } from '../AgentToolCallGroup';
 import type { Message, ToolCall } from '@/models/chat';
 
 // Mock dependencies
+let mockDetailLevel = 'developer';
 vi.mock('@/hooks/use-settings', () => ({
   useSettings: () => ({
-    value: { display: { toolDetailLevel: 'developer' } },
+    value: { display: { toolDetailLevel: mockDetailLevel } },
   }),
 }));
 
@@ -229,7 +230,8 @@ describe('AgentToolCallGroup Rendering', () => {
     });
   });
 
-  it('styles the error count badge and container neutrally (#3401)', () => {
+  it('styles the error count badge and container with a destructive tint (#3566)', () => {
+    mockDetailLevel = 'developer';
     const calls = [makeToolCall('call-err-1')];
     const erroredResult: Message = {
       ...makeToolResult('result-err-1', 'call-err-1'),
@@ -246,16 +248,39 @@ describe('AgentToolCallGroup Rendering', () => {
     );
 
     // Badge base classes carry conditional `aria-invalid:*destructive` utilities
-    // from the shared Badge component; strip them before the neutrality check.
+    // from the shared Badge component; strip them before the tint check.
     const badge = container.querySelector('[data-slot="badge"]');
     expect(badge).not.toBeNull();
     const badgeClass = (badge?.className ?? '')
       .split(/\s+/)
       .filter((cls) => !cls.includes('aria-invalid'))
       .join(' ');
-    expect(badgeClass).not.toContain('destructive');
-    expect(badgeClass).toContain('bg-muted/50');
-    expect(container.firstElementChild?.className).not.toContain('destructive');
-    expect(container.querySelector('[class*="bg-muted/50"]')).not.toBeNull();
+    expect(badgeClass).toContain('text-destructive');
+    expect(badgeClass).toContain('bg-destructive/10');
+    // The group container's left border marks the failure (#3566 req 1).
+    expect(container.firstElementChild?.className).toContain('destructive');
+  });
+
+  it('tints the group left border destructive in simple mode (#3566)', () => {
+    mockDetailLevel = 'simple';
+    const calls = [makeToolCall('call-err-2')];
+    const erroredResult: Message = {
+      ...makeToolResult('result-err-2', 'call-err-2'),
+      metadata: { toolError: true },
+    };
+
+    const { container } = render(
+      <AgentToolCallGroup
+        message={mockMessage}
+        toolGroup={{ calls }}
+        toolResults={[erroredResult]}
+        visibleCount={1}
+      />,
+    );
+
+    expect(container.firstElementChild?.className).toContain(
+      'border-destructive/40',
+    );
+    mockDetailLevel = 'developer';
   });
 });

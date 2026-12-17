@@ -1640,6 +1640,8 @@
     },
     "toolCalling": "Werkzeug wird aufgerufen...",
     "toolExecuting": "Werkzeug wird ausgeführt...",
+    "toolFailed": "Werkzeug fehlgeschlagen",
+    "toolSucceeded": "Werkzeug erfolgreich",
     "compact": {
       "failed": "Der Konversationskontext konnte nicht komprimiert werden",
       "succeeded": "Kontext komprimiert"

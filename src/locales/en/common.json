@@ -1640,6 +1640,8 @@
     },
     "toolCalling": "Tool calling...",
     "toolExecuting": "Tool executing...",
+    "toolFailed": "Tool failed",
+    "toolSucceeded": "Tool succeeded",
     "compact": {
       "failed": "Could not compact the conversation",
       "succeeded": "Context compacted"

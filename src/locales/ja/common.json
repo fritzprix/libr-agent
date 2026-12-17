@@ -1640,6 +1640,8 @@
     },
     "toolCalling": "ツールを呼び出しています...",
     "toolExecuting": "ツールを実行しています...",
+    "toolFailed": "ツールの呼び出しに失敗",
+    "toolSucceeded": "ツールの呼び出しに成功",
     "compact": {
       "failed": "会話のコンテキストを圧縮できませんでした",
       "succeeded": "会話のコンテキストを圧縮しました"
