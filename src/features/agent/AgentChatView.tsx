@@ -351,7 +351,7 @@ function AgentChatInner() {
         </Suspense>
       ) : null}
       <div
-        className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border/50 bg-background font-sans shadow-[0_18px_48px_-28px_rgba(0,0,0,0.35)]"
+        className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border/50 bg-background font-sans shadow-chat-surface"
         style={AGENT_CHAT_COMPOSER_OVERLAP_STYLE}
       >
         <AgentChatHeader />

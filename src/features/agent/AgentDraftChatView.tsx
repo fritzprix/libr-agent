@@ -180,7 +180,7 @@ function DraftChatInner() {
       initialValue={assistant}
       onFinalize={handleAssistantToolsSave}
     >
-      <div className="flex h-full w-full overflow-hidden rounded-2xl border border-border/50 bg-background font-sans shadow-[0_18px_48px_-28px_rgba(0,0,0,0.35)]">
+      <div className="flex h-full w-full overflow-hidden rounded-2xl border border-border/50 bg-background font-sans shadow-chat-surface">
         {/* Workspace Side Panel */}
         {workspaceOverride && (
           <AgentDraftWorkspacePreviewPanel
