@@ -463,16 +463,20 @@ function AgentChatViewContent({
   // failed state was a dead end (no session-level retry or back, and no
   // alert semantics). Retry re-opens the session through the same
   // agent_resume_session primitive the backend exposes for reopening.
+  // The blocking loader also shows when `!session` (the row has not loaded
+  // yet), so the id falls back to the route param — otherwise Retry vanishes
+  // exactly when the session failed to come up.
+  const retrySessionId = session?.id ?? routeSessionId;
   const navigate = useNavigate();
   const handleRetrySessionStart = useCallback(async () => {
-    if (!session?.id) return;
+    if (!retrySessionId) return;
     try {
-      await safeInvoke('agent_resume_session', { sessionId: session.id });
+      await safeInvoke('agent_resume_session', { sessionId: retrySessionId });
     } catch (error) {
       logger.error('Failed to retry session start', error);
       toast.error(t('agent.chat.retrySessionStartFailed'));
     }
-  }, [session?.id, t]);
+  }, [retrySessionId, t]);
 
   const handleBackToSessions = useCallback(() => {
     navigate('/agent');
@@ -483,7 +487,7 @@ function AgentChatViewContent({
       {shouldShowBlockingLoader ? (
         <SessionLoadingOverlay
           label={sessionLoadingLabel}
-          sessionId={session?.id}
+          sessionId={retrySessionId}
           initializationStep={initializationStep}
           initializationError={initializationError}
           servers={runtimeState.servers}

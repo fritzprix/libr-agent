@@ -166,38 +166,48 @@ export function SessionLoadingOverlay({
       ) : null}
 
       <div className="flex flex-col items-center gap-1">
-        <div
-          className={
-            isFailed
-              ? 'text-destructive font-medium'
-              : variant === 'blocking'
-                ? 'text-muted-foreground font-medium animate-pulse'
-                : 'text-muted-foreground font-medium'
-          }
-          aria-hidden="true"
-        >
-          {label}
-        </div>
-
-        {/* #3561: role="alert" makes the failure announced (the visible
-          label above stays aria-hidden, and the spinner unmounts on
-          failure, so without this screen readers get nothing). */}
-        <div
-          className={
-            isFailed
-              ? 'text-xs text-destructive/80 max-w-sm text-center'
-              : 'text-xs text-muted-foreground/70'
-          }
-          role={isFailed ? 'alert' : undefined}
-        >
-          {isFailed && initializationError ? (
-            <span>{initializationError}</span>
-          ) : initializationStep ? (
-            <span className="animate-in fade-in slide-in-from-bottom-1 duration-300">
-              {initializationStep}
-            </span>
-          ) : null}
-        </div>
+        {isFailed ? (
+          // #3561: the whole failed state is one alert region — heading plus
+          // detail. `initResult === 'failed'` can arrive with no
+          // `initializationError` string, and an empty alert with an
+          // aria-hidden heading would leave screen readers with silence.
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-1"
+            data-testid="session-loading-failure"
+          >
+            <div className="text-destructive font-medium">{label}</div>
+            {initializationError ? (
+              <div className="text-xs text-destructive/80 max-w-sm text-center">
+                <span>{initializationError}</span>
+              </div>
+            ) : initializationStep ? (
+              <div className="text-xs text-destructive/80 max-w-sm text-center">
+                <span>{initializationStep}</span>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            <div
+              className={
+                variant === 'blocking'
+                  ? 'text-muted-foreground font-medium animate-pulse'
+                  : 'text-muted-foreground font-medium'
+              }
+              aria-hidden="true"
+            >
+              {label}
+            </div>
+            <div className="text-xs text-muted-foreground/70">
+              {initializationStep ? (
+                <span className="animate-in fade-in slide-in-from-bottom-1 duration-300">
+                  {initializationStep}
+                </span>
+              ) : null}
+            </div>
+          </>
+        )}
 
         <McpServerStatusList servers={servers} sessionId={sessionId} />
 

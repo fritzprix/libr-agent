@@ -123,6 +123,24 @@ describe('SessionLoadingOverlay', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('announces the failed state even when no error message is provided', () => {
+    // #3561: `initResult === 'failed'` can arrive with no initializationError
+    // string. Before the fix the heading was aria-hidden and the alert region
+    // was empty, so screen readers announced nothing at all.
+    render(
+      <SessionLoadingOverlay
+        label="Loading session"
+        sessionId="sess-123"
+        variant="blocking"
+        initResult="failed"
+      />,
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Loading session');
+    expect(alert).not.toHaveTextContent(/^\s*$/);
+  });
+
   it('does not render the alert role or recovery actions while loading', () => {
     render(
       <SessionLoadingOverlay

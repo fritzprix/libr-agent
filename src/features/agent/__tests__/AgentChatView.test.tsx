@@ -395,6 +395,42 @@ describe('AgentChatView', () => {
     });
   });
 
+  it('keeps the retry action when the session row never hydrated', async () => {
+    // #3561: the blocking loader also shows when `session` is null (the row
+    // has not loaded yet). Retry needs an id to resume, so it falls back to
+    // the route param — otherwise the button vanishes exactly when the
+    // session failed to come up.
+    mocks.agentSessionState = createSessionState({
+      isSessionLoading: true,
+      session: null,
+      runtimeState: {
+        ...createBaseRuntimeState(),
+        phase: 'failed',
+        initialization: { result: 'failed' },
+      },
+    });
+
+    render(<AgentChatView />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Loading session...');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Retry session start/i }),
+    );
+    const tauriInvoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: ReturnType<typeof vi.fn> };
+      }
+    ).__TAURI_INTERNALS__.invoke;
+    await waitFor(() => {
+      expect(tauriInvoke).toHaveBeenCalledWith(
+        'agent_resume_session',
+        { sessionId: 'session-2' },
+        undefined,
+      );
+    });
+  });
+
   it('keeps the current chat mounted while the next session is hydrating', () => {
     mocks.agentSessionState = createSessionState({
       session: createMockSession(),
