@@ -50,16 +50,19 @@ export function useAgentMessageTrigger(
       clearTimeout(timeoutRef.current);
     }
 
-    // Apply debouncing
+    // Apply debouncing. No per-effect cleanup here on purpose: `callback`
+    // and `options` are usually fresh literals, so this effect re-runs on
+    // every render, and clearing the pending timeout in the cleanup dropped
+    // the refresh whenever any re-render landed inside the debounce window
+    // (turn-end event churn reliably does). The dedup guard above already
+    // prevents a second schedule for the same message id, and the scheduling
+    // path clears any prior timeout, so the unmount effect below is the only
+    // cleanup needed. Without this, e.g. the workspace panel could keep a
+    // stale empty file list after a tool wrote a file (ui-snapshot run
+    // 50108307758: no "Message-triggered file refresh" on windows/macos).
     timeoutRef.current = setTimeout(() => {
       callback();
     }, debounceMs);
-
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
   }, [lastMessage, callback, options]);
 
   // Cleanup on unmount

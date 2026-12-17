@@ -19,11 +19,10 @@ import { getLogger } from '@/lib/logger';
 import { useOptionalAgentFilePreview } from '@/context/AgentFilePreviewContext';
 import { useOptionalAgentSessionState } from '@/context/AgentSessionContext';
 import { useIsDarkMode } from '@/hooks/use-is-dark-mode';
-import { CodeBlock } from '@/features/agent/components/AgentMessageRenderer/components/CodeBlock';
 import {
   REMARK_PLUGINS,
   REHYPE_PLUGINS,
-  STATIC_MARKDOWN_COMPONENTS,
+  buildMarkdownComponents,
 } from '@/features/agent/components/AgentMessageRenderer/config/markdown';
 import type { ReportResultData } from './types';
 import { DeliverableFileActions } from './DeliverableFileActions';
@@ -149,24 +148,10 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
 
   const markdownComponents = useMemo(
     () => ({
-      ...STATIC_MARKDOWN_COMPONENTS,
       // Same Mermaid + Prism path as AgentMessageRenderer / chat bubbles.
-      code: ({
-        children,
-        className,
-        node: _node,
-        ...props
-      }: React.ComponentPropsWithoutRef<'code'> & {
-        inline?: boolean;
-        node?: unknown;
-      }) => {
-        void _node;
-        return (
-          <CodeBlock isDark={isDark} className={className} {...props}>
-            {children}
-          </CodeBlock>
-        );
-      },
+      ...buildMarkdownComponents(isDark),
+      // Report-specific link handling (classifies result links) — do not
+      // replace with the shared `a` override.
       a: ({
         href,
         children,

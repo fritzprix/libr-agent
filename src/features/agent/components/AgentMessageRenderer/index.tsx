@@ -9,9 +9,8 @@ import {
 } from '@mcp-ui/client';
 import { useRustBackend } from '@/hooks/use-rust-backend';
 import { getLogger } from '@/lib/logger';
-import { CodeBlock } from './components/CodeBlock';
 import { ContentItemRenderer } from './components/ContentItemRenderer';
-import { STATIC_MARKDOWN_COMPONENTS } from './config/markdown';
+import { buildMarkdownComponents } from './config/markdown';
 import { useIsDarkMode } from '@/hooks/use-is-dark-mode';
 import { useTheme } from 'next-themes';
 import { useTranslation } from 'react-i18next';
@@ -72,25 +71,7 @@ const AgentMessageRendererImpl: React.FC<AgentMessageRendererProps> = ({
   const themeReady = resolvedTheme === 'dark' || resolvedTheme === 'light';
 
   const markdownComponents = useMemo(
-    () => ({
-      ...STATIC_MARKDOWN_COMPONENTS,
-      code: ({
-        children,
-        className,
-        node: _node, // ReactMarkdown passes node prop which is invalid on HTML element, destructure to filter it out
-        ...props
-      }: React.ComponentPropsWithoutRef<'code'> & {
-        inline?: boolean;
-        node?: unknown;
-      }) => {
-        void _node;
-        return (
-          <CodeBlock isDark={isDark} className={className} {...props}>
-            {children}
-          </CodeBlock>
-        );
-      },
-    }),
+    () => buildMarkdownComponents(isDark),
     [isDark],
   );
 
