@@ -77,6 +77,14 @@ vi.mock('@/features/agent/components/AgentMessageRenderer/components/CodeBlock',
   ),
 }));
 
+const clipboardMocks = vi.hoisted(() => ({
+  writeText: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  writeText: (...args: unknown[]) => clipboardMocks.writeText(...args),
+}));
+
 describe('WorkspaceFilePreviewSheet', () => {
   const defaultFile: FileNode = {
     id: 'test.md',
@@ -89,11 +97,7 @@ describe('WorkspaceFilePreviewSheet', () => {
     vi.clearAllMocks();
     mockState.lang = 'en';
     mockUseIsDarkMode.mockReturnValue(true);
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockResolvedValue(undefined),
-      },
-    });
+    clipboardMocks.writeText.mockResolvedValue(undefined);
   });
 
   it('renders nothing when file is null or isOpen is false', () => {
@@ -296,7 +300,7 @@ describe('WorkspaceFilePreviewSheet', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Copy Content/i }));
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('');
+    expect(clipboardMocks.writeText).toHaveBeenCalledWith('');
   });
 
   it('allows copying file path', async () => {
@@ -329,7 +333,7 @@ describe('WorkspaceFilePreviewSheet', () => {
 
     const copyPathBtn = screen.getByRole('button', { name: /Copy file path/i });
     fireEvent.click(copyPathBtn);
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+    expect(clipboardMocks.writeText).toHaveBeenCalledWith(
       'src/utils/math.ts',
     );
   });
@@ -529,11 +533,7 @@ describe('WorkspaceFilePreviewSheet', () => {
       size: 12,
       mimeType: 'text/plain',
     });
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockRejectedValue(new Error('denied')),
-      },
-    });
+    clipboardMocks.writeText.mockRejectedValue(new Error('denied'));
 
     render(
       <WorkspaceFilePreviewSheet
@@ -574,11 +574,7 @@ describe('WorkspaceFilePreviewSheet', () => {
       size: 21,
       mimeType: 'text/typescript',
     });
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockRejectedValue(new Error('denied')),
-      },
-    });
+    clipboardMocks.writeText.mockRejectedValue(new Error('denied'));
 
     render(
       <WorkspaceFilePreviewSheet
@@ -611,11 +607,7 @@ describe('WorkspaceFilePreviewSheet', () => {
       size: 12,
       mimeType: 'text/plain',
     });
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockRejectedValue(new Error('denied')),
-      },
-    });
+    clipboardMocks.writeText.mockRejectedValue(new Error('denied'));
 
     render(
       <WorkspaceFilePreviewSheet

@@ -20,6 +20,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { getLogger } from '@/lib/logger';
+import { useClipboard } from '@/hooks/useClipboard';
 import { ExpandableScrollText } from './ExpandableScrollText';
 import {
   classifyAgentSessionCard,
@@ -97,6 +98,7 @@ export const AgentSessionToolCard: React.FC<AgentSessionToolCardProps> = ({
   const { t } = useTranslation('common');
   const navigate = useNavigate();
   const [copying, setCopying] = useState(false);
+  const { copyToClipboard } = useClipboard();
 
   const kind = classifyAgentSessionCard(toolName, data);
   const sessionId = resolveAgentSessionId(data);
@@ -177,7 +179,7 @@ export const AgentSessionToolCard: React.FC<AgentSessionToolCardProps> = ({
     if (!resultText || copying) return;
     setCopying(true);
     try {
-      await navigator.clipboard.writeText(resultText);
+      await copyToClipboard(resultText);
       toast.success(
         t('agent.toolStructured.agentCard.copied', 'Result copied'),
       );
@@ -189,7 +191,7 @@ export const AgentSessionToolCard: React.FC<AgentSessionToolCardProps> = ({
     } finally {
       setCopying(false);
     }
-  }, [copying, resultText, t]);
+  }, [copying, resultText, t, copyToClipboard]);
 
   if (!kind) return null;
 

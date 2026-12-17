@@ -23,6 +23,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
+import { useClipboard } from '@/hooks/useClipboard';
 import { cn } from '@/lib/utils';
 import { useRustBackend } from '@/hooks/use-rust-backend';
 import { useIsDarkMode } from '@/hooks/use-is-dark-mode';
@@ -87,6 +88,7 @@ export const WorkspaceFilePreviewSheet = ({
 
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyPathTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { copyToClipboard } = useClipboard();
 
   useEffect(() => {
     return () => {
@@ -163,7 +165,7 @@ export const WorkspaceFilePreviewSheet = ({
   const handleCopy = useCallback(async () => {
     if (content?.content === undefined || content?.content === null) return;
     try {
-      await navigator.clipboard.writeText(content.content);
+      await copyToClipboard(content.content);
       setIsCopied(true);
       toast.success(
         t('agent.workspace.contentCopied', 'Content copied to clipboard'),
@@ -178,12 +180,12 @@ export const WorkspaceFilePreviewSheet = ({
         ),
       );
     }
-  }, [content?.content, t]);
+  }, [content?.content, t, copyToClipboard]);
 
   const handleCopyPath = useCallback(async () => {
     if (!activeFile?.path) return;
     try {
-      await navigator.clipboard.writeText(activeFile.path);
+      await copyToClipboard(activeFile.path);
       setIsPathCopied(true);
       toast.success(
         t('agent.workspace.pathCopied', 'File path copied to clipboard'),
@@ -201,7 +203,7 @@ export const WorkspaceFilePreviewSheet = ({
         ),
       );
     }
-  }, [activeFile?.path, t]);
+  }, [activeFile?.path, t, copyToClipboard]);
 
   const handleOpenDefault = useCallback(async () => {
     if (!activeFile) return;

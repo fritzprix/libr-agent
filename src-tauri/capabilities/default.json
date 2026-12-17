@@ -13,6 +13,7 @@
     "opener:allow-open-path",
     "log:default",
     "dialog:default",
+    "clipboard-manager:allow-write-text",
     "updater:default",
     "mcp-bridge:default",
     {

@@ -116,6 +116,7 @@ tauri-plugin-http = { version = "2", features = ["unsafe-headers", "stream", "tr
 log = "0.4.30"
 fern = "0.7"
 tauri-plugin-dialog = { version = "2", optional = true }
+tauri-plugin-clipboard-manager = { version = "2", optional = true }
 # Native message boxes for fatal startup errors (GUI launches have no stderr).
 # Version pinned to the rfd already in the graph via tauri-plugin-dialog; no
 # default features because rfd rejects `gtk3` (tauri-plugin-dialog's choice)
@@ -263,6 +264,7 @@ gui = [
   "dep:tauri-plugin-log",
   "dep:tauri-plugin-http",
   "dep:tauri-plugin-dialog",
+  "dep:tauri-plugin-clipboard-manager",
   "dep:tauri-plugin-updater",
   "dep:tauri-plugin-prevent-default",
   "dep:tauri-plugin-mcp-bridge",
