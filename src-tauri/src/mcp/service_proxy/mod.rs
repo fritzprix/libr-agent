@@ -50,8 +50,10 @@ pub struct MCPServiceProxy {
 
     /// Session-specific builtin server instances
     /// Key: tool_id (e.g., "knowledge", "planning")
-    /// Value: Boxed trait object implementing BuiltinMCPServer
-    builtin_servers: HashMap<String, Box<dyn BuiltinMCPServer>>,
+    /// Value: shared handle to a builtin server instance. Arc-sharing lets a
+    /// builtins-only proxy recreate keep the live instances (and their
+    /// in-memory state) of the still-enabled builtins (issue #3521).
+    builtin_servers: HashMap<String, Arc<dyn BuiltinMCPServer>>,
 
     /// Cached tools from session-isolated stdio servers
     /// Key: server_name, Value: list of tools
@@ -70,6 +72,16 @@ pub struct MCPServiceProxy {
 
     /// Indicates whether this proxy was created lazily for built-in tools only.
     is_builtin_only: bool,
+}
+
+/// Runtime handles shared between the old and the new proxy during a
+/// builtins-only proxy recreate (issue #3521): the external session managers
+/// and the per-session tool caches stay `Arc`-identical across the swap.
+pub(crate) struct ProxyReuseHandles {
+    pub(crate) stdio_manager: Arc<SessionMCPManager>,
+    pub(crate) http_manager: Arc<HttpSessionManager>,
+    pub(crate) stdio_tool_cache: Arc<RwLock<HashMap<String, Vec<MCPTool>>>>,
+    pub(crate) http_tool_cache: Arc<RwLock<HashMap<String, Vec<MCPTool>>>>,
 }
 
 impl MCPServiceProxy {
@@ -170,7 +182,7 @@ impl MCPServiceProxy {
                 let storage_key = BuiltinServiceId::from_alias(tool_id)
                     .map(|service_id| service_id.name().to_string())
                     .unwrap_or_else(|| tool_id.to_string());
-                builtin_servers.insert(storage_key, server);
+                builtin_servers.insert(storage_key, Arc::from(server));
                 log::debug!(
                     "Initialized builtin server '{}' for session '{}'",
                     tool_id,
@@ -197,6 +209,31 @@ impl MCPServiceProxy {
             tool_timeout_seconds,
             is_builtin_only,
         })
+    }
+
+    /// Reassemble a proxy from shared runtime handles and a resolved builtin
+    /// map (issue #3521). [`MCPServiceProxyBuilder::build_reusing`] resolves
+    /// the builtin instances: still-enabled ones are `Arc`-cloned from the
+    /// existing proxy, newly enabled ones are created fresh.
+    pub(crate) fn reconstructed(
+        session_id: String,
+        builtin_servers: HashMap<String, Arc<dyn BuiltinMCPServer>>,
+        handles: ProxyReuseHandles,
+        tool_timeout_seconds: u64,
+        is_builtin_only: bool,
+    ) -> Self {
+        Self {
+            session_id,
+            builtin_servers,
+            session_stdio_tool_cache: handles.stdio_tool_cache,
+            session_http_tool_cache: handles.http_tool_cache,
+            session_managers: SessionManagers {
+                http: handles.http_manager,
+                stdio: handles.stdio_manager,
+            },
+            tool_timeout_seconds,
+            is_builtin_only,
+        }
     }
 
     /// Call a tool through this proxy
@@ -389,6 +426,24 @@ impl MCPServiceProxy {
     /// Get the number of builtin servers
     pub fn builtin_server_count(&self) -> usize {
         self.builtin_servers.len()
+    }
+
+    /// Shared runtime handles for a builtins-only proxy recreate (issue #3521):
+    /// the external session managers and both per-session tool caches exactly
+    /// as stored, so a rebuilt proxy can `Arc`-share them instead of replacing
+    /// them.
+    pub(crate) fn reuse_handles(&self) -> ProxyReuseHandles {
+        ProxyReuseHandles {
+            stdio_manager: self.session_managers.stdio.clone(),
+            http_manager: self.session_managers.http.clone(),
+            stdio_tool_cache: self.session_stdio_tool_cache.clone(),
+            http_tool_cache: self.session_http_tool_cache.clone(),
+        }
+    }
+
+    /// Shared handle to one builtin server instance, for reuse and tests.
+    pub(crate) fn builtin_server_arc(&self, server_id: &str) -> Option<Arc<dyn BuiltinMCPServer>> {
+        self.builtin_servers.get(server_id).cloned()
     }
 
     /// Mark every builtin server in this proxy as force-terminated for the
@@ -778,7 +833,10 @@ impl MCPServiceProxy {
             crate::mcp::session_isolation::channel_events::create_channel_event_bus();
         Self {
             session_id: session_id.to_string(),
-            builtin_servers: builtin_servers.into_iter().collect(),
+            builtin_servers: builtin_servers
+                .into_iter()
+                .map(|(key, server)| (key, Arc::from(server)))
+                .collect(),
             session_stdio_tool_cache: Arc::new(RwLock::new(HashMap::new())),
             session_http_tool_cache: Arc::new(RwLock::new(HashMap::new())),
             session_managers: SessionManagers {
