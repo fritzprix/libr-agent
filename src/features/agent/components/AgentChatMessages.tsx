@@ -19,6 +19,7 @@ import {
 } from '@/hooks/useMessageGrouping';
 import { AgentMessageBubble } from './AgentMessageBubble';
 import { ErrorBubble } from '@/components/shared/ErrorBubble';
+import { LiveAnnouncer } from '@/components/shared/LiveAnnouncer';
 import { CompactEventDivider } from './shared/CompactEventDivider';
 import { ChevronDown, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -43,6 +44,7 @@ import {
   groupedMessageContainsBoundary,
 } from './agent-chat-messages/utils';
 import { useAgentChatScroll } from './agent-chat-messages/hooks/useAgentChatScroll';
+import { useChatLiveAnnouncement } from './agent-chat-messages/hooks/useChatLiveAnnouncement';
 import {
   AgentChatMessagesList,
   AgentChatMessagesHeader,
@@ -393,9 +395,32 @@ export function AgentChatMessages() {
     [setScrollerElement, logScrollState],
   );
 
+  // #3558: one sentence per finished message, so a screen reader hears the
+  // turn progress without reading the streamed tokens.
+  const liveAnnouncement = useChatLiveAnnouncement({
+    sessionId: session?.id,
+    messages,
+    workflowStatus,
+    describeAssistantReply: (text) =>
+      t('agent.messages.liveReply', 'Agent replied: {{text}}', { text }),
+    describeAssistantReplyEmpty: () =>
+      t('agent.messages.liveReplyEmpty', 'Agent finished with no text.'),
+    describeToolResult: (toolName) =>
+      t('agent.messages.liveToolResult', 'Tool {{tool}} finished.', {
+        tool: toolName,
+      }),
+    describeToolResultUnnamed: () =>
+      t('agent.messages.liveToolResultUnnamed', 'A tool finished.'),
+    turnComplete: t('agent.messages.liveTurnComplete', 'Agent turn complete.'),
+  });
+
   return (
     <ScrollerContext.Provider value={scrollerContextValue}>
       <div className="relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+        <LiveAnnouncer
+          message={liveAnnouncement}
+          data-testid="agent-chat-live-announcer"
+        />
         <Virtuoso
           key={session?.id ?? 'agent-chat'}
           ref={virtuosoRef}
@@ -422,9 +447,7 @@ export function AgentChatMessages() {
           itemContent={renderMessageGroup}
         />
         {pendingApprovals.length > 0 && !isPinned ? (
-          <div
-            className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4"
-          >
+          <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4">
             <Button
               type="button"
               size="sm"
