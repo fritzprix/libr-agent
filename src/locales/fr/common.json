@@ -1795,6 +1795,7 @@
       "queued": "En attente",
       "cancel": "Annuler",
       "cancelNamed": "Annuler le prompt en attente : {{preview}}",
+      "cancelFailed": "Impossible d'annuler le prompt en attente. Veuillez réessayer.",
       "more": "+{{count}} de plus"
     },
     "bubble": {
@@ -1896,7 +1897,8 @@
       "commandExecutionFailed": "L'exécution de la commande a échoué",
       "retrySessionStart": "Relancer la session",
       "backToSessions": "Retour aux sessions",
-      "retrySessionStartFailed": "Impossible de relancer la session."
+      "retrySessionStartFailed": "Impossible de relancer la session.",
+      "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Échec du chargement de l'image",

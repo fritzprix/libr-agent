@@ -1795,6 +1795,7 @@
       "queued": "Na fila",
       "cancel": "Cancelar",
       "cancelNamed": "Cancelar prompt na fila: {{preview}}",
+      "cancelFailed": "Não foi possível cancelar o prompt na fila. Tente novamente.",
       "more": "+{{count}} mais"
     },
     "bubble": {
@@ -1896,7 +1897,8 @@
       "commandExecutionFailed": "A execução do comando falhou",
       "retrySessionStart": "Tentar iniciar a sessão novamente",
       "backToSessions": "Voltar para as sessões",
-      "retrySessionStartFailed": "Não foi possível tentar iniciar a sessão novamente."
+      "retrySessionStartFailed": "Não foi possível tentar iniciar a sessão novamente.",
+      "sendFailed": "A mensagem não foi enviada. Tente novamente."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Falha ao carregar a imagem",

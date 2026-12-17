@@ -1795,6 +1795,7 @@
       "queued": "En cola",
       "cancel": "Cancelar",
       "cancelNamed": "Cancelar indicación en cola: {{preview}}",
+      "cancelFailed": "No se pudo cancelar la indicación en cola. Inténtalo de nuevo.",
       "more": "+{{count}} más"
     },
     "bubble": {
@@ -1896,7 +1897,8 @@
       "commandExecutionFailed": "La ejecución del comando ha fallado",
       "retrySessionStart": "Reintentar el inicio de la sesión",
       "backToSessions": "Volver a las sesiones",
-      "retrySessionStartFailed": "No se pudo reintentar el inicio de la sesión."
+      "retrySessionStartFailed": "No se pudo reintentar el inicio de la sesión.",
+      "sendFailed": "El mensaje no se ha enviado. Inténtalo de nuevo."
     },
     "mediaRenderer": {
       "failedToLoadImage": "No se pudo cargar la imagen",

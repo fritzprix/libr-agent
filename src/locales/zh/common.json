@@ -1795,6 +1795,7 @@
       "queued": "已排队",
       "cancel": "取消排队",
       "cancelNamed": "取消排队的提示词: {{preview}}",
+      "cancelFailed": "无法取消排队的提示词。请重试。",
       "more": "还有 +{{count}} 个"
     },
     "bubble": {
@@ -1896,7 +1897,8 @@
       "commandExecutionFailed": "命令执行失败",
       "retrySessionStart": "重新启动会话",
       "backToSessions": "返回会话列表",
-      "retrySessionStartFailed": "无法重新启动会话。"
+      "retrySessionStartFailed": "无法重新启动会话。",
+      "sendFailed": "消息未发送。请重试。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "无法加载图像",
