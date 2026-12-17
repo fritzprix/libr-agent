@@ -1,11 +1,12 @@
 use super::super::preparation::{PreparedCompactionAttempt, PreparedCompactionRequest};
 use super::{
     apply_pre_compact_hook_outcome, build_pre_compact_params, estimate_post_compact_resume_tokens,
-    load_merged_compaction_messages, pre_compact_trigger_label, search_split_candidates,
-    CompactionRecoveryPhase, RecoveryLadderScope, COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
+    filter_compaction_history_messages, load_merged_compaction_messages, pre_compact_trigger_label,
+    search_split_candidates, CompactionRecoveryPhase, RecoveryLadderScope,
+    COMPACT_SUMMARY_PLACEHOLDER_TOKENS,
 };
 use crate::agent::llm::types::CompactRequest;
-use crate::models::chat::Message;
+use crate::models::chat::{Message, MessageSource};
 use crate::services::hooks::{
     clear_hook_context, take_turn_hook_context, HookDecision, HookDispatchResult,
 };
@@ -450,4 +451,38 @@ async fn load_merged_compaction_messages_matches_normal_completion_normalization
     let resolved_text = merged_text(&merged[2]);
     assert!(resolved_text.contains("could not be resolved"));
     assert!(resolved_text.contains("@file:missing-ref.md"));
+}
+
+/// #3546: the durable compaction history keeps a crash-recovery tombstone —
+/// it closes an orphaned tool call — and drops the transient recovery note
+/// beside it, the same rule the live request snapshot applies
+/// (`Message::is_llm_history_message`).
+#[test]
+fn compaction_history_keeps_the_tombstone_and_drops_the_recovery_note() {
+    let mut user =
+        Message::new_user_message("s".to_string(), "run the build".to_string(), None, None);
+    user.id = "user-1".to_string();
+
+    let mut tombstone = Message::new_user_message(
+        "s".to_string(),
+        "[system] Tool call did not complete (session recovered after crash.).".to_string(),
+        Some(MessageSource::Recovery),
+        None,
+    );
+    tombstone.id = "tombstone".to_string();
+    tombstone.role = "tool".to_string();
+    tombstone.tool_call_id = Some("call-1".to_string());
+
+    let mut note = Message::new_user_message(
+        "s".to_string(),
+        "Session recovered after a crash.".to_string(),
+        Some(MessageSource::Recovery),
+        None,
+    );
+    note.id = "recovery-note".to_string();
+
+    let kept = filter_compaction_history_messages(&[user, tombstone, note]);
+    let kept_ids: Vec<&str> = kept.iter().map(|m| m.id.as_str()).collect();
+
+    assert_eq!(kept_ids, vec!["user-1", "tombstone"]);
 }
