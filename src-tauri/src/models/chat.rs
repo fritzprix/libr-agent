@@ -253,6 +253,17 @@ impl Message {
         self.role == "tool" && self.is_recovery_message()
     }
 
+    /// Whether a stored message belongs in an LLM request snapshot (#3546).
+    ///
+    /// Transient recovery notes (`role == "user"`) stay hidden, but a
+    /// crash-recovery tombstone must reach the model: it closes an orphaned
+    /// tool call, so the chain stays paired instead of the request ending on
+    /// an empty assistant turn. Single source of truth for the snapshot and
+    /// compaction-history filters.
+    pub fn is_llm_history_message(&self) -> bool {
+        !self.is_recovery_message() || self.is_recovery_tombstone()
+    }
+
     pub fn is_internal_synthetic_user_message(&self) -> bool {
         self.role == "user"
             && self

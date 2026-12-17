@@ -60,7 +60,7 @@ pub async fn request_llm_completion(
             // #3354: the user cancelled between "status is Busy" and the LLM
             // request. The workflow already emitted
             // `WorkflowCompleted { reason: Cancelled }`; end as a normal
-            // cancel — no LLM turn, no `WorkflowError` — and leave the pending
+            // cancel ??no LLM turn, no `WorkflowError` ??and leave the pending
             // messages queued for the next run.
             log::info!(
                 "Ending LLM request for cancelled session {} without starting a turn (#3354).",
@@ -232,7 +232,7 @@ pub async fn request_llm_completion(
         return Ok(());
     };
     log::info!(
-        "🧩 Session-context epoch layout: session={}, new_epoch={}, sc_blocks={}, sc_tokens_total={}, sc_tokens_added={}",
+        "?㎥ Session-context epoch layout: session={}, new_epoch={}, sc_blocks={}, sc_tokens_total={}, sc_tokens_added={}",
         session_id,
         layout_outcome.new_epoch,
         layout_outcome.block_count,
@@ -436,7 +436,7 @@ async fn snapshot_session(
         // (`role == "tool"`) must reach the model: they close an orphaned tool
         // call, so the chain stays paired instead of ending the request on an
         // empty assistant turn (#3546).
-        .filter(|m| !m.is_recovery_message() || m.is_recovery_tombstone())
+        .filter(|m| m.is_llm_history_message())
         .cloned()
         .collect::<Vec<_>>();
 
@@ -447,7 +447,7 @@ async fn snapshot_session(
         .unwrap_or_else(|| session_id.chars().take(8).collect::<String>());
 
     log::info!(
-        "🔄 Message stack for LLM request: session={}, count={}, first_msg_id={}, last_msg_id={}",
+        "?봽 Message stack for LLM request: session={}, count={}, first_msg_id={}, last_msg_id={}",
         session_id,
         messages.len(),
         messages.first().map(|m| m.id.as_str()).unwrap_or("none"),
@@ -485,7 +485,7 @@ fn normalize_messages(messages: Vec<Message>, session_id: &str) -> Vec<Message> 
         crate::agent::llm::context_selector::remove_incomplete_tool_chains(merged_messages);
 
     log::info!(
-        "🧱 Prompt message normalization: session={}, raw={}, merged={}, cleaned={}",
+        "?㎟ Prompt message normalization: session={}, raw={}, merged={}, cleaned={}",
         session_id,
         raw_message_count,
         merged_message_count,
@@ -539,14 +539,14 @@ async fn inject_compact_summary(
             let compact_repo = crate::state::get_compact_context_repository();
             if let Err(e) = compact_repo.delete_by_session_id(session_id).await {
                 log::warn!(
-                    "⚠️ Failed to delete compact cache while strategy={} for session {}: {}",
+                    "?좑툘 Failed to delete compact cache while strategy={} for session {}: {}",
                     context_strategy,
                     session_id,
                     e
                 );
             }
             log::info!(
-                "🪟 Ignored and cleared stale compact cache because strategy={} for session {}",
+                "?첒 Ignored and cleared stale compact cache because strategy={} for session {}",
                 context_strategy,
                 session_id
             );
@@ -566,7 +566,7 @@ async fn inject_compact_summary(
                 .map(crate::agent::llm::token_utils::estimate_tokens_bpe)
                 .sum();
             log::info!(
-                "📦 Injected compact summary: session={}, toId={}, tail_count={}, summary_tokens={}, tail_tokens={}",
+                "?벀 Injected compact summary: session={}, toId={}, tail_count={}, summary_tokens={}, tail_tokens={}",
                 session_id,
                 record.to_id,
                 tail.len(),
@@ -579,13 +579,13 @@ async fn inject_compact_summary(
             let compact_repo = crate::state::get_compact_context_repository();
             if let Err(e) = compact_repo.delete_by_session_id(session_id).await {
                 log::warn!(
-                    "⚠️ Failed to delete stale compact cache for session {}: {}",
+                    "?좑툘 Failed to delete stale compact cache for session {}: {}",
                     session_id,
                     e
                 );
             }
             log::warn!(
-                "⚠️ Compact cache stale (toId not found), invalidated + deleted: session={}",
+                "?좑툘 Compact cache stale (toId not found), invalidated + deleted: session={}",
                 session_id
             );
             Ok((messages, false))
@@ -774,8 +774,7 @@ mod tests {
     }
 
     /// #3300 AC1 / #3384 acceptance 11: a turn blocked by the preflight token
-    /// gate (compaction triggered) must not mutate the stored epoch state —
-    /// the provider never cached that turn's context. Runs the real
+    /// gate (compaction triggered) must not mutate the stored epoch state ??    /// the provider never cached that turn's context. Runs the real
     /// commit-after-gate production function with the real turn-N layout
     /// outcome and the real gate error shape (`token_limit.rs` returns
     /// `COMPACTION_TRIGGERED_OK` when preflight compaction was queued).
@@ -814,7 +813,7 @@ mod tests {
     }
 
     /// Control: the same stored state through a passing gate commits the turn
-    /// and advances the epoch state to the layout outcome — the commit
+    /// and advances the epoch state to the layout outcome ??the commit
     /// function is not a no-op.
     #[tokio::test]
     async fn committed_turn_persists_the_layout_epoch_state() {
@@ -983,6 +982,133 @@ mod tests {
                 .as_ref()
                 .and_then(|details| details.error_code.as_deref()),
             Some("SESSION_NOT_FOUND")
+        );
+    }
+    /// #3546: a crash-recovery tombstone must reach the model and keep the
+    /// orphaned tool call paired, while the transient recovery note stays
+    /// hidden. Runs the real `snapshot_session`, the real
+    /// `normalize_request_messages` (merge + `remove_incomplete_tool_chains`)
+    /// and the real request layout, so the assertion is on the request the
+    /// provider would receive: it must not end on an empty assistant turn.
+    #[tokio::test]
+    async fn a_crash_tombstone_reaches_the_request_and_keeps_the_chain_paired() {
+        use crate::agent::types::{ToolCall, ToolCallFunction};
+        use crate::models::chat::MessageSource;
+        use crate::repositories::assistant_repository::AssistantRepository;
+        use sea_orm_migration::MigratorTrait;
+
+        let _guard = crate::state::lock_test_global_state().await;
+        crate::lifecycle::database::register_sqlite_vec();
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("memory db");
+        crate::migration::Migrator::up(&db, None)
+            .await
+            .expect("migrations");
+        crate::state::set_assistant_repository(
+            crate::repositories::assistant_repository::SqliteAssistantRepository::new(db),
+        );
+        crate::state::get_assistant_repository()
+            .create_assistant(
+                "recovery-assistant".to_string(),
+                "recovery".to_string(),
+                serde_json::json!({ "systemPrompt": "test" }).to_string(),
+            )
+            .await
+            .unwrap();
+
+        let mut user =
+            Message::new_user_message("s3546".to_string(), "run the build".to_string(), None, None);
+        user.id = "user-1".to_string();
+
+        let mut assistant_turn =
+            Message::new_user_message("s3546".to_string(), String::new(), None, None);
+        assistant_turn.id = "assistant-1".to_string();
+        assistant_turn.role = "assistant".to_string();
+        assistant_turn.tool_calls = Some(vec![ToolCall {
+            id: "call-1".to_string(),
+            r#type: "function".to_string(),
+            function: ToolCallFunction {
+                name: "workspace__runPowerShell".to_string(),
+                arguments: "{}".to_string(),
+            },
+        }]);
+
+        let mut tombstone = Message::new_user_message(
+            "s3546".to_string(),
+            "[system] Tool call did not complete (session recovered after crash.).".to_string(),
+            Some(MessageSource::Recovery),
+            None,
+        );
+        tombstone.id = "tombstone".to_string();
+        tombstone.role = "tool".to_string();
+        tombstone.tool_call_id = Some("call-1".to_string());
+
+        let mut note = Message::new_user_message(
+            "s3546".to_string(),
+            "Session recovered after a crash.".to_string(),
+            Some(MessageSource::Recovery),
+            None,
+        );
+        note.id = "recovery-note".to_string();
+
+        let mut session = build_test_session("s3546");
+        session.metadata.assistant_id = Some("recovery-assistant".to_string());
+        *session.messages.write().await = vec![user, assistant_turn, tombstone, note];
+
+        let snapshot = super::snapshot_session(&active_with(session), "s3546")
+            .await
+            .expect("the snapshot reads the stored history");
+        let snapshot_ids: Vec<&str> = snapshot
+            .messages
+            .iter()
+            .map(|message| message.id.as_str())
+            .collect();
+        assert_eq!(
+            snapshot_ids,
+            vec!["user-1", "assistant-1", "tombstone"],
+            "the tombstone stays in the snapshot and the transient note does not"
+        );
+
+        let layout = crate::agent::llm::build_request_layout(
+            "openai",
+            "s3546",
+            None,
+            None,
+            crate::agent::llm::completion::request::formatting::normalize_request_messages(
+                snapshot.messages,
+            ),
+        );
+        let request_ids: Vec<&str> = layout
+            .messages
+            .iter()
+            .map(|message| message.id.as_str())
+            .collect();
+        assert!(
+            request_ids.contains(&"tombstone"),
+            "the request must carry the tombstone, got {request_ids:?}"
+        );
+        assert!(
+            !request_ids.contains(&"recovery-note"),
+            "the transient recovery note must stay out of the request"
+        );
+
+        let last = layout.messages.last().expect("a non-empty request");
+        assert_eq!(
+            (last.id.as_str(), last.role.as_str()),
+            ("tombstone", "tool"),
+            "the request ends on the tool result that closes the chain, not on an empty assistant turn"
+        );
+
+        let assistant = layout
+            .messages
+            .iter()
+            .find(|message| message.id == "assistant-1")
+            .expect("the assistant turn survives");
+        assert_eq!(
+            assistant.tool_calls.as_ref().map(|calls| calls.len()),
+            Some(1),
+            "the assistant turn keeps its tool call, now paired with the tombstone"
         );
     }
 }

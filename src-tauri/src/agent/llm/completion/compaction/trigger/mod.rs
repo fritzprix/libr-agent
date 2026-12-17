@@ -75,7 +75,7 @@ fn filter_compaction_history_messages(messages: &[Message]) -> Vec<Message> {
     messages
         .iter()
         .filter(|message| {
-            (!message.is_recovery_message() || message.is_recovery_tombstone())
+            message.is_llm_history_message()
                 && !message.is_request_layout_scaffolding_message()
                 && !message.is_compaction_overlay_message()
         })

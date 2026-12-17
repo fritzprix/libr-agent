@@ -84,9 +84,14 @@ pub fn find_compaction_split_index(messages: &[Message]) -> usize {
 }
 
 /// Whether a message still carries something for the model after its
-/// `tool_calls` / `tool_use` blocks were stripped (#3546).
+/// `tool_calls` / `tool_use` blocks were stripped (#3546). Blank text and
+/// blank thinking count as no content, exactly as the MCP content parts do.
 fn retains_content(message: &Message) -> bool {
-    if message.thinking.is_some() {
+    if message
+        .thinking
+        .as_deref()
+        .is_some_and(|thinking| !thinking.trim().is_empty())
+    {
         return true;
     }
     message.content.iter().any(|part| match part {
@@ -576,7 +581,8 @@ mod tests {
     }
 
     /// #3546: the crash-recovery tombstone closes the orphaned call, so the
-    /// request keeps a paired chain instead of an empty assistant turn.
+    /// request keeps a paired chain instead of an empty assistant turn. The
+    /// snapshot filter is the production predicate, not a copy of it.
     #[test]
     fn a_crash_tombstone_keeps_the_tool_chain_paired() {
         let mut assistant = message("assistant", "assistant", vec![]);
@@ -594,11 +600,52 @@ mod tests {
 
         let kept: Vec<Message> = vec![assistant, tombstone]
             .into_iter()
-            .filter(|m| !m.is_recovery_message() || m.is_recovery_tombstone())
+            .filter(|m| m.is_llm_history_message())
             .collect();
         let result = remove_incomplete_tool_chains(kept);
 
         assert_eq!(ids(&result), vec!["assistant", "tombstone"]);
         assert_eq!(result[0].tool_calls.as_ref().map(|c| c.len()), Some(1));
+    }
+
+    /// A transient recovery note is not a tombstone, so the snapshot drops it
+    /// and the assistant turn it orphaned goes with it (#3546).
+    #[test]
+    fn a_transient_recovery_note_does_not_keep_an_emptied_turn() {
+        let mut assistant = message("assistant", "assistant", vec![]);
+        assistant.tool_calls = Some(vec![tool_call("call-1")]);
+        let mut note = message(
+            "recovery-note",
+            "user",
+            vec![MCPContent::Text {
+                text: "Session recovered after a crash.".to_string(),
+            }],
+        );
+        note.source = Some(MessageSource::Recovery);
+
+        let kept: Vec<Message> = vec![assistant, note]
+            .into_iter()
+            .filter(|m| m.is_llm_history_message())
+            .collect();
+        let result = remove_incomplete_tool_chains(kept);
+
+        assert_eq!(ids(&result), Vec::<&str>::new());
+    }
+
+    /// #3546 G1.2: a whitespace-only `thinking` block is no more content than
+    /// blank text, so the emptied turn is still dropped; real thinking keeps it.
+    #[test]
+    fn a_blank_thinking_block_is_not_content() {
+        let mut blank = message("assistant-blank", "assistant", vec![]);
+        blank.tool_calls = Some(vec![tool_call("call-1")]);
+        blank.thinking = Some("   ".to_string());
+
+        let mut real = message("assistant-real", "assistant", vec![]);
+        real.tool_calls = Some(vec![tool_call("call-2")]);
+        real.thinking = Some("weighing the options".to_string());
+
+        let result = remove_incomplete_tool_chains(vec![blank, real]);
+
+        assert_eq!(ids(&result), vec!["assistant-real"]);
     }
 }
