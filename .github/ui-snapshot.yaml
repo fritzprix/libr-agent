@@ -357,6 +357,28 @@ screens:
       - llm: { toolCall: { name: workspace__runShell, arguments: { command: "echo snapshot" } } }
       - send: Show the approval card.
       - waitFor: '[data-testid="approval-args-summary"]'
+  # #3571: the user-prompt dialog states what Cancel does. A scripted
+  # `ui__askUser` tool call opens the shared prompt dialog (#2543) and blocks
+  # the tool call until the user answers, so the dialog stays on screen for
+  # the capture. `ui` is a core builtin service (`service_id.rs` `optional:
+  # false`, `factory.rs:112`), so every session can call it. The hint line
+  # carries `user-prompt-cancel-hint`; the question kind renders
+  # `cancelHint` ("Cancel and the agent continues without your answer.").
+  - name: chat-session-user-prompt-cancel-hint
+    steps:
+      - session: prompt-hint-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm:
+          toolCall:
+            name: ui__askUser
+            arguments:
+              questions:
+                - id: release
+                  question: Release name?
+      - send: Ask the user for the release name.
+      - waitFor: '[data-testid="user-prompt-cancel-hint"]'
+      - reveal: '[data-testid="user-prompt-cancel-hint"]'
+      - waitFor: '[data-testid="user-prompt-cancel-hint"]'
   # #3398 G1.1: the busy banner is the neutral "Processing your request..."
   # line — #3398 made busy and queued neutral instead of warning orange. The
   # mock holds the answer (delayMs pauses before each streamed chunk), so the
