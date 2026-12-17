@@ -1617,7 +1617,9 @@
       "resumeAriaLabel": "Workflow fortsetzen",
       "resumeTooltip": "Fortsetzen",
       "sendAriaLabel": "Nachricht senden",
-      "sendTooltip": "Senden"
+      "sendTooltip": "Senden",
+      "queueAriaLabel": "Nachricht in Warteschlange stellen",
+      "queueTooltip": "Nachricht in Warteschlange stellen"
     },
     "toolGroup": {
       "header_one": "Werkzeugausführungen ({{count}} Aufruf)",

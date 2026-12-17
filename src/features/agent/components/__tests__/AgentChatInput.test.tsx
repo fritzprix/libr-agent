@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   clearSessionHistory: vi.fn(),
   applyExecutionMode: vi.fn(),
   setInput: vi.fn(),
+  input: '',
   onTokenInputChange: vi.fn(),
   handleSubmit: vi.fn((e?: Event) => e?.preventDefault?.()),
   workflowStatus: 'idle' as SessionWorkflowStatus,
@@ -162,7 +163,7 @@ vi.mock('@/features/agent/hooks/useAgentFileAttachment', () => ({
 
 vi.mock('@/features/agent/hooks/useChatSubmit', () => ({
   useChatSubmit: () => ({
-    input: '',
+    input: mocks.input,
     setInput: mocks.setInput,
     isSubmitting: mocks.isSubmitting,
     handleSubmit: mocks.handleSubmit,
@@ -204,6 +205,7 @@ describe('AgentChatInput', () => {
     mocks.executionMode = 'safe';
     mocks.isSubmitting = false;
     mocks.isSessionLoading = false;
+    mocks.input = '';
     mocks.pendingApprovals = [];
     mocks.pendingUserPrompt = null;
     mocks.isCompacting.mockReturnValue(false);
@@ -240,6 +242,37 @@ describe('AgentChatInput', () => {
     expect(
       screen.getByLabelText('agent.input.cancelAriaLabel'),
     ).toBeInTheDocument();
+  });
+
+  it('shows a Queue submit affordance while busy and clicking it submits through the same path', () => {
+    // #3560: while busy the send button is replaced by Cancel, so mouse-only
+    // users need a visible click target to queue the message they typed.
+    mocks.workflowStatus = 'busy';
+    mocks.input = 'follow-up question';
+
+    render(<AgentChatInput />);
+
+    const queue = screen.getByLabelText('agent.input.queueAriaLabel');
+    expect(queue).toBeInTheDocument();
+    expect(queue).toHaveAttribute('type', 'submit');
+    expect(
+      screen.getByLabelText('agent.input.cancelAriaLabel'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(queue);
+
+    expect(mocks.handleSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the Queue affordance while busy when there is no content', () => {
+    mocks.workflowStatus = 'busy';
+
+    render(<AgentChatInput />);
+
+    const matches = screen.getAllByLabelText('agent.input.queueAriaLabel');
+    const button = matches.find((element) => element.tagName === 'BUTTON');
+    expect(button).toBeDefined();
+    expect(button).toBeDisabled();
   });
 
   it('cancels the active workflow when Escape is pressed', async () => {

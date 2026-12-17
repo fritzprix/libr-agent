@@ -1617,7 +1617,9 @@
       "resumeAriaLabel": "Reanudar flujo de trabajo",
       "resumeTooltip": "Reanudar",
       "sendAriaLabel": "Enviar mensaje",
-      "sendTooltip": "Enviar"
+      "sendTooltip": "Enviar",
+      "queueAriaLabel": "Poner mensaje en cola",
+      "queueTooltip": "Poner mensaje en cola"
     },
     "toolGroup": {
       "header_one": "Ejecuciones de herramientas ({{count}} llamada)",

@@ -572,47 +572,82 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           aria-label={t('agent.input.ariaLabel')}
         />
         {isBusy ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span
-                tabIndex={pendingCancel ? 0 : undefined}
-                className={cn(
-                  'inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0 h-8 w-8',
-                  pendingCancel && 'cursor-not-allowed',
-                )}
-                aria-label={
-                  pendingCancel ? t('agent.input.cancelAriaLabel') : undefined
-                }
-                aria-disabled={pendingCancel ? true : undefined}
-                role={pendingCancel ? 'button' : undefined}
-              >
-                <Button
-                  type="button"
-                  onClick={handleCancel}
-                  variant="ghost"
-                  size="icon"
+          <>
+            {/* #3560: a visible click target to queue while busy. The send
+              button is replaced by Cancel here, so mouse-only users had no
+              way to act on the "Message will be queued" promise; this
+              submits through the same form path Enter uses (busy → FIFO
+              enqueue in AgentChatContext). */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={isSendDisabled ? 0 : undefined}
                   className={cn(
-                    'h-full w-full text-destructive hover:bg-destructive/10',
-                    pendingCancel && 'pointer-events-none',
+                    'inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0',
+                    isSendDisabled && 'cursor-not-allowed',
                   )}
-                  disabled={pendingCancel}
-                  aria-label={t('agent.input.cancelAriaLabel')}
-                  title={t('agent.input.cancelAriaLabel')}
+                  aria-label={
+                    isSendDisabled ? t('agent.input.queueAriaLabel') : undefined
+                  }
+                  aria-disabled={isSendDisabled ? true : undefined}
+                  role={isSendDisabled ? 'button' : undefined}
                 >
-                  {pendingCancel ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Square className="h-4 w-4" />
+                  <Button
+                    type="submit"
+                    disabled={isSendDisabled}
+                    size="icon"
+                    className={cn(isSendDisabled && 'pointer-events-none')}
+                    aria-label={t('agent.input.queueAriaLabel')}
+                    title={t('agent.input.queueAriaLabel')}
+                  >
+                    <Send className="h-4 w-4" />
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{t('agent.input.queueTooltip')}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={pendingCancel ? 0 : undefined}
+                  className={cn(
+                    'inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0 h-8 w-8',
+                    pendingCancel && 'cursor-not-allowed',
                   )}
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {pendingCancel
-                ? t('agent.input.cancellingTooltip')
-                : t('agent.input.cancelTooltip')}
-            </TooltipContent>
-          </Tooltip>
+                  aria-label={
+                    pendingCancel ? t('agent.input.cancelAriaLabel') : undefined
+                  }
+                  aria-disabled={pendingCancel ? true : undefined}
+                  role={pendingCancel ? 'button' : undefined}
+                >
+                  <Button
+                    type="button"
+                    onClick={handleCancel}
+                    variant="ghost"
+                    size="icon"
+                    className={cn(
+                      'h-full w-full text-destructive hover:bg-destructive/10',
+                      pendingCancel && 'pointer-events-none',
+                    )}
+                    disabled={pendingCancel}
+                    aria-label={t('agent.input.cancelAriaLabel')}
+                    title={t('agent.input.cancelAriaLabel')}
+                  >
+                    {pendingCancel ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Square className="h-4 w-4" />
+                    )}
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {pendingCancel
+                  ? t('agent.input.cancellingTooltip')
+                  : t('agent.input.cancelTooltip')}
+              </TooltipContent>
+            </Tooltip>
+          </>
         ) : isPaused ? (
           <Tooltip>
             <TooltipTrigger asChild>
