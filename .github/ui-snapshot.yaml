@@ -148,6 +148,20 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - click: 'button[aria-controls="agent-side-panel-shell"]'
       - waitFor: '[role="dialog"]'
+  # #3576: panel shortcuts must be ignored while a modal dialog is open. The
+  # portrait sheet is a radix dialog ([role="dialog"]); with it open, the
+  # Cmd/Ctrl+Shift+K shell toggle must not fire. If the dialog guard in
+  # usePanelShortcuts regressed, toggleShell would close the sheet and the
+  # final data-state="open" gate below would fail.
+  - name: chat-session-shortcut-ignored-behind-dialog
+    steps:
+      - window: 500x680
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-slot="sheet-content"][data-state="open"]'
+      - input: { action: key, selector: body, key: k, modifiers: [Ctrl, Shift] }
+      - waitFor: '[data-slot="sheet-content"][data-state="open"]'
   - name: chat-session-mcp-tools
     steps:
       # Distinct from `session: demo` (Master Mind / assistants[0]): bind the
@@ -168,6 +182,17 @@ screens:
       # header (#3407). Capture it and its tooltip, which opens on click.
       - waitFor: '[data-testid="context-gauge-bar"]'
       - click: '[data-testid="metrics-badge"]'
+      - waitFor: '[data-slot="tooltip-content"]'
+  # #3576: the header panel-toggle tooltip now surfaces the keyboard binding
+  # "Toggle agent panels (⌘⇧K / Ctrl+Shift+K)". The radix tooltip opens on
+  # focus, and the bridge click focuses the trigger (e2e-ui-bridge.tsx:377)
+  # before dispatching the click event, so the capture shows the tooltip with
+  # the binding.
+  - name: chat-session-shell-toggle-tooltip
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
       - waitFor: '[data-slot="tooltip-content"]'
   # #3463: a completed assistant turn in the default document layout. On
   # fine-pointer devices the footer (actions + timestamp) reveals together
