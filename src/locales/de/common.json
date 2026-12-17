@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "Nachricht senden",
       "sendTooltip": "Senden",
       "queueAriaLabel": "Nachricht in Warteschlange stellen",
-      "queueTooltip": "Nachricht in Warteschlange stellen"
+      "queueTooltip": "Nachricht in Warteschlange stellen",
+      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie."
     },
     "toolGroup": {
       "header_one": "Werkzeugausführungen ({{count}} Aufruf)",

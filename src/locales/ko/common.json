@@ -1615,7 +1615,8 @@
       "sendAriaLabel": "메시지 보내기",
       "sendTooltip": "보내기",
       "queueAriaLabel": "메시지 대기열에 추가",
-      "queueTooltip": "메시지 대기열에 추가"
+      "queueTooltip": "메시지 대기열에 추가",
+      "keyboardHints": "Enter는 메시지를 보냅니다. Shift+Enter는 줄바꿈입니다. 추천 목록이 열려 있으면 방향키로 이동하고 Enter로 선택합니다."
     },
     "toolGroup": {
       "header_one": "도구 실행 ({{count}}회 호출)",

@@ -39,6 +39,9 @@ const mocks = vi.hoisted(() => ({
   setInput: vi.fn(),
   input: '',
   onTokenInputChange: vi.fn(),
+  // #3573: mutable token-dropdown state so tests can open the listbox.
+  tokenStage: { kind: 'idle' } as { kind: string },
+  typeResults: [] as Array<{ name: string; label: string }>,
   handleSubmit: vi.fn((e?: Event) => e?.preventDefault?.()),
   workflowStatus: 'idle' as SessionWorkflowStatus,
   executionMode: 'safe' as 'safe' | 'yolo' | 'unsafe',
@@ -142,8 +145,8 @@ vi.mock('@/features/agent/hooks/usePlaybookSearch', () => ({
 
 vi.mock('@/features/agent/hooks/useInputToken', () => ({
   useInputToken: () => ({
-    stage: { kind: 'idle' },
-    typeResults: [],
+    stage: mocks.tokenStage,
+    typeResults: mocks.typeResults,
     skillResults: [],
     toolResults: [],
     commandResults: [],
@@ -220,6 +223,8 @@ describe('AgentChatInput', () => {
     mocks.input = '';
     mocks.pendingApprovals = [];
     mocks.pendingUserPrompt = null;
+    mocks.tokenStage = { kind: 'idle' };
+    mocks.typeResults = [];
     mocks.isCompacting.mockReturnValue(false);
     vi.mocked(toast.info).mockClear();
   });
@@ -574,5 +579,59 @@ describe('AgentChatInput', () => {
     expect(
       screen.getByPlaceholderText('agent.input.placeholderDropValid'),
     ).toBeInTheDocument();
+  });
+
+  // #3573: the composer textarea must carry combobox semantics toward the
+  // @// suggestion listbox so screen readers announce its state.
+  it('exposes combobox state on the textarea while the dropdown is open', () => {
+    mocks.tokenStage = { kind: 'typing-type' };
+    mocks.typeResults = [
+      { name: 'file', label: '@file' },
+      { name: 'tool', label: '@tool' },
+    ];
+
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveAttribute('aria-expanded', 'true');
+    expect(textarea).toHaveAttribute('aria-controls', 'input-token-listbox');
+    expect(textarea).toHaveAttribute(
+      'aria-activedescendant',
+      'input-token-listbox-option-0',
+    );
+    expect(textarea).toHaveAttribute(
+      'aria-describedby',
+      'agent-chat-input-keyboard-hints',
+    );
+    expect(document.getElementById('agent-chat-input-keyboard-hints')).not.toBeNull();
+  });
+
+  it('announces the highlighted option and follows arrow-key navigation', () => {
+    mocks.tokenStage = { kind: 'typing-type' };
+    mocks.typeResults = [
+      { name: 'file', label: '@file' },
+      { name: 'tool', label: '@tool' },
+    ];
+
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(textarea).toHaveAttribute(
+      'aria-activedescendant',
+      'input-token-listbox-option-1',
+    );
+    expect(
+      document.getElementById('input-token-listbox-option-1'),
+    ).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('reports closed combobox state when the dropdown is not open', () => {
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveAttribute('aria-expanded', 'false');
+    expect(textarea).not.toHaveAttribute('aria-controls');
+    expect(textarea).not.toHaveAttribute('aria-activedescendant');
   });
 });

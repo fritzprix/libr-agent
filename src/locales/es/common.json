@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "Enviar mensaje",
       "sendTooltip": "Enviar",
       "queueAriaLabel": "Poner mensaje en cola",
-      "queueTooltip": "Poner mensaje en cola"
+      "queueTooltip": "Poner mensaje en cola",
+      "keyboardHints": "Enter envía el mensaje. Shift+Enter añade una línea nueva. Con la lista abierta, las flechas mueven la opción y Enter la elige."
     },
     "toolGroup": {
       "header_one": "Ejecuciones de herramientas ({{count}} llamada)",

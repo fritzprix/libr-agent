@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "发送消息",
       "sendTooltip": "发送",
       "queueAriaLabel": "将消息加入队列",
-      "queueTooltip": "将消息加入队列"
+      "queueTooltip": "将消息加入队列",
+      "keyboardHints": "Enter发送消息，Shift+Enter换行。候选列表打开时，用方向键移动、Enter选择。"
     },
     "toolGroup": {
       "header_one": "工具执行 ({{count}} 次调用)",
