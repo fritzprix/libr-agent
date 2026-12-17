@@ -257,6 +257,40 @@ mod tests {
         }
 
         #[tokio::test]
+        async fn reset_is_rejected_while_compacting() {
+            let _lock = crate::state::lock_test_global_state().await;
+            let session_id = "reset-override-compacting";
+            let (manager, repo) = manager_with_status(session_id, SessionStatus::Idle, None).await;
+            // An idle session with compaction in flight is still blocked, so the
+            // status guard alone cannot explain the rejection.
+            {
+                let active = manager.active_sessions.read().await;
+                let session = active.get(session_id).expect("active session");
+                session
+                    .compaction
+                    .try_begin(
+                        crate::agent::state::CompactionKind::Manual,
+                        Some("tail-1".to_string()),
+                        1_000,
+                    )
+                    .await;
+            }
+
+            let error = manager
+                .reset_session_tool_override(session_id)
+                .await
+                .expect_err("a compacting session must refuse the reset");
+            assert!(
+                error.contains("compaction is in progress"),
+                "unexpected error: {error}"
+            );
+            assert!(
+                stored_override(&repo, session_id).await.is_some(),
+                "a rejected reset must leave the override in place"
+            );
+        }
+
+        #[tokio::test]
         async fn reset_clears_the_override_on_an_idle_session() {
             let _lock = crate::state::lock_test_global_state().await;
             let session_id = "reset-override-idle";
