@@ -1319,7 +1319,8 @@
       "liveReplyEmpty": "エージェントはテキストなしで終了しました。",
       "liveToolResult": "ツール {{tool}} が終了しました。",
       "liveToolResultUnnamed": "ツールが終了しました。",
-      "liveTurnComplete": "エージェントのターンが完了しました。"
+      "liveTurnComplete": "エージェントのターンが完了しました。",
+      "liveMessagePosition": "メッセージ {{index}}/{{count}}"
     },
     "approval": {
       "hardTitle": "強力な承認が必要です",

@@ -1319,7 +1319,8 @@
       "liveReplyEmpty": "El agente terminó sin texto.",
       "liveToolResult": "La herramienta {{tool}} ha terminado.",
       "liveToolResultUnnamed": "Una herramienta ha terminado.",
-      "liveTurnComplete": "El turno del agente ha terminado."
+      "liveTurnComplete": "El turno del agente ha terminado.",
+      "liveMessagePosition": "Mensaje {{index}} de {{count}}"
     },
     "approval": {
       "hardTitle": "Se requiere aprobación reforzada",
