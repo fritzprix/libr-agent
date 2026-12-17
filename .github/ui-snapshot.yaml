@@ -560,6 +560,34 @@ screens:
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"]'
       - reveal: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"] + p'
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 10"]'
+  # #3549: an ErrorBubble must never sit next to the busy indicator. This
+  # screen fails a send with a 503 (the same scripted mock failure as
+  # chat-session-llm-error-503), reopens the session from History so the
+  # warm-switch cache holds the `{ status: 'error', lastError }` snapshot,
+  # starts a slow second turn, and reopens the session once more. The capture
+  # must show the busy status with no error bubble beside it: the footer
+  # gates both session-level bubbles on the workflow status
+  # (VirtuosoListComponents.tsx, AgentChatMessagesFooter), and a non-merged
+  # open of a session that is not in `error` clears the stored error
+  # (useAgentSessionEvents.ts, applyOpenSessionPayload).
+  - name: chat-stale-error-while-busy
+    steps:
+      - session: stale-error-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { status: 503, times: 3 }
+      - send: Show the server-fault error bubble.
+      - waitFor: '[data-testid="error-bubble"]'
+      - goto: /history
+      - waitFor: '[aria-label="Bookmark session"]'
+      - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
+      - waitFor: '[data-testid="error-bubble"]'
+      - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
+      - send: Now take your time.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - goto: /history
+      - waitFor: '[aria-label="Bookmark session"]'
+      - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays
