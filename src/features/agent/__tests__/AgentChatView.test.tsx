@@ -14,6 +14,9 @@ import { playbookStartToastId } from '../playbookStartFeedback';
 
 const mocks = vi.hoisted(() => ({
   agentSessionState: undefined as AgentSessionStateContextValue | undefined,
+  navigate: vi.fn(),
+  routeSessionId: 'session-2' as string | undefined,
+  hasSessionContext: true,
   isMobile: false,
   isPortrait: false,
   showSidePanel: false,
@@ -21,7 +24,6 @@ const mocks = vi.hoisted(() => ({
   activeTab: 'workspace' as 'workspace' | 'planning' | 'processes',
   searchParams: new URLSearchParams(),
   setSearchParams: vi.fn(),
-  navigate: vi.fn(),
   workflowStatus: 'idle' as 'idle' | 'busy' | 'queued' | 'paused' | 'error',
   injectMessages: vi.fn().mockResolvedValue(undefined),
   appendToolMessages: vi.fn().mockResolvedValue(undefined),
@@ -106,7 +108,7 @@ function createMockSession(): AgentSession {
 }
 
 vi.mock('react-router-dom', () => ({
-  useParams: () => ({ sessionId: 'session-2' }),
+  useParams: () => ({ sessionId: mocks.routeSessionId }),
   useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
   useNavigate: () => mocks.navigate,
 }));
@@ -116,7 +118,9 @@ vi.mock('@/context/AgentSessionContext', () => ({
     <>{props.children}</>
   ),
   useOptionalAgentSessionState: () =>
-    mocks.agentSessionState ?? createBaseSessionState(),
+    mocks.hasSessionContext
+      ? (mocks.agentSessionState ?? createBaseSessionState())
+      : undefined,
   useAgentSessionState: () => mocks.agentSessionState ?? createBaseSessionState(),
 }));
 
@@ -308,6 +312,9 @@ vi.mock('@/lib/logger', () => ({
 describe('AgentChatView', () => {
   beforeEach(() => {
     mocks.agentSessionState = createSessionState();
+    mocks.navigate = vi.fn();
+    mocks.routeSessionId = 'session-2';
+    mocks.hasSessionContext = true;
     mocks.isMobile = false;
     mocks.isPortrait = false;
     mocks.showSidePanel = false;
@@ -782,5 +789,63 @@ describe('AgentChatView', () => {
     });
     expect(mocks.appendToolMessages).toHaveBeenCalled();
     expect(mocks.injectMessages).not.toHaveBeenCalled();
+  });
+
+  // #3563: the two dead-end failure views are centered empty-states with
+  // visible escape actions (icon + cause + Back/Retry) instead of bare text.
+  // jsdom's location.reload is non-configurable, so the whole location
+  // object is swapped for a prototype-chained stub and restored after.
+  function stubLocationReload() {
+    const reload = vi.fn();
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'location');
+    const stub = Object.create(window.location);
+    // defineProperty shadows the inherited non-writable reload; Object.assign
+    // would walk the prototype chain and throw in strict mode.
+    Object.defineProperty(stub, 'reload', {
+      value: reload,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      writable: true,
+      value: stub,
+    });
+    return {
+      reload,
+      restore: () => Object.defineProperty(window, 'location', descriptor!),
+    };
+  }
+
+  it('renders the session-not-found empty-state with working back and retry', () => {
+    mocks.agentSessionState = createSessionState({ session: null });
+
+    render(<AgentChatView />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Session not found or failed to load.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sessions' }));
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent');
+    const { reload, restore } = stubLocationReload();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    restore();
+  });
+
+  it('renders the context-unavailable empty-state with working back and retry', () => {
+    mocks.hasSessionContext = false;
+    mocks.routeSessionId = undefined;
+
+    render(<AgentChatView />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Session context is unavailable.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sessions' }));
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent');
+    const { reload, restore } = stubLocationReload();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    restore();
   });
 });
