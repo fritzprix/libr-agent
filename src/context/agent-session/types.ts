@@ -267,4 +267,6 @@ export interface AgentSessionActionsContextValue {
   setExecutionMode: (mode: ExecutionMode) => Promise<void>;
   updateSessionConfig: (model: string, provider: string) => void;
   renameSession: (name: string) => Promise<void>;
+  /** Clear this session's tool override back to the assistant default (#3522). */
+  resetSessionToolOverride: () => Promise<void>;
 }

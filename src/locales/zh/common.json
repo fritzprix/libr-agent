@@ -1421,7 +1421,8 @@
       "integrateExternalAgentAria": "集成到代理会话（复制说明）",
       "integrateExternalAgentTooltip": "集成到代理会话（复制说明）",
       "integrationInstructionCopied": "集成说明已复制到剪贴板。请将其粘贴到您的外部 AI 代理中。",
-      "integrationInstructionCopyFailed": "无法将集成说明复制到剪贴板"
+      "integrationInstructionCopyFailed": "无法将集成说明复制到剪贴板",
+      "toggleShellToolOverrideAria": "切换智能体面板（工具与助手不同）"
     },
     "sessionExport": {
       "menuAria": "导出会话",
@@ -1697,6 +1698,17 @@
         "error": "无法加载插件。",
         "retry": "重试"
       }
+    },
+    "toolOverride": {
+      "description": "此会话的工具与助手配置不同。",
+      "reset": "恢复为助手默认配置",
+      "viewTools": "查看工具",
+      "indicatorLabel": "已调整",
+      "indicatorTooltip": "此会话的工具与助手配置不同。",
+      "resetBlockedBusy": "请等当前回合结束后再恢复。",
+      "resetBlockedCompacting": "请等对话压缩结束后再恢复。",
+      "resetSuccess": "工具已恢复为助手配置。",
+      "resetError": "未能恢复工具"
     },
     "panels": {
       "shellTitle": "智能体面板",

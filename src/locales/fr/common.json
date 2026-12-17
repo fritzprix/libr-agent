@@ -1421,7 +1421,8 @@
       "integrateExternalAgentAria": "Intégrer à la session de l'agent (copier les instructions)",
       "integrateExternalAgentTooltip": "Intégrer à la session de l'agent (copier les instructions)",
       "integrationInstructionCopied": "Instructions d'intégration copiées dans le presse-papiers. Collez-les dans votre agent d'IA externe.",
-      "integrationInstructionCopyFailed": "Échec de la copie des instructions d'intégration dans le presse-papiers"
+      "integrationInstructionCopyFailed": "Échec de la copie des instructions d'intégration dans le presse-papiers",
+      "toggleShellToolOverrideAria": "Afficher ou masquer les panneaux de l’agent (outils différents de l’assistant)"
     },
     "sessionExport": {
       "menuAria": "Exporter la session",
@@ -1697,6 +1698,17 @@
         "error": "Impossible de charger les plugins.",
         "retry": "Réessayer"
       }
+    },
+    "toolOverride": {
+      "description": "Les outils de cette session diffèrent de la configuration de l’assistant.",
+      "reset": "Rétablir les valeurs par défaut de l’assistant",
+      "viewTools": "Voir les outils",
+      "indicatorLabel": "Modifié",
+      "indicatorTooltip": "Les outils de cette session diffèrent de la configuration de l’assistant.",
+      "resetBlockedBusy": "Attendez la fin du tour en cours avant de rétablir.",
+      "resetBlockedCompacting": "Attendez la fin de la compression du contexte avant de rétablir.",
+      "resetSuccess": "Outils rétablis sur la configuration de l’assistant.",
+      "resetError": "Impossible de rétablir les outils"
     },
     "panels": {
       "shellTitle": "Panneaux de l'agent",

@@ -1421,7 +1421,8 @@
       "integrateExternalAgentAria": "Integrate into Agent Session (copy instructions)",
       "integrateExternalAgentTooltip": "Integrate into Agent Session (copy instructions)",
       "integrationInstructionCopied": "Integration instructions copied to clipboard. Paste them into your external AI agent.",
-      "integrationInstructionCopyFailed": "Failed to copy integration instructions to clipboard"
+      "integrationInstructionCopyFailed": "Failed to copy integration instructions to clipboard",
+      "toggleShellToolOverrideAria": "Toggle agent panels (tools differ from the assistant)"
     },
     "sessionExport": {
       "menuAria": "Export session",
@@ -1697,6 +1698,17 @@
         "error": "Could not load plugins.",
         "retry": "Try again"
       }
+    },
+    "toolOverride": {
+      "description": "This session's tools differ from the assistant configuration.",
+      "reset": "Reset to assistant defaults",
+      "viewTools": "View tools",
+      "indicatorLabel": "Adjusted",
+      "indicatorTooltip": "This session's tools differ from the assistant configuration.",
+      "resetBlockedBusy": "Wait for the current turn to finish before resetting.",
+      "resetBlockedCompacting": "Wait for context compression to finish before resetting.",
+      "resetSuccess": "Tools reset to the assistant configuration.",
+      "resetError": "Failed to reset the tools"
     },
     "panels": {
       "shellTitle": "Agent panels",

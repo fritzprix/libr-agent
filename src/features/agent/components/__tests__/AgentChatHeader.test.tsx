@@ -14,6 +14,7 @@ const mockHasPanelAttention = vi.fn(
 );
 const mockIsPanelOpen = vi.fn(() => false);
 let shellOpen = false;
+let toolOverrideActive = false;
 
 vi.mock('@/lib/analytics', () => ({
   trackBadgeClicked: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock('@/context/AgentSessionContext', () => ({
       createdAt: new Date(),
       isBookmarked: false,
       executionMode: 'normal',
+      toolOverrideActive,
     },
   }),
   useOptionalAgentSessionState: () => ({
@@ -219,6 +221,7 @@ describe('AgentChatHeader', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     shellOpen = false;
+    toolOverrideActive = false;
     scheduledTasksState.tasks = [];
     mockHasPanelAttention.mockReturnValue(false);
     mockIsPanelOpen.mockReturnValue(false);
@@ -269,6 +272,39 @@ describe('AgentChatHeader', () => {
       screen.getByRole('button', {
         name: 'Toggle agent panels (has updates)',
       }),
+    ).toBeInTheDocument();
+  });
+
+  // #3522: the drawer toggle carries the override hint while the drawer is
+  // closed — otherwise nothing in the header says the tools changed.
+  it('marks the shell toggle when the session tool override is active', () => {
+    toolOverrideActive = true;
+
+    render(<AgentChatHeader />);
+
+    expect(screen.getByTestId('panel-attention-dot')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', {
+        name: 'Toggle agent panels (tools differ from the assistant)',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('drops the override dot once the drawer is open', () => {
+    toolOverrideActive = true;
+    shellOpen = true;
+
+    render(<AgentChatHeader />);
+
+    expect(screen.queryByTestId('panel-attention-dot')).toBeNull();
+  });
+
+  it('shows no override marker when the session has no override', () => {
+    render(<AgentChatHeader />);
+
+    expect(screen.queryByTestId('panel-attention-dot')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Toggle agent panels' }),
     ).toBeInTheDocument();
   });
 

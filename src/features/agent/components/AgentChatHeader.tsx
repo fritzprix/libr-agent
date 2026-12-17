@@ -56,6 +56,9 @@ export function AgentChatHeader({
   const { isShellOpen, toggleShell, hasPanelAttention } = useAgentPanels();
   const shellOpen = isShellOpen();
   const shellAttention = AGENT_PANEL_IDS.some((id) => hasPanelAttention(id));
+  // #3522: an active tool override lives in the drawer, so the toggle has to
+  // say so while the drawer is closed — otherwise the badge is invisible.
+  const toolOverrideActive = session?.toolOverrideActive === true;
   const [bookmarkOverride, setBookmarkOverride] = useState<
     boolean | undefined
   >();
@@ -181,7 +184,12 @@ export function AgentChatHeader({
                     'agent.header.toggleShellHasUpdatesAria',
                     'Toggle agent panels (has updates)',
                   )
-                : t('agent.header.toggleShellAria', 'Toggle agent panels')
+                : toolOverrideActive
+                  ? t(
+                      'agent.header.toggleShellToolOverrideAria',
+                      'Toggle agent panels (tools differ from the assistant)',
+                    )
+                  : t('agent.header.toggleShellAria', 'Toggle agent panels')
             }
             aria-controls="agent-side-panel-shell"
             aria-expanded={shellOpen}
@@ -190,11 +198,20 @@ export function AgentChatHeader({
             <PanelRight
               className={`h-4 w-4 ${shellOpen ? 'text-primary' : ''}`}
             />
-            <PanelAttentionDot visible={shellAttention} />
+            <PanelAttentionDot
+              visible={shellAttention || (toolOverrideActive && !shellOpen)}
+            />
           </Button>
         </TooltipTrigger>
         <TooltipContent>
-          {t('agent.header.toggleShellTooltip', 'Toggle agent panels')}
+          {shellAttention
+            ? t('agent.header.toggleShellTooltip', 'Toggle agent panels')
+            : toolOverrideActive
+              ? t(
+                  'agent.toolOverride.indicatorTooltip',
+                  "This session's tools differ from the assistant configuration.",
+                )
+              : t('agent.header.toggleShellTooltip', 'Toggle agent panels')}
         </TooltipContent>
       </Tooltip>
 

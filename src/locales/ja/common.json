@@ -1421,7 +1421,8 @@
       "integrateExternalAgentAria": "エージェントセッションに統合（手順をコピー）",
       "integrateExternalAgentTooltip": "エージェントセッションに統合（手順をコピー）",
       "integrationInstructionCopied": "統合手順をクリップボードにコピーしました。外部 AI エージェントに貼り付けてください。",
-      "integrationInstructionCopyFailed": "統合手順をクリップボードにコピーできませんでした"
+      "integrationInstructionCopyFailed": "統合手順をクリップボードにコピーできませんでした",
+      "toggleShellToolOverrideAria": "エージェントパネルの表示切り替え（ツールがアシスタントと異なる）"
     },
     "sessionExport": {
       "menuAria": "セッションをエクスポート",
@@ -1697,6 +1698,17 @@
         "error": "プラグインを読み込めませんでした。",
         "retry": "再試行"
       }
+    },
+    "toolOverride": {
+      "description": "このセッションのツールはアシスタントの設定と異なります。",
+      "reset": "アシスタントの既定に戻す",
+      "viewTools": "ツールを表示",
+      "indicatorLabel": "変更あり",
+      "indicatorTooltip": "このセッションのツールはアシスタントの設定と異なります。",
+      "resetBlockedBusy": "現在の処理が終わってから元に戻せます。",
+      "resetBlockedCompacting": "会話の要約が終わってから元に戻せます。",
+      "resetSuccess": "ツールをアシスタントの設定に戻しました。",
+      "resetError": "ツールを元に戻せませんでした"
     },
     "panels": {
       "shellTitle": "エージェントパネル",

@@ -63,6 +63,26 @@ describe('mapSessionMetadataToAgentSession', () => {
     expect(session.lineageId).toBe('session-1');
     expect(session.depth).toBe(0);
   });
+
+  // #3522: the flag the whole UI reads is derived here, once.
+  it('marks a session without a tool override as unchanged', () => {
+    const session = mapSessionMetadataToAgentSession(metadata);
+
+    expect(session.toolConfigOverride).toBeNull();
+    expect(session.toolOverrideActive).toBe(false);
+  });
+
+  it('marks a session with a tool override as active', () => {
+    const session = mapSessionMetadataToAgentSession({
+      ...metadata,
+      toolConfigOverride: { builtinServices: ['planning', 'browser'] },
+    });
+
+    expect(session.toolConfigOverride).toEqual({
+      builtinServices: ['planning', 'browser'],
+    });
+    expect(session.toolOverrideActive).toBe(true);
+  });
 });
 
 describe('normalizeExecutionMode', () => {

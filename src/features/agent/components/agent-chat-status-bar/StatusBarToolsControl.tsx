@@ -148,6 +148,27 @@ export function StatusBarToolsControl() {
             aria-hidden="true"
           />
         ) : null}
+        {session?.toolOverrideActive ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                data-testid="status-bar-tool-override-indicator"
+                onClick={() => setShowToolsModal(true)}
+                className="text-xs flex items-center gap-1 cursor-pointer rounded-sm text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <Wrench className="w-3 h-3" aria-hidden="true" />
+                {t('agent.toolOverride.indicatorLabel', 'Adjusted')}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {t(
+                'agent.toolOverride.indicatorTooltip',
+                "This session's tools differ from the assistant configuration.",
+              )}
+            </TooltipContent>
+          </Tooltip>
+        ) : null}
         {sessionId && failedServerNames.length > 0 ? (
           <Tooltip>
             <TooltipTrigger asChild>

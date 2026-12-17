@@ -19,6 +19,7 @@ import { AgentPlanningPanel } from './AgentPlanningPanel';
 import { AgentProcessPanel } from './AgentProcessPanel';
 import { AgentWorkspacePanel } from './AgentWorkspacePanel';
 import { PanelAttentionDot } from './PanelAttentionDot';
+import { SessionToolOverrideNotice } from './SessionToolOverrideNotice';
 
 interface AgentSidePanelShellProps {
   isVisible?: boolean;
@@ -67,6 +68,7 @@ export function AgentSidePanelShell({
         }}
         className="flex min-h-0 flex-1 flex-col gap-0"
       >
+        <SessionToolOverrideNotice />
         <div className="flex shrink-0 items-center gap-1 border-b border-border/40 px-2 py-2">
           <TabsList className="grid h-9 min-w-0 flex-1 grid-cols-3">
             {TAB_ORDER.map((tabId) => {

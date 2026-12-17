@@ -123,6 +123,19 @@ export async function getAgentAvailableTools(
   return safeInvoke<MCPTool[]>('agent_get_available_tools', { sessionId });
 }
 
+/**
+ * Clear this session's tool override and go back to the assistant default (#3522).
+ *
+ * The backend rejects the call while the session is busy, queued, provisioning,
+ * transitioning, or compacting — callers should also disable the control for
+ * those states so the user sees why before clicking.
+ */
+export async function resetSessionToolOverride(
+  sessionId: string,
+): Promise<void> {
+  await safeInvoke<void>('agent_reset_session_tool_override', { sessionId });
+}
+
 export async function openAgentSession(
   sessionId: string,
   initialMessageLimit = 40,

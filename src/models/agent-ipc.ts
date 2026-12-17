@@ -288,6 +288,19 @@ export interface ToolExecutionResult {
   executionDurationMs?: number;
 }
 
+/**
+ * Per-session tool selection (#3517). Mirrors `SessionToolOverride` in
+ * `src-tauri/src/repositories/session_repository/types.rs`.
+ *
+ * Each set field replaces the assistant's value for this session only; an
+ * absent field leaves the assistant's value untouched. The backend requires at
+ * least one field, so this object is never empty.
+ */
+export interface SessionToolOverride {
+  builtinServices?: string[];
+  mcpServerIds?: string[];
+}
+
 export type SessionWorkflowStatus =
   | 'idle'
   | 'busy'
@@ -336,6 +349,13 @@ export interface AgentSessionMetadata {
    * a fork instead of a merge (#2860).
    */
   forkedFrom?: string | null;
+  /**
+   * Per-session tool selection set by the agent through `tool__selectTools`
+   * (#3517/#3519). `null`/absent means the session uses the assistant's tool
+   * configuration unchanged. The backend never stores an empty object, so a
+   * non-null value always means "this session differs from its assistant".
+   */
+  toolConfigOverride?: SessionToolOverride | null;
   /**
    * True while a different frontend process owns the session (#2759).
    * Only present on `agent_list_sessions` items; opening/resuming/sending to

@@ -3,6 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   buildMcpToolsDiscoveryRevision,
+  buildToolOverrideKey,
   useAgentTools,
 } from '../use-agent-tools';
 import { getAgentAvailableTools } from '@/lib/backend/agent-commands';
@@ -75,6 +76,59 @@ describe('buildMcpToolsDiscoveryRevision', () => {
     expect(pending).toBe('pending:arxiv:discovering:0|exa:ready:2');
     expect(ready).toBe('ready:arxiv:ready:5|exa:ready:2');
     expect(pending).not.toBe(ready);
+  });
+
+  // #3522: a builtin-only selection leaves proxy readiness and every external
+  // server fingerprint identical, so the override segment is the only thing
+  // that can force the tool list to refetch.
+  it('changes when the session tool override changes', () => {
+    const servers = [
+      { name: 'arxiv', status: 'ready', toolCount: 5 },
+      { name: 'exa', status: 'ready', toolCount: 2 },
+    ];
+    const withoutOverride = buildMcpToolsDiscoveryRevision(servers, true);
+    const withOverride = buildMcpToolsDiscoveryRevision(
+      servers,
+      true,
+      'override:i=browser;e=-',
+    );
+
+    expect(withoutOverride).toBe('ready:arxiv:ready:5|exa:ready:2');
+    expect(withOverride).toBe(
+      'ready:arxiv:ready:5|exa:ready:2#override:i=browser;e=-',
+    );
+    expect(withOverride).not.toBe(withoutOverride);
+  });
+});
+
+describe('buildToolOverrideKey', () => {
+  it('reports no override for an absent override', () => {
+    expect(buildToolOverrideKey(null)).toBe('override:none');
+    expect(buildToolOverrideKey(undefined)).toBe('override:none');
+  });
+
+  it('fingerprints builtin services and external servers', () => {
+    expect(
+      buildToolOverrideKey({
+        builtinServices: ['browser', 'planning'],
+        mcpServerIds: ['exa'],
+      }),
+    ).toBe('override:i=browser,planning;e=exa');
+  });
+
+  it('treats an omitted field differently from an empty one', () => {
+    // Absent means "keep the assistant's value"; [] means "none at all".
+    expect(buildToolOverrideKey({ mcpServerIds: ['exa'] })).toBe(
+      'override:i=-;e=exa',
+    );
+    expect(buildToolOverrideKey({ builtinServices: [], mcpServerIds: ['exa'] }))
+      .toBe('override:i=;e=exa');
+  });
+
+  it('is order independent so a reordered selection reuses the cache entry', () => {
+    expect(
+      buildToolOverrideKey({ builtinServices: ['planning', 'browser'] }),
+    ).toBe(buildToolOverrideKey({ builtinServices: ['browser', 'planning'] }));
   });
 });
 

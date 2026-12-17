@@ -243,6 +243,7 @@ export function PendingApprovalWidget({
               <Button
                 variant="outline"
                 size="sm"
+                data-testid="tool-approval-reject"
                 onClick={() => handleResponse(approval.toolCallId, false)}
                 disabled={isSubmitting}
                 title={t('agent.approval.rejectShortcut', 'Reject (Esc)')}
@@ -261,6 +262,7 @@ export function PendingApprovalWidget({
               </Button>
               <Button
                 size="sm"
+                data-testid="tool-approval-approve"
                 onClick={() => handleResponse(approval.toolCallId, true)}
                 disabled={isSubmitting}
                 title={t(

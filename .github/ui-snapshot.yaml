@@ -542,6 +542,31 @@ screens:
       - waitFor: '[aria-label="Bookmark session"]'
       - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3522: a session tool override surfaces in three places at once — the
+  # right drawer notice with its Reset action, the status bar pill, and the
+  # session list entry. The journey is the real one: the mock LLM calls
+  # tool__selectTools, the approval card (always required for that tool,
+  # agent/tool_approvals/mod.rs:119) is approved, and the badge must appear
+  # live with no reload. The drawer is opened last so one capture shows both
+  # the notice and the status bar pill.
+  - name: session-tool-override-active
+    steps:
+      - session: override-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm:
+          {
+            toolCall:
+              {
+                name: tool__selectTools,
+                arguments: { builtinServices: [browser] },
+              },
+          }
+      - send: Use only the browser service for this session.
+      - waitFor: '[data-testid="tool-approval-approve"]'
+      - click: '[data-testid="tool-approval-approve"]'
+      - waitFor: '[data-testid="status-bar-tool-override-indicator"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-testid="tool-override-reset"]'
   # #3433 round 2 (G2.2): the header gauge reads PreflightTokenMetrics
   # (calculateContextGauge in token-metrics.ts), which the backend computes
   # locally and emits before the request (token_limit.rs:53-70), so the
