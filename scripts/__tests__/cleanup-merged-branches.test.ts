@@ -26,29 +26,14 @@ const gitEnv: NodeJS.ProcessEnv = {
 describe('cleanup-merged-branches listLocalBranches', () => {
   let repo: string;
 
-  // Under heavy parallel load the Windows runner's Defender scan can make a
-  // cold `git` spawn exceed the exec timeout; retry twice before giving up so
-  // the suite does not fail on runner noise.
-  const git = (...args: string[]) => {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return execFileSync('git', args, {
-          cwd: repo,
-          encoding: 'utf8',
-          env: gitEnv,
-          timeout: 15000,
-          windowsHide: true,
-        }).trim();
-      } catch (err) {
-        if (
-          attempt >= 2 ||
-          (err as NodeJS.ErrnoException).code !== 'ETIMEDOUT'
-        ) {
-          throw err;
-        }
-      }
-    }
-  };
+  const git = (...args: string[]) =>
+    execFileSync('git', args, {
+      cwd: repo,
+      encoding: 'utf8',
+      env: gitEnv,
+      timeout: 15000,
+      windowsHide: true,
+    }).trim();
 
   const commit = (file: string) => {
     writeFileSync(join(repo, file), file);
@@ -72,17 +57,10 @@ describe('cleanup-merged-branches listLocalBranches', () => {
     // Not merged: one commit ahead of main.
     git('switch', '-q', '-c', 'feat/unmerged');
     commit('extra.txt');
-  }, 90000);
+  }, 30000);
 
   afterAll(() => {
-    // Windows holds a temp directory briefly after a killed git process;
-    // retry so cleanup cannot fail the suite with EBUSY.
-    rmSync(repo, {
-      recursive: true,
-      force: true,
-      maxRetries: 5,
-      retryDelay: 500,
-    });
+    rmSync(repo, { recursive: true, force: true });
   });
 
   it('lists real branches only when HEAD is detached (#2707)', () => {
