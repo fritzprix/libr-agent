@@ -243,10 +243,11 @@ impl MCPServiceProxy {
                         Err(format!(
                             "Built-in server '{}' not enabled in this session.\n\n\
                                      Available servers: [{}]\n\n\
-                                     💡 To fix: Use agent__updateAgent(id=\"<id>\", \
-                                     builtinCapabilities:[..., \"{}\", ...]) to enable it for this agent, \
-                                     or delegate to an agent that already has access.",
-                            server_id, available, server_id
+                                     💡 To fix: Use tool__selectTools to turn \"{}\" on for this \
+                                     session right away, or agent__updateAgent(id=\"<id>\", \
+                                     builtinCapabilities:[..., \"{}\", ...]) to enable it for this \
+                                     agent in future sessions.",
+                            server_id, available, server_id, server_id
                         ))
                     }
                 },
@@ -303,14 +304,15 @@ impl MCPServiceProxy {
                                 .map(|k| format!("'{}'", k))
                                 .collect::<Vec<_>>()
                                 .join(", ");
-                        Err(format!(
-                            "Built-in server '{}' not enabled in this session.\n\n\
+                            Err(format!(
+                                "Built-in server '{}' not enabled in this session.\n\n\
                                      Available servers: [{}]\n\n\
-                                     💡 To fix: Use agent__updateAgent(id=\"<id>\", \
-                                     builtinCapabilities:[..., \"{}\", ...]) to enable it for this agent, \
-                                     or delegate to an agent that already has access.",
-                            server_id, available, server_id
-                        ))
+                                     💡 To fix: Use tool__selectTools to turn \"{}\" on for this \
+                                     session right away, or agent__updateAgent(id=\"<id>\", \
+                                     builtinCapabilities:[..., \"{}\", ...]) to enable it for this \
+                                     agent in future sessions.",
+                                server_id, available, server_id, server_id
+                            ))
                         }
                     }
                 }

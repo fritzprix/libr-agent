@@ -176,6 +176,7 @@ pub fn register_server_tool() -> MCPTool {
             &[
                 "Verify connectivity with tool__verifyServer (connectivity only — not session enablement).",
                 "Attach the server ID to an agent template via agent__updateAgent for future sessions; start a new session to use it.",
+                "Use tool__selectTools({\"mcpServerIds\":[\"<id>\"]}) to enable it in the session you are in now.",
                 "Confirm callable tools with tool__listServers({\"availability\":\"session\"}).",
             ],
         ),
@@ -334,7 +335,7 @@ pub fn list_tools_tool() -> MCPTool {
             ],
             &[
                 "Register missing servers with tool__registerServer.",
-                "Attach external server IDs to agent templates via agent__updateAgent for future sessions only; active session tools stay fixed until a new session starts.",
+                "Attach external server IDs to agent templates via agent__updateAgent for future sessions only; use tool__selectTools to change the tools of the session you are in.",
             ],
         ),
         input_schema: object_prop(
@@ -411,5 +412,57 @@ pub fn all_tools() -> Vec<MCPTool> {
         update_server_tool(),
         delete_server_tool(),
         verify_server_tool(),
+        select_tools_tool(),
     ]
+}
+/// Narrow this session's tool selection (#3519)
+pub fn select_tools_tool() -> MCPTool {
+    MCPTool {
+        name: "selectTools".to_string(),
+        title: Some("Select Tools".to_string()),
+        description: tool_description(
+            "Choose which built-in services and connected MCP servers this session may use. The choice is saved for this session only and applies from the next message; other sessions and the assistant default stay untouched.",
+            &["Runs inside a session. Needs approval before it takes effect."],
+            &[
+                "Send only the fields you want to change; omitted fields keep their current value.",
+                "Pass an empty array to turn a whole group off.",
+                "Core services (workspace, agent, ui, tool, ...) stay on even when left out.",
+                "Use tool__listServers with scope=all to see what can be selected.",
+            ],
+            &[
+                "Send `reset: true` alone to go back to the assistant default.",
+                "A headless run cannot wait for approval, so selectTools refuses there.",
+            ],
+        ),
+        input_schema: object_prop(
+            vec![
+                (
+                    "builtinServices".to_string(),
+                    array_schema(
+                        string_prop_required("Canonical built-in service name, e.g. \"browser\""),
+                        Some("Built-in service groups this session may use. Replaces the current list; an empty array turns them all off."),
+                    ),
+                ),
+                (
+                    "mcpServerIds".to_string(),
+                    array_schema(
+                        string_prop_required("MCP server id or name as shown by tool__listServers"),
+                        Some("Connected MCP servers this session may use. Replaces the current list; an empty array turns them all off."),
+                    ),
+                ),
+                (
+                    "reset".to_string(),
+                    boolean_prop_with_default(
+                        false,
+                        Some("Clear the selection and fall back to the assistant default. Cannot be combined with the other fields."),
+                    ),
+                ),
+            ],
+            vec![],
+            None,
+        ),
+        output_schema: None,
+        annotations: None,
+        libragent_wait: None,
+    }
 }

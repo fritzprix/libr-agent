@@ -88,7 +88,26 @@ fn log_create_proxy_metrics(metrics: &CreateProxyMetrics<'_>) {
 
 async fn cleanup_session_resources(manager: &MCPServiceProxyManager, session_id: &str) {
     manager.proxy_readiness.write().await.remove(session_id);
-    manager.runtime_states.write().await.remove(session_id);
+    // Keep the per-session sequence floor across a cleanup + recreate cycle.
+    // Dropping the state outright restarts the sequence at 1, so the UI can
+    // observe a sequence older than one it already applied (#3519). A default
+    // tombstone is invisible to readers: `get_runtime_state` already falls back
+    // to `SessionRuntimeState::default()`.
+    let mut runtime_states = manager.runtime_states.write().await;
+    let retained_sequence = runtime_states
+        .remove(session_id)
+        .map(|state| state.sequence)
+        .unwrap_or_default();
+    if retained_sequence > 0 {
+        runtime_states.insert(
+            session_id.to_string(),
+            SessionRuntimeState {
+                sequence: retained_sequence,
+                ..SessionRuntimeState::default()
+            },
+        );
+    }
+    drop(runtime_states);
     manager
         .session_server_configs
         .write()

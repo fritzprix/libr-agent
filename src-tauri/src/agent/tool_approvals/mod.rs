@@ -202,6 +202,21 @@ fn build_approval_request(
     }
 }
 
+/// Approval preview source for a tool.
+///
+/// `tool__selectTools` gets a dedicated renderer so the card reads as a decision
+/// ("connected tools: GitHub, Slack") instead of a blob of server ids (#3519).
+async fn approval_preview_source(
+    tool_name: &str,
+    args: &serde_json::Value,
+    reused: &[String],
+) -> String {
+    if tool_name == crate::mcp::builtin::tool::TOOL_NAME {
+        return crate::mcp::builtin::tool::select_tools_approval_preview(args).await;
+    }
+    mcp_server_transport_summary(tool_name, args, reused).unwrap_or_else(|| args.to_string())
+}
+
 pub async fn evaluate_tool_execution_policy(
     tool_name: &str,
     args: &serde_json::Value,
@@ -211,6 +226,16 @@ pub async fn evaluate_tool_execution_policy(
     let unconditional = requires_unconditional_approval(tool_name);
     let requires_hard_approval = is_hard_approval_required(tool_name).await;
     let requires_approval = is_approval_required(tool_name).await;
+
+    // A headless run aborts the workflow on any pending approval, so a tool that
+    // would open an approval card has to refuse up front instead of hanging
+    // (#3519). `tool__selectTools` is the one tool whose whole job is the card.
+    if tool_name == crate::mcp::builtin::tool::TOOL_NAME && crate::headless::wants_headless() {
+        return ToolExecutionPolicyDecision::Block(BlockedToolExecution {
+            message: "Tool selection needs a person to approve it, and this run has no one to ask. Run `tool__selectTools` from the app, or set the assistant's tools before starting.".to_string(),
+            enforced_in_unsafe: unconditional,
+        });
+    }
 
     if is_shell_tool_name(tool_name) {
         // runShell accepts `script` as an alternative to `command`; evaluate whichever was sent.
@@ -295,8 +320,7 @@ pub async fn evaluate_tool_execution_policy(
         } else {
             Vec::new()
         };
-        let preview_source = mcp_server_transport_summary(tool_name, args, &reused)
-            .unwrap_or_else(|| args.to_string());
+        let preview_source = approval_preview_source(tool_name, args, &reused).await;
         return ToolExecutionPolicyDecision::RequireHardApproval(build_approval_request(
             build_channel_permission_description(tool_name, &preview_source),
             build_channel_permission_input_preview(&preview_source),
@@ -307,8 +331,7 @@ pub async fn evaluate_tool_execution_policy(
 
     if requires_approval {
         // A server transport may hold a plain secret, so its preview is the masked summary.
-        let preview_source =
-            mcp_server_transport_summary(tool_name, args, &[]).unwrap_or_else(|| args.to_string());
+        let preview_source = approval_preview_source(tool_name, args, &[]).await;
         return ToolExecutionPolicyDecision::RequireApproval(build_approval_request(
             build_channel_permission_description(tool_name, &preview_source),
             build_channel_permission_input_preview(&preview_source),

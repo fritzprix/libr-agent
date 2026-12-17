@@ -7,7 +7,9 @@ use crate::mcp::types::{ContextVolatility, MCPResult, ServiceContext};
 use crate::mcp::MCPTool;
 
 mod operations;
-pub(crate) use operations::{matching_catalog_preset, secrets_reused_by};
+pub(crate) use operations::{
+    matching_catalog_preset, secrets_reused_by, select_tools_approval_preview, TOOL_NAME,
+};
 mod queries;
 pub mod tools;
 
@@ -50,6 +52,7 @@ impl BuiltinMCPServer for ToolServer {
             "updateServer" => operations::update_server(self, args, session_id.as_deref()).await,
             "deleteServer" => operations::delete_server(self, args).await,
             "verifyServer" => operations::verify_server(self, args, session_id.as_deref()).await,
+            "selectTools" => operations::select_tools(args, session_id.as_deref()).await,
             _ => Err(format!("Unknown tool: {}", tool_name)),
         }
         .or_else(|e| {

@@ -106,7 +106,8 @@ pub async fn verify_server(
                 result_text,
                 vec![
                     "Use tool__listServers({\"availability\":\"session\"}) to see tools callable in this session.".to_string(),
-                    "agent__updateAgent attaches servers to an agent template for future sessions only; spawn a new session with agent__spawnSession(configId=...) to run with that access.".to_string(),
+                    "agent__updateAgent attaches servers to an agent template for future sessions; spawn a new session with agent__spawnSession(configId=...) to run with that access.".to_string(),
+                    "To use this server in the session you are in now, call tool__selectTools({\"mcpServerIds\":[\"<id>\"]}) — it applies from the next message after the user approves.".to_string(),
                 ],
             )
             .to_mcp_result_with_data(Some(json!({
