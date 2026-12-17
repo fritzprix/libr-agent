@@ -642,8 +642,8 @@ screens:
     steps:
       - session: composer-suggestions-demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - input: { action: type, selector: "textarea", text: "@" }
-      - waitFor: "#input-token-listbox"
+      - input: { action: type, selector: 'textarea', text: '@' }
+      - waitFor: '#input-token-listbox'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays
