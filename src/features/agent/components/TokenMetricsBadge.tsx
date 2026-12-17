@@ -140,13 +140,27 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
   return (
     <Tooltip open={tooltipOpen} onOpenChange={setTooltipOpen}>
       <TooltipTrigger asChild>
-        <div
+        <button
+          type="button"
           data-testid="metrics-badge"
           aria-busy={compacting || undefined}
+          aria-label={gaugeTitle}
+          aria-expanded={tooltipOpen}
           onClick={() => setTooltipOpen((open) => !open)}
+          onKeyDown={(event) => {
+            // #3574: jsdom does not implement the native button activation
+            // behavior, and browsers would otherwise fire a synthesized click
+            // after the keydown. Handle Enter/Space explicitly and cancel the
+            // default so the tooltip toggles exactly once per key press.
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setTooltipOpen((open) => !open);
+            }
+          }}
           className={cn(
             STATUS_BAR_PILL_CLASS,
             'cursor-pointer font-mono tabular-nums text-muted-foreground',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             className,
           )}
         >
@@ -245,7 +259,7 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
               </span>
             )}
           </div>
-        </div>
+        </button>
       </TooltipTrigger>
       <TooltipContent side="bottom" align="end">
         <div className="flex flex-col gap-0.5">

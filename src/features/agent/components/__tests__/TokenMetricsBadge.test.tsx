@@ -298,6 +298,31 @@ describe('TokenMetricsBadge', () => {
     expectTooltipHas('Context 25%');
   });
 
+  // #3574: the trigger must be a focusable control with an accessible name,
+  // operable from the keyboard, not mouse-only.
+  it('exposes button semantics and an accessible name (#3574)', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
+
+    const trigger = screen.getByTestId('metrics-badge');
+    expect(trigger.tagName).toBe('BUTTON');
+    expect(trigger).toHaveAccessibleName('Context 25%');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('opens the tooltip via keyboard activation (#3574)', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
+
+    const trigger = screen.getByTestId('metrics-badge');
+    expectTooltipLacks('Context 25%');
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expectTooltipHas('Context 25%');
+    fireEvent.keyDown(trigger, { key: ' ' });
+    fireEvent.keyUp(trigger, { key: ' ' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('keeps slot ids and width classes stable across states', () => {
     const { unmount } = render(
       <TokenMetricsBadge usage={usageWithCache} preflight={makePreflight()} />,
