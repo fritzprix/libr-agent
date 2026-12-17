@@ -153,10 +153,13 @@ export function PanelResizeHandle({
           onReset();
         }
       }}
+      // The handle sits inside the rail's left edge (no -translate-x-1/2) so
+      // the rail's overflow-hidden cannot clip it to a hit strip, and the
+      // focus ring is inset for the same reason (#3556).
       className={cn(
-        'absolute inset-y-0 left-0 z-30 w-1.5 -translate-x-1/2 cursor-col-resize touch-none',
+        'absolute inset-y-0 left-0 z-30 w-1.5 cursor-col-resize touch-none',
         'bg-transparent hover:bg-primary/20 focus-visible:bg-primary/30',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
         dragging && 'bg-primary/30',
         disabled && 'pointer-events-none opacity-0',
       )}
