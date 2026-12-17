@@ -1,3 +1,6 @@
+import { extractFilenameFromPath } from './resource-attachment-utils';
+import { getMimeTypeFromFilename } from '@/lib/mime-utils';
+
 const AGENT_ATTACHMENT_PICKER_EXTENSION_ACCEPT = [
   '.txt',
   '.md',
@@ -27,3 +30,20 @@ export const AGENT_ATTACHMENT_PICKER_ACCEPT = [
   'image/*',
   'audio/*',
 ].join(',');
+
+/** #3564: single source of truth for what the attachment surface accepts —
+ * the picker's `accept` list (the extension whitelist plus the image/* and
+ * audio/* MIME wildcards). Drop validation runs every path through this so
+ * the red "Unsupported file type!" drop state matches what the picker would
+ * let through. Backend path policy (hidden files, symlinks) stays in
+ * DroppedFileService: it rejects at registration time, not by file type. */
+export function isAttachmentAcceptablePath(path: string): boolean {
+  const filename = extractFilenameFromPath(path).toLowerCase();
+  const dot = filename.lastIndexOf('.');
+  const extension = dot === -1 ? '' : filename.slice(dot);
+  if (AGENT_ATTACHMENT_PICKER_EXTENSION_ACCEPT.includes(extension)) {
+    return true;
+  }
+  const mimeType = getMimeTypeFromFilename(filename);
+  return mimeType.startsWith('image/') || mimeType.startsWith('audio/');
+}
