@@ -320,9 +320,15 @@ impl MCPServiceProxyManager {
                     // IDs may have changed — a dropped ID whose config failed to
                     // load leaves `existing_external_server_names` identical, so
                     // this is the only place the reconcile can converge from.
-                    existing
-                        .set_configured_mcp_server_ids(mcp_server_ids.clone())
-                        .await;
+                    // Only record the requested IDs when the configs actually
+                    // loaded (gatekeeper G1.2): on a transient load error the
+                    // unloaded IDs must stay unrecorded so later turns retry
+                    // them instead of reconciling as already configured.
+                    if loaded.config_load_error.is_none() {
+                        existing
+                            .set_configured_mcp_server_ids(mcp_server_ids.clone())
+                            .await;
+                    }
                     // Lazy ensure_builtin_proxy writes ready with no dispatcher (no emit).
                     // On Reuse, promote incomplete snapshots and force-emit the store's
                     // authoritative state so FE remounts leave Hydrating.
