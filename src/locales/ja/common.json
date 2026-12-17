@@ -1314,7 +1314,12 @@
       "scrollToLoadOlder": "過去のメッセージを読み込む",
       "scrollToLatest": "最新メッセージへスクロール",
       "pendingApprovalsJump_one": "承認待ちのツールが {{count}} 件あります — 移動して確認",
-      "pendingApprovalsJump_other": "承認待ちのツールが {{count}} 件あります — 移動して確認"
+      "pendingApprovalsJump_other": "承認待ちのツールが {{count}} 件あります — 移動して確認",
+      "liveReply": "エージェントの返答: {{text}}",
+      "liveReplyEmpty": "エージェントはテキストなしで終了しました。",
+      "liveToolResult": "ツール {{tool}} が終了しました。",
+      "liveToolResultUnnamed": "ツールが終了しました。",
+      "liveTurnComplete": "エージェントのターンが完了しました。"
     },
     "approval": {
       "hardTitle": "強力な承認が必要です",

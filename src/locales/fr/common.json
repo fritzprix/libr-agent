@@ -1314,7 +1314,12 @@
       "scrollToLoadOlder": "Charger les anciens messages",
       "scrollToLatest": "Défiler vers les derniers messages",
       "pendingApprovalsJump_one": "{{count}} outil en attente d'approbation — cliquer pour répondre",
-      "pendingApprovalsJump_other": "{{count}} outils en attente d'approbation — cliquer pour répondre"
+      "pendingApprovalsJump_other": "{{count}} outils en attente d'approbation — cliquer pour répondre",
+      "liveReply": "Réponse de l'agent : {{text}}",
+      "liveReplyEmpty": "L'agent a terminé sans texte.",
+      "liveToolResult": "L'outil {{tool}} a terminé.",
+      "liveToolResultUnnamed": "Un outil a terminé.",
+      "liveTurnComplete": "Le tour de l'agent est terminé."
     },
     "approval": {
       "hardTitle": "Approbation renforcée requise",

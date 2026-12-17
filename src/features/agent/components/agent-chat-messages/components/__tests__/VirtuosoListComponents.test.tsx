@@ -201,6 +201,69 @@ describe('VirtuosoListComponents', () => {
     });
   });
 
+  describe('live log semantics (#3558)', () => {
+    it('exposes the message list as a log', () => {
+      const { container } = render(
+        <AgentChatMessagesList
+          context={createContext()}
+          style={{}}
+          data-testid="agent-chat-messages-list-log"
+        >
+          <div>item</div>
+        </AgentChatMessagesList>,
+      );
+
+      const list = container.querySelector(
+        '[data-testid="agent-chat-messages-list-log"]',
+      );
+      expect(list).toHaveAttribute('role', 'log');
+      // The list is virtualized, so it must not live-announce on its own;
+      // `agent-chat-live-announcer` owns the announcements.
+      expect(list).toHaveAttribute('aria-live', 'off');
+    });
+
+    it('marks the list busy while the agent is working and idle when it stops', () => {
+      const { container, rerender } = render(
+        <AgentChatMessagesList
+          context={createContext({ workflowStatus: 'busy' })}
+          style={{}}
+          data-testid="agent-chat-messages-list-busy"
+        >
+          <div>item</div>
+        </AgentChatMessagesList>,
+      );
+
+      const list = () =>
+        container.querySelector(
+          '[data-testid="agent-chat-messages-list-busy"]',
+        );
+
+      expect(list()).toHaveAttribute('aria-busy', 'true');
+
+      rerender(
+        <AgentChatMessagesList
+          context={createContext({ workflowStatus: 'queued' })}
+          style={{}}
+          data-testid="agent-chat-messages-list-busy"
+        >
+          <div>item</div>
+        </AgentChatMessagesList>,
+      );
+      expect(list()).toHaveAttribute('aria-busy', 'true');
+
+      rerender(
+        <AgentChatMessagesList
+          context={createContext({ workflowStatus: 'idle' })}
+          style={{}}
+          data-testid="agent-chat-messages-list-busy"
+        >
+          <div>item</div>
+        </AgentChatMessagesList>,
+      );
+      expect(list()).not.toHaveAttribute('aria-busy');
+    });
+  });
+
   describe('session error bubbles', () => {
     const staleError: MessageError = {
       displayMessage: 'The key expired.',

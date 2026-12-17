@@ -1314,7 +1314,12 @@
       "scrollToLoadOlder": "Ältere Nachrichten laden",
       "scrollToLatest": "Zu den neuesten Nachrichten scrollen",
       "pendingApprovalsJump_one": "{{count}} Werkzeug wartet auf Genehmigung — springen zum Antworten",
-      "pendingApprovalsJump_other": "{{count}} Werkzeuge warten auf Genehmigung — springen zum Antworten"
+      "pendingApprovalsJump_other": "{{count}} Werkzeuge warten auf Genehmigung — springen zum Antworten",
+      "liveReply": "Antwort des Agenten: {{text}}",
+      "liveReplyEmpty": "Der Agent ist ohne Text fertig.",
+      "liveToolResult": "Werkzeug {{tool}} ist fertig.",
+      "liveToolResultUnnamed": "Ein Werkzeug ist fertig.",
+      "liveTurnComplete": "Der Zug des Agenten ist abgeschlossen."
     },
     "approval": {
       "hardTitle": "Erweiterte Genehmigung erforderlich",

@@ -1314,7 +1314,12 @@
       "scrollToLoadOlder": "Cargar mensajes anteriores",
       "scrollToLatest": "Desplazarse al último mensaje",
       "pendingApprovalsJump_one": "{{count}} herramienta pendiente de aprobación — ir a responder",
-      "pendingApprovalsJump_other": "{{count}} herramientas pendientes de aprobación — ir a responder"
+      "pendingApprovalsJump_other": "{{count}} herramientas pendientes de aprobación — ir a responder",
+      "liveReply": "Respuesta del agente: {{text}}",
+      "liveReplyEmpty": "El agente terminó sin texto.",
+      "liveToolResult": "La herramienta {{tool}} ha terminado.",
+      "liveToolResultUnnamed": "Una herramienta ha terminado.",
+      "liveTurnComplete": "El turno del agente ha terminado."
     },
     "approval": {
       "hardTitle": "Se requiere aprobación reforzada",

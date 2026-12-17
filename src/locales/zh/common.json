@@ -1314,7 +1314,12 @@
       "scrollToLoadOlder": "加载更早的消息",
       "scrollToLatest": "滚动到底部最新消息",
       "pendingApprovalsJump_one": "有 {{count}} 个工具等待批准 — 点击处理",
-      "pendingApprovalsJump_other": "有 {{count}} 个工具等待批准 — 点击处理"
+      "pendingApprovalsJump_other": "有 {{count}} 个工具等待批准 — 点击处理",
+      "liveReply": "智能体回复：{{text}}",
+      "liveReplyEmpty": "智能体已结束，没有文本。",
+      "liveToolResult": "工具 {{tool}} 已结束。",
+      "liveToolResultUnnamed": "一个工具已结束。",
+      "liveTurnComplete": "智能体回合已结束。"
     },
     "approval": {
       "hardTitle": "需要高级审批",

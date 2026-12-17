@@ -1304,7 +1304,12 @@
       "scrollToLoadOlder": "이전 메시지 불러오기",
       "scrollToLatest": "최신 메시지로 이동",
       "pendingApprovalsJump_one": "승인 대기 중인 도구 {{count}}개 — 이동하여 응답",
-      "pendingApprovalsJump_other": "승인 대기 중인 도구 {{count}}개 — 이동하여 응답"
+      "pendingApprovalsJump_other": "승인 대기 중인 도구 {{count}}개 — 이동하여 응답",
+      "liveReply": "에이전트 응답: {{text}}",
+      "liveReplyEmpty": "에이전트가 텍스트 없이 끝났습니다.",
+      "liveToolResult": "도구 {{tool}} 실행이 끝났습니다.",
+      "liveToolResultUnnamed": "도구 실행이 끝났습니다.",
+      "liveTurnComplete": "에이전트 작업이 끝났습니다."
     },
     "approval": {
       "hardTitle": "강력한 승인 필요",
