@@ -6,6 +6,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import { MarkdownReflessProps } from '../types';
 import { isSafeExternalUrl } from '../utils/url';
+import { CodeBlock } from '../components/CodeBlock';
 
 export const REMARK_PLUGINS = [remarkGfm, remarkMath];
 export const REHYPE_PLUGINS = [rehypeKatex];
@@ -128,3 +129,36 @@ export const STATIC_MARKDOWN_COMPONENTS: Omit<
     );
   },
 };
+
+export type MarkdownComponents = React.ComponentProps<
+  typeof ReactMarkdown
+>['components'];
+
+/**
+ * Shared markdown components map: STATIC_MARKDOWN_COMPONENTS plus the `code`
+ * override that routes fences through CodeBlock (Prism highlighting, and
+ * MermaidBlock for ```mermaid fences). Chat bubbles, report result cards, and
+ * the workspace file preview all use this builder so the same markdown source
+ * renders identically everywhere.
+ */
+export const buildMarkdownComponents = (
+  isDark: boolean,
+): MarkdownComponents => ({
+  ...STATIC_MARKDOWN_COMPONENTS,
+  code: ({
+    children,
+    className,
+    node: _node, // ReactMarkdown passes node prop which is invalid on HTML element, destructure to filter it out
+    ...props
+  }: React.ComponentPropsWithoutRef<'code'> & {
+    inline?: boolean;
+    node?: unknown;
+  }) => {
+    void _node;
+    return (
+      <CodeBlock isDark={isDark} className={className} {...props}>
+        {children}
+      </CodeBlock>
+    );
+  },
+});

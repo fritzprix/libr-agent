@@ -567,6 +567,54 @@ screens:
       - waitFor: '[data-testid="status-bar-tool-override-indicator"]'
       - click: 'button[aria-controls="agent-side-panel-shell"]'
       - waitFor: '[data-testid="tool-override-reset"]'
+  # #3553: the workspace file preview renders Markdown through the same shared
+  # buildMarkdownComponents + remarkGfm/remarkMath + rehypeKatex path as chat
+  # (headings, lists, tables, Prism code, mermaid SVG, KaTeX). The snapshot
+  # workspace starts empty, so a scripted workspace__writeFile tool call
+  # creates the file during the turn; the workspace panel refreshes on message
+  # events (useWorkspaceFiles.ts:226-237), and the file-row wait doubles as the
+  # turn-completion gate. The final wait gates on the rendered mermaid SVG
+  # (MermaidBlock renders data-testid="mermaid-diagram" only when the SVG is
+  # ready), proving the same CodeBlock/MermaidBlock path as chat. The unique
+  # file name avoids collisions with pre-existing workspace files.
+  # ORDERING: this screen sends a turn, so it must run before
+  # `chat-session-context-gauge-warning`, which saves Max Input Context 8K.
+  # Run 50102235545 placed this screen after it: the tool-heavy system prompt
+  # (29,810 conservative tokens) exceeded the 8,192 window, preflight blocked
+  # the LLM request ("Rust preflight blocked LLM request ...
+  # conservative_prompt_tokens=29810" in the run's app.log), the tool call
+  # never dispatched, and the file-row wait timed out. This screen saves no
+  # settings, so moving it earlier is safe.
+  - name: workspace-file-preview-markdown
+    steps:
+      - session: preview-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      # workspace__writeFile is in the default requires_approval list
+      # (src-tauri/src/mcp/builtin/workspace/sensitive_tools.json), so in
+      # Normal mode the tool call opens an approval card that no runner step
+      # answers and the file is never written (run 50096147993: the file-row
+      # wait timed out). YOLO auto-approves it — the same mode switch the
+      # chat-session-yolo-pill screen uses.
+      - click: '[data-testid="execution-mode-control"] button:nth-of-type(2)'
+      - waitFor: '[data-testid="execution-mode-pill"]'
+      - llm:
+          {
+            toolCall:
+              {
+                name: workspace__writeFile,
+                arguments:
+                  {
+                    path: 'ui-snapshot-preview-3553.md',
+                    content: "# Snapshot Preview\n\nThe workspace file preview renders Markdown like chat.\n\n- Heading, list, table below\n- Prism code fence\n- Mermaid diagram\n- Inline KaTeX math\n\n## Table\n\n| Feature | Renders |\n| --- | --- |\n| Table | Yes |\n\n## Code\n\n```ts\nconst greeting = 'hello';\n```\n\n## Mermaid\n\n```mermaid\ngraph TD;\n  A[Start] --> B[Rendered];\n```\n\nInline math: $\\alpha + \\beta$ renders via KaTeX.\n",
+                  },
+              },
+          }
+      - send: Write the preview file, then finish.
+      - panel: workspace
+      - waitFor: 'span[title="ui-snapshot-preview-3553.md"]'
+      - click: 'span[title="ui-snapshot-preview-3553.md"]'
+      - waitFor: '[role="region"][aria-label="Markdown preview"]'
+      - waitFor: '[role="region"][aria-label="Markdown preview"] [data-testid="mermaid-diagram"]'
   # #3433 round 2 (G2.2): the header gauge reads PreflightTokenMetrics
   # (calculateContextGauge in token-metrics.ts), which the backend computes
   # locally and emits before the request (token_limit.rs:53-70), so the
