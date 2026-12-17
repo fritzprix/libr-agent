@@ -547,6 +547,29 @@ describe('AgentChatView', () => {
     expect(screen.queryByTestId('sheet-content-right')).not.toBeInTheDocument();
   });
 
+  it('anchors the resize handle inside the panel rail (#3556)', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    const rail = screen.getByTestId('desktop-panel-rail');
+    const handle = screen.getByTestId('panel-resize-handle');
+    // The handle's absolute positioning must resolve against the rail (the
+    // chat/rail boundary), not the chat-body container: the rail is the
+    // nearest positioned ancestor.
+    expect(rail).toContainElement(handle);
+    expect(rail).toHaveClass('relative');
+    // The handle sits inside the rail's left edge (no -translate-x-1/2) so
+    // the rail's overflow-hidden cannot clip it, and its focus ring is inset
+    // so the rail cannot clip that either.
+    expect(handle).toHaveClass('left-0');
+    expect(handle).not.toHaveClass('-translate-x-1/2');
+    expect(handle).toHaveClass('focus-visible:ring-inset');
+  });
+
   it('overlays messages and composer with the sheet in portrait', () => {
     mocks.agentSessionState = createSessionState({
       session: createMockSession(),

@@ -118,8 +118,14 @@ function DesktopPanelRail({ open, width, children }: DesktopPanelRailProps) {
       // Push layout: the rail is a flex sibling taking real width, so the chat
       // column narrows with it. Width changes reflow once per open/close —
       // never per frame (Virtuoso jitter).
+      // `relative` makes the rail the nearest positioned ancestor so
+      // PanelResizeHandle anchors at the rail's left edge (the chat/rail
+      // boundary) instead of the chat-body container (#3556).
       style={{ width: open ? width : 0 }}
-      className={cn('shrink-0 overflow-hidden', !open && 'pointer-events-none')}
+      className={cn(
+        'relative shrink-0 overflow-hidden',
+        !open && 'pointer-events-none',
+      )}
     >
       {children}
     </aside>
