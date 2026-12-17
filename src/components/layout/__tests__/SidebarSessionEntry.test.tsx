@@ -178,4 +178,21 @@ describe('SidebarSessionEntry', () => {
     );
     expect(screen.queryByText('Open elsewhere')).not.toBeInTheDocument();
   });
+
+  // #3522: the list badge is the only hint that a session's tools differ
+  // from its assistant while the chat is not open.
+  it('shows the tool override indicator only when an override is active', () => {
+    const { unmount } = renderEntry(
+      createSession({ toolOverrideActive: false }),
+    );
+    expect(
+      screen.queryByTestId('sidebar-tool-override-indicator'),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    renderEntry(createSession({ toolOverrideActive: true }));
+    expect(
+      screen.getByTestId('sidebar-tool-override-indicator'),
+    ).toBeInTheDocument();
+  });
 });

@@ -9,6 +9,13 @@ vi.mock('@/context/AgentSessionContext', () => ({
   useAgentSessionState: () => ({
     session: { id: 'session-shell-test' },
   }),
+  useAgentSessionActions: () => ({
+    resetSessionToolOverride: vi.fn(),
+  }),
+}));
+
+vi.mock('@/context/LLMServiceContext', () => ({
+  useOptionalLLMService: () => ({ isCompacting: () => false }),
 }));
 
 vi.mock('@/lib/analytics', () => ({

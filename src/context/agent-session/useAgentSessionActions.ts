@@ -1,5 +1,6 @@
 import { useCallback, useRef } from 'react';
 import { safeInvoke } from '@/lib/backend/core';
+import { resetSessionToolOverride as resetSessionToolOverrideCommand } from '@/lib/backend/agent-commands';
 import { getMessagesBeforeCursor } from '@/lib/backend/messages';
 import { isSessionNotFoundError } from '@/lib/backend/session-errors';
 import { getLogger } from '@/lib/logger';
@@ -287,6 +288,27 @@ export function useAgentSessionActionsLogic(
     [setters],
   );
 
+  /**
+   * Clear this session's tool override so it falls back to the assistant's
+   * tools (#3522). The backend rejects the call while the session is busy,
+   * so the error propagates to the caller for a toast.
+   */
+  const resetSessionToolOverride = useCallback(async () => {
+    if (!state.session) {
+      throw new Error('No active session initialized');
+    }
+
+    await resetSessionToolOverrideCommand(state.session.id);
+
+    // The backend also emits `resourceUpdated`, but clearing locally makes the
+    // badge and the SWR tools key flip as soon as the command resolves.
+    setters.setSession((prev) =>
+      prev
+        ? { ...prev, toolConfigOverride: null, toolOverrideActive: false }
+        : prev,
+    );
+  }, [setters, state.session]);
+
   const renameSession = useCallback(
     async (name: string) => {
       if (!state.session) {
@@ -333,5 +355,6 @@ export function useAgentSessionActionsLogic(
     setExecutionMode,
     updateSessionConfig,
     renameSession,
+    resetSessionToolOverride,
   };
 }

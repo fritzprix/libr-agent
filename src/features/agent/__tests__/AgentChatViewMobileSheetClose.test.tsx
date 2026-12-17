@@ -126,6 +126,7 @@ vi.mock('@/context/AgentSessionContext', () => ({
   useOptionalAgentSessionState: () =>
     mocks.agentSessionState ?? createBaseSessionState(),
   useAgentSessionState: () => mocks.agentSessionState ?? createBaseSessionState(),
+  useAgentSessionActions: () => ({ resetSessionToolOverride: vi.fn() }),
 }));
 
 vi.mock('@/context/AgentChatContext', () => ({

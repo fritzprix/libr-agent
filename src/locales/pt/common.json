@@ -1421,7 +1421,8 @@
       "integrateExternalAgentAria": "Integrar à sessão do agente (copiar instruções)",
       "integrateExternalAgentTooltip": "Integrar à sessão do agente (copiar instruções)",
       "integrationInstructionCopied": "Instruções de integração copiadas para a área de transferência. Cole-as no seu agente de IA externo.",
-      "integrationInstructionCopyFailed": "Falha ao copiar as instruções de integração para a área de transferência"
+      "integrationInstructionCopyFailed": "Falha ao copiar as instruções de integração para a área de transferência",
+      "toggleShellToolOverrideAria": "Alternar painéis do agente (ferramentas diferentes do assistente)"
     },
     "sessionExport": {
       "menuAria": "Exportar sessão",
@@ -1697,6 +1698,17 @@
         "error": "Não foi possível carregar os plugins.",
         "retry": "Tentar novamente"
       }
+    },
+    "toolOverride": {
+      "description": "As ferramentas desta sessão diferem da configuração do assistente.",
+      "reset": "Restaurar os padrões do assistente",
+      "viewTools": "Ver ferramentas",
+      "indicatorLabel": "Ajustado",
+      "indicatorTooltip": "As ferramentas desta sessão diferem da configuração do assistente.",
+      "resetBlockedBusy": "Aguarde o turno atual terminar antes de restaurar.",
+      "resetBlockedCompacting": "Aguarde a compactação do contexto terminar antes de restaurar.",
+      "resetSuccess": "Ferramentas restauradas para a configuração do assistente.",
+      "resetError": "Não foi possível restaurar as ferramentas"
     },
     "panels": {
       "shellTitle": "Painéis do agente",

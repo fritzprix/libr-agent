@@ -40,6 +40,16 @@ export function useLLMService(): LLMServiceContextValue {
   return context;
 }
 
+/**
+ * Read the LLM service when a provider is mounted, without requiring one.
+ *
+ * For components that only need a hint (for example whether a session is
+ * compacting) and must still render in a tree that has no LLM provider.
+ */
+export function useOptionalLLMService(): LLMServiceContextValue | undefined {
+  return useContext(LLMServiceContext);
+}
+
 export function useStreamingMessages(): Map<string, Partial<Message>> {
   const context = useContext(LLMStreamingMessagesContext);
   if (!context) {

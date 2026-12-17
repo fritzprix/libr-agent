@@ -329,6 +329,20 @@ pub async fn agent_get_tools(
     manager.get_tools_for_session(&session_id).await
 }
 
+/// Clear this session's tool override and go back to the assistant default (#3522).
+///
+/// Requires a person: the agent's own reset runs through `tool__selectTools`,
+/// which is approval-gated. Guarded like `reload_session` — refused while the
+/// session is busy, queued, provisioning, transitioning, or compacting.
+#[command]
+pub async fn agent_reset_session_tool_override(
+    manager: State<'_, AgentSessionManager>,
+    session_id: String,
+) -> Result<(), String> {
+    let resolved = resolve_tauri_session_ref(&session_id).await?;
+    manager.reset_session_tool_override(&resolved).await
+}
+
 /// Clear all agent sessions (used for "Clear All Sessions" feature)
 #[command]
 pub async fn agent_clear_all_sessions(

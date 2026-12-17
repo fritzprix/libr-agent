@@ -48,6 +48,8 @@ export function mapSessionMetadataToAgentSession(
     statusReason: metadata.statusReason ?? undefined,
     forkedFrom: metadata.forkedFrom ?? undefined,
     openElsewhere: metadata.openElsewhere ?? undefined,
+    toolConfigOverride: metadata.toolConfigOverride ?? null,
+    toolOverrideActive: metadata.toolConfigOverride != null,
   };
 }
 

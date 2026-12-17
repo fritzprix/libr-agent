@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   tools: [] as { name: string }[],
   toolsLoading: false,
   toolsError: null as string | null,
+  toolOverrideActive: false,
 }));
 
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
@@ -31,7 +32,9 @@ vi.mock('@/components/ui', () => ({
 
 vi.mock('@/context/AgentSessionContext', () => ({
   useAgentSessionState: () => ({
-    session: mocks.sessionId ? { id: mocks.sessionId } : null,
+    session: mocks.sessionId
+      ? { id: mocks.sessionId, toolOverrideActive: mocks.toolOverrideActive }
+      : null,
     runtimeState: { servers: mocks.servers },
   }),
 }));
@@ -76,6 +79,7 @@ describe('StatusBarToolsControl external MCP marker', () => {
     mocks.tools = [];
     mocks.toolsLoading = false;
     mocks.toolsError = null;
+    mocks.toolOverrideActive = false;
   });
 
   it('omits the marker when only builtin tools are present', () => {
@@ -107,6 +111,7 @@ describe('StatusBarToolsControl retry', () => {
     mocks.tools = [];
     mocks.toolsLoading = false;
     mocks.toolsError = null;
+    mocks.toolOverrideActive = false;
   });
 
   it('offers no retry when no server failed', () => {
@@ -199,6 +204,7 @@ describe('StatusBarToolsControl count label', () => {
     mocks.tools = [];
     mocks.toolsLoading = false;
     mocks.toolsError = null;
+    mocks.toolOverrideActive = false;
   });
 
   it('shows a single unambiguous count when no external tool is active', () => {
@@ -273,5 +279,21 @@ describe('StatusBarToolsControl count label', () => {
     expect(pill?.className).toContain('border-border/40');
     expect(button.className).toContain('text-muted-foreground');
     expect(button.className).not.toContain('text-success');
+  });
+
+  // #3522: the status bar is visible while the drawer is closed, so it has to
+  // carry the override hint as well.
+  it('shows the tool override indicator only when the session has an override', () => {
+    const { unmount } = render(<StatusBarToolsControl />);
+    expect(
+      screen.queryByTestId('status-bar-tool-override-indicator'),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    mocks.toolOverrideActive = true;
+    render(<StatusBarToolsControl />);
+    expect(
+      screen.getByTestId('status-bar-tool-override-indicator'),
+    ).toBeInTheDocument();
   });
 });

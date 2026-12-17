@@ -4,6 +4,7 @@ import {
   Circle,
   Eye,
   GitBranch,
+  Wrench,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
@@ -147,6 +148,23 @@ export function SidebarSessionEntry({
             <GitBranch className="h-3 w-3" aria-hidden="true" />
             {t('sessionHistory.card.forked', 'Forked')}
           </Badge>
+        )}
+        {session.toolOverrideActive && (
+          <Wrench
+            data-testid="sidebar-tool-override-indicator"
+            className="h-3.5 w-3.5 shrink-0 text-primary"
+            aria-label={t(
+              'agent.toolOverride.indicatorTooltip',
+              "This session's tools differ from the assistant configuration.",
+            )}
+          >
+            <title>
+              {t(
+                'agent.toolOverride.indicatorTooltip',
+                "This session's tools differ from the assistant configuration.",
+              )}
+            </title>
+          </Wrench>
         )}
         {session.isBookmarked && (
           <BookmarkCheck className="h-3.5 w-3.5 shrink-0 text-warning" />

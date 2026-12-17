@@ -45,4 +45,23 @@ impl AgentSessionManager {
     ) -> Result<Vec<crate::mcp::types::MCPTool>, String> {
         self.get_available_tools(session_id).await
     }
+
+    /// Clear the per-session tool override and go back to the assistant default (#3522).
+    ///
+    /// The user-facing counterpart of `tool__selectTools(reset: true)`: both
+    /// call the same `apply_or_reset_session_tool_override` helper, so the
+    /// cache invalidation and proxy rebuild live in one place. The guard is the
+    /// `reload_session` guard, because recreating the proxy mid-turn is just as
+    /// unsafe from a button as from `/reload`.
+    pub async fn reset_session_tool_override(&self, session_id: &str) -> Result<(), String> {
+        let guard = super::reload::session_guard_state(self, session_id).await?;
+        super::reload::validate_session_reloadable(
+            &guard.status,
+            guard.is_transitioning,
+            guard.is_compacting,
+        )?;
+        crate::mcp::builtin::tool::apply_or_reset_session_tool_override(session_id, None)
+            .await
+            .map(|_| ())
+    }
 }

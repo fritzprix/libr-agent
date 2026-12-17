@@ -1421,7 +1421,8 @@
       "integrateExternalAgentAria": "In Agent-Sitzung integrieren (Anleitung kopieren)",
       "integrateExternalAgentTooltip": "In Agent-Sitzung integrieren (Anleitung kopieren)",
       "integrationInstructionCopied": "Integrationsanleitung in die Zwischenablage kopiert. Fügen Sie sie in Ihren externen KI-Agenten ein.",
-      "integrationInstructionCopyFailed": "Integrationsanleitung konnte nicht in die Zwischenablage kopiert werden"
+      "integrationInstructionCopyFailed": "Integrationsanleitung konnte nicht in die Zwischenablage kopiert werden",
+      "toggleShellToolOverrideAria": "Agenten-Bereiche umschalten (Werkzeuge weichen vom Assistenten ab)"
     },
     "sessionExport": {
       "menuAria": "Sitzung exportieren",
@@ -1697,6 +1698,17 @@
         "error": "Plugins konnten nicht geladen werden.",
         "retry": "Erneut versuchen"
       }
+    },
+    "toolOverride": {
+      "description": "Die Werkzeuge dieser Sitzung weichen von der Assistenten-Konfiguration ab.",
+      "reset": "Auf Assistenten-Standard zurücksetzen",
+      "viewTools": "Werkzeuge ansehen",
+      "indicatorLabel": "Angepasst",
+      "indicatorTooltip": "Die Werkzeuge dieser Sitzung weichen von der Assistenten-Konfiguration ab.",
+      "resetBlockedBusy": "Warte, bis der laufende Durchgang beendet ist, bevor du zurücksetzt.",
+      "resetBlockedCompacting": "Warte, bis die Kontext-Verdichtung beendet ist, bevor du zurücksetzt.",
+      "resetSuccess": "Werkzeuge auf die Assistenten-Konfiguration zurückgesetzt.",
+      "resetError": "Die Werkzeuge konnten nicht zurückgesetzt werden"
     },
     "panels": {
       "shellTitle": "Agent-Panels",

@@ -8,7 +8,8 @@ use crate::mcp::MCPTool;
 
 mod operations;
 pub(crate) use operations::{
-    matching_catalog_preset, secrets_reused_by, select_tools_approval_preview, TOOL_NAME,
+    apply_or_reset_session_tool_override, matching_catalog_preset, secrets_reused_by,
+    select_tools_approval_preview, TOOL_NAME,
 };
 mod queries;
 pub mod tools;
