@@ -38,6 +38,25 @@ export function putOpenSessionView(
   touch(sessionId, response);
 }
 
+/** Moves a cached open view to a new session status in place, so switching
+ * back paints the status the session is really in instead of a stale snapshot
+ * (#3549). The stored error guide only belongs to an `error` session. */
+export function syncOpenSessionViewStatus(
+  sessionId: string,
+  status: AgentOpenSessionResponse['session']['status'],
+): void {
+  const cached = cache.get(sessionId);
+  if (!cached) {
+    return;
+  }
+  // Map.set on an existing key keeps the LRU insertion order.
+  cache.set(sessionId, {
+    ...cached,
+    session: { ...cached.session, status },
+    lastError: status === 'error' ? cached.lastError : null,
+  });
+}
+
 export function invalidateOpenSessionView(sessionId: string): void {
   cache.delete(sessionId);
 }

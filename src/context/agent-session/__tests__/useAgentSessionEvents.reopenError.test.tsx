@@ -5,7 +5,7 @@ import { listen } from '@tauri-apps/api/event';
 import { openAgentSession } from '@/lib/backend/agent-commands';
 import type { AgentOpenSessionResponse } from '@/models/agent-ipc';
 import type { AgentEventPayload } from '../types';
-import { clearOpenSessionViewCache } from '../openSessionViewCache';
+import { clearOpenSessionViewCache, getOpenSessionView, putOpenSessionView } from '../openSessionViewCache';
 import { useAgentSessionEvents } from '../useAgentSessionEvents';
 import { useAgentSessionState } from '../useAgentSessionState';
 
@@ -43,13 +43,14 @@ const SESSION_ID = 'session-reopen-1';
 function createOpenResponse(
   sessionId: string,
   lastError: AgentOpenSessionResponse['lastError'],
+  status: AgentOpenSessionResponse['session']['status'] = 'error',
 ): AgentOpenSessionResponse {
   const timestamp = Date.now();
   return {
     session: {
       id: sessionId,
       name: 'Session',
-      status: 'error',
+      status,
       model: 'test-model',
       provider: 'test-provider',
       createdAt: timestamp,
@@ -194,5 +195,79 @@ describe('useAgentSessionEvents reopen error guide (#3399)', () => {
       displayMessage: 'live error text',
       type: 'NETWORK_ERROR',
     });
+  });
+
+  it('clears the stale warm-cache error once the reopened session is busy (#3549)', async () => {
+    // A previous visit cached an `error` snapshot for this session.
+    putOpenSessionView(
+      SESSION_ID,
+      createOpenResponse(SESSION_ID, {
+        errorType: 'AUTHENTICATION_ERROR',
+        errorClass: 'userFixable',
+        errorCode: 'KEY_EXPIRED',
+        recoverable: false,
+      }),
+    );
+
+    let resolveOpen: (response: AgentOpenSessionResponse) => void = () => {};
+    openAgentSessionMock.mockImplementation(
+      () =>
+        new Promise<AgentOpenSessionResponse>((resolve) => {
+          resolveOpen = resolve;
+        }) as Promise<AgentOpenSessionResponse>,
+    );
+
+    const { result } = renderSessionEvents();
+
+    // The warm paint restores the previous error before open() answers.
+    await waitFor(() => {
+      expect(result.current.error).not.toBeNull();
+    });
+    expect(result.current.workflowStatus).toBe('error');
+
+    await act(async () => {
+      resolveOpen(createOpenResponse(SESSION_ID, null, 'busy'));
+    });
+
+    await waitFor(() => {
+      expect(result.current.workflowStatus).toBe('busy');
+    });
+    // The session runs again: no stale ErrorBubble beside the busy indicator.
+    expect(result.current.error).toBeNull();
+    expect(result.current.llmError).toBeNull();
+  });
+
+  it('moves the warm-switch cache to busy when the workflow starts (#3549)', async () => {
+    putOpenSessionView(
+      SESSION_ID,
+      createOpenResponse(SESSION_ID, {
+        errorType: 'AUTHENTICATION_ERROR',
+        errorClass: 'userFixable',
+        errorCode: 'KEY_EXPIRED',
+        recoverable: false,
+      }),
+    );
+
+    openAgentSessionMock.mockImplementation(
+      () =>
+        new Promise<AgentOpenSessionResponse>(() => {}) as Promise<AgentOpenSessionResponse>,
+    );
+
+    renderSessionEvents();
+    await waitFor(() => {
+      expect(agentEventHandler).toBeDefined();
+    });
+
+    act(() => {
+      agentEventHandler?.({
+        event: 'agent:event',
+        id: 1,
+        payload: { type: 'workflowStarted', sessionId: SESSION_ID },
+      } as Event<AgentEventPayload>);
+    });
+
+    // Switching back now paints `busy` instead of resurrecting the old error.
+    expect(getOpenSessionView(SESSION_ID)?.session.status).toBe('busy');
+    expect(getOpenSessionView(SESSION_ID)?.lastError).toBeNull();
   });
 });
