@@ -230,7 +230,9 @@ pub async fn evaluate_tool_execution_policy(
     // A headless run aborts the workflow on any pending approval, so a tool that
     // would open an approval card has to refuse up front instead of hanging
     // (#3519). `tool__selectTools` is the one tool whose whole job is the card.
-    if tool_name == crate::mcp::builtin::tool::TOOL_NAME && crate::headless::wants_headless() {
+    // `is_headless_run` and not `wants_headless`: `libragent-cli` carries no
+    // headless flag in argv but is headless all the same (G1.1).
+    if tool_name == crate::mcp::builtin::tool::TOOL_NAME && crate::headless::is_headless_run() {
         return ToolExecutionPolicyDecision::Block(BlockedToolExecution {
             message: "Tool selection needs a person to approve it, and this run has no one to ask. Run `tool__selectTools` from the app, or set the assistant's tools before starting.".to_string(),
             enforced_in_unsafe: unconditional,

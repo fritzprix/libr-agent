@@ -297,13 +297,13 @@ pub fn verify_server_tool() -> MCPTool {
         name: "verifyServer".to_string(),
         title: Some("Verify Server".to_string()),
         description: tool_description(
-            "Verify a saved external MCP server can connect and refresh its cached tool metadata. This does not enable tools in the currently active session.",
+            "Verify a saved external MCP server can connect and refresh its cached tool metadata. This does not enable tools in the currently active session — use tool__selectTools for that.",
             &["Server must already be registered via tool__registerServer."],
             &[
                 "Pass the server slug name.",
                 "Wait for connectivity check and tool cache refresh.",
             ],
-            &[],
+            &["To use a verified server in the session you are in now, call tool__selectTools."],
         ),
         input_schema: object_prop(
             vec![(

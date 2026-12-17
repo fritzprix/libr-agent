@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use crate::agent::events::emit_resource_updated;
 use crate::mcp::builtin::error_guidance::{guided_error, ErrorCategory, ToolGroup};
 use crate::mcp::builtin::service_id::{
-    BuiltinServiceEntry, BuiltinServiceId, BUILTIN_SERVICE_REGISTRY,
+    BuiltinServiceEntry, BuiltinServiceId, BUILTIN_SERVICE_REGISTRY, CORE_BUILTIN_SERVICE_ALIASES,
 };
 use crate::mcp::builtin::utils::load_session_tool_access;
 use crate::mcp::types::MCPResult;
@@ -22,8 +22,8 @@ use crate::repositories::mcp_server_repository::MCPServerRepository;
 use crate::repositories::session_repository::{SessionRepository, SessionToolOverride};
 use crate::services::skill_service::invalidate_skill_scan_cache;
 use crate::state::{
-    get_mcp_server_repository, get_mcp_service_proxy_manager, get_session_repository,
-    try_get_active_sessions, try_get_event_dispatcher,
+    get_mcp_service_proxy_manager, get_session_repository, try_get_active_sessions,
+    try_get_event_dispatcher, try_get_mcp_server_repository,
 };
 
 /// Tool name as the approval policy sees it (`server__tool`).
@@ -85,8 +85,14 @@ pub(crate) struct KnownServer {
 }
 
 /// Every registered MCP server.
+///
+/// Reports a missing registry as an error rather than panicking: the approval
+/// preview already treats a failed lookup as "no names to resolve", and a tool
+/// call should return a readable error instead of taking the process down.
 async fn known_servers() -> Result<Vec<KnownServer>, String> {
-    let servers = get_mcp_server_repository()
+    let repo = try_get_mcp_server_repository()
+        .ok_or_else(|| "MCP server registry is not available".to_string())?;
+    let servers = repo
         .list()
         .await
         .map_err(|e| format!("Failed to list MCP servers: {}", e))?;
@@ -254,6 +260,20 @@ pub(crate) struct ApplyOutcome {
 /// blocks that long reads as a hang.
 const EXTERNAL_READY_WAIT_CAP_SECS: u64 = 60;
 
+/// The external MCP servers this session can actually use right now.
+///
+/// Derived from the resolved agent configuration, so it already accounts for the
+/// assistant default — unlike the raw override fields, which are `None` both for
+/// "no override" and for "override with an empty list" (G1.2).
+async fn effective_external_servers(session_id: &str) -> BTreeSet<String> {
+    load_session_tool_access(Some(session_id))
+        .await
+        .allowed_external_server_ids
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
 /// Persist a session tool override (`None` clears it) and make the running
 /// session pick it up.
 ///
@@ -262,8 +282,12 @@ const EXTERNAL_READY_WAIT_CAP_SECS: u64 = 60;
 pub(crate) async fn apply_or_reset_session_tool_override(
     session_id: &str,
     override_config: Option<SessionToolOverride>,
-    external_servers_changed: bool,
 ) -> Result<ApplyOutcome, String> {
+    // Snapshot before the write: `reset: true` and a first-time override both
+    // leave the stored override shapes looking alike while the assistant's
+    // external servers change, so only the effective set tells the truth (G1.2).
+    let external_before = effective_external_servers(session_id).await;
+
     // The session row is the source of truth every later resolve reads from.
     get_session_repository()
         .update_session_tool_override(session_id, override_config.as_ref())
@@ -282,17 +306,29 @@ pub(crate) async fn apply_or_reset_session_tool_override(
         }
     }
 
+    invalidate_skill_scan_cache();
+    emit_resource_updated("session", "update", Some(session_id.to_string()));
+
     // The proxy is the live tool list, and recreating it re-reads the new
-    // configuration. Destroying first would drop the tools of a running
-    // session and break builtin-only manager reuse (#3521).
+    // configuration. Destroying first would drop the tools of a running session
+    // and break builtin-only manager reuse (#3521). A failed rebuild is reported
+    // rather than swallowed: the selection is saved, but this session's tools did
+    // not change (G1.3).
     let manager = get_mcp_service_proxy_manager();
-    let _ = manager
+    manager
         .ensure_configured_proxy(session_id, try_get_event_dispatcher())
-        .await;
+        .await
+        .map_err(|e| {
+            format!(
+                "Saved the tool selection, but rebuilding this session's tools failed: {}",
+                e
+            )
+        })?;
 
     // External discovery keeps running in the background after the proxy is
     // rebuilt and the next LLM request does not wait for it, so a server enabled
     // by this call would be missing from the very next turn. Wait — bounded.
+    let external_servers_changed = effective_external_servers(session_id).await != external_before;
     let mut external_servers_still_connecting = false;
     if external_servers_changed {
         let wait_secs = manager
@@ -305,9 +341,6 @@ pub(crate) async fn apply_or_reset_session_tool_override(
             .is_err();
     }
 
-    invalidate_skill_scan_cache();
-    emit_resource_updated("session", "update", Some(session_id.to_string()));
-
     Ok(ApplyOutcome {
         external_servers_still_connecting,
     })
@@ -316,7 +349,9 @@ pub(crate) async fn apply_or_reset_session_tool_override(
 /// Readable one-line summary of a pending `tool__selectTools` approval (#3519).
 ///
 /// Server ids are resolved to the names the user chose in Settings, so the
-/// approval card reads as a decision instead of a blob of identifiers.
+/// approval card reads as a decision instead of a blob of identifiers. Core
+/// services are called out because narrowing the optional ones never removes
+/// them — a user who is not told that may approve for the wrong reason (G1.4).
 pub(crate) async fn approval_preview(args: &Value) -> String {
     let servers = known_servers().await.unwrap_or_default();
     let name_of = |id: &str| {
@@ -326,18 +361,30 @@ pub(crate) async fn approval_preview(args: &Value) -> String {
             .map(|server| server.name.clone())
             .unwrap_or_else(|| id.to_string())
     };
+    let core_note = || {
+        format!(
+            "The {} core services (workspace, agent, ui, tool, ...) stay on either way.",
+            CORE_BUILTIN_SERVICE_ALIASES.len()
+        )
+    };
+
+    if args.get("reset").and_then(Value::as_bool) == Some(true) {
+        return format!(
+            "Clear this session's tool selection and go back to the assistant default. {}",
+            core_note()
+        );
+    }
 
     let mut parts: Vec<String> = Vec::new();
-    if args.get("reset").and_then(Value::as_bool) == Some(true) {
-        return "Clear this session's tool selection and go back to the assistant default."
-            .to_string();
-    }
     if let Some(services) = args.get(ARG_BUILTIN_SERVICES).and_then(Value::as_array) {
         let names: Vec<&str> = services.iter().filter_map(Value::as_str).collect();
         parts.push(if names.is_empty() {
-            "turn off every built-in service".to_string()
+            "turn off every optional built-in service".to_string()
         } else {
-            format!("built-in services: {}", names.join(", "))
+            format!(
+                "keep only these optional built-in services: {}",
+                names.join(", ")
+            )
         });
     }
     if let Some(ids) = args.get(ARG_MCP_SERVER_IDS).and_then(Value::as_array) {
@@ -345,13 +392,17 @@ pub(crate) async fn approval_preview(args: &Value) -> String {
         parts.push(if names.is_empty() {
             "turn off every connected tool".to_string()
         } else {
-            format!("connected tools: {}", names.join(", "))
+            format!("keep only these connected tools: {}", names.join(", "))
         });
     }
     if parts.is_empty() {
         return args.to_string();
     }
-    format!("Select only {} for this session.", parts.join(" and "))
+    format!(
+        "Select only {} for this session. {}",
+        parts.join(" and "),
+        core_note()
+    )
 }
 
 /// `tool__selectTools` — narrow this session's tool selection.
@@ -382,27 +433,12 @@ pub async fn select_tools(args: Value, session_id: Option<&str>) -> Result<MCPRe
         _ => false,
     };
 
-    let before_servers: BTreeSet<String> = current
-        .as_ref()
-        .and_then(|o| o.mcp_server_ids.clone())
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
-    let after_servers: BTreeSet<String> = merged
-        .as_ref()
-        .and_then(|o| o.mcp_server_ids.clone())
-        .unwrap_or_default()
-        .into_iter()
-        .collect();
-    let external_servers_changed = before_servers != after_servers;
-
     let outcome = if already_in_effect {
         ApplyOutcome {
             external_servers_still_connecting: false,
         }
     } else {
-        apply_or_reset_session_tool_override(session_id, merged.clone(), external_servers_changed)
-            .await?
+        apply_or_reset_session_tool_override(session_id, merged.clone()).await?
     };
 
     // Report what the session can actually use now, not what was requested:
@@ -652,5 +688,131 @@ mod tests {
         let merged = merge_override(None, &parsed).unwrap();
         assert_eq!(merged.builtin_services, None);
         assert_eq!(merged.mcp_server_ids, Some(vec!["srv-1".to_string()]));
+    }
+
+    /// Stand up the global state a real `tool__selectTools` call needs: an
+    /// in-memory database with an assistant-backed session, and a proxy manager
+    /// so `ensure_configured_proxy` runs for real instead of being stubbed (G1.5).
+    async fn init_select_tools_session() -> String {
+        let env = crate::agent::lifecycle::creation::test_support::init_isolated_test_env().await;
+        let db = env.db.as_ref().clone();
+        crate::state::set_database_connection(db.clone());
+        crate::state::set_session_repository(
+            crate::repositories::session_repository::SqliteSessionRepository::new(db),
+        );
+        crate::state::set_mcp_service_proxy_manager(env.proxy_manager.clone());
+
+        use crate::repositories::assistant_repository::AssistantRepository;
+        crate::state::get_assistant_repository()
+            .create_assistant(
+                "assistant-select-tools".to_string(),
+                "Select tools".to_string(),
+                serde_json::json!({
+                    "systemPrompt": "base",
+                    "allowedBuiltInServiceAliases": ["planning"]
+                })
+                .to_string(),
+            )
+            .await
+            .expect("assistant row");
+
+        let mut session =
+            crate::repositories::session_repository::SessionMetadata::test_fixture("select-tools");
+        session.assistant_id = Some("assistant-select-tools".to_string());
+        let session_id = session.id.clone();
+        crate::state::get_session_repository()
+            .upsert_session(&session)
+            .await
+            .expect("session row");
+        session_id
+    }
+
+    async fn stored_override(session_id: &str) -> Option<SessionToolOverride> {
+        crate::state::get_session_repository()
+            .get_session(session_id)
+            .await
+            .expect("read session")
+            .and_then(|session| session.tool_config_override)
+    }
+
+    /// #3519 G1.5: drive the real apply path — the session row, the resolved
+    /// access the next turn reads, and the reset back to the assistant default.
+    #[tokio::test]
+    async fn applying_a_selection_persists_it_and_reset_restores_the_assistant() {
+        let _guard = crate::state::lock_test_global_state().await;
+        let session_id = init_select_tools_session().await;
+
+        assert!(
+            stored_override(&session_id).await.is_none(),
+            "a fresh session starts without an override"
+        );
+
+        let parsed = selection(json!({ "builtinServices": ["browser"] })).unwrap();
+        let outcome = apply_or_reset_session_tool_override(
+            &session_id,
+            Some(merge_override(None, &parsed).unwrap()),
+        )
+        .await
+        .expect("apply");
+        assert!(
+            !outcome.external_servers_still_connecting,
+            "no external server is involved"
+        );
+
+        let persisted = stored_override(&session_id).await.expect("override row");
+        assert_eq!(
+            persisted.builtin_services,
+            Some(vec!["browser".to_string()])
+        );
+
+        let aliases = load_session_tool_access(Some(&session_id))
+            .await
+            .allowed_builtin_aliases
+            .expect("builtin list");
+        assert!(aliases.contains(&"browser".to_string()), "{aliases:?}");
+        assert!(
+            !aliases.contains(&"planning".to_string()),
+            "the assistant default is replaced, not merged: {aliases:?}"
+        );
+
+        apply_or_reset_session_tool_override(&session_id, None)
+            .await
+            .expect("reset");
+        assert!(
+            stored_override(&session_id).await.is_none(),
+            "reset clears the row"
+        );
+        let aliases = load_session_tool_access(Some(&session_id))
+            .await
+            .allowed_builtin_aliases
+            .expect("builtin list");
+        assert!(
+            aliases.contains(&"planning".to_string()),
+            "reset returns to the assistant default: {aliases:?}"
+        );
+        assert!(!aliases.contains(&"browser".to_string()), "{aliases:?}");
+    }
+
+    /// #3519 G1.4: the approval card is the only place a user learns what a
+    /// selection does, so it has to say the core services stay on either way.
+    #[tokio::test]
+    async fn the_approval_preview_says_which_services_stay_on() {
+        let _guard = crate::state::lock_test_global_state().await;
+        let _env = crate::agent::lifecycle::creation::test_support::init_isolated_test_env().await;
+
+        let preview = approval_preview(&json!({ "builtinServices": ["browser"] })).await;
+        assert!(preview.contains("optional built-in services"), "{preview}");
+        assert!(preview.contains("core services"), "{preview}");
+        assert!(
+            !preview.contains("not a built-in service"),
+            "the old wording implied a core service could be turned off: {preview}"
+        );
+
+        let reset = approval_preview(&json!({ "reset": true })).await;
+        assert!(
+            reset.contains("Clear this session's tool selection"),
+            "{reset}"
+        );
+        assert!(reset.contains("core services"), "{reset}");
     }
 }

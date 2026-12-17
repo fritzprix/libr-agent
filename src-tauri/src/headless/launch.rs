@@ -3,6 +3,7 @@
 //! Flag constants, argv scanning, console attachment, and the piped-stdin rule.
 
 use crate::headless::cli::TtyState;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Flag that selects in-process headless execution on `libragent` (#2859).
 pub const HEADLESS_FLAG: &str = "--headless";
@@ -75,6 +76,39 @@ pub fn args_want_headless(args: impl IntoIterator<Item = impl AsRef<str>>) -> bo
 /// `--session`, [`INSPECT_SESSION_FLAG`], or [`LIST_SESSIONS_FLAG`].
 pub fn wants_headless() -> bool {
     args_want_headless(std::env::args())
+}
+
+/// Runtime headless marker.
+///
+/// argv scanning cannot see every headless entry point: the `libragent-cli`
+/// binary calls [`crate::headless::run_libragent_cli_main`] directly, so
+/// `libragent-cli --prompt "..."` has neither [`HEADLESS_FLAG`] nor
+/// [`SESSION_CONTINUATION_FLAG`] in its argv and [`wants_headless`] answers
+/// `false` (#3519 G1.1). Entry points that know they are headless set this.
+static RUNTIME_HEADLESS: AtomicBool = AtomicBool::new(false);
+
+/// Record that this process is running headless, whatever its argv says.
+pub fn mark_headless() {
+    RUNTIME_HEADLESS.store(true, Ordering::SeqCst);
+}
+
+/// Test-only: set the marker to a chosen value.
+///
+/// [`mark_headless`] can only go one way, and the marker is process-global, so a
+/// test that exercises the headless branch has no other way to leave the rest of
+/// the suite a non-headless run.
+#[cfg(test)]
+pub fn set_headless_marker_for_test(value: bool) {
+    RUNTIME_HEADLESS.store(value, Ordering::SeqCst);
+}
+
+/// True when this run is headless: either argv selected it or an entry point
+/// marked it.
+///
+/// Use this instead of [`wants_headless`] wherever the answer decides whether a
+/// tool may wait for a human — a headless run aborts on a pending approval.
+pub fn is_headless_run() -> bool {
+    RUNTIME_HEADLESS.load(Ordering::SeqCst) || wants_headless()
 }
 
 /// Windows: join the launching terminal so a GUI-subsystem `libragent` can
