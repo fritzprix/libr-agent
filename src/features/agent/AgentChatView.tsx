@@ -51,6 +51,8 @@ import {
 } from '@/features/agent/lib/message-layout';
 import { cn } from '@/lib/utils';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
+import { Button } from '@/components/ui/button';
+import { ArrowLeft, MonitorX, RotateCcw } from 'lucide-react';
 import {
   Sheet,
   SheetContent,
@@ -411,6 +413,50 @@ function AgentChatInner() {
   );
 }
 
+/** #3563: centered empty-state for the two dead-end failure views (session
+ * not found, session context unavailable). Replaces the bare red-text line
+ * with an icon, the one-line cause, and visible escape actions. Retry
+ * re-runs the whole view: a fresh mount re-runs openAgentSession, the same
+ * reload primitive ErrorBoundary uses for a stuck view. */
+function SessionFailureEmptyState({
+  cause,
+  onRetry,
+}: {
+  cause: string;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  return (
+    <div className="flex h-full items-center justify-center p-4">
+      <div
+        className="flex max-w-sm flex-col items-center gap-3 text-center"
+        role="alert"
+      >
+        <MonitorX className="size-8 text-muted-foreground" aria-hidden="true" />
+        <p className="text-sm text-muted-foreground">{cause}</p>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => navigate('/agent')}
+            className="gap-1.5"
+          >
+            <ArrowLeft className="size-3.5" />
+            {t('agent.chat.backToSessions')}
+          </Button>
+          <Button type="button" size="sm" onClick={onRetry} className="gap-1.5">
+            <RotateCcw className="size-3.5" />
+            {t('common.retry')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AgentChatViewContent({
   optionalSessionState,
   routeSessionId,
@@ -503,11 +549,10 @@ function AgentChatViewContent({
           onBack={handleBackToSessions}
         />
       ) : !session ? (
-        <div className="flex h-full items-center justify-center p-4">
-          <div className="text-destructive">
-            {t('agent.chat.sessionNotFoundOrFailed')}
-          </div>
-        </div>
+        <SessionFailureEmptyState
+          cause={t('agent.chat.sessionNotFoundOrFailed')}
+          onRetry={() => window.location.reload()}
+        />
       ) : (
         <div className="relative h-full">
           <AgentChatProvider>
@@ -541,11 +586,10 @@ export default function AgentChatView() {
 
   if (!optionalSessionState) {
     return (
-      <div className="flex h-full items-center justify-center p-4">
-        <div className="text-destructive">
-          {t('agent.chat.sessionContextUnavailable')}
-        </div>
-      </div>
+      <SessionFailureEmptyState
+        cause={t('agent.chat.sessionContextUnavailable')}
+        onRetry={() => window.location.reload()}
+      />
     );
   }
 

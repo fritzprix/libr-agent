@@ -445,6 +445,17 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
+  # #3563: the session-not-found dead end is now a centered empty-state
+  # (icon + one-line cause + Back to sessions / Retry, AgentChatView.tsx
+  # SessionFailureEmptyState). A route session id the backend does not know
+  # fails openAgentSession and renders the view; the not_found session-gone
+  # reason deliberately keeps it (AgentSessionKeepAliveHost.tsx).
+  - name: chat-session-not-found
+    steps:
+      - goto: /agent/session-not-found-ci
+      - waitFor: 'div[role="alert"]'
+      - reveal: 'div[role="alert"]'
+      - waitFor: 'div[role="alert"] button'
   # #3525/#3543: the status bar picker truncates `Provider · Model`
   # (sm:w-[11.5rem]) and shows the active model settings in a hover tooltip
   # (AgentModelPicker.tsx) — but only while the picker is disabled, i.e. the
