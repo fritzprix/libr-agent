@@ -67,14 +67,15 @@ pub(crate) struct PreflightCompactionTriggerInput<'a> {
 
 /// Durable history for a compaction request.
 ///
-/// Mirrors the normal completion path (#3300): recovery messages are
-/// excluded there at snapshot time, and request-layout scaffolding /
-/// compaction overlay messages never belong to the summarized history.
+/// Mirrors the normal completion path (#3300, #3546): crash-recovery
+/// tombstones are kept there, transient recovery notes are excluded, and
+/// request-layout scaffolding / compaction overlay messages never belong to
+/// the summarized history.
 fn filter_compaction_history_messages(messages: &[Message]) -> Vec<Message> {
     messages
         .iter()
         .filter(|message| {
-            !message.is_recovery_message()
+            (!message.is_recovery_message() || message.is_recovery_tombstone())
                 && !message.is_request_layout_scaffolding_message()
                 && !message.is_compaction_overlay_message()
         })

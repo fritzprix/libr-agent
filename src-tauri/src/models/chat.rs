@@ -244,6 +244,15 @@ impl Message {
         )
     }
 
+    /// A crash-recovery tombstone: the synthetic `tool` result that closes an
+    /// orphaned tool call after a crash. Unlike a transient recovery note
+    /// (`role == "user"`), it must stay in the LLM request so the interrupted
+    /// tool call keeps its pair and the model sees that it did not complete
+    /// (#3546).
+    pub fn is_recovery_tombstone(&self) -> bool {
+        self.role == "tool" && self.is_recovery_message()
+    }
+
     pub fn is_internal_synthetic_user_message(&self) -> bool {
         self.role == "user"
             && self

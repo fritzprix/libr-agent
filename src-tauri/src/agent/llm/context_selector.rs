@@ -1,4 +1,5 @@
 use crate::agent::llm::token_utils;
+use crate::mcp::types::MCPContent;
 use crate::models::chat::Message;
 
 const CONTEXT_FIT_TRUNCATION_NOTICE: &str = "\n\n...[truncated for context fit]...\n\n";
@@ -82,6 +83,19 @@ pub fn find_compaction_split_index(messages: &[Message]) -> usize {
     inspect_compaction_split_boundary(messages).split_idx
 }
 
+/// Whether a message still carries something for the model after its
+/// `tool_calls` / `tool_use` blocks were stripped (#3546).
+fn retains_content(message: &Message) -> bool {
+    if message.thinking.is_some() {
+        return true;
+    }
+    message.content.iter().any(|part| match part {
+        MCPContent::Text { text } => !text.trim().is_empty(),
+        MCPContent::Thinking { thinking, .. } => !thinking.trim().is_empty(),
+        _ => true,
+    })
+}
+
 /// Removes incomplete tool chains.
 /// An incomplete chain is a `tool_calls` message without its corresponding `tool` result message.
 pub fn remove_incomplete_tool_chains(messages: Vec<Message>) -> Vec<Message> {
@@ -158,10 +172,16 @@ pub fn remove_incomplete_tool_chains(messages: Vec<Message>) -> Vec<Message> {
                     processed_msg.tool_calls = Some(completed_tool_calls);
                     result.push(processed_msg);
                 } else {
+                    // None of its tool calls resolved. Stripping them can leave an
+                    // empty assistant turn, and a request that ends on one makes
+                    // chat templates emit EOS immediately (#3546), so keep the
+                    // message only when text, thinking, or attachments survive.
                     let mut processed_msg = msg.clone();
                     processed_msg.tool_calls = None;
                     processed_msg.tool_use = None;
-                    result.push(processed_msg);
+                    if retains_content(&processed_msg) {
+                        result.push(processed_msg);
+                    }
                 }
             } else {
                 result.push(msg); // No tool calls, keep as is
@@ -447,4 +467,138 @@ pub fn truncate_single_oversized_message_to_fit_conservative_limit(
     }
 
     best_candidate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remove_incomplete_tool_chains;
+    use crate::agent::types::{ToolCall, ToolCallFunction};
+    use crate::mcp::types::MCPContent;
+    use crate::models::chat::{Message, MessageSource};
+
+    fn message(id: &str, role: &str, content: Vec<MCPContent>) -> Message {
+        Message {
+            id: id.to_string(),
+            session_id: "s".to_string(),
+            role: role.to_string(),
+            content,
+            tool_calls: None,
+            tool_call_id: None,
+            is_streaming: None,
+            thinking: None,
+            thinking_signature: None,
+            assistant_id: None,
+            attachments: None,
+            tool_use: None,
+            usage: None,
+            prompt_tokens: None,
+            created_at: 0,
+            updated_at: 0,
+            source: None,
+            error: None,
+            metadata: None,
+        }
+    }
+
+    fn tool_call(id: &str) -> ToolCall {
+        ToolCall {
+            id: id.to_string(),
+            r#type: "function".to_string(),
+            function: ToolCallFunction {
+                name: "workspace__runPowerShell".to_string(),
+                arguments: "{}".to_string(),
+            },
+        }
+    }
+
+    fn ids(messages: &[Message]) -> Vec<&str> {
+        messages.iter().map(|m| m.id.as_str()).collect()
+    }
+
+    /// #3546: an assistant turn whose only tool call never resolved carries no
+    /// content once the chain is stripped. Keeping it puts an empty assistant
+    /// message at the end of the request, which makes the model answer nothing.
+    #[test]
+    fn an_assistant_message_emptied_by_stripping_is_dropped() {
+        let mut assistant = message("assistant", "assistant", vec![]);
+        assistant.tool_calls = Some(vec![tool_call("call-1")]);
+
+        let result = remove_incomplete_tool_chains(vec![
+            message("user", "user", vec![MCPContent::Text { text: "go".into() }]),
+            assistant,
+        ]);
+
+        assert_eq!(ids(&result), vec!["user"]);
+    }
+
+    /// The same turn keeps its text: only the unresolved tool call is stripped.
+    #[test]
+    fn an_assistant_message_with_text_survives_stripping() {
+        let mut assistant = message(
+            "assistant",
+            "assistant",
+            vec![MCPContent::Text {
+                text: "running it".to_string(),
+            }],
+        );
+        assistant.tool_calls = Some(vec![tool_call("call-1")]);
+
+        let result = remove_incomplete_tool_chains(vec![assistant]);
+
+        assert_eq!(ids(&result), vec!["assistant"]);
+        assert_eq!(result[0].tool_calls, None);
+        assert_eq!(result[0].tool_use, None);
+    }
+
+    /// A completed chain is untouched, while a later assistant turn whose only
+    /// call is unresolved and whose text is blank is still dropped (#3546
+    /// treats whitespace as no content).
+    #[test]
+    fn a_completed_chain_is_kept_and_a_blank_unresolved_turn_is_dropped() {
+        let mut completed = message("assistant-done", "assistant", vec![]);
+        completed.tool_calls = Some(vec![tool_call("call-1")]);
+        let mut result_message =
+            message("tool", "tool", vec![MCPContent::Text { text: "ok".into() }]);
+        result_message.tool_call_id = Some("call-1".to_string());
+
+        let mut orphan = message(
+            "assistant-orphan",
+            "assistant",
+            vec![MCPContent::Text {
+                text: "   ".to_string(),
+            }],
+        );
+        orphan.tool_calls = Some(vec![tool_call("call-2")]);
+
+        let result = remove_incomplete_tool_chains(vec![completed, result_message, orphan]);
+
+        assert_eq!(ids(&result), vec!["assistant-done", "tool"]);
+    }
+
+    /// #3546: the crash-recovery tombstone closes the orphaned call, so the
+    /// request keeps a paired chain instead of an empty assistant turn.
+    #[test]
+    fn a_crash_tombstone_keeps_the_tool_chain_paired() {
+        let mut assistant = message("assistant", "assistant", vec![]);
+        assistant.tool_calls = Some(vec![tool_call("call-1")]);
+        let mut tombstone = message(
+            "tombstone",
+            "tool",
+            vec![MCPContent::Text {
+                text: "[system] Tool call did not complete (session recovered after crash)."
+                    .to_string(),
+            }],
+        );
+        tombstone.tool_call_id = Some("call-1".to_string());
+        tombstone.source = Some(MessageSource::Recovery);
+
+        let kept: Vec<Message> = vec![assistant, tombstone]
+            .into_iter()
+            .filter(|m| !m.is_recovery_message() || m.is_recovery_tombstone())
+            .collect();
+        let result = remove_incomplete_tool_chains(kept);
+
+        assert_eq!(ids(&result), vec!["assistant", "tombstone"]);
+        assert_eq!(result[0].tool_calls.as_ref().map(|c| c.len()), Some(1));
+    }
 }

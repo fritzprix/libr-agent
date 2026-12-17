@@ -432,7 +432,11 @@ async fn snapshot_session(
         .read()
         .await
         .iter()
-        .filter(|m| !m.is_recovery_message())
+        // Transient recovery notes stay hidden, but crash-recovery tombstones
+        // (`role == "tool"`) must reach the model: they close an orphaned tool
+        // call, so the chain stays paired instead of ending the request on an
+        // empty assistant turn (#3546).
+        .filter(|m| !m.is_recovery_message() || m.is_recovery_tombstone())
         .cloned()
         .collect::<Vec<_>>();
 
