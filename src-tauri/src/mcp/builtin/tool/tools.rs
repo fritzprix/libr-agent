@@ -303,7 +303,7 @@ pub fn verify_server_tool() -> MCPTool {
                 "Pass the server slug name.",
                 "Wait for connectivity check and tool cache refresh.",
             ],
-            &["To use a verified server in the session you are in now, call tool__selectTools."],
+            &[],
         ),
         input_schema: object_prop(
             vec![(
@@ -335,7 +335,7 @@ pub fn list_tools_tool() -> MCPTool {
             ],
             &[
                 "Register missing servers with tool__registerServer.",
-                "Attach external server IDs to agent templates via agent__updateAgent for future sessions only; use tool__selectTools to change the tools of the session you are in.",
+                "Attach external server IDs to agent templates via agent__updateAgent for future sessions only; active session tools stay fixed until a new session starts. tool__selectTools changes the tools of the session you are in.",
             ],
         ),
         input_schema: object_prop(
@@ -428,11 +428,10 @@ pub fn select_tools_tool() -> MCPTool {
                 "Pass an empty array to turn a whole group off.",
                 "Core services (workspace, agent, ui, tool, ...) stay on even when left out.",
                 "Use tool__listServers with scope=all to see what can be selected.",
-            ],
-            &[
                 "Send `reset: true` alone to go back to the assistant default.",
                 "A headless run cannot wait for approval, so selectTools refuses there.",
             ],
+            &[],
         ),
         input_schema: object_prop(
             vec![
