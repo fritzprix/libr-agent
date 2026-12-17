@@ -393,6 +393,88 @@ impl MCPServiceProxyManager {
                         session_id, load_error
                     ));
                 }
+                ExistingProxyDisposition::RecreateBuiltinsOnly => {
+                    log::warn!(
+                        "Rebuilding proxy for session {} with a new builtin set only (builtin: {:?} -> {:?}, external unchanged: {:?})",
+                        session_id,
+                        existing_builtin_ids,
+                        loaded.requested_builtin_ids,
+                        existing_external_server_names
+                    );
+                    let old_handles = existing.reuse_handles();
+                    let proxy_build_start = Instant::now();
+                    let reuse_result = MCPServiceProxy::builder(
+                        session_id.clone(),
+                        self.db.clone(),
+                        self.session_manager.clone(),
+                        old_handles.http_manager.clone(),
+                        old_handles.stdio_manager.clone(),
+                    )
+                    .with_tool_ids(tool_ids.clone())
+                    .build_reusing(&existing)
+                    .await;
+                    if let Ok(new_proxy) = reuse_result {
+                        let new_arc = Arc::new(new_proxy);
+                        self.proxies
+                            .write()
+                            .await
+                            .insert(session_id.clone(), new_arc.clone());
+                        self.session_server_configs
+                            .write()
+                            .await
+                            .insert(session_id.clone(), loaded.clone());
+                        proxy_build_ms += proxy_build_start.elapsed().as_millis();
+
+                        // Readiness, runtime state and retry state survive the swap:
+                        // the external servers and their processes are the same
+                        // objects. A lazy ensure_builtin_proxy writes ready with no
+                        // dispatcher (no emit), so promote incomplete snapshots and
+                        // force-emit the store's authoritative state — exactly like
+                        // the Reuse path — to leave FE remounts out of Hydrating.
+                        let runtime_state = promote_builtin_reuse_runtime_state(
+                            self.get_runtime_state(&session_id).await,
+                            loaded.has_external_servers(),
+                        );
+                        let update_result = self
+                            .set_runtime_state(&session_id, runtime_state, dispatcher.as_deref())
+                            .await;
+                        if update_result.emitted {
+                            runtime_state_emits += 1;
+                        } else if let Some(dispatcher) = dispatcher.as_deref() {
+                            if super::runtime_updates::emit_runtime_state(
+                                &session_id,
+                                &update_result.runtime_state,
+                                Some(dispatcher),
+                            ) {
+                                runtime_state_emits += 1;
+                            }
+                        }
+
+                        log_create_proxy_metrics(&CreateProxyMetrics {
+                            session_id: &session_id,
+                            outcome: "recreated_builtins_only",
+                            stdio_servers: loaded.stdio_configs.len(),
+                            http_servers: loaded.http_configs.len(),
+                            runtime_state_emits,
+                            total_ms: total_start.elapsed().as_millis(),
+                            config_load_ms,
+                            cleanup_ms: 0,
+                            settings_ms: 0,
+                            http_startup_ms: 0,
+                            proxy_build_ms,
+                        });
+                        return Ok(new_arc);
+                    }
+
+                    log::error!(
+                        "Builtins-only reuse failed for session {}; falling back to a full recreate",
+                        session_id
+                    );
+                    self.proxies.write().await.remove(&session_id);
+                    // Only a failed reuse build can fall through here: drop the
+                    // stale proxy and let the common cleanup + full rebuild path
+                    // below take over.
+                }
                 ExistingProxyDisposition::Recreate => {
                     log::warn!(
                         "Recreating proxy for session {} due to config mismatch (builtin: {:?} -> {:?}, external: {:?} -> {:?})",
@@ -403,11 +485,13 @@ impl MCPServiceProxyManager {
                         loaded.requested_external_server_names
                     );
                     self.proxies.write().await.remove(&session_id);
-                    cleanup_session_resources(self, &session_id).await;
                 }
             }
         }
 
+        // Single cleanup for every rebuild path that did not return early:
+        // Recreate, Fail, and a RecreateBuiltinsOnly that fell through because
+        // its managers were gone or the reuse failed (issue #3521).
         let cleanup_start = Instant::now();
         cleanup_session_resources(self, &session_id).await;
         cleanup_ms += cleanup_start.elapsed().as_millis();

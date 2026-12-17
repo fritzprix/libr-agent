@@ -13,8 +13,18 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExistingProxyDisposition {
+    /// Nothing changed: keep the existing proxy untouched.
     Reuse,
+    /// Only the builtin set changed while the external server set stayed the
+    /// same. Rebuild the proxy around the existing external session managers
+    /// and tool caches, reuse the still-enabled builtin server instances, and
+    /// create instances only for newly enabled builtins (issue #3521).
+    RecreateBuiltinsOnly,
+    /// The external server set (or a failed config load with a builtin delta)
+    /// changed: tear the session down and rebuild everything.
     Recreate,
+    /// Config failed to load and the builtin set also changed: nothing safe
+    /// to keep, report the error.
     Fail,
 }
 
@@ -47,6 +57,10 @@ pub fn decide_existing_proxy_disposition(
         && existing_external_server_names == requested_external_server_names
     {
         ExistingProxyDisposition::Reuse
+    } else if existing_external_server_names == requested_external_server_names {
+        // External servers are untouched: keep their managers, connections and
+        // tool caches alive and only swap the builtin servers (issue #3521).
+        ExistingProxyDisposition::RecreateBuiltinsOnly
     } else {
         ExistingProxyDisposition::Recreate
     }
