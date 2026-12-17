@@ -1929,6 +1929,10 @@
       "submitFailed": "发送您的回答失败。",
       "other": "其他",
       "otherInputLabel": "{{question}} (其他)"
+    },
+    "codeBlock": {
+      "copy": "复制代码",
+      "copied": "已复制"
     }
   },
   "scheduledTasks": {

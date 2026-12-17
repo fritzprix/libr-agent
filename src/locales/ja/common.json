@@ -1929,6 +1929,10 @@
       "submitFailed": "回答の送信に失敗しました。",
       "other": "その他",
       "otherInputLabel": "{{question}} (その他)"
+    },
+    "codeBlock": {
+      "copy": "コードをコピー",
+      "copied": "コピーしました"
     }
   },
   "scheduledTasks": {

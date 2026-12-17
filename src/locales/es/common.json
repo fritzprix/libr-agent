@@ -1929,6 +1929,10 @@
       "submitFailed": "No se pudo enviar tu respuesta.",
       "other": "Otro",
       "otherInputLabel": "{{question}} (Otro)"
+    },
+    "codeBlock": {
+      "copy": "Copiar código",
+      "copied": "Copiado"
     }
   },
   "scheduledTasks": {
