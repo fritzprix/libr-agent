@@ -1876,7 +1876,10 @@
       "firstInputTooLarge": "La première saisie est trop volumineuse pour démarrer cette session. Divisez-la ou augmentez Max Input Context dans les paramètres.",
       "fileUploadFailed": "Échec du téléversement des fichiers. Veuillez réessayer.",
       "commandFailed": "La commande a échoué",
-      "commandExecutionFailed": "L'exécution de la commande a échoué"
+      "commandExecutionFailed": "L'exécution de la commande a échoué",
+      "retrySessionStart": "Relancer la session",
+      "backToSessions": "Retour aux sessions",
+      "retrySessionStartFailed": "Impossible de relancer la session."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Échec du chargement de l'image",

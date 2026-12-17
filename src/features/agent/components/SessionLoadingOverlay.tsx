@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { AlertCircle, Check, RotateCcw } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
+import { Button } from '@/components/ui';
 import { isMcpServerTimeoutError } from '@/context/agent-session/mcpServerFailureFeedback';
 import { safeInvoke } from '@/lib/backend/core';
 import type {
@@ -19,6 +20,10 @@ interface SessionLoadingOverlayProps {
   variant: 'blocking' | 'overlay';
   servers?: SessionRuntimeServerState[];
   initResult?: SessionRuntimeInitResult;
+  /** #3561: failed-state recovery actions. Without them the failed state
+   * stays a dead end; the actions row only renders for the failed state. */
+  onRetry?: () => void;
+  onBack?: () => void;
 }
 
 function serverStatusLabel(
@@ -148,7 +153,10 @@ export function SessionLoadingOverlay({
   variant,
   servers = [],
   initResult,
+  onRetry,
+  onBack,
 }: SessionLoadingOverlayProps) {
+  const { t } = useTranslation();
   const isFailed = Boolean(initializationError) || initResult === 'failed';
 
   const content = (
@@ -171,12 +179,16 @@ export function SessionLoadingOverlay({
           {label}
         </div>
 
+        {/* #3561: role="alert" makes the failure announced (the visible
+          label above stays aria-hidden, and the spinner unmounts on
+          failure, so without this screen readers get nothing). */}
         <div
           className={
             isFailed
               ? 'text-xs text-destructive/80 max-w-sm text-center'
               : 'text-xs text-muted-foreground/70'
           }
+          role={isFailed ? 'alert' : undefined}
         >
           {isFailed && initializationError ? (
             <span>{initializationError}</span>
@@ -188,6 +200,37 @@ export function SessionLoadingOverlay({
         </div>
 
         <McpServerStatusList servers={servers} sessionId={sessionId} />
+
+        {/* #3561: in-view recovery actions for the failed state — the only
+          recovery before this was a per-MCP-server retry, which does not
+          exist when init fails for a non-MCP reason. */}
+        {isFailed && (onRetry || onBack) ? (
+          <div className="flex items-center gap-2 mt-2">
+            {onRetry && sessionId ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onRetry}
+                className="gap-1.5"
+              >
+                <RotateCcw className="size-3.5" />
+                {t('agent.chat.retrySessionStart')}
+              </Button>
+            ) : null}
+            {onBack ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onBack}
+                className="gap-1.5"
+              >
+                <ArrowLeft className="size-3.5" />
+                {t('agent.chat.backToSessions')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </>
   );

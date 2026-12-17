@@ -1866,7 +1866,10 @@
       "firstInputTooLarge": "첫 입력이 너무 커서 이 세션을 시작할 수 없습니다. 입력을 나누거나 설정에서 Max Input Context를 높이세요.",
       "fileUploadFailed": "파일을 업로드하지 못했습니다. 다시 시도해 주세요.",
       "commandFailed": "명령어 실행 실패",
-      "commandExecutionFailed": "명령어 실행에 실패했습니다"
+      "commandExecutionFailed": "명령어 실행에 실패했습니다",
+      "retrySessionStart": "세션 다시 시작",
+      "backToSessions": "세션 목록으로",
+      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다."
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",

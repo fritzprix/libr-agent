@@ -8,8 +8,9 @@ import {
   type ReactNode,
   type CSSProperties,
 } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentCallBuiltinTool } from '@/lib/backend/agent-commands';
+import { safeInvoke } from '@/lib/backend/core';
 import { MCPContent } from '@/lib/mcp';
 import { toast } from 'sonner';
 import { useAgentChatActions } from '@/context/AgentChatContext';
@@ -458,6 +459,25 @@ function AgentChatViewContent({
     currentStep: initializationStep,
   });
 
+  // #3561: recovery actions for the blocking loader's failed state — the
+  // failed state was a dead end (no session-level retry or back, and no
+  // alert semantics). Retry re-opens the session through the same
+  // agent_resume_session primitive the backend exposes for reopening.
+  const navigate = useNavigate();
+  const handleRetrySessionStart = useCallback(async () => {
+    if (!session?.id) return;
+    try {
+      await safeInvoke('agent_resume_session', { sessionId: session.id });
+    } catch (error) {
+      logger.error('Failed to retry session start', error);
+      toast.error(t('agent.chat.retrySessionStartFailed'));
+    }
+  }, [session?.id, t]);
+
+  const handleBackToSessions = useCallback(() => {
+    navigate('/agent');
+  }, [navigate]);
+
   return (
     <AgentResourceAttachmentProvider sessionId={attachmentSessionId}>
       {shouldShowBlockingLoader ? (
@@ -469,6 +489,8 @@ function AgentChatViewContent({
           servers={runtimeState.servers}
           initResult={runtimeState.initialization.result}
           variant="blocking"
+          onRetry={handleRetrySessionStart}
+          onBack={handleBackToSessions}
         />
       ) : !session ? (
         <div className="flex h-full items-center justify-center p-4">
