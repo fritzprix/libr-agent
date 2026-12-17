@@ -1427,7 +1427,8 @@
       "integrateExternalAgentTooltip": "エージェントセッションに統合（手順をコピー）",
       "integrationInstructionCopied": "統合手順をクリップボードにコピーしました。外部 AI エージェントに貼り付けてください。",
       "integrationInstructionCopyFailed": "統合手順をクリップボードにコピーできませんでした",
-      "toggleShellToolOverrideAria": "エージェントパネルの表示切り替え（ツールがアシスタントと異なる）"
+      "toggleShellToolOverrideAria": "エージェントパネルの表示切り替え（ツールがアシスタントと異なる）",
+      "bookmarkError": "ブックマークの更新に失敗しました"
     },
     "sessionExport": {
       "menuAria": "セッションをエクスポート",
@@ -1513,7 +1514,68 @@
       "openingFile": "開いています...",
       "openFileError": "ファイルを開けませんでした",
       "lineCount": "{{count}} 行",
-      "requestedPath": "要求パス: {{path}}"
+      "requestedPath": "要求パス: {{path}}",
+      "acceptanceCriteria": "受け入れ基準",
+      "blockedTitle": "ブロックされました",
+      "deliverablesCount": "成果物 ({{count}})",
+      "diffEmpty": "表示する差分がありません",
+      "diffTruncated": "差分プレビューはツールによって切り捨てられました",
+      "downloadFileError": "ファイルのダウンロードに失敗しました",
+      "downloadSuccess": "保存しました: {{file}}",
+      "exitCode": "終了コード {{code}}",
+      "fileNotFound": "見つかりません",
+      "fileNotFoundHint": "このファイルは想定されていましたが、ワークスペース内で見つかりませんでした。エージェントが別の場所に書き込んだか、レポート作成後にワークスペースが変更された可能性があります。",
+      "noSessionForDownload": "ダウンロードできる有効なセッションが見つかりません",
+      "noShellOutput": "出力が取得されませんでした",
+      "openWithApp": "開く",
+      "partialResultTitle": "部分的な結果",
+      "replacementCount": "{{count}} 件",
+      "resultSummary": "結果の概要",
+      "resultTitle": "最終結果",
+      "statusBlocked": "ブロック",
+      "statusPartial": "一部完了",
+      "statusSuccess": "完了",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "置換済み",
+      "unsupportedResultLink": "このリンクは結果パネルから開けません",
+      "verificationProof": "検証の根拠",
+      "agentCard": {
+        "copied": "結果をコピーしました",
+        "copyError": "結果のコピーに失敗しました",
+        "copyResult": "結果をコピー",
+        "deleted": "削除されました",
+        "deletedCascade": "{{count}} 件の子セッションとともに削除されました。",
+        "deletedHint": "セッションデータが削除されたため、利用できません。",
+        "failed": "確認が必要です",
+        "fallback": "サブエージェント",
+        "finished": "完了",
+        "hideResult": "結果を隠す",
+        "inProgress": "作業中",
+        "lastOutput": "最後の出力",
+        "message": "メッセージ",
+        "messageSent": "メッセージを送信しました",
+        "noResultYet": "まだ最終的な回答がありません。",
+        "openChild": "セッションを開く",
+        "paused": "一時停止中",
+        "recentActivity": "最近のアクティビティ",
+        "result": "結果",
+        "showLess": "折りたたむ",
+        "showMore": "もっと見る",
+        "showResult": "結果を表示",
+        "spawned": "開始しました",
+        "stopNoop": "すでに停止しています",
+        "stopped": "停止しました",
+        "stoppedHint": "親エージェントが強制停止しました。作業が完了していない可能性があります。",
+        "task": "タスク",
+        "terminated": "途中で停止しました",
+        "turns": "{{count}} ターン",
+        "waitTimeout": "まだ作業中",
+        "waitTimeoutHint": "親エージェントは待機をやめましたが、子セッションはまだ作業中の可能性があります。",
+        "workspaceInherited": "共有ワークスペース（組織の既定）",
+        "workspaceIsolated": "分離されたワークスペース（既定）",
+        "workspaceOverride": "ワークスペースの指定"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "推論が長すぎました。新しいターンで再試行します…",
@@ -1642,7 +1704,8 @@
       "executing": "ツールを実行中...",
       "calling": "ツールを呼び出しています...",
       "moreDetails": "詳細",
-      "copyDetails": "詳細をコピー"
+      "copyDetails": "詳細をコピー",
+      "preparingTool": "ツールを準備中..."
     },
     "toolCalling": "ツールを呼び出しています...",
     "toolExecuting": "ツールを実行しています...",
@@ -1652,7 +1715,11 @@
     },
     "compactDivider": {
       "label": "コンテキストは上記で圧縮されました",
-      "ariaLabel": "コンテキストはこの時点で圧縮されました"
+      "ariaLabel": "コンテキストはこの時点で圧縮されました",
+      "count": "{{count}} 件のメッセージを圧縮しました",
+      "latestFallback": "最新のメッセージが要約にまとめられました",
+      "latestIncluded": "含まれた最新メッセージ",
+      "summary": "要約"
     },
     "modelPicker": {
       "provider": "プロバイダー",
@@ -1896,7 +1963,8 @@
       "commandExecutionFailed": "コマンドの実行に失敗しました",
       "retrySessionStart": "セッションを再開始",
       "backToSessions": "セッション一覧へ戻る",
-      "retrySessionStartFailed": "セッションを再開始できませんでした。"
+      "retrySessionStartFailed": "セッションを再開始できませんでした。",
+      "preparingDocker": "Docker ワークスペースを準備中 ({{image}})"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",

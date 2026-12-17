@@ -78,7 +78,6 @@ function getSessionLoadingLabel(
   if (isDockerProvisioning) {
     return t('agent.chat.preparingDocker', {
       image: dockerImage ?? 'Docker image',
-      defaultValue: 'Preparing Docker workspace ({{image}})',
     });
   }
   return isStartingSession

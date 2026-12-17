@@ -26,14 +26,12 @@ export const StrReplaceDiffView: React.FC<StrReplaceDiffViewProps> = ({
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium">
-              {t('agent.toolStructured.strReplace', 'Replaced')}
+              {t('agent.toolStructured.strReplace')}
             </span>
             <span className="text-xs text-muted-foreground">
-              {t(
-                'agent.toolStructured.replacementCount',
-                '{{count}} occurrence(s)',
-                { count: data.replacements },
-              )}
+              {t('agent.toolStructured.replacementCount', {
+                count: data.replacements,
+              })}
             </span>
           </div>
           <p className="break-all font-mono text-xs">{data.path}</p>

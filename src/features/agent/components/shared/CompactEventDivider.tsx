@@ -32,10 +32,7 @@ export function CompactEventDivider({
       return null;
     }
 
-    return t('agent.compactDivider.count', {
-      count: condensedCount,
-      defaultValue: `${condensedCount} messages condensed`,
-    });
+    return t('agent.compactDivider.count', { count: condensedCount });
   }, [condensedCount, t]);
 
   return (
@@ -64,14 +61,11 @@ export function CompactEventDivider({
             <div className="mt-1 space-y-1 text-xs text-muted-foreground">
               <div>
                 <span className="font-medium">
-                  {t('agent.compactDivider.latestIncluded', 'Latest included')}:
+                  {t('agent.compactDivider.latestIncluded')}:
                 </span>{' '}
                 {previewLabel(
                   latestIncludedPreview,
-                  t(
-                    'agent.compactDivider.latestFallback',
-                    'Newest message folded into the summary',
-                  ),
+                  t('agent.compactDivider.latestFallback'),
                 )}
               </div>
               {countLabel ? <div>{countLabel}</div> : null}
@@ -86,7 +80,7 @@ export function CompactEventDivider({
       {expanded && summary ? (
         <div className="mt-3 rounded-md border border-border bg-background/70 px-3 py-2">
           <div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {t('agent.compactDivider.summary', 'Summary')}
+            {t('agent.compactDivider.summary')}
           </div>
           <div className="whitespace-pre-wrap text-sm text-foreground">
             {summary}

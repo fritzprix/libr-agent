@@ -105,7 +105,7 @@ export function AgentChatHeader({
       await toggleBookmark(session.id);
     } catch {
       setBookmarkOverride(undefined);
-      toast.error(t('agent.header.bookmarkError', 'Failed to update bookmark'));
+      toast.error(t('agent.header.bookmarkError'));
     }
   };
 

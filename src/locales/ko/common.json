@@ -1417,7 +1417,8 @@
       "integrateExternalAgentTooltip": "Agent Session에 통합하기 (지침 복사)",
       "integrationInstructionCopied": "에이전트 연동 지침이 클립보드에 복사되었습니다. 외부 AI 에이전트에 붙여넣으세요.",
       "integrationInstructionCopyFailed": "에이전트 연동 지침 복사에 실패했습니다",
-      "toggleShellToolOverrideAria": "에이전트 패널 열기/닫기 (도구가 어시스턴트와 다름)"
+      "toggleShellToolOverrideAria": "에이전트 패널 열기/닫기 (도구가 어시스턴트와 다름)",
+      "bookmarkError": "북마크를 업데이트하지 못했습니다"
     },
     "sessionExport": {
       "menuAria": "세션 내보내기",
@@ -1503,7 +1504,68 @@
       "openingFile": "여는 중...",
       "openFileError": "파일을 열지 못했습니다",
       "lineCount": "{{count}}줄",
-      "requestedPath": "요청 경로: {{path}}"
+      "requestedPath": "요청 경로: {{path}}",
+      "acceptanceCriteria": "수용 기준",
+      "blockedTitle": "차단됨",
+      "deliverablesCount": "산출물 ({{count}})",
+      "diffEmpty": "표시할 변경 내역이 없습니다",
+      "diffTruncated": "도구가 변경 내역 미리보기를 잘라냈습니다",
+      "downloadFileError": "파일을 다운로드하지 못했습니다",
+      "downloadSuccess": "저장됨: {{file}}",
+      "exitCode": "종료 코드 {{code}}",
+      "fileNotFound": "찾을 수 없음",
+      "fileNotFoundHint": "이 파일이 있어야 했지만 작업 공간에서 찾을 수 없습니다. 에이전트가 다른 위치에 썼거나 보고서를 만든 뒤 작업 공간이 바뀌었을 수 있습니다.",
+      "noSessionForDownload": "다운로드할 활성 세션을 찾을 수 없습니다",
+      "noShellOutput": "수집된 출력이 없습니다",
+      "openWithApp": "열기",
+      "partialResultTitle": "부분 결과",
+      "replacementCount": "{{count}}개 항목",
+      "resultSummary": "결과 요약",
+      "resultTitle": "최종 결과",
+      "statusBlocked": "차단됨",
+      "statusPartial": "부분 완료",
+      "statusSuccess": "완료됨",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "교체됨",
+      "unsupportedResultLink": "이 링크는 결과 패널에서 열 수 없습니다",
+      "verificationProof": "검증 증빙",
+      "agentCard": {
+        "copied": "결과가 복사되었습니다",
+        "copyError": "결과를 복사하지 못했습니다",
+        "copyResult": "결과 복사",
+        "deleted": "삭제됨",
+        "deletedCascade": "하위 세션 {{count}}개와 함께 삭제되었습니다.",
+        "deletedHint": "세션 데이터가 삭제되어 더 이상 사용할 수 없습니다.",
+        "failed": "확인이 필요합니다",
+        "fallback": "하위 에이전트",
+        "finished": "완료됨",
+        "hideResult": "결과 숨기기",
+        "inProgress": "작업 중",
+        "lastOutput": "마지막 출력",
+        "message": "메시지",
+        "messageSent": "메시지 전송됨",
+        "noResultYet": "아직 최종 답변이 없습니다.",
+        "openChild": "세션 열기",
+        "paused": "일시 중지됨",
+        "recentActivity": "최근 활동",
+        "result": "결과",
+        "showLess": "간단히 보기",
+        "showMore": "더 보기",
+        "showResult": "결과 보기",
+        "spawned": "시작됨",
+        "stopNoop": "이미 중지됨",
+        "stopped": "중지됨",
+        "stoppedHint": "상위 에이전트가 강제로 중지했습니다. 작업이 완료되지 않았을 수 있습니다.",
+        "task": "작업",
+        "terminated": "조기 종료됨",
+        "turns": "{{count}}턴",
+        "waitTimeout": "계속 작업 중",
+        "waitTimeoutHint": "상위 에이전트가 기다리기를 멈췄지만 하위 세션은 계속 작업 중일 수 있습니다.",
+        "workspaceInherited": "공유 작업 공간 (조직 기본값)",
+        "workspaceIsolated": "격리된 작업 공간 (기본값)",
+        "workspaceOverride": "작업 공간 지정"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "추론이 너무 길어졌습니다. 새 턴으로 다시 시도합니다…",
@@ -1632,7 +1694,8 @@
       "executing": "도구 실행 중...",
       "calling": "도구 호출 중...",
       "moreDetails": "세부 정보",
-      "copyDetails": "세부 정보 복사"
+      "copyDetails": "세부 정보 복사",
+      "preparingTool": "도구 준비 중..."
     },
     "toolCalling": "도구 호출 중...",
     "toolExecuting": "도구 실행 중...",
@@ -1642,7 +1705,11 @@
     },
     "compactDivider": {
       "label": "컨텍스트가 위에서 압축됨",
-      "ariaLabel": "이 지점에서 컨텍스트가 압축됨"
+      "ariaLabel": "이 지점에서 컨텍스트가 압축됨",
+      "count": "{{count}}개 메시지가 압축되었습니다",
+      "latestFallback": "최신 메시지가 요약에 포함되었습니다",
+      "latestIncluded": "포함된 최신 메시지",
+      "summary": "요약"
     },
     "modelPicker": {
       "provider": "제공자",
@@ -1886,7 +1953,8 @@
       "commandExecutionFailed": "명령어 실행에 실패했습니다",
       "retrySessionStart": "세션 다시 시작",
       "backToSessions": "세션 목록으로",
-      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다."
+      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
+      "preparingDocker": "Docker 작업 공간을 준비하는 중 ({{image}})"
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",

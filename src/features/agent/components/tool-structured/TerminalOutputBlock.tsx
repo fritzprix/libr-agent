@@ -33,7 +33,7 @@ export const TerminalOutputBlock: React.FC<TerminalOutputBlockProps> = ({
               : 'bg-red-500/20 text-red-300',
           )}
         >
-          {t('agent.toolStructured.exitCode', 'exit {{code}}', {
+          {t('agent.toolStructured.exitCode', {
             code: data.exit_code,
           })}
         </span>
@@ -59,7 +59,7 @@ export const TerminalOutputBlock: React.FC<TerminalOutputBlockProps> = ({
       {hasStdout ? (
         <div className="border-t border-zinc-800 px-3 py-2">
           <div className="mb-1 text-[10px] uppercase tracking-wide text-zinc-500">
-            {t('agent.toolStructured.stdout', 'stdout')}
+            {t('agent.toolStructured.stdout')}
           </div>
           <pre className="max-h-64 overflow-auto agent-chat-scrollbar whitespace-pre-wrap break-all font-mono text-xs text-zinc-100">
             {data.stdout}
@@ -70,7 +70,7 @@ export const TerminalOutputBlock: React.FC<TerminalOutputBlockProps> = ({
       {hasStderr ? (
         <div className="border-t border-zinc-800 px-3 py-2">
           <div className="mb-1 text-[10px] uppercase tracking-wide text-red-400/80">
-            {t('agent.toolStructured.stderr', 'stderr')}
+            {t('agent.toolStructured.stderr')}
           </div>
           <pre className="max-h-48 overflow-auto agent-chat-scrollbar whitespace-pre-wrap break-all font-mono text-xs text-red-200">
             {data.stderr}
@@ -80,7 +80,7 @@ export const TerminalOutputBlock: React.FC<TerminalOutputBlockProps> = ({
 
       {!hasStdout && !hasStderr ? (
         <div className="border-t border-zinc-800 px-3 py-2 text-xs text-zinc-500">
-          {t('agent.toolStructured.noShellOutput', 'No output captured')}
+          {t('agent.toolStructured.noShellOutput')}
         </div>
       ) : null}
     </div>

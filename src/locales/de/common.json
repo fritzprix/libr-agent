@@ -1427,7 +1427,8 @@
       "integrateExternalAgentTooltip": "In Agent-Sitzung integrieren (Anleitung kopieren)",
       "integrationInstructionCopied": "Integrationsanleitung in die Zwischenablage kopiert. Fügen Sie sie in Ihren externen KI-Agenten ein.",
       "integrationInstructionCopyFailed": "Integrationsanleitung konnte nicht in die Zwischenablage kopiert werden",
-      "toggleShellToolOverrideAria": "Agenten-Bereiche umschalten (Werkzeuge weichen vom Assistenten ab)"
+      "toggleShellToolOverrideAria": "Agenten-Bereiche umschalten (Werkzeuge weichen vom Assistenten ab)",
+      "bookmarkError": "Lesezeichen konnte nicht aktualisiert werden"
     },
     "sessionExport": {
       "menuAria": "Sitzung exportieren",
@@ -1513,7 +1514,68 @@
       "openingFile": "Wird geöffnet...",
       "openFileError": "Datei konnte nicht geöffnet werden",
       "lineCount": "{{count}} Zeilen",
-      "requestedPath": "Angeforderter Pfad: {{path}}"
+      "requestedPath": "Angeforderter Pfad: {{path}}",
+      "acceptanceCriteria": "Akzeptanzkriterien",
+      "blockedTitle": "Blockiert",
+      "deliverablesCount": "Ergebnisse ({{count}})",
+      "diffEmpty": "Kein Diff zum Anzeigen",
+      "diffTruncated": "Die Diff-Vorschau wurde vom Werkzeug gekürzt",
+      "downloadFileError": "Datei konnte nicht heruntergeladen werden",
+      "downloadSuccess": "Gespeichert: {{file}}",
+      "exitCode": "Exit-Code {{code}}",
+      "fileNotFound": "Nicht gefunden",
+      "fileNotFoundHint": "Diese Datei wurde erwartet, war aber im Arbeitsbereich nicht zu finden. Der Agent hat möglicherweise an einen anderen Ort geschrieben, oder der Arbeitsbereich hat sich seit der Berichtserstellung geändert.",
+      "noSessionForDownload": "Keine aktive Sitzung zum Herunterladen gefunden",
+      "noShellOutput": "Keine Ausgabe erfasst",
+      "openWithApp": "Öffnen",
+      "partialResultTitle": "Teilergebnis",
+      "replacementCount": "{{count}} Treffer",
+      "resultSummary": "Ergebnis",
+      "resultTitle": "Endergebnis",
+      "statusBlocked": "Blockiert",
+      "statusPartial": "Teilweise",
+      "statusSuccess": "Abgeschlossen",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "Ersetzt",
+      "unsupportedResultLink": "Dieser Link kann nicht aus dem Ergebnisbereich geöffnet werden",
+      "verificationProof": "Nachweis der Überprüfung",
+      "agentCard": {
+        "copied": "Ergebnis kopiert",
+        "copyError": "Ergebnis konnte nicht kopiert werden",
+        "copyResult": "Ergebnis kopieren",
+        "deleted": "Entfernt",
+        "deletedCascade": "Mit {{count}} untergeordneten Sitzung(en) entfernt.",
+        "deletedHint": "Sitzungsdaten wurden entfernt — nicht mehr verfügbar.",
+        "failed": "Aufmerksamkeit erforderlich",
+        "fallback": "Unteragent",
+        "finished": "Fertig",
+        "hideResult": "Ergebnis ausblenden",
+        "inProgress": "In Arbeit",
+        "lastOutput": "Letzte Ausgabe",
+        "message": "Nachricht",
+        "messageSent": "Nachricht gesendet",
+        "noResultYet": "Noch keine endgültige Antwort.",
+        "openChild": "Sitzung öffnen",
+        "paused": "Pausiert",
+        "recentActivity": "Letzte Aktivität",
+        "result": "Ergebnis",
+        "showLess": "Weniger anzeigen",
+        "showMore": "Mehr anzeigen",
+        "showResult": "Ergebnis anzeigen",
+        "spawned": "Gestartet",
+        "stopNoop": "Bereits gestoppt",
+        "stopped": "Gestoppt",
+        "stoppedHint": "Vom übergeordneten Agenten zwangsweise gestoppt — die Arbeit ist möglicherweise unvollständig.",
+        "task": "Aufgabe",
+        "terminated": "Vorzeitig gestoppt",
+        "turns": "{{count}} Runden",
+        "waitTimeout": "Läuft noch",
+        "waitTimeoutHint": "Der übergeordnete Agent hat nicht weiter gewartet; die untergeordnete Sitzung arbeitet möglicherweise noch.",
+        "workspaceInherited": "Gemeinsamer Arbeitsbereich (Organisationsstandard)",
+        "workspaceIsolated": "Isolierter Arbeitsbereich (Standard)",
+        "workspaceOverride": "Arbeitsbereich überschreiben"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "Das Reasoning dauerte zu lange. Neuer Versuch mit einem frischen Turn…",
@@ -1642,7 +1704,8 @@
       "executing": "Werkzeug wird ausgeführt...",
       "calling": "Tool wird aufgerufen...",
       "moreDetails": "Details",
-      "copyDetails": "Details kopieren"
+      "copyDetails": "Details kopieren",
+      "preparingTool": "Werkzeug wird vorbereitet..."
     },
     "toolCalling": "Werkzeug wird aufgerufen...",
     "toolExecuting": "Werkzeug wird ausgeführt...",
@@ -1652,7 +1715,11 @@
     },
     "compactDivider": {
       "label": "Kontext oben komprimiert",
-      "ariaLabel": "Kontext an dieser Stelle komprimiert"
+      "ariaLabel": "Kontext an dieser Stelle komprimiert",
+      "count": "{{count}} Nachrichten zusammengefasst",
+      "latestFallback": "Neueste Nachricht wurde in die Zusammenfassung übernommen",
+      "latestIncluded": "Neueste enthalten",
+      "summary": "Zusammenfassung"
     },
     "modelPicker": {
       "provider": "Anbieter",
@@ -1896,7 +1963,8 @@
       "commandExecutionFailed": "Befehlsausführung fehlgeschlagen",
       "retrySessionStart": "Sessionstart wiederholen",
       "backToSessions": "Zurück zu den Sessions",
-      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden."
+      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
+      "preparingDocker": "Docker-Arbeitsbereich wird vorbereitet ({{image}})"
     },
     "mediaRenderer": {
       "failedToLoadImage": "Bild konnte nicht geladen werden",

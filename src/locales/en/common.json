@@ -1427,7 +1427,8 @@
       "integrateExternalAgentTooltip": "Integrate into Agent Session (copy instructions)",
       "integrationInstructionCopied": "Integration instructions copied to clipboard. Paste them into your external AI agent.",
       "integrationInstructionCopyFailed": "Failed to copy integration instructions to clipboard",
-      "toggleShellToolOverrideAria": "Toggle agent panels (tools differ from the assistant)"
+      "toggleShellToolOverrideAria": "Toggle agent panels (tools differ from the assistant)",
+      "bookmarkError": "Failed to update bookmark"
     },
     "sessionExport": {
       "menuAria": "Export session",
@@ -1513,7 +1514,68 @@
       "openingFile": "Opening...",
       "openFileError": "Failed to open file",
       "lineCount": "{{count}} lines",
-      "requestedPath": "Requested: {{path}}"
+      "requestedPath": "Requested: {{path}}",
+      "acceptanceCriteria": "Acceptance criteria",
+      "blockedTitle": "Blocked",
+      "deliverablesCount": "Deliverables ({{count}})",
+      "diffEmpty": "No diff to display",
+      "diffTruncated": "Diff preview was truncated by the tool",
+      "downloadFileError": "Failed to download file",
+      "downloadSuccess": "Saved: {{file}}",
+      "exitCode": "exit {{code}}",
+      "fileNotFound": "Not found",
+      "fileNotFoundHint": "This file was expected but could not be found in the workspace. The agent may have written to a different location, or the workspace may have changed since the report was generated.",
+      "noSessionForDownload": "No active session found for download",
+      "noShellOutput": "No output captured",
+      "openWithApp": "Open",
+      "partialResultTitle": "Partial result",
+      "replacementCount": "{{count}} occurrence(s)",
+      "resultSummary": "Outcome",
+      "resultTitle": "Final result",
+      "statusBlocked": "Blocked",
+      "statusPartial": "Partial",
+      "statusSuccess": "Completed",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "Replaced",
+      "unsupportedResultLink": "This link cannot be opened from the result panel",
+      "verificationProof": "Verification proof",
+      "agentCard": {
+        "copied": "Result copied",
+        "copyError": "Failed to copy result",
+        "copyResult": "Copy result",
+        "deleted": "Removed",
+        "deletedCascade": "Removed with {{count}} descendant session(s).",
+        "deletedHint": "Session data removed — no longer available.",
+        "failed": "Needs attention",
+        "fallback": "Sub-agent",
+        "finished": "Finished",
+        "hideResult": "Hide result",
+        "inProgress": "Working",
+        "lastOutput": "Last output",
+        "message": "Message",
+        "messageSent": "Messaged",
+        "noResultYet": "No final answer yet.",
+        "openChild": "Open session",
+        "paused": "Paused",
+        "recentActivity": "Recent activity",
+        "result": "Result",
+        "showLess": "Show less",
+        "showMore": "Show more",
+        "showResult": "Show result",
+        "spawned": "Started",
+        "stopNoop": "Already stopped",
+        "stopped": "Stopped",
+        "stoppedHint": "Forced stop by the parent agent — work may be incomplete.",
+        "task": "Task",
+        "terminated": "Stopped early",
+        "turns": "{{count}} turns",
+        "waitTimeout": "Still working",
+        "waitTimeoutHint": "The parent agent stopped waiting; the child may still be working.",
+        "workspaceInherited": "Shared workspace (org default)",
+        "workspaceIsolated": "Isolated workspace (default)",
+        "workspaceOverride": "Workspace override"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "Reasoning ran too long. Retrying with a fresh turn…",
@@ -1642,7 +1704,8 @@
       "executing": "Executing tool...",
       "calling": "Calling tool...",
       "moreDetails": "Details",
-      "copyDetails": "Copy details"
+      "copyDetails": "Copy details",
+      "preparingTool": "Preparing tool..."
     },
     "toolCalling": "Tool calling...",
     "toolExecuting": "Tool executing...",
@@ -1652,7 +1715,11 @@
     },
     "compactDivider": {
       "label": "Context compressed above",
-      "ariaLabel": "Context compressed at this point"
+      "ariaLabel": "Context compressed at this point",
+      "count": "{{count}} messages condensed",
+      "latestFallback": "Newest message folded into the summary",
+      "latestIncluded": "Latest included",
+      "summary": "Summary"
     },
     "modelPicker": {
       "provider": "Provider",
@@ -1896,7 +1963,8 @@
       "commandExecutionFailed": "Command execution failed",
       "retrySessionStart": "Retry session start",
       "backToSessions": "Back to sessions",
-      "retrySessionStartFailed": "Could not retry the session start."
+      "retrySessionStartFailed": "Could not retry the session start.",
+      "preparingDocker": "Preparing Docker workspace ({{image}})"
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",
