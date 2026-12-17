@@ -120,3 +120,98 @@ pub async fn load_session_tool_access(session_id: Option<&str>) -> SessionToolAc
         agent_id,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::load_session_tool_access;
+    use crate::repositories::session_repository::{
+        SessionMetadata, SessionRepository, SessionToolOverride,
+    };
+
+    /// Store the assistant row this session points at, then the session itself.
+    async fn init_session_with_assistant(session: SessionMetadata) -> String {
+        use crate::repositories::assistant_repository::AssistantRepository;
+        use sea_orm_migration::MigratorTrait;
+
+        crate::lifecycle::database::register_sqlite_vec();
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("memory db");
+        crate::migration::Migrator::up(&db, None)
+            .await
+            .expect("migrations");
+        crate::state::set_session_repository(
+            crate::repositories::session_repository::SqliteSessionRepository::new(db.clone()),
+        );
+        crate::state::set_assistant_repository(
+            crate::repositories::assistant_repository::SqliteAssistantRepository::new(db),
+        );
+        let assistant_id = session.assistant_id.clone().expect("assistant-backed");
+        crate::state::get_assistant_repository()
+            .create_assistant(
+                assistant_id,
+                "Tool access".to_string(),
+                serde_json::json!({
+                    "systemPrompt": "base",
+                    "mcpServerIds": ["assistant-server"],
+                    "allowedBuiltInServiceAliases": ["planning"]
+                })
+                .to_string(),
+            )
+            .await
+            .expect("assistant row");
+
+        let session_id = session.id.clone();
+        crate::state::get_session_repository()
+            .upsert_session(&session)
+            .await
+            .expect("session row");
+        session_id
+    }
+
+    fn session_with(access: Option<SessionToolOverride>) -> SessionMetadata {
+        let mut session = SessionMetadata::test_fixture("tool-access");
+        session.assistant_id = Some("assistant-tool-access".to_string());
+        session.tool_config_override = access;
+        session
+    }
+
+    /// #3518: the `tool` list/verify report reads the resolved config, so it
+    /// must show the session override instead of the assistant's values.
+    #[tokio::test]
+    async fn tool_access_reflects_the_session_tool_override() {
+        let _guard = crate::state::lock_test_global_state().await;
+        let session_id = init_session_with_assistant(session_with(Some(SessionToolOverride {
+            builtin_services: Some(vec!["browser".to_string()]),
+            mcp_server_ids: Some(vec!["session-server".to_string()]),
+        })))
+        .await;
+
+        let access = load_session_tool_access(Some(&session_id)).await;
+
+        let builtin = access.allowed_builtin_aliases.expect("builtin list");
+        assert!(builtin.contains("browser"), "{builtin:?}");
+        assert!(
+            !builtin.contains("planning"),
+            "an optional service outside the override is dropped: {builtin:?}"
+        );
+        let external = access.allowed_external_server_ids.expect("external list");
+        assert!(external.contains("session-server"), "{external:?}");
+        assert!(!external.contains("assistant-server"), "{external:?}");
+        assert_eq!(access.agent_id.as_deref(), Some("assistant-tool-access"));
+    }
+
+    /// Without an override the report keeps the assistant's configuration.
+    #[tokio::test]
+    async fn tool_access_without_an_override_keeps_the_assistant_values() {
+        let _guard = crate::state::lock_test_global_state().await;
+        let session_id = init_session_with_assistant(session_with(None)).await;
+
+        let access = load_session_tool_access(Some(&session_id)).await;
+
+        let builtin = access.allowed_builtin_aliases.expect("builtin list");
+        assert!(builtin.contains("planning"), "{builtin:?}");
+        let external = access.allowed_external_server_ids.expect("external list");
+        assert!(external.contains("assistant-server"), "{external:?}");
+    }
+}
