@@ -452,7 +452,9 @@ async fn load_merged_compaction_messages_matches_normal_completion_normalization
     assert!(resolved_text.contains("could not be resolved"));
     assert!(resolved_text.contains("@file:missing-ref.md"));
 }
-/// #3546: the durable compaction history keeps a crash-recovery tombstone ??/// it closes an orphaned tool call ??and drops the transient recovery note
+
+/// #3546: the durable compaction history keeps a crash-recovery tombstone —
+/// it closes an orphaned tool call — and drops the transient recovery note
 /// beside it, the same rule the live request snapshot applies
 /// (`Message::is_llm_history_message`).
 #[test]
