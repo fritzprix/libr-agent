@@ -88,7 +88,26 @@ fn log_create_proxy_metrics(metrics: &CreateProxyMetrics<'_>) {
 
 async fn cleanup_session_resources(manager: &MCPServiceProxyManager, session_id: &str) {
     manager.proxy_readiness.write().await.remove(session_id);
-    manager.runtime_states.write().await.remove(session_id);
+    // Keep the per-session sequence floor across a cleanup + recreate cycle.
+    // Dropping the state outright restarts the sequence at 1, so the UI can
+    // observe a sequence older than one it already applied (#3519). A default
+    // tombstone is invisible to readers: `get_runtime_state` already falls back
+    // to `SessionRuntimeState::default()`.
+    let mut runtime_states = manager.runtime_states.write().await;
+    let retained_sequence = runtime_states
+        .remove(session_id)
+        .map(|state| state.sequence)
+        .unwrap_or_default();
+    if retained_sequence > 0 {
+        runtime_states.insert(
+            session_id.to_string(),
+            SessionRuntimeState {
+                sequence: retained_sequence,
+                ..SessionRuntimeState::default()
+            },
+        );
+    }
+    drop(runtime_states);
     manager
         .session_server_configs
         .write()
@@ -619,5 +638,40 @@ impl MCPServiceProxyManager {
         });
         log::info!("Created MCP service proxy for session: {}", session_id);
         Ok(proxy_arc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cleanup_session_resources;
+    use crate::agent::runtime_state::SessionRuntimeState;
+
+    /// #3519 G1.5: a cleanup followed by a recreate must not restart the
+    /// sequence at 1, or the UI can observe a sequence older than one it has
+    /// already applied.
+    #[tokio::test]
+    async fn cleanup_keeps_the_runtime_state_sequence_floor() {
+        let _guard = crate::state::lock_test_global_state().await;
+        let env = crate::agent::lifecycle::creation::test_support::init_isolated_test_env().await;
+        let manager = env.proxy_manager;
+
+        manager.runtime_states.write().await.insert(
+            "session-sequence".to_string(),
+            SessionRuntimeState {
+                sequence: 7,
+                ..SessionRuntimeState::default()
+            },
+        );
+
+        cleanup_session_resources(&manager, "session-sequence").await;
+
+        let states = manager.runtime_states.read().await;
+        let retained = states
+            .get("session-sequence")
+            .expect("the sequence tombstone survives the cleanup");
+        assert_eq!(
+            retained.sequence, 7,
+            "the sequence must not restart at 1 after a cleanup"
+        );
     }
 }

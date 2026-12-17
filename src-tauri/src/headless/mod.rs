@@ -32,11 +32,16 @@ use std::io::{IsTerminal, Read, Write};
 // The integration tests (`tests/libragent_cli_headless_tests.rs`) drive these directly, so
 // they stay on the `crate::headless` root even though they now live in submodules.
 pub use inspect::{run_inspect_session, run_list_sessions};
-pub use launch::{attach_parent_console, wants_headless};
+#[cfg(test)]
+pub use launch::set_headless_marker_for_test;
+pub use launch::{attach_parent_console, is_headless_run, mark_headless, wants_headless};
 pub use runtime::{init_ephemeral_database, EphemeralHeadlessRuntime, SessionForkBase};
 
 /// Entry point for the `libragent-cli` binary.
 pub fn run_libragent_cli_main() -> i32 {
+    // Every `libragent-cli` invocation is headless, but its argv carries no
+    // headless flag, so argv scanning alone would report a GUI run (#3519 G1.1).
+    crate::headless::mark_headless();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let tty = TtyState {
         stdin_is_tty: std::io::stdin().is_terminal(),

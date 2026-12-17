@@ -674,6 +674,9 @@ fn a_code_enforced_tool_survives_an_empty_user_config() {
 
 #[tokio::test]
 async fn a_code_enforced_tool_gets_a_hard_approval_that_stops_waiting() {
+    // Serialized with `tool_selection_blocks_in_a_headless_run`: that test flips
+    // a process-global marker this decision also reads.
+    let _guard = crate::state::lock_test_global_state().await;
     let decision =
         evaluate_tool_execution_policy("tool__selectTools", &serde_json::json!({})).await;
     let ToolExecutionPolicyDecision::RequireHardApproval(request) = decision else {
@@ -753,4 +756,29 @@ fn a_code_enforced_hard_approval_survives_every_execution_mode() {
     assert!(approval_request_for_runtime(&policy_row, false, false).is_some());
     assert!(approval_request_for_runtime(&policy_row, true, false).is_some());
     assert!(approval_request_for_runtime(&policy_row, false, true).is_none());
+}
+
+/// #3519 G1.1: a headless run has no one to ask, so `tool__selectTools` has to
+/// refuse up front instead of opening an approval card that would hang the run.
+/// This drives the runtime marker rather than argv, because that is the half
+/// argv scanning cannot see (`libragent-cli` carries no headless flag).
+#[tokio::test]
+async fn tool_selection_blocks_in_a_headless_run() {
+    let _guard = crate::state::lock_test_global_state().await;
+    crate::headless::set_headless_marker_for_test(true);
+
+    let decision =
+        evaluate_tool_execution_policy("tool__selectTools", &serde_json::json!({})).await;
+    let ToolExecutionPolicyDecision::Block(blocked) = decision else {
+        panic!("a headless run must block tool selection, got {decision:?}");
+    };
+    assert!(blocked.enforced_in_unsafe);
+    assert!(
+        blocked.message.contains("no one to ask"),
+        "{}",
+        blocked.message
+    );
+
+    // Leave the suite a non-headless run: the marker outlives this test.
+    crate::headless::set_headless_marker_for_test(false);
 }
