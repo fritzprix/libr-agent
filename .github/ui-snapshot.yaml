@@ -631,6 +631,19 @@ screens:
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"]'
       - reveal: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"] + p'
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 10"]'
+  # #3573: the composer textarea carries combobox semantics toward the
+  # @/ suggestion listbox. The wiring itself is semantic (aria-expanded /
+  # aria-controls / aria-activedescendant + an sr-only hint), so this screen
+  # evidences the visible half: typing "@" opens the listbox the textarea
+  # now references. The sr-only hint string is announced, not painted, so no
+  # capture can show it (the runner screenshots pixels; see
+  # scripts/ci-ui-snapshot.mjs capture step).
+  - name: chat-session-composer-suggestions
+    steps:
+      - session: composer-suggestions-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input: { action: type, selector: "textarea", text: "@" }
+      - waitFor: "#input-token-listbox"
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays
