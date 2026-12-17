@@ -4,7 +4,10 @@ import type { ReactNode } from 'react';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentChatInput } from '../AgentChatInput';
-import { AGENT_ATTACHMENT_PICKER_ACCEPT } from '@/features/agent/lib/attachment-picker';
+import {
+  AGENT_ATTACHMENT_PICKER_ACCEPT,
+  isAttachmentAcceptablePath,
+} from '@/features/agent/lib/attachment-picker';
 import type { SessionWorkflowStatus } from '@/models/agent-ipc';
 import { toast } from 'sonner';
 
@@ -20,7 +23,10 @@ const mocks = vi.hoisted(() => ({
   handleFileAttachment: vi.fn(),
   removeFile: vi.fn(),
   processFileDrop: vi.fn(),
-  validateFiles: vi.fn(() => true),
+  validateFiles: vi.fn<(paths: string[]) => boolean>(() => true),
+  dndHandler: undefined as
+    | ((event: string, payload: { paths?: string[] }) => void)
+    | undefined,
   commitPendingFiles: vi.fn(),
   clearPendingFiles: vi.fn(),
   refetchSessionFiles: vi.fn(),
@@ -100,7 +106,13 @@ vi.mock('@/context/LLMServiceContext', () => ({
 
 vi.mock('@/context/DnDContext', () => ({
   useDnDContext: () => ({
-    subscribe: () => () => undefined,
+    subscribe: (
+      _ref: unknown,
+      handler: (event: string, payload: { paths?: string[] }) => void,
+    ) => {
+      mocks.dndHandler = handler;
+      return () => undefined;
+    },
   }),
 }));
 
@@ -494,5 +506,40 @@ describe('AgentChatInput', () => {
     expect(pill.className).not.toMatch(/absolute|-top-\d/);
     expect(pill.className).toContain('animate-pulse');
     expect(pill.className).toContain('bg-indigo-500/10');
+  });
+
+  // #3564: drag-over runs the real accept list through the hook's
+  // validation, so an unsupported file lights the invalid drop state and
+  // an accepted file the valid one.
+  it('shows the invalid drop state when dragging an unsupported file', () => {
+    mocks.validateFiles.mockImplementation((paths: string[]) =>
+      paths.every((path) => isAttachmentAcceptablePath(path)),
+    );
+
+    render(<AgentChatInput />);
+
+    act(() => {
+      mocks.dndHandler?.('drag-over', { paths: ['/tmp/archive.zip'] });
+    });
+
+    expect(
+      screen.getByPlaceholderText('agent.input.placeholderDropInvalid'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the valid drop state when dragging an accepted file', () => {
+    mocks.validateFiles.mockImplementation((paths: string[]) =>
+      paths.every((path) => isAttachmentAcceptablePath(path)),
+    );
+
+    render(<AgentChatInput />);
+
+    act(() => {
+      mocks.dndHandler?.('drag-over', { paths: ['/tmp/notes.md'] });
+    });
+
+    expect(
+      screen.getByPlaceholderText('agent.input.placeholderDropValid'),
+    ).toBeInTheDocument();
   });
 });

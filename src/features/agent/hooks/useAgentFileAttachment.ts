@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { useTranslation } from 'react-i18next';
 import type React from 'react';
 import { extractFilenameFromPath } from '@/features/agent/lib/resource-attachment-utils';
+import { isAttachmentAcceptablePath } from '@/features/agent/lib/attachment-picker';
 
 const logger = getLogger('AgentFileAttachment');
 const CLIPBOARD_IMAGE_EXTENSION_BY_MIME_TYPE: Record<string, string> = {
@@ -294,7 +295,10 @@ export function useAgentFileAttachment() {
   const validateFiles = useCallback((paths: string[]): boolean => {
     return paths.every((path: string) => {
       const filename = extractFilenameFromPath(path);
-      const isValid = true;
+      // #3564: every path used to pass (`const isValid = true`), so the
+      // invalid-drop state was unreachable. Validate against the same
+      // accept list the picker uses (extensions + image/* + audio/*).
+      const isValid = isAttachmentAcceptablePath(path);
       logger.info('Validating file extension', {
         path,
         filename,
