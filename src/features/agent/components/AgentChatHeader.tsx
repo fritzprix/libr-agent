@@ -10,6 +10,7 @@ import {
 } from '@/context/AgentSessionListContext';
 import { AGENT_PANEL_IDS, useAgentPanels } from '@/context/AgentPanelsContext';
 import { useAgentChatMessages } from '@/context/AgentChatContext';
+import { useClipboard } from '@/hooks/useClipboard';
 import { SessionFilesPopover } from '@/components/shared/SessionFilesPopover';
 import { Button } from '@/components/ui/button';
 import {
@@ -105,10 +106,12 @@ export function AgentChatHeader({
     }
   };
 
+  const { copyToClipboard } = useClipboard();
+
   const handleCopyIntegrationInstruction = async () => {
     try {
       const instruction = getAgentIntegrationInstruction();
-      await navigator.clipboard.writeText(instruction);
+      await copyToClipboard(instruction);
       toast.success(
         t(
           'agent.header.integrationInstructionCopied',

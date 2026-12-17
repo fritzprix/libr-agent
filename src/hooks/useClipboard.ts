@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { getLogger } from '@/lib/logger';
 
 const logger = getLogger('useClipboard');
@@ -13,7 +14,7 @@ export const useClipboard = (options: UseClipboardOptions = {}) => {
 
   const copyToClipboard = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), successDuration);
       logger.debug('Content copied to clipboard', { textLength: text.length });
