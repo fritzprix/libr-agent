@@ -496,6 +496,52 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - click: '[data-testid="agent-model-picker-trigger"]'
       - waitFor: '[data-slot="select-content"]'
+  # #3549: an ErrorBubble must never sit next to the busy indicator. This
+  # screen fails a send with a 503 (the same scripted mock failure as
+  # chat-session-llm-error-503), reopens the session from History so the
+  # warm-switch cache holds the `{ status: 'error', lastError }` snapshot,
+  # starts a slow second turn, and reopens the session once more. The capture
+  # must show the busy status with no error bubble beside it: the footer
+  # gates both session-level bubbles on the workflow status
+  # (VirtuosoListComponents.tsx, AgentChatMessagesFooter), and a non-merged
+  # open of a session that is not in `error` clears the stored error
+  # (useAgentSessionEvents.ts, applyOpenSessionPayload).
+  #
+  # Placement is load-bearing, not cosmetic. The gauge-warning screen right
+  # below SAVES the 8K window chip and cannot put it back without changing
+  # its own capture, so every screen after it inherits 8K: both turns here
+  # would then die at the preflight gate (INVALID_CONTEXT_STATE,
+  # token_limit.rs:229) in about 4 ms instead of reaching the mock, and the
+  # busy waitFor would time out. Run 49956390344 (head 976e31287) placed
+  # this screen after that save and failed on all three OSes; its app.log
+  # shows the first turn's scripted "503" arriving as "This session needs a
+  # larger context limit". Before the save the screen runs on the 48K that
+  # default_context_management_settings starts from (context.rs:37), which
+  # is what makes both the failure and the 20 s delay real.
+  #
+  # The 503 is queued once, not three times: the mock consumes one queued
+  # entry per chat/completions call and an entry with `times` repeats that
+  # many times (scripts/ci-mock-llm-server.mjs:9-14), so `times: 3` would
+  # have left two 503s in front of the slow answer and the second turn
+  # would have consumed a third 503 instead of the 20 s text.
+  - name: chat-stale-error-while-busy
+    steps:
+      - session: stale-error-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { status: 503 }
+      - send: Show the server-fault error bubble.
+      - waitFor: '[data-testid="error-bubble"]'
+      - goto: /history
+      - waitFor: '[aria-label="Bookmark session"]'
+      - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
+      - waitFor: '[data-testid="error-bubble"]'
+      - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
+      - send: Now take your time.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - goto: /history
+      - waitFor: '[aria-label="Bookmark session"]'
+      - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
   # #3433 round 2 (G2.2): the header gauge reads PreflightTokenMetrics
   # (calculateContextGauge in token-metrics.ts), which the backend computes
   # locally and emits before the request (token_limit.rs:53-70), so the
@@ -560,34 +606,6 @@ screens:
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"]'
       - reveal: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"] + p'
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 10"]'
-  # #3549: an ErrorBubble must never sit next to the busy indicator. This
-  # screen fails a send with a 503 (the same scripted mock failure as
-  # chat-session-llm-error-503), reopens the session from History so the
-  # warm-switch cache holds the `{ status: 'error', lastError }` snapshot,
-  # starts a slow second turn, and reopens the session once more. The capture
-  # must show the busy status with no error bubble beside it: the footer
-  # gates both session-level bubbles on the workflow status
-  # (VirtuosoListComponents.tsx, AgentChatMessagesFooter), and a non-merged
-  # open of a session that is not in `error` clears the stored error
-  # (useAgentSessionEvents.ts, applyOpenSessionPayload).
-  - name: chat-stale-error-while-busy
-    steps:
-      - session: stale-error-demo
-      - waitFor: '[data-testid="agent-chat-body"]'
-      - llm: { status: 503, times: 3 }
-      - send: Show the server-fault error bubble.
-      - waitFor: '[data-testid="error-bubble"]'
-      - goto: /history
-      - waitFor: '[aria-label="Bookmark session"]'
-      - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
-      - waitFor: '[data-testid="error-bubble"]'
-      - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
-      - send: Now take your time.
-      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
-      - goto: /history
-      - waitFor: '[aria-label="Bookmark session"]'
-      - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
-      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays
