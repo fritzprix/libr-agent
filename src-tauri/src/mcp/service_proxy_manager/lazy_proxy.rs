@@ -106,6 +106,9 @@ impl MCPServiceProxyManager {
             Arc::new(empty_stdio.clone()),
         )
         .with_tool_ids(tool_ids.clone())
+        // A builtin-only proxy is configured for no external server at all, so
+        // the reconcile must see an empty ID list here (#3520).
+        .with_mcp_server_ids(Vec::new())
         .with_builtin_only(true)
         .build()
         .await?;

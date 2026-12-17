@@ -72,6 +72,15 @@ pub struct MCPServiceProxy {
 
     /// Indicates whether this proxy was created lazily for built-in tools only.
     is_builtin_only: bool,
+
+    /// External MCP server IDs this proxy was configured with (#3520).
+    ///
+    /// Sorted and interior-mutable: the `Reuse` path of `create_proxy` keeps an
+    /// existing proxy while the session's requested IDs change — a dropped
+    /// server ID whose config failed to load leaves the live server *names*
+    /// identical, so names can never converge. The request-boundary reconcile
+    /// compares against this list instead.
+    configured_mcp_server_ids: Arc<RwLock<Vec<String>>>,
 }
 
 /// Runtime handles shared between the old and the new proxy during a
@@ -85,6 +94,15 @@ pub(crate) struct ProxyReuseHandles {
 }
 
 impl MCPServiceProxy {
+    /// Order- and duplicate-insensitive form of an external server ID list, so
+    /// the request-boundary reconcile compares two lists as sets (#3520).
+    fn normalize_server_ids(ids: Vec<String>) -> Vec<String> {
+        let mut normalized = ids;
+        normalized.sort();
+        normalized.dedup();
+        normalized
+    }
+
     fn tool_call_response(result: super::types::MCPResult) -> MCPResponse {
         MCPResponse {
             jsonrpc: "2.0".to_string(),
@@ -161,6 +179,7 @@ impl MCPServiceProxy {
     pub(crate) async fn create(
         session_id: String,
         tool_ids: Vec<String>,
+        mcp_server_ids: Vec<String>,
         db: Arc<DatabaseConnection>,
         session_manager: Arc<SessionManager>,
         http_manager: Arc<HttpSessionManager>,
@@ -208,6 +227,9 @@ impl MCPServiceProxy {
             },
             tool_timeout_seconds,
             is_builtin_only,
+            configured_mcp_server_ids: Arc::new(RwLock::new(Self::normalize_server_ids(
+                mcp_server_ids,
+            ))),
         })
     }
 
@@ -221,6 +243,7 @@ impl MCPServiceProxy {
         handles: ProxyReuseHandles,
         tool_timeout_seconds: u64,
         is_builtin_only: bool,
+        mcp_server_ids: Vec<String>,
     ) -> Self {
         Self {
             session_id,
@@ -233,6 +256,9 @@ impl MCPServiceProxy {
             },
             tool_timeout_seconds,
             is_builtin_only,
+            configured_mcp_server_ids: Arc::new(RwLock::new(Self::normalize_server_ids(
+                mcp_server_ids,
+            ))),
         }
     }
 
@@ -421,6 +447,25 @@ impl MCPServiceProxy {
         names.sort();
         names.dedup();
         names
+    }
+
+    /// The external MCP server **IDs** this proxy was configured with, sorted (#3520).
+    ///
+    /// The ID-level counterpart of [`Self::configured_external_server_names`]:
+    /// a server whose config failed to load never gets a live name, so names
+    /// cannot tell "the session dropped this ID" from "this ID never loaded".
+    /// The request-boundary reconcile compares IDs for that reason.
+    pub async fn configured_mcp_server_ids(&self) -> Vec<String> {
+        self.configured_mcp_server_ids.read().await.clone()
+    }
+
+    /// Record the IDs the proxy is now configured for (#3520).
+    ///
+    /// Called on creation and on the `Reuse` path of `create_proxy`, where the
+    /// live servers stay but the session's requested IDs changed — without
+    /// this the reconcile would see the same mismatch on every turn forever.
+    pub async fn set_configured_mcp_server_ids(&self, ids: Vec<String>) {
+        *self.configured_mcp_server_ids.write().await = Self::normalize_server_ids(ids);
     }
 
     /// Get the number of builtin servers
@@ -854,6 +899,7 @@ impl MCPServiceProxy {
             },
             tool_timeout_seconds: 30,
             is_builtin_only: false,
+            configured_mcp_server_ids: Arc::new(RwLock::new(Vec::new())),
         }
     }
 }

@@ -316,6 +316,19 @@ impl MCPServiceProxyManager {
                         .write()
                         .await
                         .insert(session_id.clone(), loaded.clone());
+                    // #3520: the live servers stay, but the session's requested
+                    // IDs may have changed — a dropped ID whose config failed to
+                    // load leaves `existing_external_server_names` identical, so
+                    // this is the only place the reconcile can converge from.
+                    // Only record the requested IDs when the configs actually
+                    // loaded (gatekeeper G1.2): on a transient load error the
+                    // unloaded IDs must stay unrecorded so later turns retry
+                    // them instead of reconciling as already configured.
+                    if loaded.config_load_error.is_none() {
+                        existing
+                            .set_configured_mcp_server_ids(mcp_server_ids.clone())
+                            .await;
+                    }
                     // Lazy ensure_builtin_proxy writes ready with no dispatcher (no emit).
                     // On Reuse, promote incomplete snapshots and force-emit the store's
                     // authoritative state so FE remounts leave Hydrating.
@@ -411,6 +424,10 @@ impl MCPServiceProxyManager {
                         old_handles.stdio_manager.clone(),
                     )
                     .with_tool_ids(tool_ids.clone())
+                    // #3520: the rebuilt proxy must record the same requested
+                    // IDs, or the reconcile would see an empty list and rebuild
+                    // on every turn.
+                    .with_mcp_server_ids(mcp_server_ids.clone())
                     .build_reusing(&existing)
                     .await;
                     if let Ok(new_proxy) = reuse_result {
@@ -638,6 +655,7 @@ impl MCPServiceProxyManager {
             Arc::new(stdio_manager.clone()),
         )
         .with_tool_ids(tool_ids)
+        .with_mcp_server_ids(mcp_server_ids)
         .build()
         .await?;
         proxy_build_ms = proxy_build_start.elapsed().as_millis();

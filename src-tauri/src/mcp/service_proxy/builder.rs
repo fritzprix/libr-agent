@@ -12,6 +12,7 @@ use std::sync::Arc;
 pub struct MCPServiceProxyBuilder {
     session_id: String,
     tool_ids: Vec<String>,
+    mcp_server_ids: Vec<String>,
     // external_mcp_manager: Arc<MCPServerManager>, // Removed as we use session isolation
     db: Arc<DatabaseConnection>,
     session_manager: Arc<SessionManager>,
@@ -32,6 +33,7 @@ impl MCPServiceProxyBuilder {
         Self {
             session_id,
             tool_ids: Vec::new(),
+            mcp_server_ids: Vec::new(),
             db,
             session_manager,
             http_manager,
@@ -43,6 +45,12 @@ impl MCPServiceProxyBuilder {
     /// Set the tool IDs to initialize
     pub fn with_tool_ids(mut self, tool_ids: Vec<String>) -> Self {
         self.tool_ids = tool_ids;
+        self
+    }
+
+    /// Set the external MCP server IDs this proxy is configured for (#3520)
+    pub fn with_mcp_server_ids(mut self, mcp_server_ids: Vec<String>) -> Self {
+        self.mcp_server_ids = mcp_server_ids;
         self
     }
 
@@ -60,6 +68,7 @@ impl MCPServiceProxyBuilder {
         MCPServiceProxy::create(
             self.session_id,
             self.tool_ids,
+            self.mcp_server_ids,
             self.db,
             self.session_manager,
             self.http_manager,
@@ -124,6 +133,7 @@ impl MCPServiceProxyBuilder {
             handles,
             timeout,
             self.is_builtin_only,
+            self.mcp_server_ids,
         ))
     }
 

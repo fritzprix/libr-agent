@@ -28,6 +28,7 @@ use super::context_selection::{
 use super::formatting::{merge_consecutive_user_messages, resolve_message_references};
 use token_limit::check_token_limit;
 
+mod proxy_reconcile;
 mod token_limit;
 
 struct SessionReadSnapshot {
@@ -75,6 +76,17 @@ pub async fn request_llm_completion(
 
     // 3. Snapshot session config/messages after pending messages have been integrated
     let snapshot = snapshot_session(active_sessions, &session_id).await?;
+
+    // 3b. Reconcile the live proxy against the bindings the snapshot resolved
+    // (#3520). Must run before step 4: `build_system_prompt` reads the service
+    // contexts from the proxy, so a stale proxy would render the old toolset.
+    proxy_reconcile::reconcile_proxy_bindings(
+        active_sessions,
+        proxy_manager,
+        &session_id,
+        &snapshot.agent_config,
+    )
+    .await?;
 
     // 4. Build system prompt. The hook-turn presence flows through the
     // sections themselves (`hook_turn`), so the flag is unused here (#3384).
