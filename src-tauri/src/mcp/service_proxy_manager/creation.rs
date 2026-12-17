@@ -316,6 +316,13 @@ impl MCPServiceProxyManager {
                         .write()
                         .await
                         .insert(session_id.clone(), loaded.clone());
+                    // #3520: the live servers stay, but the session's requested
+                    // IDs may have changed — a dropped ID whose config failed to
+                    // load leaves `existing_external_server_names` identical, so
+                    // this is the only place the reconcile can converge from.
+                    existing
+                        .set_configured_mcp_server_ids(mcp_server_ids.clone())
+                        .await;
                     // Lazy ensure_builtin_proxy writes ready with no dispatcher (no emit).
                     // On Reuse, promote incomplete snapshots and force-emit the store's
                     // authoritative state so FE remounts leave Hydrating.
@@ -638,6 +645,7 @@ impl MCPServiceProxyManager {
             Arc::new(stdio_manager.clone()),
         )
         .with_tool_ids(tool_ids)
+        .with_mcp_server_ids(mcp_server_ids)
         .build()
         .await?;
         proxy_build_ms = proxy_build_start.elapsed().as_millis();
