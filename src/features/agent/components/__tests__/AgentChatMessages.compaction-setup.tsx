@@ -402,3 +402,34 @@ export function dispatchExplicitUpwardScroll(
   scroller.scrollTop = nextScrollTop;
   scroller.dispatchEvent(new Event('scroll'));
 }
+
+/**
+ * Keyboard-driven upward scroll: a key press on the focused scroller, then the
+ * scroll event the browser fires for it. No wheel or touch event is involved,
+ * which is what the keyboard and screen-reader paths look like.
+ */
+export function dispatchKeyboardUpwardScroll(
+  scroller: HTMLDivElement,
+  nextScrollTop: number,
+  key: string,
+): void {
+  scroller.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+  );
+  scroller.scrollTop = nextScrollTop;
+  scroller.dispatchEvent(new Event('scroll'));
+}
+
+/**
+ * Scrollbar drag: the press lands on the scroller box itself (not a bubble),
+ * then the scroll event follows. jsdom has no PointerEvent, so a plain Event
+ * of that type is enough to reach the listener.
+ */
+export function dispatchScrollbarDragScroll(
+  scroller: HTMLDivElement,
+  nextScrollTop: number,
+): void {
+  scroller.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  scroller.scrollTop = nextScrollTop;
+  scroller.dispatchEvent(new Event('scroll'));
+}

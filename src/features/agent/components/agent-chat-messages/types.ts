@@ -29,6 +29,9 @@ export const SELF_SCROLL_IGNORE_WINDOW_MS = 160;
 // Only treat upward movement as follow-release intent while a recent wheel,
 // touchmove, or upward-key event is inside this window.
 export const USER_SCROLL_INTENT_WINDOW_MS = 250;
+// Keyboard keys that move the scroller upward, matching the wheel-up and
+// touch-drag intent marks.
+export const UPWARD_NAVIGATION_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
 
 export type BottomAlignmentPhase =
   | 'idle'

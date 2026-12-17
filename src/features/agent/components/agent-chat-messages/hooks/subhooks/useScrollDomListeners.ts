@@ -2,6 +2,7 @@ import { useEffect, type MutableRefObject } from 'react';
 import {
   BOTTOM_FOLLOW_RELEASE_SCROLL_DISTANCE,
   NEAR_TOP_SCROLL_THRESHOLD,
+  UPWARD_NAVIGATION_KEYS,
   USER_SCROLL_INTENT_WINDOW_MS,
 } from '../../types';
 import { getScrollContentElement, isTrustedVisualBottom } from '../../utils';
@@ -12,7 +13,7 @@ export interface UseScrollDomListenersOptions {
   previousScrollTopRef: MutableRefObject<number | null>;
   scrollTopRef: MutableRefObject<number>;
   wasNearTopRef: MutableRefObject<boolean>;
-  /** Set by wheel/touch input; upward release ignores programmatic scrolls. */
+  /** Set by wheel/touch/keyboard/scrollbar input; upward release ignores programmatic scrolls. */
   userScrollIntentUntilRef: MutableRefObject<number>;
   isStreamingContentGrowthRef: MutableRefObject<boolean>;
   selfScrollIgnoreUntilRef: MutableRefObject<number>;
@@ -217,9 +218,28 @@ export function useScrollDomListeners({
       markUserScrollIntent();
     };
 
+    // Keyboard navigation moves the scroller without a wheel or touch event.
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (UPWARD_NAVIGATION_KEYS.has(event.key)) {
+        markUserScrollIntent();
+      }
+    };
+
+    // A press that lands on the scroller box itself (no child under the
+    // pointer) is a scrollbar drag: it also scrolls without wheel or touch.
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target === scrollerElement) {
+        markUserScrollIntent();
+      }
+    };
+
     scrollerElement.addEventListener('scroll', handleScroll, { passive: true });
     scrollerElement.addEventListener('wheel', handleWheel, { passive: true });
     scrollerElement.addEventListener('touchmove', handleTouchMove, {
+      passive: true,
+    });
+    scrollerElement.addEventListener('keydown', handleKeyDown);
+    scrollerElement.addEventListener('pointerdown', handlePointerDown, {
       passive: true,
     });
     updatePinnedState();
@@ -228,6 +248,8 @@ export function useScrollDomListeners({
       scrollerElement.removeEventListener('scroll', handleScroll);
       scrollerElement.removeEventListener('wheel', handleWheel);
       scrollerElement.removeEventListener('touchmove', handleTouchMove);
+      scrollerElement.removeEventListener('keydown', handleKeyDown);
+      scrollerElement.removeEventListener('pointerdown', handlePointerDown);
     };
   }, [
     abortBottomAlignment,
