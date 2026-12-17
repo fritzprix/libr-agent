@@ -418,6 +418,10 @@ impl MCPServiceProxyManager {
                         old_handles.stdio_manager.clone(),
                     )
                     .with_tool_ids(tool_ids.clone())
+                    // #3520: the rebuilt proxy must record the same requested
+                    // IDs, or the reconcile would see an empty list and rebuild
+                    // on every turn.
+                    .with_mcp_server_ids(mcp_server_ids.clone())
                     .build_reusing(&existing)
                     .await;
                     if let Ok(new_proxy) = reuse_result {

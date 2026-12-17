@@ -243,6 +243,7 @@ impl MCPServiceProxy {
         handles: ProxyReuseHandles,
         tool_timeout_seconds: u64,
         is_builtin_only: bool,
+        mcp_server_ids: Vec<String>,
     ) -> Self {
         Self {
             session_id,
@@ -255,6 +256,9 @@ impl MCPServiceProxy {
             },
             tool_timeout_seconds,
             is_builtin_only,
+            configured_mcp_server_ids: Arc::new(RwLock::new(Self::normalize_server_ids(
+                mcp_server_ids,
+            ))),
         }
     }
 

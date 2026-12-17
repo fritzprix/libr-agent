@@ -133,6 +133,7 @@ impl MCPServiceProxyBuilder {
             handles,
             timeout,
             self.is_builtin_only,
+            self.mcp_server_ids,
         ))
     }
 
