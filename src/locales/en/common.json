@@ -1848,7 +1848,9 @@
         "exportHtmlError": "Failed to export HTML",
         "regenerateAria": "Regenerate",
         "regenerateTooltip": "Regenerate response",
-        "regenerateError": "Failed to regenerate response"
+        "regenerateError": "Failed to regenerate response",
+        "editAria": "Edit",
+        "editTooltip": "Edit and resend in composer"
       }
     },
     "start": {
@@ -1900,7 +1902,6 @@
       "commandFailed": "Command failed",
       "commandExecutionFailed": "Command execution failed",
       "retrySessionStart": "Retry session start",
-      "backToSessions": "Back to sessions",
       "retrySessionStartFailed": "Could not retry the session start."
     },
     "mediaRenderer": {

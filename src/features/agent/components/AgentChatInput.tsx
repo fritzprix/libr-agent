@@ -65,7 +65,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     pendingUserPrompt,
   } = useAgentSessionState();
   const { clearSessionHistory, applyExecutionMode } = useAgentSessionActions();
-  const { isSessionLoading, workflowStatus, pendingQueue } =
+  const { isSessionLoading, workflowStatus, pendingQueue, composerPrefill } =
     useAgentChatState();
   const { submit, cancel, resume, cancelPendingPrompt } = useAgentChatActions();
   const { isCompacting } = useLLMService();
@@ -156,6 +156,20 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     onPluginUpdate: startPluginUpdate,
     onPluginCommandsChanged: refreshPluginCommands,
   });
+
+  // #3578: edit-and-resend from a user bubble replaces the composer text.
+  const lastComposerPrefillSeq = useRef(0);
+  useEffect(() => {
+    if (
+      !composerPrefill ||
+      composerPrefill.seq <= lastComposerPrefillSeq.current
+    ) {
+      return;
+    }
+    lastComposerPrefillSeq.current = composerPrefill.seq;
+    setInput(composerPrefill.text);
+    textareaRef.current?.focus();
+  }, [composerPrefill, setInput]);
 
   const attachedFiles = pendingFiles;
   const hasContent = input.trim().length > 0 || attachedFiles.length > 0;

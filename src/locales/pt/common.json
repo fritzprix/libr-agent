@@ -1848,7 +1848,9 @@
         "exportHtmlError": "Falha ao exportar o HTML",
         "regenerateAria": "Regenerar",
         "regenerateTooltip": "Regenerar resposta",
-        "regenerateError": "Falha ao regenerar a resposta"
+        "regenerateError": "Falha ao regenerar a resposta",
+        "editAria": "Editar",
+        "editTooltip": "Editar a mensagem para reenviar"
       }
     },
     "start": {
@@ -1900,7 +1902,6 @@
       "commandFailed": "O comando falhou",
       "commandExecutionFailed": "A execução do comando falhou",
       "retrySessionStart": "Tentar iniciar a sessão novamente",
-      "backToSessions": "Voltar para as sessões",
       "retrySessionStartFailed": "Não foi possível tentar iniciar a sessão novamente."
     },
     "mediaRenderer": {

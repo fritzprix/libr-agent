@@ -1848,7 +1848,9 @@
         "exportHtmlError": "导出 HTML 失败",
         "regenerateAria": "重新生成",
         "regenerateTooltip": "重新生成回复",
-        "regenerateError": "重新生成回复失败"
+        "regenerateError": "重新生成回复失败",
+        "editAria": "编辑",
+        "editTooltip": "在输入框中编辑消息"
       }
     },
     "start": {
@@ -1900,7 +1902,6 @@
       "commandFailed": "命令失败",
       "commandExecutionFailed": "命令执行失败",
       "retrySessionStart": "重新启动会话",
-      "backToSessions": "返回会话列表",
       "retrySessionStartFailed": "无法重新启动会话。"
     },
     "mediaRenderer": {

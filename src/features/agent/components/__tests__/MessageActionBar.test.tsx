@@ -5,6 +5,13 @@ import type { MCPContent } from '@/lib/mcp';
 import { MessageActionBar } from '../MessageActionBar';
 
 const mockCopyToClipboard = vi.fn();
+const mockPrefillComposer = vi.fn();
+
+vi.mock('@/context/AgentChatContext', () => ({
+  useAgentChatActions: () => ({
+    prefillComposer: (...args: unknown[]) => mockPrefillComposer(...args),
+  }),
+}));
 const mockSerialize = vi.fn();
 const mockSerializeForDownload = vi.fn();
 const mockDownloadTextFile = vi.fn();
@@ -127,6 +134,35 @@ describe('MessageActionBar', () => {
       content: '## Answer\n\n- point one',
       embeddedImages: [],
     });
+  });
+
+  // #3578: user bubbles offer edit-and-resend; assistant bubbles do not.
+  it('offers edit-and-resend on user messages and prefills the composer (#3578)', () => {
+    render(
+      <MessageActionBar
+        message={createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'fix the bug' }],
+        })}
+        tone="user"
+      />,
+    );
+
+    const edit = screen.getByRole('button', {
+      name: 'agent.bubble.actionBar.editAria',
+    });
+    fireEvent.click(edit);
+    expect(mockPrefillComposer).toHaveBeenCalledWith('fix the bug');
+  });
+
+  it('hides edit-and-resend on assistant messages (#3578)', () => {
+    render(<MessageActionBar message={createMessage()} />);
+
+    expect(
+      screen.queryByRole('button', {
+        name: 'agent.bubble.actionBar.editAria',
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it('copies plain text for a normal message (not thinking/tools dump)', async () => {

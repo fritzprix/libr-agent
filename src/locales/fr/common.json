@@ -1848,7 +1848,9 @@
         "exportHtmlError": "Échec de l'exportation HTML",
         "regenerateAria": "Régénérer",
         "regenerateTooltip": "Régénérer la réponse",
-        "regenerateError": "Échec de la régénération de la réponse"
+        "regenerateError": "Échec de la régénération de la réponse",
+        "editAria": "Modifier",
+        "editTooltip": "Modifier le message dans la zone de saisie"
       }
     },
     "start": {
@@ -1900,7 +1902,6 @@
       "commandFailed": "La commande a échoué",
       "commandExecutionFailed": "L'exécution de la commande a échoué",
       "retrySessionStart": "Relancer la session",
-      "backToSessions": "Retour aux sessions",
       "retrySessionStartFailed": "Impossible de relancer la session."
     },
     "mediaRenderer": {
