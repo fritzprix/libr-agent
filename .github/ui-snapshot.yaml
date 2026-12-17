@@ -184,15 +184,18 @@ screens:
       - click: '[data-testid="metrics-badge"]'
       - waitFor: '[data-slot="tooltip-content"]'
   # #3576: the header panel-toggle tooltip now surfaces the keyboard binding
-  # "Toggle agent panels (⌘⇧K / Ctrl+Shift+K)". The radix tooltip opens on
-  # focus, and the bridge click focuses the trigger (e2e-ui-bridge.tsx:377)
-  # before dispatching the click event, so the capture shows the tooltip with
-  # the binding.
+  # "Toggle agent panels (⌘K / Ctrl+Shift+K)". Hover opens the radix tooltip
+  # without opening the panel; a click would open the side panel and move
+  # focus off the trigger, which closes the tooltip before the capture.
   - name: chat-session-shell-toggle-tooltip
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - input:
+          {
+            action: hover,
+            selector: 'button[aria-controls="agent-side-panel-shell"]',
+          }
       - waitFor: '[data-slot="tooltip-content"]'
   # #3463: a completed assistant turn in the default document layout. On
   # fine-pointer devices the footer (actions + timestamp) reveals together
