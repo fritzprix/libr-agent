@@ -113,7 +113,7 @@ const StatusBadges: React.FC<StatusBadgesProps & { isSimpleMode: boolean }> = ({
       {errorCount > 0 && (
         <Badge
           variant="outline"
-          className="gap-1 border-muted-foreground/30 text-muted-foreground bg-muted/50"
+          className="gap-1 border-destructive/30 text-destructive bg-destructive/10"
         >
           <XCircle className="w-3 h-3" />
           {errorCount}
@@ -261,12 +261,14 @@ const AgentToolCallGroupImpl: React.FC<AgentToolCallGroupProps> = ({
     isSimpleMode
       ? isDocumentMode
         ? 'border-l-2 border-l-muted-foreground/40'
-        : 'border-l-4 border-muted'
+        : hasAnyError
+          ? 'border-l-4 border-destructive/40'
+          : 'border-l-4 border-muted'
       : [
           isAnyRunning && 'border-l-4 border-primary bg-primary/10',
           !isAnyRunning &&
             hasAnyError &&
-            'border-l-4 border-muted-foreground/30 bg-muted/50',
+            'border-l-4 border-destructive/40 bg-destructive/5',
           !isAnyRunning &&
             !hasAnyError &&
             'border-l-4 border-success bg-success/10',

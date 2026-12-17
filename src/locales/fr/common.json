@@ -1648,6 +1648,8 @@
     },
     "toolCalling": "Appel de l'outil...",
     "toolExecuting": "Exécution de l'outil...",
+    "toolFailed": "Échec de l'outil",
+    "toolSucceeded": "Outil terminé",
     "compact": {
       "failed": "Impossible de compresser la conversation",
       "succeeded": "Contexte compressé"

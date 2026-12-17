@@ -1648,6 +1648,8 @@
     },
     "toolCalling": "正在调用工具...",
     "toolExecuting": "正在执行工具...",
+    "toolFailed": "工具调用失败",
+    "toolSucceeded": "工具调用成功",
     "compact": {
       "failed": "无法压缩对话上下文",
       "succeeded": "对话上下文已压缩"
