@@ -1,5 +1,6 @@
 use crate::agent::AgentConfig;
 use crate::entity::assistant::Model as AssistantModel;
+use crate::mcp::builtin::service_id::BuiltinServiceId;
 use crate::repositories::session_repository::SessionMetadata;
 
 /// Resolve the assistant id for a session from the dedicated column.
@@ -58,6 +59,52 @@ pub fn apply_session_max_output_tokens_override(
     }
 }
 
+/// Overlay the persisted per-session tool override (#3518) onto a resolved config.
+///
+/// Each set field of [`SessionToolOverride`](crate::repositories::session_repository::SessionToolOverride)
+/// replaces the assistant's value for this session only; a `None` field leaves the
+/// assistant's value untouched and an absent override changes nothing. The assistant
+/// row is never mutated.
+///
+/// Unknown builtin aliases are dropped with a warning instead of failing the request,
+/// so a stale or hand-edited override can never brick every request of a session.
+///
+/// Safety floor: `runtime_allowed_builtin_service_aliases` unconditionally unions
+/// `CORE_BUILTIN_SERVICE_ALIASES`, so even `builtin_services: Some(vec![])` keeps all
+/// nine core services (`scratchpad`, `workspace`, `agent`, `skills`, `playbook`,
+/// `attachments`, `ui`, `tool`, `scheduled_task`) enabled. An override narrows the
+/// optional services; it can never lock a session out of `agent`, `workspace`, or `tool`.
+///
+/// Assistant-less sessions never reach this helper: `resolve_agent_config` rejects them
+/// first, and every fallback path (`resolve_session_mcp_bindings`,
+/// `load_session_tool_access`, `resolve_tool_ids_for_session`) resolves through it.
+/// Per-session tool overrides are therefore a documented no-op for them.
+pub fn apply_session_tool_override(config: &mut AgentConfig, session: &SessionMetadata) {
+    let Some(override_config) = session.tool_config_override.as_ref() else {
+        return;
+    };
+
+    if let Some(requested) = override_config.builtin_services.as_ref() {
+        let mut aliases: Vec<BuiltinServiceId> = Vec::with_capacity(requested.len());
+        for alias in requested {
+            match BuiltinServiceId::from_alias(alias) {
+                Some(service) if !aliases.contains(&service) => aliases.push(service),
+                Some(_) => {}
+                None => log::warn!(
+                    "Session {} tool override ignores unknown builtin service alias '{}'",
+                    session.id,
+                    alias
+                ),
+            }
+        }
+        config.allowed_built_in_service_aliases = Some(aliases);
+    }
+
+    if let Some(server_ids) = override_config.mcp_server_ids.as_ref() {
+        config.mcp_server_ids = server_ids.clone();
+    }
+}
+
 async fn load_assistant_by_id(assistant_id: &str) -> Result<Option<AssistantModel>, String> {
     use crate::repositories::assistant_repository::AssistantRepository;
 
@@ -70,10 +117,16 @@ async fn load_assistant_by_id(assistant_id: &str) -> Result<Option<AssistantMode
 /// Resolve the effective runtime agent config for a session.
 ///
 /// Loads live assistant settings from the assistants table (SSOT) using
-/// `sessions.assistant_id`, then overlays session lineage/org columns.
+/// `sessions.assistant_id`, then overlays session lineage/org columns and the
+/// persisted per-session tool override (#3518).
 /// Plugin-owned ids (`plugin:<source_id>:<agent>`, #2923) resolve from the
 /// parent session's plugin store first, then the global store, so a
 /// session-scoped plugin agent survives resume without a global copy (D1).
+///
+/// This is the single resolution point: every consumer (LLM request building,
+/// builtin/external tool gate, `tool` list and verify reports, lazy proxy
+/// init, the stable prompt cache key) reads the config from here, so the
+/// override applies everywhere without a second implementation.
 pub async fn resolve_agent_config(session: &SessionMetadata) -> Result<AgentConfig, String> {
     let assistant_id = extract_assistant_id_from_session(session).ok_or_else(|| {
         format!(
@@ -93,6 +146,7 @@ pub async fn resolve_agent_config(session: &SessionMetadata) -> Result<AgentConf
 
     let mut config = build_agent_config_from_assistant(&assistant)?;
     apply_session_lineage(&mut config, session);
+    apply_session_tool_override(&mut config, session);
     Ok(config)
 }
 
@@ -325,5 +379,200 @@ mod tests {
             Some("plugin:plugin-ee00000000000001:reviewer")
         );
         assert_eq!(config.system_prompt, "from global row");
+    }
+
+    use crate::repositories::session_repository::SessionToolOverride;
+
+    // ---- #3518: the persisted per-session tool override ----
+
+    fn session_with_tool_override(
+        assistant_id: &str,
+        builtin_services: Option<Vec<&str>>,
+        mcp_server_ids: Option<Vec<&str>>,
+    ) -> SessionMetadata {
+        let owned = |values: Option<Vec<&str>>| {
+            values.map(|list| list.into_iter().map(str::to_string).collect())
+        };
+        let mut session = sample_session_metadata(Some(assistant_id.to_string()));
+        session.tool_config_override = Some(SessionToolOverride {
+            builtin_services: owned(builtin_services),
+            mcp_server_ids: owned(mcp_server_ids),
+        });
+        session
+    }
+
+    /// In-memory database with migrations and one assistant row; returns its id.
+    async fn init_db_with_assistant(config: serde_json::Value) -> String {
+        use crate::repositories::assistant_repository::AssistantRepository;
+        use sea_orm_migration::MigratorTrait;
+
+        crate::lifecycle::database::register_sqlite_vec();
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("memory db");
+        crate::migration::Migrator::up(&db, None)
+            .await
+            .expect("migrations");
+        crate::state::set_assistant_repository(
+            crate::repositories::assistant_repository::SqliteAssistantRepository::new(db),
+        );
+        let assistant_id = "assistant-tool-config".to_string();
+        crate::state::get_assistant_repository()
+            .create_assistant(
+                assistant_id.clone(),
+                "Tool config".to_string(),
+                config.to_string(),
+            )
+            .await
+            .expect("assistant row");
+        assistant_id
+    }
+
+    #[test]
+    fn a_session_without_an_override_resolves_unchanged() {
+        let mut config = AgentConfig {
+            mcp_server_ids: vec!["assistant-server".to_string()],
+            allowed_built_in_service_aliases: Some(vec![BuiltinServiceId::Planning]),
+            ..AgentConfig::default()
+        };
+        let session = sample_session_metadata(Some("assistant-1".to_string()));
+
+        apply_session_tool_override(&mut config, &session);
+
+        assert_eq!(config.mcp_server_ids, vec!["assistant-server".to_string()]);
+        assert_eq!(
+            config.allowed_built_in_service_aliases,
+            Some(vec![BuiltinServiceId::Planning])
+        );
+    }
+
+    #[test]
+    fn an_override_replaces_only_the_fields_it_sets() {
+        let mut config = AgentConfig {
+            mcp_server_ids: vec!["assistant-server".to_string()],
+            allowed_built_in_service_aliases: Some(vec![BuiltinServiceId::Planning]),
+            ..AgentConfig::default()
+        };
+        // Unknown aliases are ignored, duplicates collapse, and the unset
+        // `mcp_server_ids` field keeps the assistant's value.
+        let session = session_with_tool_override(
+            "assistant-1",
+            Some(vec!["browser", "no_such_service", "browser"]),
+            None,
+        );
+
+        apply_session_tool_override(&mut config, &session);
+
+        assert_eq!(
+            config.allowed_built_in_service_aliases,
+            Some(vec![BuiltinServiceId::Browser])
+        );
+        assert_eq!(config.mcp_server_ids, vec!["assistant-server".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn resolution_applies_the_override_and_leaves_the_assistant_row_alone() {
+        use crate::repositories::assistant_repository::AssistantRepository;
+
+        let _guard = crate::state::lock_test_global_state().await;
+        let assistant_id = init_db_with_assistant(serde_json::json!({
+            "systemPrompt": "base",
+            "mcpServerIds": ["assistant-server"],
+            "allowedBuiltInServiceAliases": ["planning"]
+        }))
+        .await;
+        let session = session_with_tool_override(
+            &assistant_id,
+            Some(vec!["browser"]),
+            Some(vec!["session-server"]),
+        );
+
+        let config = resolve_agent_config(&session).await.expect("resolve");
+        assert_eq!(
+            config.allowed_built_in_service_aliases,
+            Some(vec![BuiltinServiceId::Browser])
+        );
+        assert_eq!(config.mcp_server_ids, vec!["session-server".to_string()]);
+
+        // The runtime tool gate and the external binding list follow it.
+        let runtime = crate::agent::tools::runtime_allowed_builtin_service_aliases(&config);
+        assert!(runtime.contains(&"browser".to_string()), "{runtime:?}");
+        assert!(
+            !runtime.contains(&"planning".to_string()),
+            "an optional service outside the override is dropped: {runtime:?}"
+        );
+        let (tool_ids, mcp_server_ids) = resolve_session_mcp_bindings(&session)
+            .await
+            .expect("bindings");
+        assert_eq!(mcp_server_ids, vec!["session-server".to_string()]);
+        assert!(tool_ids.contains(&"browser".to_string()), "{tool_ids:?}");
+
+        // The assistant row itself is untouched.
+        let assistant = crate::state::get_assistant_repository()
+            .get_assistant(&assistant_id)
+            .await
+            .expect("read assistant")
+            .expect("assistant row");
+        assert!(assistant.config.contains("assistant-server"));
+        assert!(assistant.config.contains("planning"));
+    }
+
+    #[tokio::test]
+    async fn an_empty_override_still_keeps_every_core_service() {
+        let _guard = crate::state::lock_test_global_state().await;
+        let assistant_id = init_db_with_assistant(serde_json::json!({
+            "systemPrompt": "base",
+            "allowedBuiltInServiceAliases": ["planning", "browser"]
+        }))
+        .await;
+        let session = session_with_tool_override(&assistant_id, Some(vec![]), None);
+
+        let config = resolve_agent_config(&session).await.expect("resolve");
+        let runtime = crate::agent::tools::runtime_allowed_builtin_service_aliases(&config);
+        for core in crate::mcp::builtin::service_id::CORE_BUILTIN_SERVICE_ALIASES {
+            assert!(
+                runtime.contains(&core.to_string()),
+                "core service '{core}' must survive an empty override: {runtime:?}"
+            );
+        }
+        assert!(
+            !runtime.contains(&"planning".to_string()),
+            "optional services stay restricted: {runtime:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_stable_prompt_key_changes_with_the_override() {
+        let _guard = crate::state::lock_test_global_state().await;
+        let assistant_id =
+            init_db_with_assistant(serde_json::json!({ "systemPrompt": "base" })).await;
+        let plain = sample_session_metadata(Some(assistant_id.clone()));
+        let overridden = session_with_tool_override(&assistant_id, Some(vec!["browser"]), None);
+
+        let base_key =
+            stable_prompt_source_key(&resolve_agent_config(&plain).await.expect("resolve"));
+        let override_key =
+            stable_prompt_source_key(&resolve_agent_config(&overridden).await.expect("resolve"));
+
+        assert_ne!(base_key, override_key);
+    }
+
+    #[tokio::test]
+    async fn an_assistant_less_session_never_reaches_the_override() {
+        let session =
+            session_with_tool_override("", Some(vec!["browser"]), Some(vec!["session-server"]));
+
+        // Resolution rejects the session before the overlay runs.
+        let error = resolve_agent_config(&session)
+            .await
+            .expect_err("no assistant");
+        assert!(error.contains("no assistant_id"), "{error}");
+
+        // The fallback binding path keeps the default tool set, no override.
+        let (tool_ids, mcp_server_ids) = resolve_session_mcp_bindings(&session)
+            .await
+            .expect("bindings");
+        assert!(mcp_server_ids.is_empty());
+        assert!(tool_ids.contains(&"agent".to_string()), "{tool_ids:?}");
     }
 }

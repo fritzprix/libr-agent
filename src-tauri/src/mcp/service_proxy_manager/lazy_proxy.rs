@@ -174,3 +174,78 @@ impl MCPServiceProxyManager {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::repositories::session_repository::{
+        SessionMetadata, SessionRepository, SessionToolOverride,
+    };
+
+    /// #3518: the lazy builtin proxy resolves tool ids through
+    /// `resolve_agent_config`, so it must see the persisted session override.
+    #[tokio::test]
+    async fn lazy_tool_ids_reflect_the_session_tool_override() {
+        use crate::repositories::assistant_repository::AssistantRepository;
+        use sea_orm_migration::MigratorTrait;
+
+        let _guard = crate::state::lock_test_global_state().await;
+        crate::lifecycle::database::register_sqlite_vec();
+        let db = sea_orm::Database::connect("sqlite::memory:")
+            .await
+            .expect("memory db");
+        crate::migration::Migrator::up(&db, None)
+            .await
+            .expect("migrations");
+        crate::state::set_session_repository(
+            crate::repositories::session_repository::SqliteSessionRepository::new(db.clone()),
+        );
+        crate::state::set_assistant_repository(
+            crate::repositories::assistant_repository::SqliteAssistantRepository::new(db.clone()),
+        );
+        crate::state::get_assistant_repository()
+            .create_assistant(
+                "assistant-lazy".to_string(),
+                "Lazy".to_string(),
+                serde_json::json!({
+                    "systemPrompt": "base",
+                    "allowedBuiltInServiceAliases": ["planning"]
+                })
+                .to_string(),
+            )
+            .await
+            .expect("assistant row");
+
+        let mut session = SessionMetadata::test_fixture("lazy-override");
+        session.assistant_id = Some("assistant-lazy".to_string());
+        session.tool_config_override = Some(SessionToolOverride {
+            builtin_services: Some(vec!["browser".to_string()]),
+            mcp_server_ids: None,
+        });
+        crate::state::get_session_repository()
+            .upsert_session(&session)
+            .await
+            .expect("session row");
+
+        let temp_dir = tempfile::TempDir::new().expect("temp dir");
+        let session_manager = Arc::new(
+            crate::session::SessionManager::new_with_base_dir(temp_dir.path().join("session-root"))
+                .expect("session manager"),
+        );
+        let manager = MCPServiceProxyManager::new(Arc::new(db), session_manager);
+
+        let tool_ids = manager.resolve_tool_ids_for_session("lazy-override").await;
+
+        assert!(tool_ids.contains(&"browser".to_string()), "{tool_ids:?}");
+        assert!(
+            !tool_ids.contains(&"planning".to_string()),
+            "an optional service outside the override is dropped: {tool_ids:?}"
+        );
+        for core in crate::mcp::builtin::service_id::CORE_BUILTIN_SERVICE_ALIASES {
+            assert!(
+                tool_ids.contains(&core.to_string()),
+                "core service '{core}' must survive the override: {tool_ids:?}"
+            );
+        }
+    }
+}

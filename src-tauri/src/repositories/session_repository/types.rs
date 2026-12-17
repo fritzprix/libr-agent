@@ -88,7 +88,8 @@ impl FromStr for SessionAttentionReason {
 ///
 /// Each set field replaces the assistant's value for this session only; a
 /// `None` field leaves the assistant's value untouched. Stored as JSON in
-/// `sessions.tool_config_override_json`; nothing reads it yet (that is #3518).
+/// `sessions.tool_config_override_json` and applied at resolution time by
+/// `agent::config_resolve::apply_session_tool_override` (#3518).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionToolOverride {
