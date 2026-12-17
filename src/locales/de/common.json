@@ -1657,15 +1657,15 @@
       "refreshRequiresApiKey": "Fügen Sie einen API-Schlüssel hinzu, um die Modellaktualisierung zu aktivieren",
       "configureRequired": "KI-Modell konfigurieren",
       "tooltip": {
-        "maxInputContext": "Max. Eingabe-Kontext",
-        "nativeContext": "nativ: {{tokens}}",
-        "maxOutputTokens": "Max. Ausgabe-Token",
-        "temperature": "Temperatur",
+        "maxInputContext": "Wie viel Ihrer Konversation die KI auf einmal lesen kann",
+        "nativeContext": "eigenes Limit des Modells: {{tokens}}",
+        "maxOutputTokens": "Wie viel die KI auf einmal schreiben kann",
+        "temperature": "Wie zufällig die Antworten sind",
         "temperatureDefault": "Standard",
-        "thinkingEffort": "Denkintensität",
-        "contextStrategy": "Kontext-Strategie",
-        "contextStrategyCompact": "Kompakt",
-        "contextStrategyWindow": "Gleitendes Fenster"
+        "thinkingEffort": "Wie intensiv die KI vor der Antwort nachdenkt",
+        "contextStrategy": "Wie die KI ältere Nachrichten behält",
+        "contextStrategyCompact": "Zusammengefasst",
+        "contextStrategyWindow": "Originalgetreu"
       }
     },
     "toolsModal": {

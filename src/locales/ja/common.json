@@ -1657,15 +1657,15 @@
       "refreshRequiresApiKey": "モデルの更新を有効にするには API キーを追加してください",
       "configureRequired": "AI モデルを設定",
       "tooltip": {
-        "maxInputContext": "最大入力コンテキスト",
-        "nativeContext": "モデル既定: {{tokens}}",
-        "maxOutputTokens": "最大出力トークン数",
-        "temperature": "温度",
+        "maxInputContext": "AIが一度に読める会話の量",
+        "nativeContext": "モデル自身の上限: {{tokens}}",
+        "maxOutputTokens": "AIが一度に書き出せる量",
+        "temperature": "回答のランダムさ",
         "temperatureDefault": "デフォルト",
-        "thinkingEffort": "思考の強さ",
-        "contextStrategy": "コンテキスト戦略",
-        "contextStrategyCompact": "圧縮",
-        "contextStrategyWindow": "スライディングウィンドウ"
+        "thinkingEffort": "AIが回答前にどれだけ考えるか",
+        "contextStrategy": "古いメッセージの残し方",
+        "contextStrategyCompact": "要約して残す",
+        "contextStrategyWindow": "そのまま残す"
       }
     },
     "toolsModal": {

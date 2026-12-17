@@ -1657,15 +1657,15 @@
       "refreshRequiresApiKey": "添加 API 密钥以启用模型刷新",
       "configureRequired": "配置 AI 模型",
       "tooltip": {
-        "maxInputContext": "最大输入上下文",
-        "nativeContext": "模型原生: {{tokens}}",
-        "maxOutputTokens": "最大输出 Token 数",
-        "temperature": "温度",
+        "maxInputContext": "AI一次性能读到的对话量",
+        "nativeContext": "模型自身上限: {{tokens}}",
+        "maxOutputTokens": "AI一次性能写出的量",
+        "temperature": "回答的随机程度",
         "temperatureDefault": "默认",
-        "thinkingEffort": "思考强度",
-        "contextStrategy": "上下文策略",
-        "contextStrategyCompact": "压缩",
-        "contextStrategyWindow": "滑动窗口"
+        "thinkingEffort": "回答前AI思考的深度",
+        "contextStrategy": "AI保留旧消息的方式",
+        "contextStrategyCompact": "摘要保留",
+        "contextStrategyWindow": "原样保留"
       }
     },
     "toolsModal": {

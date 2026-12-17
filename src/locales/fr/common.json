@@ -1657,15 +1657,15 @@
       "refreshRequiresApiKey": "Ajoutez une clé API pour activer l’actualisation des modèles",
       "configureRequired": "Configurer le modèle d'IA",
       "tooltip": {
-        "maxInputContext": "Contexte d'entrée maximal",
-        "nativeContext": "natif : {{tokens}}",
-        "maxOutputTokens": "Tokens de sortie maximaux",
-        "temperature": "Température",
+        "maxInputContext": "La part de votre conversation que l'IA peut lire d'un coup",
+        "nativeContext": "limite propre du modèle : {{tokens}}",
+        "maxOutputTokens": "La part que l'IA peut écrire d'un coup",
+        "temperature": "À quel point les réponses sont aléatoires",
         "temperatureDefault": "Par défaut",
-        "thinkingEffort": "Intensité de réflexion",
-        "contextStrategy": "Stratégie de contexte",
-        "contextStrategyCompact": "Compact",
-        "contextStrategyWindow": "Fenêtre glissante"
+        "thinkingEffort": "À quel point l'IA réfléchit avant de répondre",
+        "contextStrategy": "Comment l'IA garde les anciens messages",
+        "contextStrategyCompact": "Résumés",
+        "contextStrategyWindow": "Conservés tels quels"
       }
     },
     "toolsModal": {
