@@ -1391,7 +1391,7 @@
       "toggleWorkspaceAria": "워크스페이스 파일 패널 전환",
       "toggleWorkspaceTooltip": "워크스페이스 파일 패널 전환",
       "toggleShellAria": "에이전트 패널 전환",
-      "toggleShellTooltip": "에이전트 패널 전환",
+      "toggleShellTooltip": "에이전트 패널 전환 (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "에이전트 패널 전환 (업데이트 있음)",
       "toggleProcessesAria": "백그라운드 프로세스 패널 전환",
       "toggleProcessesTooltip": "백그라운드 프로세스 패널 전환",

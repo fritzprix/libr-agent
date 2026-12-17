@@ -1401,7 +1401,7 @@
       "toggleWorkspaceAria": "Arbeitsbereich-Dateipanel umschalten",
       "toggleWorkspaceTooltip": "Arbeitsbereich-Dateipanel umschalten",
       "toggleShellAria": "Agent-Panels umschalten",
-      "toggleShellTooltip": "Agent-Panels umschalten",
+      "toggleShellTooltip": "Agent-Panels umschalten (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "Agent-Panels umschalten (hat Aktualisierungen)",
       "toggleProcessesAria": "Hintergrundprozess-Panel umschalten",
       "toggleProcessesTooltip": "Hintergrundprozess-Panel umschalten",

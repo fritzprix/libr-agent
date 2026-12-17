@@ -17,7 +17,8 @@ export type PanelEventName =
   | 'panel_shortcut_used';
 
 export interface PanelEventPayload {
-  panel: AgentPanelId;
+  /** A concrete panel tab, or 'shell' for whole-shell actions (toggle). */
+  panel: AgentPanelId | 'shell';
   trigger: string;
   sessionId?: string;
 }
@@ -74,10 +75,12 @@ export function trackBadgeClicked(
 }
 
 export function trackShortcutUsed(
-  panel: AgentPanelId,
+  panel: AgentPanelId | 'shell',
   shortcut: string,
   sessionId?: string,
 ): void {
   track('panel_shortcut_used', { panel, trigger: shortcut, sessionId });
-  trackPanelViewed(panel, 'shortcut', sessionId);
+  if (panel !== 'shell') {
+    trackPanelViewed(panel, 'shortcut', sessionId);
+  }
 }
