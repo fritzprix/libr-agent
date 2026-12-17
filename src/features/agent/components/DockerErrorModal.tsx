@@ -156,7 +156,7 @@ export function DockerErrorModal({
     >
       <DialogContent className="w-[calc(100%-2rem)] max-w-md sm:max-w-md max-h-[85vh] overflow-x-hidden overflow-y-auto no-scrollbar border-border bg-background shadow-2xl">
         <DialogHeader className="items-center gap-3 text-center sm:text-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-500 animate-pulse">
+          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-amber-500/10 text-amber-500 animate-pulse motion-reduce:animate-none">
             <AlertTriangle className="h-6 w-6" />
           </div>
           <DialogTitle className="text-xl font-bold tracking-tight text-foreground">

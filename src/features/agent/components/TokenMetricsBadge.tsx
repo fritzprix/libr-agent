@@ -211,7 +211,7 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
             <span
               data-testid="context-gauge-cache"
               className={cn(
-                'grid min-w-[5.5rem] shrink-0 whitespace-nowrap text-[10px] font-medium text-muted-foreground',
+                'grid min-w-[5.5rem] shrink-0 whitespace-nowrap text-[11px] font-medium text-muted-foreground',
                 pending && 'opacity-50',
               )}
             >
@@ -285,11 +285,11 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
                 })}
               </div>
               {prefillText && <div>{prefillText}</div>}
-              <div className="text-primary-foreground/70">
+              <div className="text-primary-foreground/90">
                 {t('agent.contextGauge.tooltip.summaryAtFull')}
               </div>
               {gauge.isWarning && (
-                <div className="text-primary-foreground/70">
+                <div className="text-primary-foreground/90">
                   {t('agent.contextGauge.tooltip.nearFull')}
                 </div>
               )}

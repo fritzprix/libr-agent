@@ -34,6 +34,25 @@ describe('DockerErrorModal', () => {
     mocks.waitForDockerReady.mockResolvedValue(true);
   });
 
+  // #3577: the alert-icon pulse stops under prefers-reduced-motion.
+  it('guards the alert pulse with motion-reduce (#3577)', () => {
+    render(
+      <DockerErrorModal
+        isOpen
+        onClose={vi.fn()}
+        onRetry={vi.fn()}
+        onRunInHostMode={vi.fn()}
+        errorDetails="DOCKER CLI missing"
+        notInstalled
+      />,
+    );
+
+    // Radix renders the dialog through a portal outside the render container.
+    const pulsing = document.querySelector('.animate-pulse');
+    expect(pulsing).not.toBeNull();
+    expect(pulsing?.className).toContain('motion-reduce:animate-none');
+  });
+
   it('shows not-installed copy and a host-mode action', () => {
     const onRunInHostMode = vi.fn();
     const onClose = vi.fn();
