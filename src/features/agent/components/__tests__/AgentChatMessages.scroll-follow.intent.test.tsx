@@ -210,19 +210,19 @@ describe('AgentChatMessages – scroll intent detection', () => {
       });
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 388);
+        dispatchExplicitUpwardScroll(scroller!, 383);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 376);
+        dispatchExplicitUpwardScroll(scroller!, 366);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 364);
+        dispatchExplicitUpwardScroll(scroller!, 349);
       });
 
       expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
@@ -269,15 +269,15 @@ describe('AgentChatMessages – scroll intent detection', () => {
         scroller?.dispatchEvent(new Event('scroll'));
       });
 
-      scroller!.scrollTop = 388;
+      scroller!.scrollTop = 383;
       act(() => {
         scroller?.dispatchEvent(new Event('scroll'));
       });
-      scroller!.scrollTop = 376;
+      scroller!.scrollTop = 366;
       act(() => {
         scroller?.dispatchEvent(new Event('scroll'));
       });
-      scroller!.scrollTop = 364;
+      scroller!.scrollTop = 349;
       act(() => {
         scroller?.dispatchEvent(new Event('scroll'));
       });
@@ -332,7 +332,7 @@ describe('AgentChatMessages – scroll intent detection', () => {
 
       currentTime = 250;
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 388);
+        dispatchExplicitUpwardScroll(scroller!, 383);
       });
 
       currentTime = 260;
@@ -350,19 +350,19 @@ describe('AgentChatMessages – scroll intent detection', () => {
 
       currentTime = 500;
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 388);
+        dispatchExplicitUpwardScroll(scroller!, 383);
       });
 
       currentTime = 700;
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 376);
+        dispatchExplicitUpwardScroll(scroller!, 366);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       currentTime = 900;
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 364);
+        dispatchExplicitUpwardScroll(scroller!, 349);
       });
 
       expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
@@ -411,19 +411,19 @@ describe('AgentChatMessages – scroll intent detection', () => {
       });
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 388);
+        dispatchExplicitUpwardScroll(scroller!, 383);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 376);
+        dispatchExplicitUpwardScroll(scroller!, 366);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 364);
+        dispatchExplicitUpwardScroll(scroller!, 349);
       });
 
       expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
@@ -472,17 +472,17 @@ describe('AgentChatMessages – scroll intent detection', () => {
 
       // Keyboard navigation moves the scroller with no wheel or touch event.
       act(() => {
-        dispatchKeyboardUpwardScroll(scroller!, 388, 'ArrowUp');
+        dispatchKeyboardUpwardScroll(scroller!, 383, 'ArrowUp');
       });
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchKeyboardUpwardScroll(scroller!, 376, 'PageUp');
+        dispatchKeyboardUpwardScroll(scroller!, 366, 'PageUp');
       });
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchKeyboardUpwardScroll(scroller!, 364, 'ArrowUp');
+        dispatchKeyboardUpwardScroll(scroller!, 349, 'ArrowUp');
       });
       expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
     } finally {
@@ -529,17 +529,17 @@ describe('AgentChatMessages – scroll intent detection', () => {
       });
 
       act(() => {
-        dispatchScrollbarDragScroll(scroller!, 388);
+        dispatchScrollbarDragScroll(scroller!, 383);
       });
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchScrollbarDragScroll(scroller!, 376);
+        dispatchScrollbarDragScroll(scroller!, 366);
       });
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchScrollbarDragScroll(scroller!, 364);
+        dispatchScrollbarDragScroll(scroller!, 349);
       });
       expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
     } finally {
@@ -591,13 +591,13 @@ describe('AgentChatMessages – scroll intent detection', () => {
 
       act(() => {
         bubble!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-        scroller!.scrollTop = 388;
+        scroller!.scrollTop = 383;
         scroller!.dispatchEvent(new Event('scroll'));
         bubble!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-        scroller!.scrollTop = 376;
+        scroller!.scrollTop = 366;
         scroller!.dispatchEvent(new Event('scroll'));
         bubble!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-        scroller!.scrollTop = 364;
+        scroller!.scrollTop = 349;
         scroller!.dispatchEvent(new Event('scroll'));
       });
 
@@ -646,9 +646,9 @@ describe('AgentChatMessages – scroll intent detection', () => {
       });
 
       act(() => {
-        dispatchKeyboardUpwardScroll(scroller!, 388, 'ArrowDown');
-        dispatchKeyboardUpwardScroll(scroller!, 376, 'ArrowDown');
-        dispatchKeyboardUpwardScroll(scroller!, 364, 'ArrowDown');
+        dispatchKeyboardUpwardScroll(scroller!, 383, 'ArrowDown');
+        dispatchKeyboardUpwardScroll(scroller!, 366, 'ArrowDown');
+        dispatchKeyboardUpwardScroll(scroller!, 349, 'ArrowDown');
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();

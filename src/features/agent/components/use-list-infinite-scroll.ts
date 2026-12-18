@@ -1,3 +1,10 @@
+/**
+ * Generic infinite-scroll helper for virtualized lists.
+ *
+ * Not session-specific: it watches a scroll container + sentinel and calls
+ * `onLoadMore` when the sentinel approaches the viewport. Consumers:
+ * SessionHistoryPanel and AppSidebar (session list).
+ */
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 function findScrollParent(element: HTMLElement | null): HTMLElement | null {
