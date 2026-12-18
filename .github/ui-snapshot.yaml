@@ -532,6 +532,17 @@ screens:
       - llm: { text: 'Held until released.', hold: true }
       - send: Tell me something that stays in flight.
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3601: the blocking loader's failed state. Production keeps it for one
+  # round trip: the provisioning failure flips the session status to Error
+  # right after the failed runtime state lands, swapping the loader out.
+  # The runner pins the session instead: `state: hold` keeps status
+  # provisioning with a failed runtime state until the capture completes.
+  - name: chat-session-init-failed-loader
+    steps:
+      - session: loader-demo
+      - state:
+          hold: { error: 'Mock provisioning failure for the loader snapshot.' }
+      - waitFor: '[data-testid="session-loading-failure"]'
   # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
   # stack (AgentChatInput.tsx), directly under ComposerBusyTipStrip
   # (AgentChatView.tsx:197-199 render order). This screen clicks YOLO in the
