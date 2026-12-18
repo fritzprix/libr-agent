@@ -2,6 +2,8 @@ mod compact;
 mod lifecycle;
 mod message;
 mod spawn;
+#[cfg(test)]
+mod spawn_fork_tests;
 mod workspace;
 
 use crate::mcp::builtin::error_guidance::{guided_error, ErrorCategory, ToolGroup};

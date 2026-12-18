@@ -253,7 +253,7 @@ async fn load_assistant(assistant_id: &str) -> Result<AssistantModel, String> {
 ///
 /// The `"Assistant not found:"` error prefix is kept for the MCP spawn
 /// handler's guided error mapping.
-async fn load_assistant_or_plugin_agent(
+pub(crate) async fn load_assistant_or_plugin_agent(
     assistant_id: &str,
     parent_session_id: Option<&str>,
 ) -> Result<AssistantModel, String> {
