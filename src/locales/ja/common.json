@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "メッセージを送信",
       "sendTooltip": "送信",
       "queueAriaLabel": "メッセージをキューに追加",
-      "queueTooltip": "メッセージをキューに追加"
+      "queueTooltip": "メッセージをキューに追加",
+      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。"
     },
     "toolGroup": {
       "header_one": "ツール実行 ({{count}} 回呼び出し)",
@@ -1799,6 +1800,7 @@
       "queued": "待機中",
       "cancel": "キャンセル",
       "cancelNamed": "待機中のプロンプトをキャンセル: {{preview}}",
+      "cancelFailed": "待機中のプロンプトをキャンセルできませんでした。もう一度お試しください。",
       "more": "他 {{count}} 件"
     },
     "bubble": {
@@ -1902,7 +1904,10 @@
       "commandFailed": "コマンドが失敗しました",
       "commandExecutionFailed": "コマンドの実行に失敗しました",
       "retrySessionStart": "セッションを再開始",
-      "retrySessionStartFailed": "セッションを再開始できませんでした。"
+      "retrySessionStartFailed": "セッションを再開始できませんでした。",
+      "backToSessions": "セッション一覧へ戻る",
+      "retrySessionStartFailed": "セッションを再開始できませんでした。",
+      "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",

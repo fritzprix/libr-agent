@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "Nachricht senden",
       "sendTooltip": "Senden",
       "queueAriaLabel": "Nachricht in Warteschlange stellen",
-      "queueTooltip": "Nachricht in Warteschlange stellen"
+      "queueTooltip": "Nachricht in Warteschlange stellen",
+      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie."
     },
     "toolGroup": {
       "header_one": "Werkzeugausführungen ({{count}} Aufruf)",
@@ -1799,6 +1800,7 @@
       "queued": "In Warteschlange",
       "cancel": "Abbrechen",
       "cancelNamed": "Wartenden Prompt abbrechen: {{preview}}",
+      "cancelFailed": "Der wartende Prompt konnte nicht abgebrochen werden. Bitte versuche es erneut.",
       "more": "+{{count}} weitere"
     },
     "bubble": {
@@ -1902,7 +1904,10 @@
       "commandFailed": "Befehl fehlgeschlagen",
       "commandExecutionFailed": "Befehlsausführung fehlgeschlagen",
       "retrySessionStart": "Sessionstart wiederholen",
-      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden."
+      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
+      "backToSessions": "Zurück zu den Sessions",
+      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
+      "sendFailed": "Nachricht wurde nicht gesendet. Bitte versuche es erneut."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Bild konnte nicht geladen werden",

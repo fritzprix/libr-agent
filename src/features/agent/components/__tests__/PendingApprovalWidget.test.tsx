@@ -151,6 +151,57 @@ describe('PendingApprovalWidget', () => {
     expect(onRespond).not.toHaveBeenCalled();
   });
 
+  // #3570: the approval card must lead with a readable one-line summary
+  // instead of forcing laymen to parse raw JSON before deciding.
+  it('leads shell approvals with a one-line command summary and collapses JSON (#3570)', () => {
+    render(
+      <PendingApprovalWidget
+        approvals={[hardApproval]}
+        executionMode="normal"
+        onRespond={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(screen.getByTestId('approval-args-summary')).toHaveTextContent(
+      'rm -rf /important',
+    );
+    const toggle = screen.getByRole('button', { name: /arguments/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/"command"/)).not.toBeInTheDocument();
+  });
+
+  it('reveals the raw JSON arguments through the details toggle (#3570)', () => {
+    render(
+      <PendingApprovalWidget
+        approvals={[hardApproval]}
+        executionMode="normal"
+        onRespond={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /arguments/i }));
+
+    expect(screen.getByRole('button', { name: /arguments/i })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByText(/"command"/)).toBeInTheDocument();
+  });
+
+  it('leads file-tool approvals with a path summary (#3570)', () => {
+    render(
+      <PendingApprovalWidget
+        approvals={[standardApproval]}
+        executionMode="normal"
+        onRespond={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(screen.getByTestId('approval-args-summary')).toHaveTextContent(
+      'README.md',
+    );
+  });
+
   // #2968: the backend masks secret values in the arguments it sends for MCP
   // server mutations (literal query values, fragments, env and header values);
   // the card must render that payload with the `{{secret:NAME}}` templates

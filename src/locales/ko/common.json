@@ -1615,7 +1615,8 @@
       "sendAriaLabel": "메시지 보내기",
       "sendTooltip": "보내기",
       "queueAriaLabel": "메시지 대기열에 추가",
-      "queueTooltip": "메시지 대기열에 추가"
+      "queueTooltip": "메시지 대기열에 추가",
+      "keyboardHints": "Enter는 메시지를 보냅니다. Shift+Enter는 줄바꿈입니다. 추천 목록이 열려 있으면 방향키로 이동하고 Enter로 선택합니다."
     },
     "toolGroup": {
       "header_one": "도구 실행 ({{count}}회 호출)",
@@ -1789,6 +1790,7 @@
       "queued": "대기",
       "cancel": "대기 중인 프롬프트 취소",
       "cancelNamed": "대기 중인 프롬프트 취소: {{preview}}",
+      "cancelFailed": "대기 중인 프롬프트를 취소하지 못했습니다. 다시 시도해 주세요.",
       "more": "+{{count}}개 더"
     },
     "bubble": {
@@ -1892,7 +1894,10 @@
       "commandFailed": "명령어 실행 실패",
       "commandExecutionFailed": "명령어 실행에 실패했습니다",
       "retrySessionStart": "세션 다시 시작",
-      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다."
+      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
+      "backToSessions": "세션 목록으로",
+      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
+      "sendFailed": "메시지를 보내지 못했습니다. 다시 시도해 주세요."
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",

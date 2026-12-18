@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "Envoyer le message",
       "sendTooltip": "Envoyer",
       "queueAriaLabel": "Mettre le message en file d'attente",
-      "queueTooltip": "Mettre le message en file d'attente"
+      "queueTooltip": "Mettre le message en file d'attente",
+      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide."
     },
     "toolGroup": {
       "header_one": "Exécutions d'outils ({{count}} appel)",
@@ -1799,6 +1800,7 @@
       "queued": "En attente",
       "cancel": "Annuler",
       "cancelNamed": "Annuler le prompt en attente : {{preview}}",
+      "cancelFailed": "Impossible d'annuler le prompt en attente. Veuillez réessayer.",
       "more": "+{{count}} de plus"
     },
     "bubble": {
@@ -1902,7 +1904,10 @@
       "commandFailed": "La commande a échoué",
       "commandExecutionFailed": "L'exécution de la commande a échoué",
       "retrySessionStart": "Relancer la session",
-      "retrySessionStartFailed": "Impossible de relancer la session."
+      "retrySessionStartFailed": "Impossible de relancer la session.",
+      "backToSessions": "Retour aux sessions",
+      "retrySessionStartFailed": "Impossible de relancer la session.",
+      "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Échec du chargement de l'image",

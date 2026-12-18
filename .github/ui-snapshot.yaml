@@ -342,6 +342,21 @@ screens:
       # with the same waitFor-first / waitFor-last sandwich as above.
       - reveal: '[data-testid="tool-call-error"]'
       - waitFor: '[data-testid="tool-call-error"]'
+  # #3570: the approval card must lead with a humanized one-line argument
+  # summary (terminal icon + command preview for shell tools) above the raw
+  # JSON, which now sits behind the expandable "Arguments" details layer and
+  # is collapsed by default. The mock LLM issues a workspace__runShell tool
+  # call; the bundled sensitive-tools list (sensitive_tools.json) gates it
+  # behind a pending approval, so the card renders un-answered and the
+  # summary row is the capture target. The card anchors above the composer
+  # and stays inside the macOS 684 px clamp, so no reveal step is needed.
+  - name: chat-session-approval-card
+    steps:
+      - session: approval-card-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { toolCall: { name: workspace__runShell, arguments: { command: "echo snapshot" } } }
+      - send: Show the approval card.
+      - waitFor: '[data-testid="approval-args-summary"]'
   # #3398 G1.1: the busy banner is the neutral "Processing your request..."
   # line — #3398 made busy and queued neutral instead of warning orange. The
   # mock holds the answer (delayMs pauses before each streamed chunk), so the
@@ -690,6 +705,19 @@ screens:
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"]'
       - reveal: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"] + p'
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 10"]'
+  # #3573: the composer textarea carries combobox semantics toward the
+  # @/ suggestion listbox. The wiring itself is semantic (aria-expanded /
+  # aria-controls / aria-activedescendant + an sr-only hint), so this screen
+  # evidences the visible half: typing "@" opens the listbox the textarea
+  # now references. The sr-only hint string is announced, not painted, so no
+  # capture can show it (the runner screenshots pixels; see
+  # scripts/ci-ui-snapshot.mjs capture step).
+  - name: chat-session-composer-suggestions
+    steps:
+      - session: composer-suggestions-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input: { action: type, selector: 'textarea', text: '@' }
+      - waitFor: '#input-token-listbox'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays

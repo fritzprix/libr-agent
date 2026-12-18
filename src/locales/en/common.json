@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "Send message",
       "sendTooltip": "Send",
       "queueAriaLabel": "Queue message",
-      "queueTooltip": "Queue message"
+      "queueTooltip": "Queue message",
+      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose."
     },
     "toolGroup": {
       "header_one": "Tool Executions ({{count}} call)",
@@ -1799,6 +1800,7 @@
       "queued": "Queued",
       "cancel": "Cancel queued prompt",
       "cancelNamed": "Cancel queued prompt: {{preview}}",
+      "cancelFailed": "Could not cancel the queued prompt. Please try again.",
       "more": "+{{count}} more"
     },
     "bubble": {
@@ -1902,7 +1904,10 @@
       "commandFailed": "Command failed",
       "commandExecutionFailed": "Command execution failed",
       "retrySessionStart": "Retry session start",
-      "retrySessionStartFailed": "Could not retry the session start."
+      "retrySessionStartFailed": "Could not retry the session start.",
+      "backToSessions": "Back to sessions",
+      "retrySessionStartFailed": "Could not retry the session start.",
+      "sendFailed": "Message not sent. Please try again."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",

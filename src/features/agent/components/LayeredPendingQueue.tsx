@@ -1,10 +1,14 @@
 import { useMemo, useState } from 'react';
 import { X, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+import { getLogger } from '@/lib/logger';
 import { extractTextContent } from '@/lib/message-utils';
 import type { Message } from '@/models/chat';
 import { Button } from '@/components/ui';
+
+const logger = getLogger('LayeredPendingQueue');
 
 interface LayeredPendingQueueProps {
   items?: Message[];
@@ -50,6 +54,12 @@ export function LayeredPendingQueue({
     setCancellingId(messageId);
     try {
       await onCancel(messageId);
+    } catch (err) {
+      // #3565: cancelPendingPrompt rethrows after recording the error, and the
+      // button fires this handler with `void` — without a catch here the
+      // rejection was lost and the card simply did nothing. Say so locally.
+      logger.error('Failed to cancel queued prompt:', err);
+      toast.error(t('agent.pendingQueue.cancelFailed'));
     } finally {
       setCancellingId(null);
     }
