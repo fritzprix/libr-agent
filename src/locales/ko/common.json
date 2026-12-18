@@ -115,6 +115,12 @@
     "attachedFilesList": "첨부된 파일 목록",
     "removeFile": "{{name}} 제거"
   },
+  "mermaid": {
+    "rendering": "다이어그램 렌더링 중",
+    "failed": "Mermaid 다이어그램 렌더링 실패",
+    "showSource": "소스 보기",
+    "hideSource": "소스 숨기기"
+  },
   "common": {
     "loading": "로딩 중...",
     "cancel": "취소",
@@ -131,7 +137,8 @@
   },
   "baseBubble": {
     "copy": "{{title}} 클립보드에 복사",
-    "toggle": "{{title}} 펼치기/접기"
+    "toggle": "{{title}} 펼치기/접기",
+    "yesterdayTime": "어제 {{time}}"
   },
   "error": {
     "title": "오류가 발생했습니다",
@@ -1047,6 +1054,7 @@
       "pairingTitle": "AI 에이전트 페어링 승인",
       "pairingDescription": "외부 에이전트 \"{{name}}\"이(가) Session API 연결을 요청했습니다. 해당 에이전트 화면에 표시된 6자리 코드를 입력해주세요.",
       "pairingCodeLabel": "페어링 코드 (xxx-yyy)",
+      "pairingCodePlaceholder": "예: abc-123",
       "pairingSuccess": "{{name}} 에이전트와 성공적으로 페어링되었습니다",
       "pairingRejected": "페어링 요청이 거절되었습니다"
     }
@@ -1576,6 +1584,11 @@
       "submitSuccess": "답변이 전달되었습니다. 에이전트가 작업을 이어갑니다.",
       "submitNotReady": "세션이 아직 준비되지 않았습니다. 잠시 후 다시 제출해 주세요.",
       "duplicateSubmit": "답변이 이미 제출 처리 중입니다."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "캐시 {{value}}",
@@ -2136,7 +2149,12 @@
     "skillSourceAssistant": "Assistant",
     "skillSourceUser": "User",
     "skillSourceSystem": "System",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "입력 토큰 추천",
+    "tokenTypeSkillDescription": "스킬 문서를 컨텍스트에 주입합니다",
+    "tokenTypeFileDescription": "워크스페이스 파일의 전체 내용을 포함하지 않고 참조합니다",
+    "tokenTypeToolDescription": "특정 도구에 주의 힌트를 추가합니다",
+    "tokenTypePlaybookDescription": "저장된 플레이북 워크플로를 실행합니다"
   },
   "errorBubble": {
     "title": "오류",

@@ -115,6 +115,12 @@
     "attachedFilesList": "Lista de archivos adjuntos",
     "removeFile": "Eliminar {{name}}"
   },
+  "mermaid": {
+    "rendering": "Renderizando diagrama",
+    "failed": "Error al renderizar el diagrama Mermaid",
+    "showSource": "Mostrar código",
+    "hideSource": "Ocultar código"
+  },
   "common": {
     "loading": "Cargando...",
     "cancel": "Cancelar",
@@ -131,7 +137,8 @@
   },
   "baseBubble": {
     "copy": "Copiar {{title}} al portapapeles",
-    "toggle": "Alternar {{title}}"
+    "toggle": "Alternar {{title}}",
+    "yesterdayTime": "Ayer {{time}}"
   },
   "error": {
     "title": "Algo salió mal",
@@ -1047,6 +1054,7 @@
       "pairingTitle": "Solicitud de vinculación de agente",
       "pairingDescription": "El agente externo «{{name}}» solicita acceso a la Session API. Introduzca el código de 6 caracteres que se muestra en la pantalla del agente para autorizarlo.",
       "pairingCodeLabel": "Código de vinculación (xxx-yyy)",
+      "pairingCodePlaceholder": "p. ej. abc-123",
       "pairingSuccess": "Vinculado correctamente con {{name}}",
       "pairingRejected": "Solicitud de vinculación rechazada"
     }
@@ -1586,6 +1594,11 @@
       "submitSuccess": "Respuesta enviada: el agente continúa.",
       "submitNotReady": "La sesión aún no estaba lista. Vuelva a enviar en un momento.",
       "duplicateSubmit": "Su respuesta ya se está enviando."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "Caché {{value}}",
@@ -2146,7 +2159,12 @@
     "skillSourceAssistant": "Asistente",
     "skillSourceUser": "Usuario",
     "skillSourceSystem": "Sistema",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "Sugerencias de tokens de entrada",
+    "tokenTypeSkillDescription": "Inyectar la documentación de la skill en el contexto",
+    "tokenTypeFileDescription": "Referenciar un archivo del espacio de trabajo sin incluir todo su contenido",
+    "tokenTypeToolDescription": "Añadir una pista de atención para una herramienta específica",
+    "tokenTypePlaybookDescription": "Ejecutar un flujo de trabajo de playbook guardado"
   },
   "errorBubble": {
     "title": "Error",

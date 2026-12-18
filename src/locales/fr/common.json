@@ -115,6 +115,12 @@
     "attachedFilesList": "Liste des fichiers joints",
     "removeFile": "Supprimer {{name}}"
   },
+  "mermaid": {
+    "rendering": "Rendu du diagramme",
+    "failed": "Échec du rendu du diagramme Mermaid",
+    "showSource": "Afficher le code",
+    "hideSource": "Masquer le code"
+  },
   "common": {
     "loading": "Chargement...",
     "cancel": "Annuler",
@@ -131,7 +137,8 @@
   },
   "baseBubble": {
     "copy": "Copier {{title}} dans le presse-papiers",
-    "toggle": "Basculer {{title}}"
+    "toggle": "Basculer {{title}}",
+    "yesterdayTime": "Hier {{time}}"
   },
   "error": {
     "title": "Une erreur est survenue",
@@ -1047,6 +1054,7 @@
       "pairingTitle": "Demande d'appairage d'un agent",
       "pairingDescription": "L'agent externe « {{name}} » demande l'accès à la Session API. Saisissez le code à 6 caractères affiché sur l'écran de l'agent pour l'autoriser.",
       "pairingCodeLabel": "Code d'appairage (xxx-yyy)",
+      "pairingCodePlaceholder": "ex. abc-123",
       "pairingSuccess": "Appairage réussi avec {{name}}",
       "pairingRejected": "Demande d'appairage refusée"
     }
@@ -1586,6 +1594,11 @@
       "submitSuccess": "Réponse envoyée — l'agent poursuit.",
       "submitNotReady": "La session n'était pas encore prête. Veuillez renvoyer dans un instant.",
       "duplicateSubmit": "Votre réponse est déjà en cours d'envoi."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "Cache {{value}}",
@@ -2146,7 +2159,12 @@
     "skillSourceAssistant": "Assistant",
     "skillSourceUser": "Utilisateur",
     "skillSourceSystem": "Système",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "Suggestions de jetons de saisie",
+    "tokenTypeSkillDescription": "Injecter la documentation de la compétence dans le contexte",
+    "tokenTypeFileDescription": "Référencer un fichier de l'espace de travail sans inline tout son contenu",
+    "tokenTypeToolDescription": "Ajouter un indice d'attention pour un outil spécifique",
+    "tokenTypePlaybookDescription": "Exécuter un flux de travail de playbook enregistré"
   },
   "errorBubble": {
     "title": "Erreur",

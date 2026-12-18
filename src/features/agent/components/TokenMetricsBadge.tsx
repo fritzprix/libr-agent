@@ -122,11 +122,13 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
     displaySettings.prefillDisplayFormat === 'tokensPerSecond' &&
     prefillTPS
   ) {
-    prefillText = `Prefill: ${prefillTPS} tok/s`;
+    prefillText = t('agent.tokenMetrics.prefillTps', { value: prefillTPS });
   } else if (isPositiveFiniteDuration(promptEvalDuration)) {
-    prefillText = `Prefill: ${promptEvalDuration.toFixed(0)}ms`;
+    prefillText = t('agent.tokenMetrics.prefillMs', {
+      value: promptEvalDuration.toFixed(0),
+    });
   } else if (isPositiveFiniteDuration(ttft)) {
-    prefillText = `TTFT: ${ttft.toFixed(0)}ms`;
+    prefillText = t('agent.tokenMetrics.ttftMs', { value: ttft.toFixed(0) });
   }
 
   const gaugeTitle = pending

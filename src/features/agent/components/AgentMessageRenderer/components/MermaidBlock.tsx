@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { memo, useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { renderMermaidSvg } from '@/lib/mermaid/loader';
@@ -9,6 +10,7 @@ export interface MermaidBlockProps {
 }
 
 function MermaidSkeleton({ className }: { className?: string }) {
+  const { t } = useTranslation();
   return (
     <div
       className={cn(
@@ -17,7 +19,7 @@ function MermaidSkeleton({ className }: { className?: string }) {
       )}
       data-testid="mermaid-skeleton"
       aria-busy="true"
-      aria-label="Rendering diagram"
+      aria-label={t('mermaid.rendering')}
     >
       <div className="h-3 w-1/3 rounded bg-muted mb-3" />
       <div className="h-24 w-full rounded bg-muted/80" />
@@ -34,6 +36,7 @@ export const MermaidBlock = memo(
     const [svg, setSvg] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [showSource, setShowSource] = useState(false);
+    const { t } = useTranslation();
 
     useEffect(() => {
       let cancelled = false;
@@ -74,7 +77,7 @@ export const MermaidBlock = memo(
           data-testid="mermaid-error"
         >
           <p className="text-destructive font-medium mb-2">
-            Failed to render Mermaid diagram
+            {t('mermaid.failed')}
           </p>
           <p className="text-muted-foreground text-xs mb-2 break-words">
             {error}
@@ -84,7 +87,7 @@ export const MermaidBlock = memo(
             className="text-xs underline text-foreground/80 hover:text-foreground"
             onClick={() => setShowSource((prev) => !prev)}
           >
-            {showSource ? 'Hide source' : 'Show source'}
+            {showSource ? t('mermaid.hideSource') : t('mermaid.showSource')}
           </button>
           {showSource ? (
             <pre className="mt-2 overflow-x-auto rounded-md bg-muted/50 p-2 font-mono text-xs whitespace-pre">

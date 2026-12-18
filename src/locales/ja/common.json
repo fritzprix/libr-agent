@@ -115,6 +115,12 @@
     "attachedFilesList": "添付ファイルリスト",
     "removeFile": "{{name}} を削除"
   },
+  "mermaid": {
+    "rendering": "図を描画中",
+    "failed": "Mermaid 図の描画に失敗しました",
+    "showSource": "ソースを表示",
+    "hideSource": "ソースを隠す"
+  },
   "common": {
     "loading": "読み込み中...",
     "cancel": "キャンセル",
@@ -131,7 +137,8 @@
   },
   "baseBubble": {
     "copy": "{{title}} をクリップボードにコピー",
-    "toggle": "{{title}} を切り替え"
+    "toggle": "{{title}} を切り替え",
+    "yesterdayTime": "昨日 {{time}}"
   },
   "error": {
     "title": "問題が発生しました",
@@ -1047,6 +1054,7 @@
       "pairingTitle": "エージェントのペアリング要求",
       "pairingDescription": "外部エージェント「{{name}}」が Session API へのアクセスを要求しています。許可するには、エージェントの画面に表示された 6 文字のコードを入力してください。",
       "pairingCodeLabel": "ペアリングコード (xxx-yyy)",
+      "pairingCodePlaceholder": "例：abc-123",
       "pairingSuccess": "{{name}} とのペアリングに成功しました",
       "pairingRejected": "ペアリング要求を拒否しました"
     }
@@ -1586,6 +1594,11 @@
       "submitSuccess": "回答を送信しました。エージェントが処理を続けています。",
       "submitNotReady": "セッションの準備がまだできていませんでした。少し待ってからもう一度送信してください。",
       "duplicateSubmit": "回答はすでに送信中です。"
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "キャッシュ {{value}}",
@@ -2146,7 +2159,12 @@
     "skillSourceAssistant": "アシスタント",
     "skillSourceUser": "ユーザー",
     "skillSourceSystem": "システム",
-    "skillSourceGlobal": "グローバル"
+    "skillSourceGlobal": "グローバル",
+    "inputTokenAriaLabel": "入力トークンの候補",
+    "tokenTypeSkillDescription": "スキルドキュメントをコンテキストに注入します",
+    "tokenTypeFileDescription": "ワークスペースファイルを全文を埋め込まずに参照します",
+    "tokenTypeToolDescription": "特定のツールの注力ヒントを追加します",
+    "tokenTypePlaybookDescription": "保存されたプレイブックワークフローを実行します"
   },
   "errorBubble": {
     "title": "エラー",

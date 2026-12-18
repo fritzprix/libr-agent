@@ -115,6 +115,12 @@
     "attachedFilesList": "Angehängte Dateien",
     "removeFile": "{{name}} entfernen"
   },
+  "mermaid": {
+    "rendering": "Diagramm wird gerendert",
+    "failed": "Mermaid-Diagramm konnte nicht gerendert werden",
+    "showSource": "Quelle anzeigen",
+    "hideSource": "Quelle ausblenden"
+  },
   "common": {
     "loading": "Ladevorgang...",
     "cancel": "Abbrechen",
@@ -131,7 +137,8 @@
   },
   "baseBubble": {
     "copy": "{{title}} in die Zwischenablage kopieren",
-    "toggle": "{{title}} umschalten"
+    "toggle": "{{title}} umschalten",
+    "yesterdayTime": "Gestern {{time}}"
   },
   "error": {
     "title": "Etwas ist schiefgelaufen",
@@ -1047,6 +1054,7 @@
       "pairingTitle": "Kopplungsanfrage eines Agenten",
       "pairingDescription": "Der externe Agent „{{name}}“ fordert Zugriff auf die Session API an. Geben Sie zur Freigabe den 6-stelligen Code ein, der auf dem Bildschirm des Agenten angezeigt wird.",
       "pairingCodeLabel": "Kopplungscode (xxx-yyy)",
+      "pairingCodePlaceholder": "z. B. abc-123",
       "pairingSuccess": "Erfolgreich mit {{name}} gekoppelt",
       "pairingRejected": "Kopplungsanfrage abgelehnt"
     }
@@ -1586,6 +1594,11 @@
       "submitSuccess": "Antwort gesendet — der Agent arbeitet weiter.",
       "submitNotReady": "Die Sitzung war noch nicht bereit. Bitte senden Sie gleich noch einmal.",
       "duplicateSubmit": "Ihre Antwort wird bereits gesendet."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "Cache {{value}}",
@@ -2146,7 +2159,12 @@
     "skillSourceAssistant": "Assistent",
     "skillSourceUser": "Benutzer",
     "skillSourceSystem": "System",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "Vorschläge für Eingabe-Tokens",
+    "tokenTypeSkillDescription": "Skill-Dokumentation in den Kontext einfügen",
+    "tokenTypeFileDescription": "Eine Workspace-Datei referenzieren, ohne ihren gesamten Inhalt einzubetten",
+    "tokenTypeToolDescription": "Einen Aufmerksamkeitshinweis für ein bestimmtes Tool hinzufügen",
+    "tokenTypePlaybookDescription": "Einen gespeicherten Playbook-Workflow ausführen"
   },
   "errorBubble": {
     "title": "Fehler",

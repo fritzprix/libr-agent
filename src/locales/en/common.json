@@ -115,6 +115,12 @@
     "attachedFilesList": "Attached files",
     "removeFile": "Remove {{name}}"
   },
+  "mermaid": {
+    "rendering": "Rendering diagram",
+    "failed": "Failed to render Mermaid diagram",
+    "showSource": "Show source",
+    "hideSource": "Hide source"
+  },
   "common": {
     "loading": "Loading...",
     "cancel": "Cancel",
@@ -131,7 +137,8 @@
   },
   "baseBubble": {
     "copy": "Copy {{title}} to clipboard",
-    "toggle": "Toggle {{title}}"
+    "toggle": "Toggle {{title}}",
+    "yesterdayTime": "Yesterday {{time}}"
   },
   "error": {
     "title": "Something went wrong",
@@ -1047,6 +1054,7 @@
       "pairingTitle": "Agent Pairing Request",
       "pairingDescription": "External agent \"{{name}}\" is requesting Session API access. Enter the 6-character code shown on the agent screen to authorize.",
       "pairingCodeLabel": "Pairing Code (xxx-yyy)",
+      "pairingCodePlaceholder": "e.g. abc-123",
       "pairingSuccess": "Successfully paired with {{name}}",
       "pairingRejected": "Pairing request rejected"
     }
@@ -1586,6 +1594,11 @@
       "submitSuccess": "Answer submitted — agent is continuing.",
       "submitNotReady": "The session was not ready yet. Please submit again in a moment.",
       "duplicateSubmit": "Your answer is already being submitted."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "Cache {{value}}",
@@ -2146,7 +2159,12 @@
     "skillSourceAssistant": "Assistant",
     "skillSourceUser": "User",
     "skillSourceSystem": "System",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "Input token suggestions",
+    "tokenTypeSkillDescription": "Inject skill documentation into context",
+    "tokenTypeFileDescription": "Reference a workspace file without inlining its full content",
+    "tokenTypeToolDescription": "Add soft attention hint for a specific tool",
+    "tokenTypePlaybookDescription": "Execute a saved playbook workflow"
   },
   "errorBubble": {
     "title": "Error",
