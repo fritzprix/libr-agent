@@ -113,7 +113,8 @@
     "attachFiles": "Joindre des fichiers",
     "attachedFilesLabel": "Fichiers joints :",
     "attachedFilesList": "Liste des fichiers joints",
-    "removeFile": "Supprimer {{name}}"
+    "removeFile": "Supprimer {{name}}",
+    "attachFilesTooltip": "Jusqu'à {{size}} Mo · documents, images, audio"
   },
   "common": {
     "loading": "Chargement...",
@@ -1660,7 +1661,7 @@
       }
     },
     "attachment": {
-      "sessionError": "Impossible de joindre le fichier : session non disponible.",
+      "sessionError": "Impossible encore de joindre des fichiers — la session est en cours d'ouverture. Réessayez dans un instant.",
       "validationError": "Échec de la validation des fichiers déposés. Veuillez réessayer.",
       "processingFileError": "Erreur lors du traitement du fichier \"{{filePath}}\" : {{error}}",
       "processingBatchError": "Erreur lors du traitement des fichiers : {{error}}"
@@ -1671,7 +1672,7 @@
       "placeholderUploading": "Téléchargement...",
       "placeholderWaitingMcp": "Chargement des outils MCP… L'envoi se débloque à la fin ou au délai de découverte.",
       "placeholderBusy": "Agent occupé. Le message sera mis en file d'attente...",
-      "placeholderDefault": "Interrogez l'agent ou déposez des fichiers... (@ pour les références)",
+      "placeholderDefault": "Interrogez l'agent ou déposez des fichiers... (@ pour les références, / pour les commandes)",
       "proxyNotReadyToast": "Les outils de session se chargent encore. Attendez la fin ou l'expiration de la découverte MCP.",
       "ariaLabel": "Entrée du chat",
       "cancelAriaLabel": "Annuler la requête",
@@ -1688,7 +1689,8 @@
       "sendTooltip": "Envoyer",
       "queueAriaLabel": "Mettre le message en file d'attente",
       "queueTooltip": "Mettre le message en file d'attente",
-      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide."
+      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide.",
+      "busyAttachHint": "Les fichiers joints seront envoyés avec votre prochain message."
     },
     "toolGroup": {
       "header_one": "Exécutions d'outils ({{count}} appel)",
@@ -1971,8 +1973,6 @@
       "commandFailed": "La commande a échoué",
       "commandExecutionFailed": "L'exécution de la commande a échoué",
       "retrySessionStart": "Relancer la session",
-      "retrySessionStartFailed": "Impossible de relancer la session.",
-      "backToSessions": "Retour aux sessions",
       "retrySessionStartFailed": "Impossible de relancer la session.",
       "preparingDocker": "Préparation de l'espace de travail Docker ({{image}})",
       "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer."

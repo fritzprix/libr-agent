@@ -113,7 +113,8 @@
     "attachFiles": "ファイルを添付",
     "attachedFilesLabel": "添付ファイル:",
     "attachedFilesList": "添付ファイルリスト",
-    "removeFile": "{{name}} を削除"
+    "removeFile": "{{name}} を削除",
+    "attachFilesTooltip": "最大 {{size}} MB · ドキュメント、画像、音声"
   },
   "common": {
     "loading": "読み込み中...",
@@ -1660,7 +1661,7 @@
       }
     },
     "attachment": {
-      "sessionError": "ファイルを添付できません：セッションが利用不可です。",
+      "sessionError": "ファイルを添付できません — セッションを開いています。少し待ってから再試行してください。",
       "validationError": "ドロップされたファイルの検証に失敗しました。もう一度お試しください。",
       "processingFileError": "ファイル \"{{filePath}}\" の処理中にエラーが発生しました: {{error}}",
       "processingBatchError": "ファイルの処理中にエラーが発生しました: {{error}}"
@@ -1671,7 +1672,7 @@
       "placeholderUploading": "アップロード中...",
       "placeholderWaitingMcp": "MCPツールを読み込み中… 検出完了またはタイムアウトで送信できます。",
       "placeholderBusy": "エージェントが忙しいです。メッセージはキューに入れられます...",
-      "placeholderDefault": "エージェントに質問するか、ファイルをドロップ... (@ で参照)",
+      "placeholderDefault": "エージェントに質問、またはファイルをドロップ...（@ で参照、/ でコマンド）",
       "proxyNotReadyToast": "セッションのツールをまだ読み込み中です。MCP検出が完了するかタイムアウトするまでお待ちください。",
       "ariaLabel": "チャット入力",
       "cancelAriaLabel": "リクエストをキャンセル",
@@ -1688,7 +1689,8 @@
       "sendTooltip": "送信",
       "queueAriaLabel": "メッセージをキューに追加",
       "queueTooltip": "メッセージをキューに追加",
-      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。"
+      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。",
+      "busyAttachHint": "添付ファイルは次のメッセージで送信されます。"
     },
     "toolGroup": {
       "header_one": "ツール実行 ({{count}} 回呼び出し)",
@@ -1971,8 +1973,6 @@
       "commandFailed": "コマンドが失敗しました",
       "commandExecutionFailed": "コマンドの実行に失敗しました",
       "retrySessionStart": "セッションを再開始",
-      "retrySessionStartFailed": "セッションを再開始できませんでした。",
-      "backToSessions": "セッション一覧へ戻る",
       "retrySessionStartFailed": "セッションを再開始できませんでした。",
       "preparingDocker": "Docker ワークスペースを準備中 ({{image}})",
       "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。"

@@ -113,7 +113,8 @@
     "attachFiles": "Anexar arquivos",
     "attachedFilesLabel": "Arquivos Anexados:",
     "attachedFilesList": "Arquivos anexados",
-    "removeFile": "Remover {{name}}"
+    "removeFile": "Remover {{name}}",
+    "attachFilesTooltip": "Até {{size}} MB · documentos, imagens, áudio"
   },
   "common": {
     "loading": "Carregando...",
@@ -1660,7 +1661,7 @@
       }
     },
     "attachment": {
-      "sessionError": "Não é possível anexar o arquivo: sessão não disponível.",
+      "sessionError": "Ainda não é possível anexar arquivos — a sessão está abrindo. Tente novamente em instantes.",
       "validationError": "Falha ao validar arquivos soltos. Por favor, tente novamente.",
       "processingFileError": "Erro ao processar o arquivo \"{{filePath}}\": {{error}}",
       "processingBatchError": "Erro ao processar arquivos: {{error}}"
@@ -1671,7 +1672,7 @@
       "placeholderUploading": "Carregando...",
       "placeholderWaitingMcp": "Carregando ferramentas MCP… O envio libera quando a descoberta terminar ou expirar.",
       "placeholderBusy": "Agente ocupado. A mensagem será enfileirada...",
-      "placeholderDefault": "Consulte o agente ou solte arquivos... (@ para referências)",
+      "placeholderDefault": "Pergunte ao agente ou solte arquivos... (@ referências, / comandos)",
       "proxyNotReadyToast": "As ferramentas da sessão ainda estão carregando. Aguarde a descoberta MCP terminar ou expirar.",
       "ariaLabel": "Entrada do chat",
       "cancelAriaLabel": "Cancelar solicitação",
@@ -1688,7 +1689,8 @@
       "sendTooltip": "Enviar",
       "queueAriaLabel": "Enfileirar mensagem",
       "queueTooltip": "Enfileirar mensagem",
-      "keyboardHints": "Enter envia a mensagem. Shift+Enter adiciona uma nova linha. Com a lista aberta, as setas movem a opção e Enter a escolhe."
+      "keyboardHints": "Enter envia a mensagem. Shift+Enter adiciona uma nova linha. Com a lista aberta, as setas movem a opção e Enter a escolhe.",
+      "busyAttachHint": "Os arquivos anexados serão enviados com sua próxima mensagem."
     },
     "toolGroup": {
       "header_one": "Execuções de Ferramentas ({{count}} chamada)",
@@ -1971,8 +1973,6 @@
       "commandFailed": "O comando falhou",
       "commandExecutionFailed": "A execução do comando falhou",
       "retrySessionStart": "Tentar iniciar a sessão novamente",
-      "retrySessionStartFailed": "Não foi possível tentar iniciar a sessão novamente.",
-      "backToSessions": "Voltar para as sessões",
       "retrySessionStartFailed": "Não foi possível tentar iniciar a sessão novamente.",
       "preparingDocker": "Preparando o espaço de trabalho Docker ({{image}})",
       "sendFailed": "A mensagem não foi enviada. Tente novamente."
