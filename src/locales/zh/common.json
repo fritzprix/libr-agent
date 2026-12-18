@@ -1885,6 +1885,8 @@
       "assistant": "助手",
       "youQueued": "你（排队中）",
       "you": "你",
+      "system": "系统",
+      "tool": "工具",
       "filesAttached_one": "已附加 1 个文件",
       "filesAttached_other": "已附加 {{count}} 个文件",
       "attachedFilesAria": "附加文件",

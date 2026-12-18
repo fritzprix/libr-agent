@@ -1885,6 +1885,8 @@
       "assistant": "ASSISTENTE",
       "youQueued": "Você (na fila)",
       "you": "Você",
+      "system": "Sistema",
+      "tool": "Ferramenta",
       "filesAttached_one": "1 arquivo anexado",
       "filesAttached_other": "{{count}} arquivos anexados",
       "attachedFilesAria": "Arquivos anexados",

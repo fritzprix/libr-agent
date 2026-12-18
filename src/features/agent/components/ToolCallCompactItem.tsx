@@ -138,8 +138,10 @@ const CompactHeaderRow: React.FC<CompactHeaderRowProps> = ({
  * Compact tool call item - no individual border, tight spacing.
  *
  * Renders differently based on the `toolDetailLevel` display setting:
- * - 'simple': tool name + status icon; expandable when the tool failed so
- *             users can read the error. Params stay hidden unless forced.
+ * - 'simple': tool name + status icon; success rows show a one-line params
+ *             summary, failed rows a one-line error summary and expand so
+ *             users can read it. Full params stay in the developer mode or
+ *             the expanded details layer.
  * - 'developer': full detail view with params summary, execution time,
  *               error details, and expand/collapse.
  *

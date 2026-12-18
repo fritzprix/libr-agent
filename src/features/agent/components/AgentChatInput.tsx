@@ -519,7 +519,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           className="mb-1 ml-auto flex w-fit items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400 select-none"
           data-testid="execution-mode-pill"
         >
-          ⚡ {t('agent.chat.yoloModeActive', 'YOLO Mode Active')}
+          ⚡ {t('agent.chat.yoloModeActive')}
         </div>
       )}
       {executionMode === 'unsafe' && (
@@ -527,7 +527,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           className="mb-1 ml-auto flex w-fit items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 select-none"
           data-testid="execution-mode-pill"
         >
-          ⚡ {t('agent.chat.fullAutoModeActive', 'Full Auto Active')}
+          ⚡ {t('agent.chat.fullAutoModeActive')}
         </div>
       )}
       {tokenDropdownOpen && (

@@ -1875,6 +1875,8 @@
       "assistant": "어시스턴트",
       "youQueued": "나 (대기 중)",
       "you": "나",
+      "system": "시스템",
+      "tool": "도구",
       "filesAttached_one": "1개 파일 첨부됨",
       "filesAttached_other": "{{count}}개 파일 첨부됨",
       "attachedFilesAria": "첨부된 파일 목록",

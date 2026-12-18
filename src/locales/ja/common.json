@@ -1885,6 +1885,8 @@
       "assistant": "アシスタント",
       "youQueued": "あなた（待機中）",
       "you": "あなた",
+      "system": "システム",
+      "tool": "ツール",
       "filesAttached_one": "1 件のファイルを添付",
       "filesAttached_other": "{{count}} 件のファイルを添付",
       "attachedFilesAria": "添付ファイル",

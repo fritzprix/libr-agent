@@ -123,7 +123,7 @@ export function PlanningToastSummary({
           <div className="space-y-2">
             {hiddenAbove > 0 && (
               <div className="text-[10px] text-muted-foreground/60 italic">
-                +{hiddenAbove} ...
+                +{hiddenAbove} {t('agent.planning.moreTasks')}
               </div>
             )}
             {visibleTodos.map((todo) => {
@@ -163,7 +163,7 @@ export function PlanningToastSummary({
             })}
             {hiddenBelow > 0 && (
               <div className="text-xs text-muted-foreground">
-                +{hiddenBelow}
+                +{hiddenBelow} {t('agent.planning.moreTasks')}
               </div>
             )}
           </div>
