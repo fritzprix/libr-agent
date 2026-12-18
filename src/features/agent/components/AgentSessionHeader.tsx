@@ -55,6 +55,8 @@ export default function AgentSessionHeader({
   const [draftSessionName, setDraftSessionName] = useState('');
   const [isSavingSessionName, setIsSavingSessionName] = useState(false);
   const sessionNameInputRef = useRef<HTMLInputElement | null>(null);
+  const renameTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const wasEditingSessionNameRef = useRef(false);
 
   const resolvedSessionName =
     sessionName ??
@@ -117,6 +119,20 @@ export default function AgentSessionHeader({
     });
 
     return () => window.cancelAnimationFrame(frameId);
+  }, [isEditingSessionName]);
+
+  // #3583: when editing ends (save, cancel or Escape) hand focus back to the
+  // rename trigger so keyboard users keep their place in the header.
+  useEffect(() => {
+    if (isEditingSessionName) {
+      wasEditingSessionNameRef.current = true;
+      return;
+    }
+    if (!wasEditingSessionNameRef.current) {
+      return;
+    }
+    wasEditingSessionNameRef.current = false;
+    renameTriggerRef.current?.focus();
   }, [isEditingSessionName]);
 
   const handleStartEditing = () => {
@@ -279,6 +295,7 @@ export default function AgentSessionHeader({
                 size="icon"
                 className="h-7 w-7 shrink-0"
                 onClick={handleStartEditing}
+                ref={renameTriggerRef}
                 aria-label={t('agent.header.renameAria', 'Rename session')}
               >
                 <Pencil className="h-3.5 w-3.5" />
