@@ -528,13 +528,19 @@ impl SessionManager {
                 .map_err(|e| format!("Failed to load session {changed_id}: {e}"))?
                 .ok_or_else(|| format!("Session {changed_id} disappeared during the transfer"))?;
             metadata.workspace_override = new_override.clone();
-            // A Docker fork mounts the shared host path; follow the move.
+            // A Docker fork mounts the shared host path; follow the move into
+            // the new owner's directory. The new owner's own override is
+            // cleared, but its host path must still name the directory it took
+            // over: leaving it `None` makes `docker_host_workspace_path()` fail
+            // with MissingHostWorkspacePath (session_config.rs:19-25). Every
+            // changed survivor resolves to this same value, which is also what
+            // the re-pointed survivors are given.
             if metadata
                 .docker_host_workspace_path
                 .as_deref()
                 .is_some_and(|stored| stored == dir_string)
             {
-                metadata.docker_host_workspace_path = new_override.clone();
+                metadata.docker_host_workspace_path = Some(new_owner_dir_string.clone());
             }
             session_repo
                 .upsert_session(&metadata)
@@ -740,6 +746,11 @@ mod tests {
     /// surviving fork: the contents move into the fork's default directory,
     /// the fork's override is cleared, and cascade descendants removed by the
     /// same delete are not counted as survivors.
+    ///
+    /// #3646 G1.1: both survivors are Docker sessions mounting the shared
+    /// directory, so the transfer must re-point their `docker_host_workspace_path`
+    /// at the new owner's directory — including the new owner, whose own
+    /// override is cleared and would otherwise lose its host path.
     #[tokio::test]
     async fn transfer_shared_workspace_hands_the_directory_to_survivors() {
         use crate::repositories::{SessionMetadata, SqliteSessionRepository};
@@ -760,13 +771,24 @@ mod tests {
         let source = SessionMetadata::test_fixture("src-transfer");
         session_repo.upsert_session(&source).await.unwrap();
 
-        // A surviving fork shares the source's default directory.
+        // A surviving fork shares the source's default directory and mounts it
+        // as its Docker host path. The oldest survivor takes the directory over.
         let mut fork = SessionMetadata::test_fixture("fork-transfer");
         fork.workspace_override = Some(source_dir.to_string_lossy().to_string());
+        fork.docker_host_workspace_path = Some(source_dir.to_string_lossy().to_string());
+        fork.updated_at = 1000;
         session_repo.upsert_session(&fork).await.unwrap();
         let fork_dir = manager.get_session_default_workspace_dir_unverified("fork-transfer");
         std::fs::create_dir_all(fork_dir.join(".libragent")).unwrap();
         std::fs::write(fork_dir.join(".libragent").join("mine"), "m").unwrap();
+
+        // A younger Docker survivor is re-pointed at the new owner's directory
+        // instead of taking it over.
+        let mut peer = SessionMetadata::test_fixture("peer-transfer");
+        peer.workspace_override = Some(source_dir.to_string_lossy().to_string());
+        peer.docker_host_workspace_path = Some(source_dir.to_string_lossy().to_string());
+        peer.updated_at = 2000;
+        session_repo.upsert_session(&peer).await.unwrap();
 
         // A cascade descendant that shares the directory is removed too.
         let mut descendant = SessionMetadata::test_fixture("desc-transfer");
@@ -796,6 +818,32 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(updated_fork.workspace_override, None);
+
+        // G1.1: the new owner keeps a host path naming the directory it took
+        // over. `None` here fails `docker_host_workspace_path()` with
+        // MissingHostWorkspacePath on the next Docker command.
+        let fork_dir_string = fork_dir.to_string_lossy().to_string();
+        assert_eq!(
+            updated_fork.docker_host_workspace_path.as_deref(),
+            Some(fork_dir_string.as_str()),
+            "the new owner must keep a host path"
+        );
+
+        // The younger survivor is re-pointed at the new owner's directory,
+        // host path included.
+        let updated_peer = session_repo
+            .get_session("peer-transfer")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            updated_peer.workspace_override.as_deref(),
+            Some(fork_dir_string.as_str())
+        );
+        assert_eq!(
+            updated_peer.docker_host_workspace_path.as_deref(),
+            Some(fork_dir_string.as_str())
+        );
 
         // The excluded cascade descendant is untouched.
         let updated_descendant = session_repo

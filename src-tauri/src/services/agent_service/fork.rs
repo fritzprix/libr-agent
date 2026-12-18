@@ -114,6 +114,9 @@ impl AgentService {
         fork.id = new_id.clone();
         fork.name = params.name.clone().or_else(|| source.name.clone());
         fork.status = SessionStatus::Idle;
+        // The reason describes why the SOURCE has its status; an Idle fork
+        // inherits neither the status nor its explanation.
+        fork.status_reason = None;
         fork.parent_session_id = params.parent_session_id.clone();
         fork.forked_from = Some(source.id.clone());
         fork.is_bookmarked = false;
