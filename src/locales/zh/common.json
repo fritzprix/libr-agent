@@ -1936,7 +1936,8 @@
       "other": "其他",
       "otherInputLabel": "{{question}} (其他)",
       "cancelHint": "取消后，代理将不带您的答案继续。",
-      "cancelHintSecret": "取消后，代理将不带此值继续。不会保存任何内容。"
+      "cancelHintSecret": "取消后，代理将不带此值继续。不会保存任何内容。",
+      "questionsRemaining": "还剩 {{count}} 个问题"
     },
     "codeBlock": {
       "copy": "复制代码",

@@ -118,7 +118,9 @@ describe('UserPromptDialog', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Shown in the changelog.')).toBeInTheDocument();
     const submit = screen.getByRole('button', { name: 'Submit' });
-    expect(submit).toBeDisabled();
+    // #3587 B-11: Submit is no longer silently disabled while questions are
+    // unanswered — the validation happens on the attempt instead.
+    expect(submit).toBeEnabled();
 
     fireEvent.change(screen.getByLabelText('Release name?'), {
       target: { value: 'v0.9.1' },
@@ -127,11 +129,26 @@ describe('UserPromptDialog', () => {
     fireEvent.change(screen.getByLabelText('Which branch? (other)'), {
       target: { value: 'release/0.9' },
     });
-    expect(submit).toBeDisabled();
+
+    // #3587 B-11: an attempt with one question still unanswered marks that
+    // question and shows the remaining-count hint instead of submitting.
+    fireEvent.click(submit);
+    expect(mocks.submitUserPrompt).not.toHaveBeenCalled();
+    expect(
+      screen.getByTestId('user-prompt-remaining-hint'),
+    ).toHaveTextContent('1 questions remaining');
+    expect(
+      screen
+        .getAllByTestId('ask-user-question')
+        .map((field) => field.getAttribute('data-unanswered')),
+    ).toEqual([null, null, 'true']);
 
     fireEvent.click(screen.getByLabelText('linux'));
     fireEvent.click(screen.getByLabelText('win'));
-    expect(submit).toBeEnabled();
+    // The hint clears as soon as the last question is answered.
+    expect(
+      screen.queryByTestId('user-prompt-remaining-hint'),
+    ).toBeNull();
     fireEvent.click(submit);
 
     await waitFor(() => {
@@ -145,6 +162,27 @@ describe('UserPromptDialog', () => {
       branch: 'release/0.9',
       targets: ['linux', 'win'],
     });
+  });
+
+  // #3587 B-11: the hint counts every unanswered question, and the first
+  // attempt marks all of them — with 3-5 questions the user no longer hunts
+  // for the missing answer.
+  it('counts every unanswered question in the remaining hint', () => {
+    render(
+      <UserPromptDialog sessionId="session-1" promptState={questionPrompt} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(mocks.submitUserPrompt).not.toHaveBeenCalled();
+    expect(
+      screen.getByTestId('user-prompt-remaining-hint'),
+    ).toHaveTextContent('3 questions remaining');
+    expect(
+      screen
+        .getAllByTestId('ask-user-question')
+        .every((field) => field.getAttribute('data-unanswered') === 'true'),
+    ).toBe(true);
   });
 
   it('hides the Other text field when a single choice moves to an option', () => {

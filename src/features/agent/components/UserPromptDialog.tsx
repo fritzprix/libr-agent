@@ -21,6 +21,7 @@ import { Label } from '@/components/ui/label';
 import {
   AskUserQuestions,
   buildAskUserAnswers,
+  unansweredQuestionIds,
   type QuestionDraft,
 } from './AskUserQuestions';
 
@@ -45,6 +46,10 @@ export default function UserPromptDialog({
   const [value, setValue] = useState('');
   const [drafts, setDrafts] = useState<Record<string, QuestionDraft>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // #3587 B-11: a failed submit attempt marks the unanswered questions and
+  // shows the remaining-count hint instead of leaving the disabled Submit
+  // button as the only (silent) signal.
+  const [submitAttempted, setSubmitAttempted] = useState(false);
 
   const requestId = promptState?.requestId ?? null;
   const payload = promptState?.payload ?? null;
@@ -53,11 +58,16 @@ export default function UserPromptDialog({
     const answers = buildAskUserAnswers(payload.questions, drafts);
     submitValue = answers ? JSON.stringify(answers) : null;
   }
+  const unanswered =
+    payload?.kind === 'question'
+      ? unansweredQuestionIds(payload.questions, drafts)
+      : [];
 
   useEffect(() => {
     setValue('');
     setDrafts({});
     setIsSubmitting(false);
+    setSubmitAttempted(false);
   }, [requestId]);
 
   const handleDraftChange = useCallback((id: string, draft: QuestionDraft) => {
@@ -84,7 +94,12 @@ export default function UserPromptDialog({
     async (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
 
-      if (!requestId || isSubmitting || submitValue === null) {
+      if (!requestId || isSubmitting) {
+        return;
+      }
+      if (submitValue === null) {
+        // #3587 B-11: the attempt is not silent — mark what is missing.
+        setSubmitAttempted(true);
         return;
       }
 
@@ -141,6 +156,8 @@ export default function UserPromptDialog({
                 questions={payload.questions}
                 drafts={drafts}
                 disabled={isSubmitting}
+                showUnanswered={submitAttempted}
+                unansweredIds={unanswered}
                 onChange={handleDraftChange}
               />
             ) : (
@@ -175,6 +192,20 @@ export default function UserPromptDialog({
                 : t('agent.userPromptDialog.cancelHint')}
             </p>
 
+            {submitAttempted &&
+            payload.kind === 'question' &&
+            unanswered.length > 0 ? (
+              <p
+                className="text-destructive text-xs"
+                role="alert"
+                data-testid="user-prompt-remaining-hint"
+              >
+                {t('agent.userPromptDialog.questionsRemaining', {
+                  count: unanswered.length,
+                })}
+              </p>
+            ) : null}
+
             <DialogFooter>
               <Button
                 type="button"
@@ -184,10 +215,7 @@ export default function UserPromptDialog({
               >
                 {t('common.cancel')}
               </Button>
-              <Button
-                type="submit"
-                disabled={isSubmitting || submitValue === null}
-              >
+              <Button type="submit" disabled={isSubmitting}>
                 {t('agent.userPromptDialog.submit')}
               </Button>
             </DialogFooter>

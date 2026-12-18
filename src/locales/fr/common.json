@@ -1936,7 +1936,8 @@
       "other": "Autre",
       "otherInputLabel": "{{question}} (Autre)",
       "cancelHint": "Si vous annulez, l’agent continue sans votre réponse.",
-      "cancelHintSecret": "Si vous annulez, l’agent continue sans cette valeur. Rien n’est enregistré."
+      "cancelHintSecret": "Si vous annulez, l’agent continue sans cette valeur. Rien n’est enregistré.",
+      "questionsRemaining": "{{count}} questions restantes"
     },
     "codeBlock": {
       "copy": "Copier le code",

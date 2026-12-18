@@ -290,6 +290,17 @@ vi.mock('@paralleldrive/cuid2', () => ({
   createId: () => 'tool-call-id',
 }));
 
+// #3587 B-15: count how often the lazy UserPromptDialog chunk is imported.
+// The factory runs on the first dynamic import — the preload effect in
+// AgentChatView triggers it as soon as a prompt is pending.
+const dialogChunk = vi.hoisted(() => ({ loads: 0 }));
+vi.mock('../components/UserPromptDialog', () => {
+  dialogChunk.loads += 1;
+  return {
+    default: () => <div data-testid="user-prompt-dialog" />,
+  };
+});
+
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
@@ -352,6 +363,33 @@ describe('AgentChatView', () => {
 
     expect(screen.getAllByText('Loading session...')).not.toHaveLength(0);
     expect(screen.queryByText('mock-messages')).not.toBeInTheDocument();
+  });
+
+  // #3587 B-15: the lazy dialog chunk loads as soon as a prompt becomes
+  // pending, so the first open cannot show a frame with no dialog while the
+  // Suspense fallback (null) waits for the chunk.
+  it('preloads the lazy user-prompt dialog chunk when a prompt is pending', async () => {
+    const loadsBefore = dialogChunk.loads;
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+      pendingUserPrompt: {
+        requestId: 'req-preload',
+        kind: 'secret',
+        payload: {
+          kind: 'secret',
+          variableName: 'GITHUB_TOKEN',
+          label: 'GitHub token for this repo',
+          reuseNote: 'This value is reused for this session.',
+        },
+        createdAt: '2026-12-18T00:00:00.000Z',
+      },
+    });
+
+    render(<AgentChatView />);
+
+    await waitFor(() => {
+      expect(dialogChunk.loads).toBeGreaterThan(loadsBefore);
+    });
   });
 
   it('renders alert semantics and retry/back recovery actions when session start fails', async () => {

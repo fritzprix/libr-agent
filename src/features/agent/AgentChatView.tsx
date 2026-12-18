@@ -239,6 +239,14 @@ function AgentChatInner() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const { pendingUserPrompt, session } = useAgentSessionState();
+  // #3587 B-15: warm the lazy UserPromptDialog chunk as soon as a prompt is
+  // pending, so the first open cannot render a frame with no dialog while
+  // the Suspense fallback (null) waits for the chunk.
+  useEffect(() => {
+    if (pendingUserPrompt) {
+      void import('./components/UserPromptDialog');
+    }
+  }, [pendingUserPrompt]);
   const { appendToolMessages, submit } = useAgentChatActions();
   const hasExecutedPlaybookRef = useRef(false);
   const hasOpenedShellRef = useRef(!overlayPanels && showSidePanel);
