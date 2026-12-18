@@ -10,7 +10,8 @@ use crate::models::workspace_isolation::{DockerWorkspaceConfig, WorkspaceIsolati
 use crate::session::get_session_manager;
 
 pub use lineage::{
-    lineage_store, normalize_explicit_org, remove_lineage, resolve_child_session_model_provider,
+    acquire_parent_spawn_guard, lineage_store, normalize_explicit_org, remove_lineage,
+    resolve_child_session_model_provider, resolve_fork_lineage,
 };
 pub use workspace::{is_restricted_system_path, resolve_workspace_override_path};
 

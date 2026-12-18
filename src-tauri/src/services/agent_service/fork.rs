@@ -119,6 +119,17 @@ impl AgentService {
         fork.status_reason = None;
         fork.parent_session_id = params.parent_session_id.clone();
         fork.forked_from = Some(source.id.clone());
+        // Lineage child row (#3655 G1.1): the fork sits one level below its
+        // source and shares the source's lineage. Mirrors the derivation in
+        // `resolve_fork_lineage` so the persisted row and the cached lineage
+        // meta agree; children of the fork then inherit real limits.
+        fork.depth = Some(source.depth.unwrap_or(0).saturating_add(1));
+        fork.lineage_id = Some(
+            source
+                .lineage_id
+                .clone()
+                .unwrap_or_else(|| source.id.clone()),
+        );
         fork.is_bookmarked = false;
         fork.created_at = now;
         fork.updated_at = now;
@@ -765,6 +776,43 @@ mod tests {
         let copied = messages_of(&new_id).await;
         assert_eq!(copied.len(), 1);
         assert_eq!(copied[0].role, "user");
+
+        std::fs::remove_dir_all(&workspace).ok();
+    }
+
+    /// #3655 G1.1: the fork row persists the depth one level below the source
+    /// and shares the source's lineage id, matching `resolve_fork_lineage`.
+    #[tokio::test]
+    async fn fork_session_persists_incremented_depth_and_source_lineage() {
+        let _db = setup_state().await;
+        let session_repo = crate::state::get_session_repository();
+
+        let workspace = temp_workspace("depth");
+        let mut source = SessionMetadata::test_fixture("src-depth");
+        source.workspace_override = Some(workspace.to_string_lossy().to_string());
+        source.depth = Some(0);
+        session_repo
+            .upsert_session(&source)
+            .await
+            .expect("source row");
+
+        let new_id = AgentService::fork_session(ForkSessionParams {
+            source_session_id: "src-depth".to_string(),
+            up_to_message_id: None,
+            parent_session_id: Some("src-depth".to_string()),
+            name: None,
+        })
+        .await
+        .expect("fork_session");
+
+        let fork = session_repo
+            .get_session(&new_id)
+            .await
+            .expect("db")
+            .expect("fork row");
+        assert_eq!(fork.depth, Some(1));
+        assert_eq!(fork.lineage_id, Some("src-depth".to_string()));
+        assert_eq!(fork.parent_session_id, Some("src-depth".to_string()));
 
         std::fs::remove_dir_all(&workspace).ok();
     }

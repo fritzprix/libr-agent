@@ -105,53 +105,11 @@ pub async fn resolve_spawn_lineage(
     request: &CreateSessionRequest,
     explicit_org: Option<&(String, String, String)>,
 ) -> Result<SessionLineageMeta, String> {
-    let requested_max_depth = request.max_depth;
-    let requested_max_fanout = request.max_fanout;
-
     if let Some(parent_id) = request.parent_session_id.as_deref() {
-        // Clone parent fields under the read lock, then drop before any await
-        // (SQLite child-count query inside `build_child_lineage_meta`).
-        let cached_seed = {
-            let store = lineage_store().read().await;
-            store.get(parent_id).map(|parent_meta| ChildLineageSeed {
-                parent_id: parent_id.to_string(),
-                lineage_id: parent_meta.lineage_id.clone(),
-                parent_depth: parent_meta.depth,
-                inherited_max_depth: parent_meta.max_depth,
-                inherited_max_fanout: parent_meta.max_fanout,
-            })
-        };
-
-        if let Some(seed) = cached_seed {
-            return build_child_lineage_meta(
-                seed,
-                requested_max_depth,
-                requested_max_fanout,
-                explicit_org,
-            )
-            .await;
-        }
-
-        let session_repo = crate::state::get_session_repository();
-        let parent_meta = session_repo.get_session(parent_id).await.ok().flatten();
-        let parent_depth = parent_meta.as_ref().and_then(|m| m.depth).unwrap_or(0);
-        let parent_lineage_id = parent_meta
-            .as_ref()
-            .and_then(|m| m.lineage_id.clone())
-            .unwrap_or_else(|| parent_id.to_string());
-        let inherited_max_depth = parent_meta.as_ref().and_then(|m| m.max_depth);
-        let inherited_max_fanout = parent_meta.as_ref().and_then(|m| m.max_fanout);
-
-        return build_child_lineage_meta(
-            ChildLineageSeed {
-                parent_id: parent_id.to_string(),
-                lineage_id: parent_lineage_id,
-                parent_depth,
-                inherited_max_depth,
-                inherited_max_fanout,
-            },
-            requested_max_depth,
-            requested_max_fanout,
+        return resolve_child_lineage_with_limits(
+            parent_id,
+            request.max_depth,
+            request.max_fanout,
             explicit_org,
         )
         .await;
@@ -161,13 +119,77 @@ pub async fn resolve_spawn_lineage(
         parent_session_id: None,
         lineage_id: session_id.to_string(),
         depth: 0,
-        max_depth: requested_max_depth,
-        max_fanout: requested_max_fanout,
+        max_depth: request.max_depth,
+        max_fanout: request.max_fanout,
         org_id: explicit_org.map(|(org_id, _, _)| org_id.clone()),
         org_name: explicit_org.map(|(_, org_name, _)| org_name.clone()),
         org_root_session_id: explicit_org
             .map(|(_, _, org_root_session_id)| org_root_session_id.clone()),
     })
+}
+
+/// Child lineage for a fork of `parent_id` with no per-request limit override
+/// (#3655 G1.1). Resolves through the same path as a normal spawn, so a fork
+/// inherits the parent's `max_depth` / `max_fanout`, is rejected at the limit,
+/// and gets `parent.depth + 1`.
+pub async fn resolve_fork_lineage(
+    parent_id: &str,
+) -> Result<SessionLineageMeta, String> {
+    resolve_child_lineage_with_limits(parent_id, None, None, None).await
+}
+
+async fn resolve_child_lineage_with_limits(
+    parent_id: &str,
+    requested_max_depth: Option<u32>,
+    requested_max_fanout: Option<u32>,
+    explicit_org: Option<&(String, String, String)>,
+) -> Result<SessionLineageMeta, String> {
+    // Clone parent fields under the read lock, then drop before any await
+    // (SQLite child-count query inside `build_child_lineage_meta`).
+    let cached_seed = {
+        let store = lineage_store().read().await;
+        store.get(parent_id).map(|parent_meta| ChildLineageSeed {
+            parent_id: parent_id.to_string(),
+            lineage_id: parent_meta.lineage_id.clone(),
+            parent_depth: parent_meta.depth,
+            inherited_max_depth: parent_meta.max_depth,
+            inherited_max_fanout: parent_meta.max_fanout,
+        })
+    };
+
+    if let Some(seed) = cached_seed {
+        return build_child_lineage_meta(
+            seed,
+            requested_max_depth,
+            requested_max_fanout,
+            explicit_org,
+        )
+        .await;
+    }
+
+    let session_repo = crate::state::get_session_repository();
+    let parent_meta = session_repo.get_session(parent_id).await.ok().flatten();
+    let parent_depth = parent_meta.as_ref().and_then(|m| m.depth).unwrap_or(0);
+    let parent_lineage_id = parent_meta
+        .as_ref()
+        .and_then(|m| m.lineage_id.clone())
+        .unwrap_or_else(|| parent_id.to_string());
+    let inherited_max_depth = parent_meta.as_ref().and_then(|m| m.max_depth);
+    let inherited_max_fanout = parent_meta.as_ref().and_then(|m| m.max_fanout);
+
+    build_child_lineage_meta(
+        ChildLineageSeed {
+            parent_id: parent_id.to_string(),
+            lineage_id: parent_lineage_id,
+            parent_depth,
+            inherited_max_depth,
+            inherited_max_fanout,
+        },
+        requested_max_depth,
+        requested_max_fanout,
+        explicit_org,
+    )
+    .await
 }
 
 struct ChildLineageSeed {
@@ -229,4 +251,90 @@ async fn build_child_lineage_meta(
         org_root_session_id: explicit_org
             .map(|(_, _, org_root_session_id)| org_root_session_id.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::lifecycle::creation::test_support::init_isolated_test_env;
+    use crate::repositories::SqliteSessionRepository;
+    use crate::state;
+
+    async fn setup_state() {
+        let env = init_isolated_test_env().await;
+        let connection = env.db.as_ref().clone();
+        state::set_database_connection(connection.clone());
+        state::set_session_repository(SqliteSessionRepository::new(connection.clone()));
+    }
+
+    fn meta(
+        parent_id: Option<&str>,
+        lineage_id: &str,
+        depth: u32,
+        max_depth: Option<u32>,
+        max_fanout: Option<u32>,
+    ) -> SessionLineageMeta {
+        SessionLineageMeta {
+            parent_session_id: parent_id.map(|id| id.to_string()),
+            lineage_id: lineage_id.to_string(),
+            depth,
+            max_depth,
+            max_fanout,
+            org_id: None,
+            org_name: None,
+            org_root_session_id: None,
+        }
+    }
+
+    /// #3655 G1.1: a fork child sits one level below its parent and shares the
+    /// parent's lineage.
+    #[tokio::test]
+    async fn resolve_fork_lineage_increments_depth_from_cached_parent() {
+        setup_state().await;
+        lineage_store().write().await.insert(
+            "parent-depth".to_string(),
+            meta(Some("root"), "parent-depth", 2, None, None),
+        );
+
+        let child = resolve_fork_lineage("parent-depth")
+            .await
+            .expect("child lineage");
+        assert_eq!(child.depth, 3);
+        assert_eq!(child.lineage_id, "parent-depth");
+        assert_eq!(child.parent_session_id.as_deref(), Some("parent-depth"));
+    }
+
+    #[tokio::test]
+    async fn resolve_fork_lineage_rejects_at_max_depth() {
+        setup_state().await;
+        lineage_store().write().await.insert(
+            "parent-deep".to_string(),
+            meta(Some("root"), "parent-deep", 5, Some(5), None),
+        );
+
+        let error = resolve_fork_lineage("parent-deep")
+            .await
+            .expect_err("depth limit");
+        assert!(error.contains("Depth limit exceeded"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn resolve_fork_lineage_rejects_at_max_fanout() {
+        setup_state().await;
+        let session_repo = state::get_session_repository();
+        let parent = SessionMetadata::test_fixture("parent-fan");
+        session_repo.upsert_session(&parent).await.expect("parent row");
+        let mut child_row = SessionMetadata::test_fixture("child-1");
+        child_row.parent_session_id = Some("parent-fan".to_string());
+        session_repo.upsert_session(&child_row).await.expect("child row");
+        lineage_store().write().await.insert(
+            "parent-fan".to_string(),
+            meta(None, "parent-fan", 0, None, Some(1)),
+        );
+
+        let error = resolve_fork_lineage("parent-fan")
+            .await
+            .expect_err("fanout limit");
+        assert!(error.contains("Fanout limit exceeded"), "{error}");
+    }
 }

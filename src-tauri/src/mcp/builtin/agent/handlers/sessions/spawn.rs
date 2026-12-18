@@ -13,6 +13,9 @@ use crate::mcp::types::MCPResult;
 use crate::models::chat::{Message, MessageSource};
 use crate::repositories::{AssistantRepository, SessionRepository};
 use crate::services::agent_service::fork::ForkSessionParams;
+use crate::services::agent_service::{
+    acquire_parent_spawn_guard, lineage_store, remove_lineage, resolve_fork_lineage,
+};
 
 use super::super::super::AgentServer;
 use super::super::check_session::check_session;
@@ -402,6 +405,22 @@ async fn spawn_fork_inner(
         }
     }
 
+    // #3655 G1.1: a fork is a child of the caller, so it goes through the
+    // same lineage guards as a normal spawn: the parent spawn lock, then the
+    // inherited depth/fanout limits. Rejection returns a guided error before
+    // any row is created.
+    let parent_spawn_guard =
+        acquire_parent_spawn_guard(Some(caller_session_id)).await;
+    let lineage_meta = match resolve_fork_lineage(caller_session_id).await {
+        Ok(meta) => meta,
+        Err(error) => {
+            return Ok(invalid_input_error(
+                &format!("Cannot fork: {error}"),
+                ToolGroup::Agent,
+            ));
+        }
+    };
+
     // Fork the caller conversation: parent = caller, no up_to_message_id, so
     // every caller message is copied except the unfinished tool call, and the
     // planning rows plus the tool config override come along.
@@ -430,6 +449,16 @@ async fn spawn_fork_inner(
             .await?;
     }
 
+    // Cache the child lineage under the parent spawn lock, then refresh the
+    // sidebar session list the way the normal spawn path does after creating
+    // the row (#3655 G1.1 cache + G1.2 event).
+    lineage_store()
+        .write()
+        .await
+        .insert(new_id.clone(), lineage_meta);
+    drop(parent_spawn_guard);
+    crate::agent::events::emit_resource_updated("session", "create", Some(new_id.clone()));
+
     let effective_assistant_id = config_override
         .clone()
         .or_else(|| caller_session.assistant_id.clone());
@@ -454,6 +483,7 @@ async fn spawn_fork_inner(
                 cleanup_err
             );
         }
+        remove_lineage(&new_id).await;
         return Err(format!("Failed to start initial workflow: {}", error));
     }
 
