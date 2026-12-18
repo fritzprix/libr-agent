@@ -11,16 +11,19 @@ from unittest.mock import patch
 import issue_validation
 
 
-def issue(number, labels, created="2026-10-30T00:00:00Z", state="OPEN", body="Finding.\n\nEvidence: a.py:1", comments=None):
+def issue(number, labels, created="2026-10-30T00:00:00Z", state="OPEN", body="Finding.\n\nEvidence: a.py:1",
+          comments=None, author="fritzprix", association="OWNER"):
     return {"number": number, "title": f"Issue {number}", "state": state, "body": body,
             "createdAt": created, "labels": [{"name": name} for name in labels],
-            "comments": comments or []}
+            "comments": comments or [],
+            "user": {"login": author}, "author_association": association}
 
 
 class FakeGh:
-    def __init__(self, issues, labels=("validated", "rejected")):
+    def __init__(self, issues, labels=("validated", "rejected"), me="fritzprix"):
         self.issues = {item["number"]: item for item in issues}
         self.labels = list(labels)
+        self.me = me
         self.calls = []
         self.edited_bodies = {}
 
@@ -30,6 +33,10 @@ class FakeGh:
             return json.dumps(list(self.issues.values()))
         if args[:2] == ("issue", "view"):
             return json.dumps(self.issues[int(args[2])])
+        if args[:2] == ("api", "user"):
+            return self.me + "\n"
+        if args[0] == "api" and args[1].startswith("repos/{owner}/{repo}/issues/"):
+            return json.dumps(self.issues[int(args[1].rsplit("/", 1)[-1])])
         if args[:2] == ("issue", "edit") and "--body-file" in args:
             self.edited_bodies[int(args[2])] = stdin
             return ""
@@ -112,6 +119,48 @@ class NextIssueTest(unittest.TestCase):
         self.assertIn("comments", list_call[list_call.index("--json") + 1])
 
 
+class NextIssueOwnerAuthorTest(unittest.TestCase):
+    def test_skips_older_eligible_issues_from_external_authors(self):
+        fake = FakeGh([
+            issue(20, ["auto:producer", "auto:e2e"], created="2026-10-01T00:00:00Z",
+                  author="stranger", association="NONE"),
+            issue(21, ["bug"], created="2026-10-02T00:00:00Z",
+                  author="first-timer", association="FIRST_TIME_CONTRIBUTOR"),
+            issue(22, ["bug"], created="2026-10-03T00:00:00Z",
+                  author="contrib", association="CONTRIBUTOR"),
+            issue(23, ["bug"], created="2026-10-04T00:00:00Z"),
+        ])
+        with patch.object(issue_validation, "gh", fake):
+            picked = issue_validation.next_issue()
+        self.assertEqual(picked["number"], 23)
+
+    def test_picks_member_collaborator_or_me(self):
+        for author, association in (("maintainer", "MEMBER"),
+                                    ("collab", "COLLABORATOR"),
+                                    ("fritzprix", "NONE")):
+            fake = FakeGh([issue(24, ["bug"], author=author, association=association)])
+            with patch.object(issue_validation, "gh", fake):
+                picked = issue_validation.next_issue()
+            self.assertEqual(picked["number"], 24, msg=f"{author}/{association}")
+
+    def test_returns_none_when_no_eligible_issue_has_an_owner_author(self):
+        fake = FakeGh([issue(25, ["bug"], author="stranger", association="FIRST_TIME_CONTRIBUTOR")])
+        with patch.object(issue_validation, "gh", fake):
+            self.assertIsNone(issue_validation.next_issue())
+
+    def test_rest_lookup_failure_raises_gh_error(self):
+        class FailingGh(FakeGh):
+            def __call__(self, *args, stdin=None):
+                if args[0] == "api" and args[1] == "repos/{owner}/{repo}/issues/26":
+                    raise issue_validation.GhError("gh api failed: HTTP 404")
+                return super().__call__(*args, stdin=stdin)
+
+        fake = FailingGh([issue(26, ["bug"], author="stranger", association="NONE")])
+        with patch.object(issue_validation, "gh", fake):
+            with self.assertRaises(issue_validation.GhError):
+                issue_validation.next_issue()
+
+
 class JudgeTest(unittest.TestCase):
     def run_judge(self, fake, number, verdict, reason="Confirmed at src/a.rs:10."):
         with patch.object(issue_validation, "gh", fake):
@@ -166,7 +215,9 @@ class JudgeTest(unittest.TestCase):
         self.run_judge(fake, 12, "validated")
         self.assertNotIn("approved", fake.added_labels())
         used = {c[:2] for c in fake.calls}
-        self.assertTrue(used <= {("issue", "view"), ("issue", "edit"), ("label", "list"), ("label", "create")})
+        self.assertTrue(used <= {("issue", "view"), ("issue", "edit"), ("label", "list"),
+                                 ("label", "create"), ("api", "user"),
+                                 ("api", "repos/{owner}/{repo}/issues/12")})
         self.assertIn(("label", "create", "validated", "--description",
                        "Set by gatekeeper-loop issue validation"), fake.calls)
 
@@ -180,6 +231,19 @@ class JudgeTest(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(fake.added_labels(), ["rejected"])
             self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["reason.md"])
+
+    def test_external_author_issue_is_refused_without_change(self):
+        fake = FakeGh([issue(30, ["auto:producer", "auto:e2e"], author="stranger", association="NONE")])
+        with self.assertRaisesRegex(ValueError, r"#30.*not the owner or a collaborator"):
+            self.run_judge(fake, 30, "validated")
+        self.assertEqual(fake.edited_bodies, {})
+        self.assertEqual(fake.added_labels(), [])
+
+    def test_owner_author_issue_is_still_validated(self):
+        fake = FakeGh([issue(31, ["auto:producer", "auto:e2e"])])
+        result = self.run_judge(fake, 31, "validated")
+        self.assertEqual(result["verdict"], "validated")
+        self.assertEqual(fake.added_labels(), ["validated"])
 
 
 if __name__ == "__main__":

@@ -23,6 +23,11 @@ def _login(comment: dict) -> str:
     return (comment.get("author") or {}).get("login") or ""
 
 
+def is_owner_author(login: str, association: str | None, me: str) -> bool:
+    """True when the author is `me` or a repository owner, member, or collaborator."""
+    return login == me or association in OWNER_ASSOCIATIONS
+
+
 def _fields(marker_text: str) -> dict[str, str]:
     return dict(kv.split("=", 1) for kv in marker_text.split() if "=" in kv)
 
@@ -57,7 +62,7 @@ def owner_comments(comments: list[dict], me: str, since: str | None = None) -> l
         login = _login(c)
         if login.endswith("[bot]") or START_MARKER.match(c.get("body") or ""):
             continue
-        if login != me and c.get("authorAssociation") not in OWNER_ASSOCIATIONS:
+        if not is_owner_author(login, c.get("authorAssociation"), me):
             continue
         if since is None or c["createdAt"] > since:
             found.append({"author": login, "createdAt": c["createdAt"], "url": c.get("url")})
