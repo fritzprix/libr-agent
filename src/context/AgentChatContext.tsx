@@ -77,6 +77,12 @@ interface AgentChatStateContextValue {
    * status-bar model picker opens its list when this value changes above 0.
    */
   modelPickerOpenRequest: number;
+
+  /**
+   * Incremented by `prefillComposer` from the actions context (#3578). The
+   * composer replaces its text and focuses when `seq` advances.
+   */
+  composerPrefill: { seq: number; text: string } | null;
 }
 
 const AgentChatStateContext = createContext<
@@ -168,6 +174,12 @@ interface AgentChatActionsContextValue {
    * increments `modelPickerOpenRequest` in the state context.
    */
   requestOpenModelPicker: () => void;
+
+  /**
+   * Put `text` into the composer for edit-and-resend (#3578). Each call
+   * increments `composerPrefill` in the state context.
+   */
+  prefillComposer: (text: string) => void;
 }
 
 const AgentChatActionsContext = createContext<
@@ -212,6 +224,10 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
 
   const [pendingQueue, setPendingQueue] = useState<Message[]>([]);
   const [modelPickerOpenRequest, setModelPickerOpenRequest] = useState(0);
+  const [composerPrefill, setComposerPrefill] = useState<{
+    seq: number;
+    text: string;
+  } | null>(null);
   const [prevSessionId, setPrevSessionId] = useState<string | null>(
     session?.id ?? null,
   );
@@ -618,6 +634,14 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     setModelPickerOpenRequest((value) => value + 1);
   }, []);
 
+  // #3578: edit-and-resend — the composer listens on the seq counter.
+  const prefillComposer = useCallback((text: string) => {
+    setComposerPrefill((previous) => ({
+      seq: (previous?.seq ?? 0) + 1,
+      text,
+    }));
+  }, []);
+
   const stateValue: AgentChatStateContextValue = useMemo(
     () => ({
       isSessionLoading,
@@ -630,6 +654,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       workflowStatus,
       serviceContexts,
       modelPickerOpenRequest,
+      composerPrefill,
     }),
     [
       isSessionLoading,
@@ -642,6 +667,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       workflowStatus,
       serviceContexts,
       modelPickerOpenRequest,
+      composerPrefill,
     ],
   );
 
@@ -676,6 +702,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       appendToolMessages,
       resume: resumeSession,
       requestOpenModelPicker,
+      prefillComposer,
     }),
     [
       submit,
@@ -688,6 +715,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       appendToolMessages,
       resumeSession,
       requestOpenModelPicker,
+      prefillComposer,
     ],
   );
 

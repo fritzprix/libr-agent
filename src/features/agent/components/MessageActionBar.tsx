@@ -8,6 +8,7 @@ import {
   Download,
   FileDown,
   Loader2,
+  Pencil,
   Printer,
   RefreshCw,
 } from 'lucide-react';
@@ -27,6 +28,8 @@ import {
 } from '@/components/ui/tooltip';
 import { useClipboard } from '@/hooks/useClipboard';
 import { useIsDarkMode } from '@/hooks/use-is-dark-mode';
+import { useAgentChatActions } from '@/context/AgentChatContext';
+import { extractTextContent } from '@/lib/message-utils';
 import { getLogger } from '@/lib/logger';
 import { cn } from '@/lib/utils';
 import type { Message } from '@/models/chat';
@@ -143,6 +146,7 @@ function MessageActionBarImpl({
 }: MessageActionBarProps) {
   const { t } = useTranslation();
   const { copied, copyToClipboard } = useClipboard();
+  const { prefillComposer } = useAgentChatActions();
   const isDark = useIsDarkMode();
   const [busyAction, setBusyAction] = useState<BusyAction>(null);
   const [lastCopied, setLastCopied] = useState<'copy' | 'tools' | null>(null);
@@ -371,6 +375,24 @@ function MessageActionBarImpl({
           isUserTone={isUserTone}
         >
           <RefreshCw className="h-3.5 w-3.5" />
+        </IconActionButton>
+      ) : null}
+
+      {isUserTone ? (
+        // #3578: edit-and-resend — put the original prompt back into the
+        // composer instead of retyping it.
+        <IconActionButton
+          label={t('agent.bubble.actionBar.editAria')}
+          tooltip={t('agent.bubble.actionBar.editTooltip')}
+          onClick={() => {
+            prefillComposer(extractTextContent(message));
+          }}
+          disabled={isBusy}
+          isBusy={false}
+          showCheck={false}
+          isUserTone={isUserTone}
+        >
+          <Pencil className="h-3.5 w-3.5" />
         </IconActionButton>
       ) : null}
 

@@ -1907,7 +1907,9 @@
         "exportHtmlError": "HTML 내보내기에 실패했습니다",
         "regenerateAria": "다시 생성",
         "regenerateTooltip": "응답 다시 생성",
-        "regenerateError": "응답을 다시 생성하지 못했습니다"
+        "regenerateError": "응답을 다시 생성하지 못했습니다",
+        "editAria": "메시지 편집",
+        "editTooltip": "메시지를 입력창으로 보내 수정"
       }
     },
     "start": {
@@ -1959,6 +1961,7 @@
       "commandFailed": "명령어 실행 실패",
       "commandExecutionFailed": "명령어 실행에 실패했습니다",
       "retrySessionStart": "세션 다시 시작",
+      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
       "backToSessions": "세션 목록으로",
       "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
       "preparingDocker": "Docker 작업 공간을 준비하는 중 ({{image}})",

@@ -1917,7 +1917,9 @@
         "exportHtmlError": "HTML konnte nicht exportiert werden",
         "regenerateAria": "Neu generieren",
         "regenerateTooltip": "Antwort neu generieren",
-        "regenerateError": "Antwort konnte nicht neu generiert werden"
+        "regenerateError": "Antwort konnte nicht neu generiert werden",
+        "editAria": "Bearbeiten",
+        "editTooltip": "Nachricht im Eingabefeld bearbeiten"
       }
     },
     "start": {
@@ -1969,6 +1971,7 @@
       "commandFailed": "Befehl fehlgeschlagen",
       "commandExecutionFailed": "Befehlsausführung fehlgeschlagen",
       "retrySessionStart": "Sessionstart wiederholen",
+      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
       "backToSessions": "Zurück zu den Sessions",
       "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
       "preparingDocker": "Docker-Arbeitsbereich wird vorbereitet ({{image}})",

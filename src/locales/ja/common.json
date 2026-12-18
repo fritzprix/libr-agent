@@ -1917,7 +1917,9 @@
         "exportHtmlError": "HTML のエクスポートに失敗しました",
         "regenerateAria": "再生成",
         "regenerateTooltip": "応答を再生成",
-        "regenerateError": "応答の再生成に失敗しました"
+        "regenerateError": "応答の再生成に失敗しました",
+        "editAria": "編集",
+        "editTooltip": "入力欄でメッセージを編集"
       }
     },
     "start": {
@@ -1969,6 +1971,7 @@
       "commandFailed": "コマンドが失敗しました",
       "commandExecutionFailed": "コマンドの実行に失敗しました",
       "retrySessionStart": "セッションを再開始",
+      "retrySessionStartFailed": "セッションを再開始できませんでした。",
       "backToSessions": "セッション一覧へ戻る",
       "retrySessionStartFailed": "セッションを再開始できませんでした。",
       "preparingDocker": "Docker ワークスペースを準備中 ({{image}})",
