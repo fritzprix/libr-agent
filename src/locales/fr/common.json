@@ -1401,7 +1401,7 @@
       "toggleWorkspaceAria": "Basculer le panneau des fichiers de l'espace de travail",
       "toggleWorkspaceTooltip": "Basculer le panneau des fichiers de l'espace de travail",
       "toggleShellAria": "Basculer les panneaux de l'agent",
-      "toggleShellTooltip": "Basculer les panneaux de l'agent",
+      "toggleShellTooltip": "Basculer les panneaux de l'agent (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "Basculer les panneaux de l'agent (mises à jour disponibles)",
       "toggleProcessesAria": "Basculer le panneau des processus en arrière-plan",
       "toggleProcessesTooltip": "Basculer le panneau des processus en arrière-plan",

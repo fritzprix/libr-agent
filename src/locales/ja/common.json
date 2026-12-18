@@ -1401,7 +1401,7 @@
       "toggleWorkspaceAria": "ワークスペースファイルパネルを切り替え",
       "toggleWorkspaceTooltip": "ワークスペースファイルパネルを切り替え",
       "toggleShellAria": "エージェントパネルの切り替え",
-      "toggleShellTooltip": "エージェントパネルの切り替え",
+      "toggleShellTooltip": "エージェントパネルの切り替え (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "エージェントパネルの切り替え（更新あり）",
       "toggleProcessesAria": "バックグラウンドプロセスの切り替え",
       "toggleProcessesTooltip": "バックグラウンドプロセスの切り替え",

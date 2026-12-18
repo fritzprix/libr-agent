@@ -1401,7 +1401,7 @@
       "toggleWorkspaceAria": "Toggle Workspace Files Panel",
       "toggleWorkspaceTooltip": "Toggle Workspace Files Panel",
       "toggleShellAria": "Toggle agent panels",
-      "toggleShellTooltip": "Toggle agent panels",
+      "toggleShellTooltip": "Toggle agent panels (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "Toggle agent panels (has updates)",
       "toggleProcessesAria": "Toggle Background Processes Panel",
       "toggleProcessesTooltip": "Toggle Background Processes Panel",

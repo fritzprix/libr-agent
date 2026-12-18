@@ -1,10 +1,16 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AgentPanelsProvider } from '@/context/AgentPanelsContext';
 import {
+  AgentPanelsProvider,
+  useAgentPanels,
+  type AgentPanelsContextValue,
+} from '@/context/AgentPanelsContext';
+import {
+  isDialogOpen,
   isEditableKeyboardTarget,
   resolvePanelShortcut,
+  resolveShellToggleShortcut,
   usePanelShortcuts,
 } from '../usePanelShortcuts';
 
@@ -56,6 +62,43 @@ function dispatchShortcut(
 
   document.dispatchEvent(event);
   return event;
+}
+
+/** Appends an open modal dialog node to the document body. */
+function appendDialog(attrs: Record<string, string> = {}): HTMLElement {
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  for (const [name, value] of Object.entries(attrs)) {
+    dialog.setAttribute(name, value);
+  }
+  document.body.appendChild(dialog);
+  return dialog;
+}
+
+function PanelShortcutsHarness() {
+  usePanelShortcuts();
+  return null;
+}
+
+/** Renders the shortcuts hook plus a probe that captures the panels state. */
+function renderWithShellProbe() {
+  const panelsRef: { current: AgentPanelsContextValue | undefined } = {
+    current: undefined,
+  };
+
+  function PanelsProbe() {
+    panelsRef.current = useAgentPanels();
+    return null;
+  }
+
+  render(
+    <AgentPanelsProvider>
+      <PanelsProbe />
+      <PanelShortcutsHarness />
+    </AgentPanelsProvider>,
+  );
+
+  return panelsRef;
 }
 
 describe('resolvePanelShortcut / isEditableKeyboardTarget', () => {
@@ -117,6 +160,62 @@ describe('resolvePanelShortcut / isEditableKeyboardTarget', () => {
   });
 });
 
+describe('resolveShellToggleShortcut / isDialogOpen', () => {
+  it('maps Cmd/Ctrl+Shift+K to the shell toggle and ignores other combos', () => {
+    expect(
+      resolveShellToggleShortcut(
+        new KeyboardEvent('keydown', {
+          key: 'k',
+          metaKey: true,
+          shiftKey: true,
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      resolveShellToggleShortcut(
+        new KeyboardEvent('keydown', {
+          key: 'k',
+          ctrlKey: true,
+          shiftKey: true,
+        }),
+      ),
+    ).toBe(true);
+    // No modifier.
+    expect(
+      resolveShellToggleShortcut(
+        new KeyboardEvent('keydown', { key: 'k', shiftKey: true }),
+      ),
+    ).toBe(false);
+    // Not the toggle key.
+    expect(
+      resolveShellToggleShortcut(
+        new KeyboardEvent('keydown', {
+          key: 'j',
+          metaKey: true,
+          shiftKey: true,
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('isDialogOpen detects an open dialog and ignores closed ones', () => {
+    expect(isDialogOpen()).toBe(false);
+
+    const dialog = appendDialog();
+    expect(isDialogOpen()).toBe(true);
+
+    dialog.setAttribute('data-state', 'closed');
+    expect(isDialogOpen()).toBe(false);
+
+    dialog.setAttribute('aria-hidden', 'true');
+    dialog.setAttribute('data-state', 'open');
+    expect(isDialogOpen()).toBe(false);
+
+    dialog.remove();
+    expect(isDialogOpen()).toBe(false);
+  });
+});
+
 describe('usePanelShortcuts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -161,5 +260,90 @@ describe('usePanelShortcuts', () => {
     });
 
     expect(mockTrackShortcutUsed).not.toHaveBeenCalled();
+  });
+
+  it('toggles the shell open and closed with Cmd+Shift+K', () => {
+    const panelsRef = renderWithShellProbe();
+
+    act(() => {
+      dispatchShortcut('k');
+    });
+
+    expect(panelsRef.current?.isShellOpen()).toBe(true);
+    expect(mockTrackShortcutUsed).toHaveBeenCalledWith('shell', 'Cmd+Shift+K');
+
+    act(() => {
+      dispatchShortcut('k');
+    });
+
+    expect(panelsRef.current?.isShellOpen()).toBe(false);
+  });
+
+  it('toggles the shell with Ctrl+Shift+K', () => {
+    const panelsRef = renderWithShellProbe();
+
+    act(() => {
+      dispatchShortcut('k', { metaKey: false, ctrlKey: true });
+    });
+
+    expect(panelsRef.current?.isShellOpen()).toBe(true);
+  });
+
+  it('does not toggle the shell while typing in a textarea', () => {
+    const panelsRef = renderWithShellProbe();
+
+    const textarea = document.createElement('textarea');
+    document.body.appendChild(textarea);
+
+    act(() => {
+      dispatchShortcut('k', { target: textarea });
+    });
+
+    expect(mockTrackShortcutUsed).not.toHaveBeenCalled();
+    expect(panelsRef.current?.isShellOpen()).toBe(false);
+  });
+
+  it('ignores panel shortcuts while a dialog is open', () => {
+    const dialog = appendDialog();
+    renderHook(() => usePanelShortcuts(), { wrapper });
+
+    act(() => {
+      dispatchShortcut('j');
+      dispatchShortcut('u');
+    });
+
+    expect(mockTrackShortcutUsed).not.toHaveBeenCalled();
+
+    dialog.remove();
+  });
+
+  it('ignores the shell toggle while a dialog is open', () => {
+    const dialog = appendDialog();
+    const panelsRef = renderWithShellProbe();
+
+    act(() => {
+      dispatchShortcut('k');
+    });
+
+    expect(mockTrackShortcutUsed).not.toHaveBeenCalled();
+    expect(panelsRef.current?.isShellOpen()).toBe(false);
+
+    dialog.remove();
+  });
+
+  it('does not block shortcuts when the only dialog is closed', () => {
+    const dialog = appendDialog({ 'data-state': 'closed' });
+    renderHook(() => usePanelShortcuts(), { wrapper });
+
+    act(() => {
+      dispatchShortcut('j');
+    });
+
+    expect(mockTrackShortcutUsed).toHaveBeenCalledWith(
+      'processes',
+      'Cmd+Shift+J',
+    );
+
+    dialog.remove();
   });
 });

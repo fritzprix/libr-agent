@@ -1401,7 +1401,7 @@
       "toggleWorkspaceAria": "Alternar panel de archivos del espacio de trabajo",
       "toggleWorkspaceTooltip": "Alternar panel de archivos del espacio de trabajo",
       "toggleShellAria": "Alternar paneles del agente",
-      "toggleShellTooltip": "Alternar paneles del agente",
+      "toggleShellTooltip": "Alternar paneles del agente (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "Alternar paneles del agente (con actualizaciones)",
       "toggleProcessesAria": "Alternar panel de procesos en segundo plano",
       "toggleProcessesTooltip": "Alternar panel de procesos en segundo plano",

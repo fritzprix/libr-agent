@@ -1401,7 +1401,7 @@
       "toggleWorkspaceAria": "切换工作区文件面板",
       "toggleWorkspaceTooltip": "切换工作区文件面板",
       "toggleShellAria": "切换 Agent 面板",
-      "toggleShellTooltip": "切换 Agent 面板",
+      "toggleShellTooltip": "切换 Agent 面板 (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "切换 Agent 面板（有更新）",
       "toggleProcessesAria": "切换后台进程面板",
       "toggleProcessesTooltip": "切换后台进程面板",

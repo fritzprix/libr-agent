@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { useAgentFileAttachment } from '../hooks/useAgentFileAttachment';
 import { useChatSubmit } from '../hooks/useChatSubmit';
+import { isDialogOpen } from '../hooks/usePanelShortcuts';
 import { useSessionPluginInstall } from '../hooks/useSessionPluginInstall';
 import { PluginUpdateNoticeDialog } from '@/features/skills/components/PluginUpdateNoticeDialog';
 import { SkillsConflictDialog } from '@/features/skills/components/SkillsConflictDialog';
@@ -399,11 +400,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
         return;
       }
 
-      if (
-        document.querySelector(
-          '[role="dialog"]:not([aria-hidden="true"]):not([data-state="closed"]), [role="alertdialog"]:not([aria-hidden="true"]):not([data-state="closed"])',
-        )
-      ) {
+      if (isDialogOpen()) {
         return;
       }
 
