@@ -8,10 +8,12 @@ mod mcp_server;
 #[cfg(test)]
 mod tests;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::agent::state::PendingApprovalKind;
+use crate::mcp::builtin::service_id::BuiltinServiceId;
 use crate::mcp::builtin::workspace::code_execution::shell::policy::{
     evaluate_shell_policy, is_shell_tool_name, ShellPolicyAction, ShellPolicyContext,
 };
@@ -118,13 +120,32 @@ pub const ROOT_EXECUTION_NEEDS_APPROVAL: &str =
 /// never take one of these away, and neither can Full Auto.
 const UNCONDITIONAL_APPROVAL_TOOLS: &[&str] = &["tool__selectTools"];
 
+/// The spelling of a builtin tool call that the policy checks must match on (#3640).
+///
+/// Routing resolves the server part of a `server__tool` name with
+/// [`BuiltinServiceId::from_alias`] and dispatches under the canonical id, so a call
+/// spelled `TOOL__selectTools`, `" tool__selectTools"`, or with an alias server part
+/// still reaches the same builtin tool. Approval checks compare the canonical name,
+/// or those spellings skip a requirement. The tool part and external server names
+/// (exact key lookups) are left unchanged.
+fn canonical_tool_name(tool_name: &str) -> Cow<'_, str> {
+    let Some((server, tool)) = tool_name.split_once("__") else {
+        return Cow::Borrowed(tool_name);
+    };
+    match BuiltinServiceId::from_alias(server) {
+        Some(id) => Cow::Owned(format!("{}__{}", id.name(), tool)),
+        None => Cow::Borrowed(tool_name),
+    }
+}
+
 /// How long a code-enforced card waits for the user. The agent then continues
 /// with the tools it already has instead of stalling on a dialog nobody answered.
 pub const UNCONDITIONAL_APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Does `tool_name` need the user's confirmation by code alone?
 pub fn requires_unconditional_approval(tool_name: &str) -> bool {
-    UNCONDITIONAL_APPROVAL_TOOLS.contains(&tool_name)
+    let canonical = canonical_tool_name(tool_name);
+    UNCONDITIONAL_APPROVAL_TOOLS.contains(&canonical.as_ref())
 }
 
 /// Error for an entry point that runs tools without an approval card: a code-enforced tool
@@ -221,6 +242,10 @@ pub async fn evaluate_tool_execution_policy(
     tool_name: &str,
     args: &serde_json::Value,
 ) -> ToolExecutionPolicyDecision {
+    // Every check below matches the spelling the dispatcher will see (#3640):
+    // routing canonicalizes the builtin server part, so policy must too.
+    let canonical = canonical_tool_name(tool_name);
+    let tool_name = canonical.as_ref();
     // Code-enforced approvals are not a config row: a user `tool_approvals.json`
     // can add approvals, never remove these (#3523).
     let unconditional = requires_unconditional_approval(tool_name);
