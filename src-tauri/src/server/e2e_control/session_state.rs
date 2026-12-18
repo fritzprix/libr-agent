@@ -95,15 +95,22 @@ async fn wait_for_provisioning_settle(manager: &Arc<AgentSessionManager>, sessio
     }
 }
 
+/// Resolve the request's session ref once, mapping the failure to the reply
+/// the caller returns. Resolution lives in the handlers, not in `apply_pin`,
+/// so the hold path does not look the same ref up twice: it already holds the
+/// id when it waits for the provisioning settle (#3648 S1.1).
+async fn resolved_session_id(session_ref: &str) -> Result<String, JsonReply> {
+    match resolve_http_session_ref(session_ref).await {
+        Ok(id) => Ok(id),
+        Err((status, error)) => Err(json_error(status, error)),
+    }
+}
+
 async fn apply_pin(
-    session_ref: String,
+    session_id: String,
     manager: &Arc<AgentSessionManager>,
     pin: SessionStatePin,
 ) -> Result<JsonReply, warp::Rejection> {
-    let session_id = match resolve_http_session_ref(&session_ref).await {
-        Ok(id) => id,
-        Err((status, error)) => return Ok(json_error(status, error)),
-    };
     let (status, runtime_state) = pin;
     if let Err(error) = manager
         .update_session_status_for_e2e(&session_id, status)
@@ -122,19 +129,23 @@ pub(crate) async fn handle_session_state_hold(
     manager: Arc<AgentSessionManager>,
     body: SessionStateHoldBody,
 ) -> Result<JsonReply, warp::Rejection> {
-    let session_id = match resolve_http_session_ref(&session_ref).await {
+    let session_id = match resolved_session_id(&session_ref).await {
         Ok(id) => id,
-        Err((status, error)) => return Ok(json_error(status, error)),
+        Err(reply) => return Ok(reply),
     };
     wait_for_provisioning_settle(&manager, &session_id).await;
-    apply_pin(session_ref, &manager, plan_session_state_hold(&body)).await
+    apply_pin(session_id, &manager, plan_session_state_hold(&body)).await
 }
 
 pub(crate) async fn handle_session_state_release(
     session_ref: String,
     manager: Arc<AgentSessionManager>,
 ) -> Result<JsonReply, warp::Rejection> {
-    apply_pin(session_ref, &manager, plan_session_state_release()).await
+    let session_id = match resolved_session_id(&session_ref).await {
+        Ok(id) => id,
+        Err(reply) => return Ok(reply),
+    };
+    apply_pin(session_id, &manager, plan_session_state_release()).await
 }
 
 #[cfg(test)]
