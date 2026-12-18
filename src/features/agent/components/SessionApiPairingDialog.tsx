@@ -17,6 +17,7 @@ import { KeyRound, Loader2, ShieldCheck, AlertCircle } from 'lucide-react';
 import {
   approveSessionApiPairing,
   getPendingSessionApiPairing,
+  parsePairingError,
   rejectSessionApiPairing,
   type PendingPairingInfo,
 } from '@/lib/backend/session-api-keys';
@@ -113,10 +114,13 @@ export function SessionApiPairingDialog() {
         expiresAtRef.current = null;
         setCode('');
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        // Classify on the backend error code (#3582), never on the English
+        // sentence: a localized or reworded message must not change which
+        // failures end the dialog.
+        const { code, message } = parsePairingError(err);
         logger.error('Failed to approve pairing', { err });
         setErrorMessage(message);
-        if (message.includes('cancelled') || message.includes('expired')) {
+        if (code === 'cancelled' || code === 'expired') {
           setPending(null);
           expiresAtRef.current = null;
         }
@@ -152,6 +156,10 @@ export function SessionApiPairingDialog() {
     <Dialog
       open={Boolean(pending)}
       onOpenChange={(open) => {
+        // Escape, backdrop click and the close button all land here. A
+        // pending pairing has no other dismissal path (the dialog re-renders
+        // open from `pending`), so every implicit close is treated as an
+        // explicit reject — documented decision for #3582.
         if (!open) {
           void handleReject();
         }
@@ -170,7 +178,18 @@ export function SessionApiPairingDialog() {
                   )}
                 </DialogTitle>
               </div>
-              <Badge variant="outline" className="font-mono text-xs">
+              <Badge
+                variant="outline"
+                className="font-mono text-xs"
+                aria-live="off"
+                aria-label={t(
+                  'settings.sessionApi.pairingExpiresIn',
+                  'Expires in {{time}}',
+                  {
+                    time: `${Math.floor(timeLeft / 60)}:${(timeLeft % 60).toString().padStart(2, '0')}`,
+                  },
+                )}
+              >
                 {Math.floor(timeLeft / 60)}:
                 {(timeLeft % 60).toString().padStart(2, '0')}
               </Badge>

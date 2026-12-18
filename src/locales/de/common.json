@@ -1048,7 +1048,8 @@
       "pairingDescription": "Der externe Agent „{{name}}“ fordert Zugriff auf die Session API an. Geben Sie zur Freigabe den 6-stelligen Code ein, der auf dem Bildschirm des Agenten angezeigt wird.",
       "pairingCodeLabel": "Kopplungscode (xxx-yyy)",
       "pairingSuccess": "Erfolgreich mit {{name}} gekoppelt",
-      "pairingRejected": "Kopplungsanfrage abgelehnt"
+      "pairingRejected": "Kopplungsanfrage abgelehnt",
+      "pairingExpiresIn": "Verbleibt {{time}}"
     }
   },
   "mcpServer": {

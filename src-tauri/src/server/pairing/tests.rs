@@ -85,15 +85,26 @@ async fn wrong_code_three_times_cancels_request_and_issues_no_key() {
 
     // Attempt 1: wrong
     let err1 = approve_pairing("wrong1").unwrap_err();
-    assert!(err1.contains("Attempts remaining: 2"), "{err1}");
+    assert_eq!(err1.code, "invalid_code");
+    assert!(
+        err1.message.contains("Attempts remaining: 2"),
+        "{}",
+        err1.message
+    );
 
     // Attempt 2: wrong
     let err2 = approve_pairing("wrong2").unwrap_err();
-    assert!(err2.contains("Attempts remaining: 1"), "{err2}");
+    assert_eq!(err2.code, "invalid_code");
+    assert!(
+        err2.message.contains("Attempts remaining: 1"),
+        "{}",
+        err2.message
+    );
 
     // Attempt 3: wrong -> cancelled
     let err3 = approve_pairing("wrong3").unwrap_err();
-    assert!(err3.contains("cancelled"), "{err3}");
+    assert_eq!(err3.code, "cancelled");
+    assert!(err3.message.contains("cancelled"), "{}", err3.message);
 
     // Request task gets forbidden
     let res = req_task.await.unwrap();
@@ -154,7 +165,8 @@ async fn expired_request_cannot_be_approved() {
     }
 
     let err = approve_pairing("exp-123").unwrap_err();
-    assert!(err.contains("expired"), "{err}");
+    assert_eq!(err.code, "expired");
+    assert!(err.message.contains("expired"), "{}", err.message);
     assert!(get_pending_pairing().is_none());
 }
 

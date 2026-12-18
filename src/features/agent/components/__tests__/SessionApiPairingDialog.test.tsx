@@ -128,6 +128,86 @@ describe('SessionApiPairingDialog', () => {
     expect(input).toHaveAttribute('aria-describedby', 'pairing-code-error');
   });
 
+  it('labels the expiry countdown badge for assistive tech (#3582)', async () => {
+    vi.spyOn(sessionApiBackend, 'getPendingSessionApiPairing').mockResolvedValue({
+      id: 'req-5',
+      name: 'Labelled Agent',
+      expiresInSeconds: 125,
+    });
+
+    render(<SessionApiPairingDialog />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Labelled Agent/i)).toBeInTheDocument();
+    });
+
+    const badge = screen.getByLabelText(/Expires in 2:05/i);
+    expect(badge).toHaveAttribute('aria-live', 'off');
+    expect(badge).toHaveTextContent('2:05');
+  });
+
+  it('dismisses the dialog when the backend reports a terminal error code (#3582)', async () => {
+    vi.spyOn(sessionApiBackend, 'getPendingSessionApiPairing').mockResolvedValue({
+      id: 'req-6',
+      name: 'Expiring Agent',
+      expiresInSeconds: 120,
+    });
+    vi.spyOn(sessionApiBackend, 'approveSessionApiPairing').mockRejectedValue(
+      new Error(
+        JSON.stringify({ code: 'expired', message: 'Pairing request has expired' }),
+      ),
+    );
+
+    render(<SessionApiPairingDialog />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Expiring Agent/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/abc-123/i), {
+      target: { value: 'xyz-789' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Approve/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Agent Pairing Request/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it('keeps the dialog open for a non-terminal error code (#3582)', async () => {
+    vi.spyOn(sessionApiBackend, 'getPendingSessionApiPairing').mockResolvedValue({
+      id: 'req-7',
+      name: 'Retry Agent',
+      expiresInSeconds: 120,
+    });
+    vi.spyOn(sessionApiBackend, 'approveSessionApiPairing').mockRejectedValue(
+      new Error(
+        JSON.stringify({
+          code: 'invalid_code',
+          message: 'Incorrect code. Attempts remaining: 2',
+        }),
+      ),
+    );
+
+    render(<SessionApiPairingDialog />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Retry Agent/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/abc-123/i), {
+      target: { value: 'xyz-789' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Approve/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Incorrect code. Attempts remaining: 2',
+      );
+    });
+    expect(screen.getByText(/Agent Pairing Request/i)).toBeInTheDocument();
+  });
+
   it('clears pending request when countdown timer reaches zero', async () => {
     vi.useFakeTimers();
     try {

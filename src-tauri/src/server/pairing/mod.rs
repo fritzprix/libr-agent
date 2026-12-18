@@ -13,8 +13,8 @@ mod tests;
 
 pub use flow::{
     approve_pairing, get_pending_pairing, handle_pairing_request, is_valid_pairing_code_format,
-    reject_pending_pairing, PairingRequestBody, PairingSuccessResponse, PendingPairing,
-    PendingPairingInfo, MAX_FAILED_ATTEMPTS, PAIRING_TIMEOUT_SECS,
+    reject_pending_pairing, PairingError, PairingRequestBody, PairingSuccessResponse,
+    PendingPairing, PendingPairingInfo, MAX_FAILED_ATTEMPTS, PAIRING_TIMEOUT_SECS,
 };
 pub use key_store::{
     has_any_active_issued_key, hash_to_hex, hex_to_hash, invalidate_keys_cache,

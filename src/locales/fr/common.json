@@ -1048,7 +1048,8 @@
       "pairingDescription": "L'agent externe « {{name}} » demande l'accès à la Session API. Saisissez le code à 6 caractères affiché sur l'écran de l'agent pour l'autoriser.",
       "pairingCodeLabel": "Code d'appairage (xxx-yyy)",
       "pairingSuccess": "Appairage réussi avec {{name}}",
-      "pairingRejected": "Demande d'appairage refusée"
+      "pairingRejected": "Demande d'appairage refusée",
+      "pairingExpiresIn": "Expire dans {{time}}"
     }
   },
   "mcpServer": {
