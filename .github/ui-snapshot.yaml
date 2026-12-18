@@ -914,3 +914,12 @@ screens:
       - waitFor: '[data-testid="context-window-card"]'
       - reveal: '[aria-label="Context Management Strategy"]'
       - waitFor: '[data-testid="context-window-card"]'
+  # #3619: the work-location pick button and dashed drop zone live on the
+  # draft chat view, one assistant click past where the `home` screen stops
+  # (assistant selection). The card button carries a stable aria-label; the
+  # pick button gets a testid so the capture can wait on it directly.
+  - name: home-work-location
+    steps:
+      - waitFor: 'button[aria-label^="Start session with"]'
+      - click: 'button[aria-label^="Start session with"]'
+      - waitFor: '[data-testid="workspace-pick-button"]'
