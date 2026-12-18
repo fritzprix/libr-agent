@@ -78,6 +78,18 @@ pub(super) async fn replace_runtime_state_store(
     runtime_state: SessionRuntimeState,
 ) -> RuntimeStateUpdateResult {
     let mut states = runtime_states.write().await;
+    // Debug e2e pin (#3601): while held, pipeline runtime-state updates must
+    // not overwrite the pinned state the snapshot screen captures.
+    if crate::server::e2e_control::session_state::is_session_state_held(session_id) {
+        return RuntimeStateUpdateResult {
+            runtime_state: states
+                .get(session_id)
+                .cloned()
+                .unwrap_or_default(),
+            changed: false,
+            emitted: false,
+        };
+    }
     let previous_sequence = states.get(session_id).map_or(0, |state| state.sequence);
     let mut normalized_runtime_state = runtime_state;
     normalized_runtime_state.sequence = previous_sequence;
@@ -110,6 +122,17 @@ pub(super) async fn update_runtime_state_store<F>(
 where
     F: FnOnce(&mut SessionRuntimeState),
 {
+    // Debug e2e pin (#3601): same guard as the replace path above.
+    if crate::server::e2e_control::session_state::is_session_state_held(session_id) {
+        let runtime_state = runtime_states.read().await.get(session_id).cloned();
+        if let Some(runtime_state) = runtime_state {
+            return RuntimeStateUpdateResult {
+                runtime_state,
+                changed: false,
+                emitted: false,
+            };
+        }
+    }
     let mut result = mutate_runtime_state_store(runtime_states, session_id, update).await;
     if result.changed {
         result.emitted = emit_runtime_state(session_id, &result.runtime_state, dispatcher);

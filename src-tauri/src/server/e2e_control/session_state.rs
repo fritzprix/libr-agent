@@ -11,6 +11,9 @@
 
 use std::sync::Arc;
 
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
+
 use serde::Deserialize;
 use warp::http::StatusCode;
 
@@ -53,15 +56,44 @@ pub(crate) fn plan_session_state_release() -> SessionStatePin {
     (SessionStatus::Idle, SessionRuntimeState::builtin_ready())
 }
 
+/// Sessions whose pin is active. While held, the live provisioning pipeline
+/// must not overwrite the pin: its status and runtime-state updates would
+/// otherwise clobber the captured state milliseconds after the hold, so the
+/// snapshot screen timed out waiting for the failed loader on every OS.
+fn held_set() -> &'static Mutex<HashSet<String>> {
+    static HELD: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    HELD.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Whether `session_id`'s pin is active (guards the pipeline's updates).
+pub(crate) fn is_session_state_held(session_id: &str) -> bool {
+    held_set().lock().unwrap().contains(session_id)
+}
+
+pub(crate) fn mark_session_state_held(session_id: &str) {
+    held_set().lock().unwrap().insert(session_id.to_string());
+}
+
+pub(crate) fn clear_session_state_held(session_id: &str) {
+    held_set().lock().unwrap().remove(session_id);
+}
+
 async fn apply_pin(
     session_ref: String,
     manager: &Arc<AgentSessionManager>,
     pin: SessionStatePin,
+    held: bool,
 ) -> Result<JsonReply, warp::Rejection> {
     let session_id = match resolve_http_session_ref(&session_ref).await {
         Ok(id) => id,
         Err((status, error)) => return Ok(json_error(status, error)),
     };
+    // A release must clear the hold before its own pin updates, and a hold
+    // must mark only after its own updates, so neither passes through the
+    // pipeline guards below twice.
+    if !held {
+        clear_session_state_held(&session_id);
+    }
     let (status, runtime_state) = pin;
     if let Err(error) = manager
         .update_session_status_for_e2e(&session_id, status)
@@ -72,6 +104,9 @@ async fn apply_pin(
     manager
         .set_runtime_state_for_e2e(&session_id, runtime_state)
         .await;
+    if held {
+        mark_session_state_held(&session_id);
+    }
     Ok(json_ok(&serde_json::json!({ "applied": true })))
 }
 
@@ -80,14 +115,14 @@ pub(crate) async fn handle_session_state_hold(
     manager: Arc<AgentSessionManager>,
     body: SessionStateHoldBody,
 ) -> Result<JsonReply, warp::Rejection> {
-    apply_pin(session_ref, &manager, plan_session_state_hold(&body)).await
+    apply_pin(session_ref, &manager, plan_session_state_hold(&body), true).await
 }
 
 pub(crate) async fn handle_session_state_release(
     session_ref: String,
     manager: Arc<AgentSessionManager>,
 ) -> Result<JsonReply, warp::Rejection> {
-    apply_pin(session_ref, &manager, plan_session_state_release()).await
+    apply_pin(session_ref, &manager, plan_session_state_release(), false).await
 }
 
 #[cfg(test)]
@@ -135,5 +170,15 @@ mod tests {
             runtime.phase,
             crate::agent::runtime_state::SessionRuntimePhase::Ready
         ));
+    }
+
+    #[test]
+    fn held_set_tracks_mark_and_clear() {
+        clear_session_state_held("held-guard-test-session");
+        assert!(!is_session_state_held("held-guard-test-session"));
+        mark_session_state_held("held-guard-test-session");
+        assert!(is_session_state_held("held-guard-test-session"));
+        clear_session_state_held("held-guard-test-session");
+        assert!(!is_session_state_held("held-guard-test-session"));
     }
 }
