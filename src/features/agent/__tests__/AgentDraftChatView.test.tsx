@@ -1,5 +1,5 @@
 import { createRef } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -60,6 +60,7 @@ const createDraftChatState = () => ({
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   toastError: vi.fn(),
+  openDialog: vi.fn(),
 }));
 
 vi.mock('react-router-dom', async () => {
@@ -137,8 +138,15 @@ vi.mock('../components/InputTokenDropdown', () => ({
 }));
 
 vi.mock('../components/AgentDraftWorkspacePreviewPanel', () => ({
-  AgentDraftWorkspacePreviewPanel: () => (
-    <div data-testid="draft-workspace-preview" />
+  AgentDraftWorkspacePreviewPanel: ({
+    workspacePath,
+  }: {
+    workspacePath: string;
+  }) => (
+    <div
+      data-testid="draft-workspace-preview"
+      data-workspace-path={workspacePath}
+    />
   ),
 }));
 
@@ -161,6 +169,10 @@ vi.mock('@/features/assistant/AssistantEditor', () => {
 
 vi.mock('@/lib/backend/assistants', () => ({
   updateAssistant: vi.fn(),
+}));
+
+vi.mock('@/lib/backend/dialog', () => ({
+  openDialog: (...args: unknown[]) => mocks.openDialog(...args),
 }));
 
 describe('AgentDraftChatView', () => {
@@ -311,5 +323,109 @@ describe('AgentDraftChatView', () => {
     const clickToastCall = mocks.toastError.mock.calls[0];
     clickToastCall[1].action.onClick();
     expect(mocks.navigate).toHaveBeenCalledWith('/settings?tab=ai-models');
+  });
+
+  it('shows the pick-work-location button inside the drop zone when no workspace is set', () => {
+    mockUseAgentDraftChat.mockReturnValue({
+      ...createDraftChatState(),
+      workspaceOverride: null,
+      stage: { kind: 'idle' } as const,
+      input: '',
+    });
+
+    render(
+      <MemoryRouter>
+        <AgentDraftChatView />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'agent.workspace.pickLocation' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('agent.workspace.dropFolderHint')).toBeInTheDocument();
+  });
+
+  it('sets the workspace and shows the preview panel when the picker resolves a path', async () => {
+    const setWorkspaceOverride = vi.fn();
+    let draftState = {
+      ...createDraftChatState(),
+      workspaceOverride: null as string | null,
+      setWorkspaceOverride,
+      stage: { kind: 'idle' } as const,
+      input: '',
+    };
+    mockUseAgentDraftChat.mockImplementation(() => draftState);
+    mocks.openDialog.mockResolvedValue('/tmp/picked-workspace');
+
+    const mk = () => (
+      <MemoryRouter>
+        <AgentDraftChatView />
+      </MemoryRouter>
+    );
+    const { rerender } = render(mk());
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'agent.workspace.pickLocation' }),
+    );
+
+    await waitFor(() =>
+      expect(setWorkspaceOverride).toHaveBeenCalledWith(
+        '/tmp/picked-workspace',
+      ),
+    );
+
+    // The hook now reports the override; the preview panel replaces the zone.
+    draftState = { ...draftState, workspaceOverride: '/tmp/picked-workspace' };
+    // Fresh element object: React bails out of rerender on an identical one.
+    rerender(mk());
+
+    expect(screen.getByTestId('draft-workspace-preview')).toHaveAttribute(
+      'data-workspace-path',
+      '/tmp/picked-workspace',
+    );
+    expect(
+      screen.queryByRole('button', { name: 'agent.workspace.pickLocation' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the drop zone and does not set a workspace when the picker is cancelled', async () => {
+    const setWorkspaceOverride = vi.fn();
+    mockUseAgentDraftChat.mockReturnValue({
+      ...createDraftChatState(),
+      workspaceOverride: null,
+      setWorkspaceOverride,
+      stage: { kind: 'idle' } as const,
+      input: '',
+    });
+    mocks.openDialog.mockResolvedValue(null);
+
+    render(
+      <MemoryRouter>
+        <AgentDraftChatView />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'agent.workspace.pickLocation' }),
+    );
+
+    await waitFor(() => expect(mocks.openDialog).toHaveBeenCalled());
+    expect(setWorkspaceOverride).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole('button', { name: 'agent.workspace.pickLocation' }),
+    ).toBeInTheDocument();
+  });
+
+  it('hides the pick-work-location button when a workspace is already set', () => {
+    render(
+      <MemoryRouter>
+        <AgentDraftChatView />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.queryByRole('button', { name: 'agent.workspace.pickLocation' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByTestId('draft-workspace-preview')).toBeInTheDocument();
   });
 });
