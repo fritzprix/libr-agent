@@ -379,17 +379,12 @@ pub fn plan_input(body: &InputBody) -> Result<InputPlan, (StatusCode, String)> {
         if !FORCE_STATES.contains(&state.as_str()) {
             return Err((
                 StatusCode::BAD_REQUEST,
-                format!(
-                    "unknown forceState '{state}'; supported: hover, focus-visible, none"
-                ),
+                format!("unknown forceState '{state}'; supported: hover, focus-visible, none"),
             ));
         }
     }
     if !matches!(target, InputTarget::Element { .. })
-        && body
-            .force_states
-            .iter()
-            .any(|state| state != "none")
+        && body.force_states.iter().any(|state| state != "none")
     {
         return Err((
             StatusCode::BAD_REQUEST,
@@ -670,13 +665,19 @@ mod tests {
         let mut bad = body("hover");
         bad.selector = Some("button".to_string());
         bad.force_states = vec!["active".to_string()];
-        assert!(plan_input(&bad).unwrap_err().1.contains("unknown forceState"));
+        assert!(plan_input(&bad)
+            .unwrap_err()
+            .1
+            .contains("unknown forceState"));
 
         let mut viewport = body("hover");
         viewport.x = Some(10);
         viewport.y = Some(20);
         viewport.force_states = vec!["focus-visible".to_string()];
-        assert!(plan_input(&viewport).unwrap_err().1.contains("element target"));
+        assert!(plan_input(&viewport)
+            .unwrap_err()
+            .1
+            .contains("element target"));
     }
 
     #[test]
