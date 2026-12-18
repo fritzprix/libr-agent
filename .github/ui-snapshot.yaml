@@ -154,6 +154,23 @@ screens:
             forceStates: [hover],
           }
       - waitFor: '[data-testid="panel-resize-handle"][data-e2e-force~="hover"]'
+  # #3596: the same handle's focus-visible affordance (bg-primary/30 + inset
+  # ring, PanelResizeHandle.tsx). `key` cannot carry a target (ui_plan.rs
+  # NO_TARGET_ACTIONS) while forceStates requires one, so the hover action
+  # supplies the target and the forced state stays focus-visible.
+  - name: chat-session-side-panel-resize-handle-focus-visible
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-testid="desktop-panel-rail"][data-open="true"]'
+      - input:
+          {
+            action: hover,
+            selector: '[data-testid="panel-resize-handle"]',
+            forceStates: [focus-visible],
+          }
+      - waitFor: '[data-testid="panel-resize-handle"][data-e2e-force~="focus-visible"]'
   # #3486 round-1 (G1.1): portrait overlay — 500x680 has height > width on
   # all 3 OSes (macOS clamps height around 684px), so `useIsPortrait` is true
   # and the side panel opens as an overlay sheet covering both the messages
