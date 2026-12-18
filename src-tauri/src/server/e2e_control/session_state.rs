@@ -8,16 +8,20 @@
 //! the capture and restore them on release. They ride the existing debug e2e
 //! control plane and its session-ref resolution, so no second control plane
 //! appears.
+//!
+//! A hold waits for an in-flight provisioning to settle before pinning:
+//! session creation starts proxy creation and background MCP discovery, and
+//! their completion updates would otherwise overwrite the pin milliseconds
+//! later (CI saw `Failed` at sequence 3 replaced by `Ready` at sequence 7).
 
 use std::sync::Arc;
-
-use std::collections::HashSet;
-use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use serde::Deserialize;
+use tokio::time::Instant;
 use warp::http::StatusCode;
 
-use crate::agent::runtime_state::SessionRuntimeState;
+use crate::agent::runtime_state::{SessionRuntimePhase, SessionRuntimeState};
 use crate::agent::AgentSessionManager;
 use crate::repositories::SessionStatus;
 use crate::server::handlers::helpers::resolve_http_session_ref;
@@ -26,6 +30,13 @@ use super::handlers::{json_error, json_ok, JsonReply};
 
 /// Error shown on the held failed loader when the screen supplies none.
 pub(crate) const DEFAULT_HOLD_ERROR: &str = "E2E: simulated session provisioning failure (#3601)";
+
+/// Upper bound for waiting on an in-flight provisioning to settle before
+/// pinning. The CI mock provisioning settles in milliseconds; a real Docker
+/// startup can hang until the discovery timeout, after which the pin is
+/// applied best-effort anyway.
+pub(crate) const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
+const SETTLE_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Deserialize)]
 pub struct SessionStateHoldBody {
@@ -56,44 +67,43 @@ pub(crate) fn plan_session_state_release() -> SessionStatePin {
     (SessionStatus::Idle, SessionRuntimeState::builtin_ready())
 }
 
-/// Sessions whose pin is active. While held, the live provisioning pipeline
-/// must not overwrite the pin: its status and runtime-state updates would
-/// otherwise clobber the captured state milliseconds after the hold, so the
-/// snapshot screen timed out waiting for the failed loader on every OS.
-fn held_set() -> &'static Mutex<HashSet<String>> {
-    static HELD: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    HELD.get_or_init(|| Mutex::new(HashSet::new()))
+/// A provisioning has settled when its runtime state can no longer be
+/// overwritten by an earlier-phase completion update: the phase is terminal
+/// or serving. `NotStarted`, `Hydrating`, and `Initializing` are in flight.
+pub(crate) fn is_settled_phase(phase: SessionRuntimePhase) -> bool {
+    matches!(
+        phase,
+        SessionRuntimePhase::Ready | SessionRuntimePhase::Degraded | SessionRuntimePhase::Failed
+    )
 }
 
-/// Whether `session_id`'s pin is active (guards the pipeline's updates).
-pub(crate) fn is_session_state_held(session_id: &str) -> bool {
-    held_set().lock().unwrap().contains(session_id)
-}
-
-pub(crate) fn mark_session_state_held(session_id: &str) {
-    held_set().lock().unwrap().insert(session_id.to_string());
-}
-
-pub(crate) fn clear_session_state_held(session_id: &str) {
-    held_set().lock().unwrap().remove(session_id);
+/// Wait for the session's in-flight provisioning to settle so the pin that
+/// follows is the session's final runtime state (#3601: the background MCP
+/// discovery completion overwrote a one-shot `Failed` pin with `Ready` a few
+/// milliseconds after it was applied, and the snapshot never saw the loader).
+/// Pins best-effort when the wait times out.
+async fn wait_for_provisioning_settle(manager: &Arc<AgentSessionManager>, session_id: &str) {
+    let deadline = Instant::now() + SETTLE_TIMEOUT;
+    loop {
+        if is_settled_phase(manager.get_runtime_state(session_id).await.phase) {
+            return;
+        }
+        if Instant::now() >= deadline {
+            return;
+        }
+        tokio::time::sleep(SETTLE_POLL).await;
+    }
 }
 
 async fn apply_pin(
     session_ref: String,
     manager: &Arc<AgentSessionManager>,
     pin: SessionStatePin,
-    held: bool,
 ) -> Result<JsonReply, warp::Rejection> {
     let session_id = match resolve_http_session_ref(&session_ref).await {
         Ok(id) => id,
         Err((status, error)) => return Ok(json_error(status, error)),
     };
-    // A release must clear the hold before its own pin updates, and a hold
-    // must mark only after its own updates, so neither passes through the
-    // pipeline guards below twice.
-    if !held {
-        clear_session_state_held(&session_id);
-    }
     let (status, runtime_state) = pin;
     if let Err(error) = manager
         .update_session_status_for_e2e(&session_id, status)
@@ -104,9 +114,6 @@ async fn apply_pin(
     manager
         .set_runtime_state_for_e2e(&session_id, runtime_state)
         .await;
-    if held {
-        mark_session_state_held(&session_id);
-    }
     Ok(json_ok(&serde_json::json!({ "applied": true })))
 }
 
@@ -115,14 +122,19 @@ pub(crate) async fn handle_session_state_hold(
     manager: Arc<AgentSessionManager>,
     body: SessionStateHoldBody,
 ) -> Result<JsonReply, warp::Rejection> {
-    apply_pin(session_ref, &manager, plan_session_state_hold(&body), true).await
+    let session_id = match resolve_http_session_ref(&session_ref).await {
+        Ok(id) => id,
+        Err((status, error)) => return Ok(json_error(status, error)),
+    };
+    wait_for_provisioning_settle(&manager, &session_id).await;
+    apply_pin(session_ref, &manager, plan_session_state_hold(&body)).await
 }
 
 pub(crate) async fn handle_session_state_release(
     session_ref: String,
     manager: Arc<AgentSessionManager>,
 ) -> Result<JsonReply, warp::Rejection> {
-    apply_pin(session_ref, &manager, plan_session_state_release(), false).await
+    apply_pin(session_ref, &manager, plan_session_state_release()).await
 }
 
 #[cfg(test)]
@@ -173,12 +185,13 @@ mod tests {
     }
 
     #[test]
-    fn held_set_tracks_mark_and_clear() {
-        clear_session_state_held("held-guard-test-session");
-        assert!(!is_session_state_held("held-guard-test-session"));
-        mark_session_state_held("held-guard-test-session");
-        assert!(is_session_state_held("held-guard-test-session"));
-        clear_session_state_held("held-guard-test-session");
-        assert!(!is_session_state_held("held-guard-test-session"));
+    fn settled_phases_are_terminal_or_serving_only() {
+        use crate::agent::runtime_state::SessionRuntimePhase::*;
+        assert!(is_settled_phase(Ready));
+        assert!(is_settled_phase(Degraded));
+        assert!(is_settled_phase(Failed));
+        assert!(!is_settled_phase(NotStarted));
+        assert!(!is_settled_phase(Hydrating));
+        assert!(!is_settled_phase(Initializing));
     }
 }

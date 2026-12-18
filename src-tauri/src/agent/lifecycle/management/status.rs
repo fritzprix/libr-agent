@@ -95,11 +95,6 @@ pub async fn update_session_status_with_dispatcher(
     session_id: &str,
     status: SessionStatus,
 ) -> Result<(), String> {
-    // Debug e2e pin (#3601): while a session state hold is active the live
-    // pipeline must not move the pinned status away from the snapshot screen.
-    if crate::server::e2e_control::session_state::is_session_state_held(session_id) {
-        return Ok(());
-    }
     apply_session_status(
         session_repo,
         active_sessions,

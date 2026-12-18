@@ -11,7 +11,7 @@ mod circuit_break;
 mod handlers;
 mod interactions;
 mod scheduled_tasks;
-pub(crate) mod session_state;
+mod session_state;
 mod token;
 pub mod ui;
 pub mod ui_plan;
