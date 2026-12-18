@@ -755,7 +755,16 @@ try {
         const [[kind, value]] = Object.entries(step);
         await runStep[kind](value, screenSessions, screenTasks);
       }
-      await settleOnScreen(lastWaitForSelector(steps));
+      // #3629: a screen ending on `waitGone` captures the frame where the
+      // target element is GONE, so the settle probe (which requires the last
+      // `waitFor` element to be visible and stable) would always time out
+      // with "no visible element" — the busy-gone screen's last `waitFor`
+      // is the very selector `waitGone` just removed. Skip settle there;
+      // the post-capture sleep below lets the frame paint.
+      const lastStepKind = Object.keys(steps[steps.length - 1] ?? {})[0];
+      await settleOnScreen(
+        lastStepKind === 'waitGone' ? null : lastWaitForSelector(steps),
+      );
       await sleep(1500);
       const {
         path: pngPath,
