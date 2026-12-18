@@ -428,6 +428,29 @@ screens:
       - waitFor: '[data-testid="user-prompt-cancel-hint"]'
       - reveal: '[data-testid="user-prompt-cancel-hint"]'
       - waitFor: '[data-testid="user-prompt-cancel-hint"]'
+  # #3587: a failed submit attempt (dialog opened, nothing answered, Submit
+  # pressed) marks the unanswered question legends with `text-destructive`
+  # and swaps the disabled-Submit silence for the `user-prompt-remaining-hint`
+  # alert. The scripted empty submit below drives exactly that state; the
+  # dialog stays open (the tool call is still blocked), so the capture shows
+  # the alert next to the destructive legends.
+  - name: chat-session-user-prompt-remaining-hint
+    steps:
+      - session: prompt-remaining-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm:
+          toolCall:
+            name: ui__askUser
+            arguments:
+              questions:
+                - id: release
+                  question: Release name?
+      - send: Ask the user for the release name.
+      - waitFor: '[data-testid="user-prompt-cancel-hint"]'
+      - click: '[role="dialog"] button[type="submit"]'
+      - waitFor: '[data-testid="user-prompt-remaining-hint"]'
+      - reveal: '[data-testid="user-prompt-remaining-hint"]'
+      - waitFor: '[data-testid="user-prompt-remaining-hint"]'
   # #3570: the approval card must lead with a humanized one-line argument
   # summary (terminal icon + command preview for shell tools) above the raw
   # JSON, which now sits behind the expandable "Arguments" details layer and

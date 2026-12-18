@@ -62,6 +62,22 @@ export function buildAskUserAnswers(
   return answers;
 }
 
+/**
+ * Ids of the questions that currently have no answer (#3587 B-11). The
+ * dialog uses this to mark the unanswered fields and to count them for the
+ * "N questions remaining" hint after a failed submit attempt.
+ */
+export function unansweredQuestionIds(
+  questions: UserQuestion[],
+  drafts: Record<string, QuestionDraft>,
+): string[] {
+  return questions
+    .filter(
+      (question) => answerFor(question, draftFor(drafts, question.id)) === null,
+    )
+    .map((question) => question.id);
+}
+
 function toggle(values: string[], value: string): string[] {
   return values.includes(value)
     ? values.filter((item) => item !== value)
@@ -72,6 +88,8 @@ interface QuestionFieldProps {
   question: UserQuestion;
   draft: QuestionDraft;
   disabled: boolean;
+  /** #3587 B-11: mark this field after a failed submit attempt. */
+  unanswered: boolean;
   onChange: (id: string, draft: QuestionDraft) => void;
 }
 
@@ -79,6 +97,7 @@ function QuestionField({
   question,
   draft,
   disabled,
+  unanswered,
   onChange,
 }: QuestionFieldProps) {
   const { t } = useTranslation();
@@ -88,8 +107,22 @@ function QuestionField({
   const groupName = `ask-user-${question.id}`;
 
   return (
-    <fieldset className="space-y-2" disabled={disabled}>
-      <legend className="text-sm font-medium">{question.question}</legend>
+    <fieldset
+      className="space-y-2"
+      disabled={disabled}
+      data-testid="ask-user-question"
+      data-question-id={question.id}
+      data-unanswered={unanswered ? 'true' : undefined}
+    >
+      <legend
+        className={
+          unanswered
+            ? 'text-destructive text-sm font-medium'
+            : 'text-sm font-medium'
+        }
+      >
+        {question.question}
+      </legend>
       {question.description ? (
         <p className="text-muted-foreground text-xs whitespace-pre-wrap">
           {question.description}
@@ -162,6 +195,10 @@ export interface AskUserQuestionsProps {
   questions: UserQuestion[];
   drafts: Record<string, QuestionDraft>;
   disabled: boolean;
+  /** #3587 B-11: whether to mark the unanswered fields. */
+  showUnanswered?: boolean;
+  /** Ids of the unanswered questions (used when `showUnanswered`). */
+  unansweredIds?: string[];
   onChange: (id: string, draft: QuestionDraft) => void;
 }
 
@@ -170,6 +207,8 @@ export function AskUserQuestions({
   questions,
   drafts,
   disabled,
+  showUnanswered = false,
+  unansweredIds = [],
   onChange,
 }: AskUserQuestionsProps) {
   return (
@@ -180,6 +219,7 @@ export function AskUserQuestions({
           question={question}
           draft={draftFor(drafts, question.id)}
           disabled={disabled}
+          unanswered={showUnanswered && unansweredIds.includes(question.id)}
           onChange={onChange}
         />
       ))}

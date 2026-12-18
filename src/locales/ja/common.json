@@ -2009,7 +2009,8 @@
       "other": "その他",
       "otherInputLabel": "{{question}} (その他)",
       "cancelHint": "キャンセルすると、回答なしでエージェントが続行します。",
-      "cancelHintSecret": "キャンセルすると、この値なしでエージェントが続行します。何も保存されません。"
+      "cancelHintSecret": "キャンセルすると、この値なしでエージェントが続行します。何も保存されません。",
+      "questionsRemaining": "残り {{count}} 件の質問があります"
     },
     "codeBlock": {
       "copy": "コードをコピー",

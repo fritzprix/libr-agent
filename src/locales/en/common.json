@@ -2009,7 +2009,8 @@
       "other": "Other",
       "otherInputLabel": "{{question}} (other)",
       "cancelHint": "Cancel and the agent continues without your answer.",
-      "cancelHintSecret": "Cancel and the agent continues without this value. Nothing is saved."
+      "cancelHintSecret": "Cancel and the agent continues without this value. Nothing is saved.",
+      "questionsRemaining": "{{count}} questions remaining"
     },
     "codeBlock": {
       "copy": "Copy code",

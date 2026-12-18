@@ -2009,7 +2009,8 @@
       "other": "Outro",
       "otherInputLabel": "{{question}} (Outro)",
       "cancelHint": "Ao cancelar, o agente continua sem sua resposta.",
-      "cancelHintSecret": "Ao cancelar, o agente continua sem este valor. Nada é salvo."
+      "cancelHintSecret": "Ao cancelar, o agente continua sem este valor. Nada é salvo.",
+      "questionsRemaining": "Restam {{count}} perguntas"
     },
     "codeBlock": {
       "copy": "Copiar código",
