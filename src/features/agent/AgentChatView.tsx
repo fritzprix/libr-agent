@@ -143,6 +143,13 @@ interface MobilePanelSheetProps {
   children: ReactNode;
 }
 
+// #3575: in overlay mode the sheet must leave a composer gutter at the bottom
+// of the viewport, so the composer stays visible and tappable while a panel
+// is open (close→type→reopen cycles are the defect). The sheet anchors from
+// the top and stops above the empty-composer height; a grown composer grows
+// upward into the sheet region but its lower part stays visible and tappable.
+export const MOBILE_SHEET_COMPOSER_GUTTER_CLASS = 'bottom-[7.5rem] h-auto';
+
 function MobilePanelSheet({
   children,
   description,
@@ -156,7 +163,10 @@ function MobilePanelSheet({
       {/* The shell header provides the close button; hide SheetContent's built-in one. */}
       <SheetContent
         side={side}
-        className="w-full max-w-none gap-0 p-0 sm:max-w-sm [&>button]:hidden"
+        className={cn(
+          'w-full max-w-none gap-0 p-0 sm:max-w-sm [&>button]:hidden',
+          MOBILE_SHEET_COMPOSER_GUTTER_CLASS,
+        )}
       >
         <SheetHeader className="sr-only">
           <SheetTitle>{title}</SheetTitle>
