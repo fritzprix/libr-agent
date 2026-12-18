@@ -221,7 +221,11 @@ function AgentMessageBubbleImpl({
                       ? assistantName || t('agent.bubble.assistant')
                       : msg.role === 'user'
                         ? t('agent.bubble.you')
-                        : msg.role.toUpperCase()}
+                        : msg.role === 'system'
+                          ? t('agent.bubble.system')
+                          : msg.role === 'tool'
+                            ? t('agent.bubble.tool')
+                            : null}
                 </>
               )}
             </div>

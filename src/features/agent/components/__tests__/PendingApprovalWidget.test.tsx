@@ -5,11 +5,41 @@ import { describe, expect, it, vi } from 'vitest';
 import { PendingApprovalWidget } from '../PendingApprovalWidget';
 import type { PendingApproval } from '@/context/AgentSessionContext';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultValue?: string) => defaultValue ?? key,
-  }),
-}));
+vi.mock('react-i18next', async () => {
+  const { default: en } = await import('@/locales/en/common.json');
+  return {
+    useTranslation: () => ({
+      // Resolves keys against the real locale file (#3404, #3568) so tests
+      // assert the text users actually see.
+      t: (
+        key: string,
+        fallbackOrOptions?: string | { defaultValue?: string; count?: number },
+      ) => {
+        const value = key
+          .split('.')
+          .reduce<unknown>(
+            (acc, part) =>
+              acc && typeof acc === 'object'
+                ? (acc as Record<string, unknown>)[part]
+                : undefined,
+            en,
+          );
+        if (typeof value !== 'string') {
+          return typeof fallbackOrOptions === 'string'
+            ? fallbackOrOptions
+            : (fallbackOrOptions?.defaultValue ?? key);
+        }
+        const count =
+          typeof fallbackOrOptions === 'object'
+            ? fallbackOrOptions?.count
+            : undefined;
+        return count === undefined
+          ? value
+          : value.replace('{{count}}', String(count));
+      },
+    }),
+  };
+});
 
 const standardApproval: PendingApproval = {
   toolCallId: 'call-standard',

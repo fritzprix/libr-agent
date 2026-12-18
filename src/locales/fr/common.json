@@ -1898,6 +1898,8 @@
       "assistant": "ASSISTANT",
       "youQueued": "Vous (en file d’attente)",
       "you": "Vous",
+      "system": "Système",
+      "tool": "Outil",
       "filesAttached_one": "1 fichier joint",
       "filesAttached_other": "{{count}} fichiers joints",
       "attachedFilesAria": "Fichiers joints",

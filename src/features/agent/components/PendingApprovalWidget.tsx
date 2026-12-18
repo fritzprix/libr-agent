@@ -171,22 +171,13 @@ export function PendingApprovalWidget({
           expandedArgs[approval.toolCallId] ?? summary === null;
         const isHardApproval = approval.approvalKind === 'hard';
         const title = isHardApproval
-          ? t('agent.approval.hardTitle', 'Hard Approval Required')
-          : t('agent.approval.title', 'Approval Required');
+          ? t('agent.approval.hardTitle')
+          : t('agent.approval.title');
         const subtitle = isHardApproval
           ? executionMode === 'yolo'
-            ? t(
-                'agent.approval.hardDescriptionYolo',
-                'YOLO mode is on, but this high-risk action still requires manual approval.',
-              )
-            : t(
-                'agent.approval.hardDescription',
-                'This high-risk action requires explicit approval.',
-              )
-          : t(
-              'agent.approval.description',
-              'The agent wants to execute this tool.',
-            );
+            ? t('agent.approval.hardDescriptionYolo')
+            : t('agent.approval.hardDescription')
+          : t('agent.approval.description');
         const containerClass = isHardApproval
           ? 'border-destructive/50 bg-destructive/5 shadow-md'
           : 'border-warning/50 bg-warning/5 shadow-md';
@@ -195,11 +186,11 @@ export function PendingApprovalWidget({
           : 'w-8 h-8 rounded-full bg-warning/20 flex items-center justify-center text-warning flex-shrink-0';
         const ApproveIcon = isHardApproval ? Shield : Check;
         const approvalKindLabel = isHardApproval
-          ? t('agent.approval.hardBadge', 'Hard approval')
-          : t('agent.approval.standardBadge', 'Standard approval');
+          ? t('agent.approval.hardBadge')
+          : t('agent.approval.standardBadge');
         const approveLabel = isHardApproval
-          ? t('agent.approval.hardApprove', 'Approve high-risk action')
-          : t('agent.approval.approve', 'Approve');
+          ? t('agent.approval.hardApprove')
+          : t('agent.approval.approve');
 
         const card = (
           <Card className={containerClass}>
@@ -272,7 +263,7 @@ export function PendingApprovalWidget({
                 >
                   <Code size={12} className="text-muted-foreground" />
                   <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider flex-1">
-                    {t('agent.approval.arguments', 'Arguments')}
+                    {t('agent.approval.arguments')}
                   </span>
                   {argsExpanded ? (
                     <ChevronUp size={12} className="text-muted-foreground" />
@@ -298,7 +289,7 @@ export function PendingApprovalWidget({
                 data-testid="tool-approval-reject"
                 onClick={() => handleResponse(approval.toolCallId, false)}
                 disabled={isSubmitting}
-                title={t('agent.approval.rejectShortcut', 'Reject (Esc)')}
+                title={t('agent.approval.rejectShortcut')}
                 aria-keyshortcuts="Escape"
                 className="hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
               >
@@ -307,7 +298,7 @@ export function PendingApprovalWidget({
                 ) : (
                   <X className="w-3.5 h-3.5 mr-1.5" />
                 )}
-                {t('agent.approval.reject', 'Reject')}
+                {t('agent.approval.reject')}
                 <kbd className="ml-1.5 hidden sm:inline rounded border border-border/60 bg-muted/40 px-1 py-px text-[10px] font-normal text-muted-foreground">
                   Esc
                 </kbd>
@@ -317,10 +308,7 @@ export function PendingApprovalWidget({
                 data-testid="tool-approval-approve"
                 onClick={() => handleResponse(approval.toolCallId, true)}
                 disabled={isSubmitting}
-                title={t(
-                  'agent.approval.approveShortcut',
-                  'Approve (⌘↵ / Ctrl+↵)',
-                )}
+                title={t('agent.approval.approveShortcut')}
                 aria-keyshortcuts="Meta+Enter Control+Enter"
                 className={
                   isHardApproval
@@ -335,7 +323,7 @@ export function PendingApprovalWidget({
                 )}
                 {approveLabel}
                 <kbd className="ml-1.5 hidden sm:inline rounded border border-current/20 bg-black/10 px-1 py-px text-[10px] font-normal opacity-80 dark:bg-white/10">
-                  {t('agent.approval.approveShortcutBadge', '⌘↵')}
+                  {t('agent.approval.approveShortcutBadge')}
                 </kbd>
               </Button>
             </CardFooter>

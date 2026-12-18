@@ -1898,6 +1898,8 @@
       "assistant": "ASSISTENT",
       "youQueued": "Du (wartend)",
       "you": "Du",
+      "system": "System",
+      "tool": "Tool",
       "filesAttached_one": "1 Datei angehängt",
       "filesAttached_other": "{{count}} Dateien angehängt",
       "attachedFilesAria": "Angehängte Dateien",
