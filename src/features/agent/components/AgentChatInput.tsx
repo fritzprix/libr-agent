@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { useAgentFileAttachment } from '../hooks/useAgentFileAttachment';
 import { useChatSubmit } from '../hooks/useChatSubmit';
+import { isDialogOpen } from '../hooks/usePanelShortcuts';
 import { useSessionPluginInstall } from '../hooks/useSessionPluginInstall';
 import { PluginUpdateNoticeDialog } from '@/features/skills/components/PluginUpdateNoticeDialog';
 import { SkillsConflictDialog } from '@/features/skills/components/SkillsConflictDialog';
@@ -61,6 +62,12 @@ const textareaStyle = {
 interface AgentChatInputProps {
   children?: React.ReactNode;
 }
+
+// #3586 B-9: single source of truth for the composer autosize ceiling. The
+// textarea className used to clamp with max-h-32 (128px) as a second, silent
+// cap that disagreed with the hook value; the CSS clamp is gone and this
+// constant (passed to useTextareaAutosize) is the only ceiling.
+const COMPOSER_AUTOSIZE_MAX_HEIGHT_PX = 128;
 
 export function AgentChatInput({ children }: AgentChatInputProps) {
   const { t } = useTranslation();
@@ -147,6 +154,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     processFileDrop,
     validateFiles,
     refetchSessionFiles,
+    maxAttachmentSizeMB,
   } = useAgentFileAttachment();
 
   const refreshScopedSkills = useCallback(async () => {
@@ -255,7 +263,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   useTextareaAutosize({
     textareaRef,
     value: input,
-    maxHeight: 220,
+    maxHeight: COMPOSER_AUTOSIZE_MAX_HEIGHT_PX,
   });
 
   useEffect(() => {
@@ -399,11 +407,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
         return;
       }
 
-      if (
-        document.querySelector(
-          '[role="dialog"]:not([aria-hidden="true"]):not([data-state="closed"]), [role="alertdialog"]:not([aria-hidden="true"]):not([data-state="closed"])',
-        )
-      ) {
+      if (isDialogOpen()) {
         return;
       }
 
@@ -495,7 +499,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   );
 
   const inputClassName = cn(
-    'flex-1 resize-none transition-colors bg-transparent outline-none border-none py-3 px-2 text-sm leading-relaxed max-h-32 min-h-[44px] overflow-y-auto no-scrollbar',
+    'flex-1 resize-none transition-colors bg-transparent outline-none border-none py-3 px-2 text-sm leading-relaxed min-h-[44px] overflow-y-auto no-scrollbar',
   );
 
   const hasAttachedFiles = attachedFiles.length > 0;
@@ -583,7 +587,13 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           onAdd={handleFileAttachment}
           compact={true}
           accept={AGENT_ATTACHMENT_PICKER_ACCEPT}
+          maxFileSize={maxAttachmentSizeMB}
         />
+        {isWorkflowActive && fileAttachmentFiles.length > 0 && (
+          <span role="status" className="px-2 text-xs text-muted-foreground">
+            {t('agent.input.busyAttachHint')}
+          </span>
+        )}
         {children}
         <textarea
           ref={textareaRef}

@@ -208,13 +208,19 @@ export function AgentChatHeader({
         </TooltipTrigger>
         <TooltipContent>
           {shellAttention
-            ? t('agent.header.toggleShellTooltip', 'Toggle agent panels')
+            ? t(
+                'agent.header.toggleShellTooltip',
+                'Toggle agent panels (⌘⇧K / Ctrl+Shift+K)',
+              )
             : toolOverrideActive
               ? t(
                   'agent.toolOverride.indicatorTooltip',
                   "This session's tools differ from the assistant configuration.",
                 )
-              : t('agent.header.toggleShellTooltip', 'Toggle agent panels')}
+              : t(
+                  'agent.header.toggleShellTooltip',
+                  'Toggle agent panels (⌘⇧K / Ctrl+Shift+K)',
+                )}
         </TooltipContent>
       </Tooltip>
 

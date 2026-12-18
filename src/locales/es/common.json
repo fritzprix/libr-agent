@@ -113,7 +113,8 @@
     "attachFiles": "Adjuntar archivos",
     "attachedFilesLabel": "Archivos adjuntos:",
     "attachedFilesList": "Lista de archivos adjuntos",
-    "removeFile": "Eliminar {{name}}"
+    "removeFile": "Eliminar {{name}}",
+    "attachFilesTooltip": "Hasta {{size}} MB · documentos, imágenes, audio"
   },
   "mermaid": {
     "rendering": "Renderizando diagrama",
@@ -1056,7 +1057,8 @@
       "pairingCodeLabel": "Código de vinculación (xxx-yyy)",
       "pairingCodePlaceholder": "p. ej. abc-123",
       "pairingSuccess": "Vinculado correctamente con {{name}}",
-      "pairingRejected": "Solicitud de vinculación rechazada"
+      "pairingRejected": "Solicitud de vinculación rechazada",
+      "pairingExpiresIn": "Expira en {{time}}"
     }
   },
   "mcpServer": {
@@ -1327,7 +1329,8 @@
       "liveReplyEmpty": "El agente terminó sin texto.",
       "liveToolResult": "La herramienta {{tool}} ha terminado.",
       "liveToolResultUnnamed": "Una herramienta ha terminado.",
-      "liveTurnComplete": "El turno del agente ha terminado."
+      "liveTurnComplete": "El turno del agente ha terminado.",
+      "liveMessagePosition": "Mensaje {{index}} de {{count}}"
     },
     "approval": {
       "hardTitle": "Se requiere aprobación reforzada",
@@ -1409,7 +1412,7 @@
       "toggleWorkspaceAria": "Alternar panel de archivos del espacio de trabajo",
       "toggleWorkspaceTooltip": "Alternar panel de archivos del espacio de trabajo",
       "toggleShellAria": "Alternar paneles del agente",
-      "toggleShellTooltip": "Alternar paneles del agente",
+      "toggleShellTooltip": "Alternar paneles del agente (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "Alternar paneles del agente (con actualizaciones)",
       "toggleProcessesAria": "Alternar panel de procesos en segundo plano",
       "toggleProcessesTooltip": "Alternar panel de procesos en segundo plano",
@@ -1673,7 +1676,7 @@
       }
     },
     "attachment": {
-      "sessionError": "No se puede adjuntar el archivo: sesión no disponible.",
+      "sessionError": "Aún no se pueden adjuntar archivos: la sesión se está abriendo. Inténtalo de nuevo en un momento.",
       "validationError": "Error al validar los archivos soltados. Por favor, inténtelo de nuevo.",
       "processingFileError": "Error al procesar el archivo \"{{filePath}}\": {{error}}",
       "processingBatchError": "Error al procesar los archivos: {{error}}"
@@ -1684,7 +1687,7 @@
       "placeholderUploading": "Cargando...",
       "placeholderWaitingMcp": "Cargando herramientas MCP… El envío se habilita al terminar o agotar el tiempo de descubrimiento.",
       "placeholderBusy": "Agente ocupado. El mensaje se pondrá en cola...",
-      "placeholderDefault": "Consulte al agente o suelte archivos... (@ para referencias)",
+      "placeholderDefault": "Consulta al agente o suelta archivos... (@ para referencias, / para comandos)",
       "proxyNotReadyToast": "Las herramientas de la sesión aún se están cargando. Espere a que termine o expire el descubrimiento MCP.",
       "ariaLabel": "Entrada de chat",
       "cancelAriaLabel": "Cancelar solicitud",
@@ -1701,7 +1704,8 @@
       "sendTooltip": "Enviar",
       "queueAriaLabel": "Poner mensaje en cola",
       "queueTooltip": "Poner mensaje en cola",
-      "keyboardHints": "Enter envía el mensaje. Shift+Enter añade una línea nueva. Con la lista abierta, las flechas mueven la opción y Enter la elige."
+      "keyboardHints": "Enter envía el mensaje. Shift+Enter añade una línea nueva. Con la lista abierta, las flechas mueven la opción y Enter la elige.",
+      "busyAttachHint": "Los archivos adjuntos se enviarán con tu próximo mensaje."
     },
     "toolGroup": {
       "header_one": "Ejecuciones de herramientas ({{count}} llamada)",
@@ -1984,8 +1988,6 @@
       "commandFailed": "El comando ha fallado",
       "commandExecutionFailed": "La ejecución del comando ha fallado",
       "retrySessionStart": "Reintentar el inicio de la sesión",
-      "retrySessionStartFailed": "No se pudo reintentar el inicio de la sesión.",
-      "backToSessions": "Volver a las sesiones",
       "retrySessionStartFailed": "No se pudo reintentar el inicio de la sesión.",
       "preparingDocker": "Preparando el espacio de trabajo Docker ({{image}})",
       "sendFailed": "El mensaje no se ha enviado. Inténtalo de nuevo."

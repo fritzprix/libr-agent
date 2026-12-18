@@ -141,6 +141,13 @@ export interface AgentChatMessagesTestHarness {
  * The mock renders list items through the component's own itemContent and
  * Virtuoso component slots so that test assertions can inspect real DOM output.
  */
+/**
+ * #3622 G1.1: Virtuoso mounts a *slice* of the conversation, so tests need
+ * to shift the mock's itemContent index to reproduce a mounted window that
+ * starts above group 0. Reset to 0 by `resetAgentChatMessagesHarness`.
+ */
+export const virtuosoIndexOffset = { current: 0 };
+
 export function applyVirtuosoMockImpl(virtuosoMock: {
   mockImplementation: (
     fn: (props: VirtuosoMockProps) => React.ReactElement,
@@ -162,7 +169,9 @@ export function applyVirtuosoMockImpl(virtuosoMock: {
         <>
           {components?.Header ? <components.Header context={context} /> : null}
           {data.map((item, index) => (
-            <div key={item.message.id}>{itemContent(index, item)}</div>
+            <div key={item.message.id}>
+              {itemContent(index + virtuosoIndexOffset.current, item)}
+            </div>
           ))}
           {components?.Footer ? <components.Footer context={context} /> : null}
         </>
@@ -327,6 +336,7 @@ export function resetAgentChatMessagesHarness(args: {
   harness.scrollToIndexMock.mockClear();
   resizeObserverCallbacks.current = [];
   harness.hasVirtuosoHandle.current = true;
+  virtuosoIndexOffset.current = 0;
   harness.sessionState.session = {
     id: 'session-1',
     assistant: { name: 'Agent' },

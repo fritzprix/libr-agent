@@ -79,6 +79,7 @@ export function useAgentFileAttachment() {
   } = useSettings();
 
   const maxBytes = (system?.maxFileUploadSizeMB ?? 50) * 1024 * 1024;
+  const maxAttachmentSizeMB = system?.maxFileUploadSizeMB ?? 50;
 
   const rustBackend = useRustBackend();
 
@@ -322,5 +323,6 @@ export function useAgentFileAttachment() {
     processFileDrop,
     validateFiles,
     refetchSessionFiles,
+    maxAttachmentSizeMB,
   };
 }

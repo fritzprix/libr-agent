@@ -1,6 +1,6 @@
 ---
 name: gatekeeper-loop
-description: 'Reviewer loop paired with worker-loop. Each tick reviews every open PR that has an update after the last verdict and posts a verdict comment (changes requested, clean, approve, escalate), then validates `auto:producer` issues when no PR needs review. Never merges. Use when the user types "/gatekeeper-loop", "/gatekeeper-loop 10m", "gatekeeper loop", "게이트키퍼 루프", "PR 리뷰 루프".'
+description: 'Reviewer loop paired with worker-loop. Each tick reviews every open PR that has an update after the last verdict and posts a verdict comment (changes requested, clean, approve, escalate), then validates open issues that lack `validated`, `rejected`, or `approved` when no PR needs review. Never merges. Use when the user types "/gatekeeper-loop", "/gatekeeper-loop 10m", "gatekeeper loop", "게이트키퍼 루프", "PR 리뷰 루프".'
 ---
 
 # Gatekeeper Loop
@@ -12,7 +12,7 @@ Run the gatekeeper in a different agent chat from the worker. The chat that wrot
 ## Procedure
 
 1. Look at PRs. When a PR has an update after your last verdict (new head, `worker:done`, a `response` marker at the current head (#3540), owner comment, or CI passed after `clean`), review it and post a verdict. Failing head checks (main CI, `UI snapshot`, `Build check`) go to the worker, not to you; an in-progress run waits. After your `changes-requested`, the worker acts until it answers — the `worker:done` label or a `response` marker at the current head (#3540) — also when CI runs; newer head pushes stay with the worker too, unless the worker answers at that head or an owner comment after the verdict makes the new head an update.
-2. When no PR needs review, validate `auto:producer` issues (`validated` or `rejected`).
+2. When no PR needs review, validate open issues that lack `validated`, `rejected`, or `approved` (`validated` or `rejected`), regardless of how they were filed.
 3. Escalate when the worker and the gatekeeper do not agree (the worker declined the same `G` item twice), or when the decision is about security or unclear intent. Verified `UI evidence: not producible` uses `gatekeeper:needs-human` on approve when the Review conditions hold; keep hard `escalate` only when those conditions fail or the item is disputed.
 
 ## Tick
@@ -30,7 +30,7 @@ Run the gatekeeper in a different agent chat from the worker. The chat that wrot
   - No `G` item and `ciRan` is true (every head check passed; failing CI goes to the worker): `approve`. `gh pr edit N --add-label gatekeeper:approved --remove-label gatekeeper:changes-requested,gatekeeper:escalated,worker:done`. Also add `gatekeeper:needs-human` when the diff changes a loop skill (`.agents/skills/*-loop`, `loop-shared`), security-sensitive code, or the review accepted a verified `UI evidence: not producible` under the Review rules below.
   - Remove `needs-owner` when the update is the owner's answer to it.
 - **PR `escalate`**: post the `escalate` marker with the declined items, both positions, and the decision the owner must make. `gh pr edit N --add-label gatekeeper:escalated --remove-label gatekeeper:changes-requested,gatekeeper:approved,worker:done`. The owner answers in a comment; that comment is the next update.
-- **Issue**: read the issue and its comments (`gh issue view N --comments`), and check the finding against `origin/<base>` (`git show`, `git grep`). `validated`: the evidence holds at the cited or another `file:line`. `rejected`: you cannot find it, it is fixed, or it duplicates an open issue (name it). Write the reason with `file:line` to a file outside the repository, then `python3 $S/issue_validation.py judge N --verdict validated|rejected --reason-file <file>`.
+- **Issue**: read the issue and its comments (`gh issue view N --comments`), and check the finding against `origin/<base>` (`git show`, `git grep`). `validated`: the evidence holds at the cited or another `file:line`. `rejected`: you cannot find it, it is fixed, or it duplicates an open issue (name it). Check existing tests and nearby comments before you set `validated`: if an existing test asserts the current behavior, treat it as intended behavior and set `rejected`. Verify every factual premise (defaults, library behavior, call paths) in the code or tests: if a claim has no reproduction steps or failing test and relies on an unverified premise, set `rejected`. Write the reason with `file:line` to a file outside the repository, then `python3 $S/issue_validation.py judge N --verdict validated|rejected --reason-file <file>`.
 
 ## Review
 

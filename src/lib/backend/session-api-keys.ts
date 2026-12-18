@@ -40,6 +40,41 @@ export async function rejectSessionApiPairing(): Promise<void> {
   return safeInvoke<void>('reject_session_api_pairing');
 }
 
+/** Machine-readable pairing failure code from the Rust `PairingError`. */
+export interface PairingErrorPayload {
+  code: string;
+  message: string;
+}
+
+/**
+ * Parses a pairing failure into a stable code + display message (#3582).
+ * The Rust command rejects with a serialized `PairingError` JSON string;
+ * anything else falls back to `code: "unknown"` with the raw message so a
+ * reworded backend sentence can never break error classification.
+ */
+export function parsePairingError(err: unknown): PairingErrorPayload {
+  const raw =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : String(err);
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      typeof (parsed as PairingErrorPayload).code === 'string' &&
+      typeof (parsed as PairingErrorPayload).message === 'string'
+    ) {
+      return parsed as PairingErrorPayload;
+    }
+  } catch {
+    // Not a serialized PairingError; fall through to the raw message.
+  }
+  return { code: 'unknown', message: raw };
+}
+
 /**
  * Lists all issued Session API keys with their names and revocation status.
  */

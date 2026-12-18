@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   pendingApprovals: [] as Array<{ toolCallId: string }>,
   pendingUserPrompt: null as null | { requestId: string },
   isCompacting: vi.fn(() => false),
+  pendingFiles: [] as Array<{ filename: string }>,
 }));
 
 vi.mock('react-i18next', () => ({
@@ -163,7 +164,7 @@ vi.mock('@/hooks/useTextareaAutosize', () => ({
 
 vi.mock('@/features/agent/hooks/useAgentFileAttachment', () => ({
   useAgentFileAttachment: () => ({
-    pendingFiles: [],
+    pendingFiles: mocks.pendingFiles,
     commitPendingFiles: mocks.commitPendingFiles,
     clearPendingFiles: mocks.clearPendingFiles,
     isAttachmentLoading: false,
@@ -173,6 +174,7 @@ vi.mock('@/features/agent/hooks/useAgentFileAttachment', () => ({
     processFileDrop: mocks.processFileDrop,
     validateFiles: mocks.validateFiles,
     refetchSessionFiles: mocks.refetchSessionFiles,
+    maxAttachmentSizeMB: 50,
   }),
 }));
 
@@ -223,6 +225,7 @@ describe('AgentChatInput', () => {
     mocks.input = '';
     mocks.pendingApprovals = [];
     mocks.pendingUserPrompt = null;
+    mocks.pendingFiles = [];
     mocks.tokenStage = { kind: 'idle' };
     mocks.typeResults = [];
     mocks.isCompacting.mockReturnValue(false);
@@ -259,6 +262,25 @@ describe('AgentChatInput', () => {
     expect(
       screen.getByLabelText('agent.input.cancelAriaLabel'),
     ).toBeInTheDocument();
+  });
+
+  it('shows the attach-to-next-message hint while busy with pending files', () => {
+    mocks.workflowStatus = 'busy';
+    mocks.pendingFiles = [{ filename: 'notes.txt' }];
+
+    render(<AgentChatInput />);
+
+    expect(screen.getByText('agent.input.busyAttachHint')).toBeInTheDocument();
+  });
+
+  it('hides the attach-to-next-message hint while idle even with pending files', () => {
+    mocks.pendingFiles = [{ filename: 'notes.txt' }];
+
+    render(<AgentChatInput />);
+
+    expect(
+      screen.queryByText('agent.input.busyAttachHint'),
+    ).not.toBeInTheDocument();
   });
 
   it('shows a Queue submit affordance while busy and clicking it submits through the same path', () => {

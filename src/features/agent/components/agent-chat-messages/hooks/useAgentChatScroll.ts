@@ -5,10 +5,7 @@ import type { GroupedMessage } from '@/hooks/useMessageGrouping';
 import type { Message } from '@/models/chat';
 import type { useAgentChat } from '@/context/AgentChatContext';
 import type { useAgentSession } from '@/context/AgentSessionContext';
-import {
-  INITIAL_FIRST_ITEM_INDEX,
-  NEAR_TOP_SCROLL_THRESHOLD,
-} from '../types';
+import { INITIAL_FIRST_ITEM_INDEX, NEAR_TOP_SCROLL_THRESHOLD } from '../types';
 import {
   getInitialTopMostItemIndex,
   getVisualBottomThreshold,
@@ -108,12 +105,17 @@ export function useAgentChatScroll({
     effectiveFirstItemIndex: INITIAL_FIRST_ITEM_INDEX,
   });
 
+  // groupedMessages.length is listed as a dep so the computed value is never
+  // stale across remount paths (session-keyed remounts, error-boundary
+  // recovery): Virtuoso only consumes initialTopMostItemIndex at mount, so
+  // recomputing it on length changes is inert for a live mount, while the
+  // session-reset effect below self-heals the live position.
   const initialTopMostItemIndex = useMemo(() => {
     return getInitialTopMostItemIndex(
       INITIAL_FIRST_ITEM_INDEX,
       groupedMessages.length,
     );
-  }, [sessionId]);
+  }, [sessionId, groupedMessages.length]);
 
   // Keep identity stable — logScrollState used to depend on scrollerElement and
   // cascaded into scheduleScrollToBottom / requestBottomAlignment, which

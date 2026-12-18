@@ -36,6 +36,24 @@ pub struct PairingRequestBody {
     pub code: String,
 }
 
+/// Machine-readable pairing failure. The frontend classifies on `code`
+/// instead of matching English substrings (#3582), so `code` is a stable
+/// contract and `message` is display-only text.
+#[derive(Debug, Clone, Serialize)]
+pub struct PairingError {
+    pub code: String,
+    pub message: String,
+}
+
+impl PairingError {
+    fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairingSuccessResponse {
@@ -182,17 +200,17 @@ pub fn get_pending_pairing() -> Option<PendingPairingInfo> {
     None
 }
 
-pub fn approve_pairing(code: &str) -> Result<IssuedApiKeySummary, String> {
+pub fn approve_pairing(code: &str) -> Result<IssuedApiKeySummary, PairingError> {
     let mut lock = PENDING_PAIRING
         .lock()
-        .map_err(|e| format!("Lock error: {e}"))?;
+        .map_err(|e| PairingError::new("internal", format!("Lock error: {e}")))?;
     let pending_ref = lock
         .as_mut()
-        .ok_or_else(|| "No pending pairing request found".to_string())?;
+        .ok_or_else(|| PairingError::new("not_pending", "No pending pairing request found"))?;
 
     if Instant::now() >= pending_ref.expires_at {
         let _ = lock.take();
-        return Err("Pairing request has expired".to_string());
+        return Err(PairingError::new("expired", "Pairing request has expired"));
     }
 
     let input_code = code.trim().to_ascii_lowercase();
@@ -204,18 +222,28 @@ pub fn approve_pairing(code: &str) -> Result<IssuedApiKeySummary, String> {
                     "Pairing rejected: 3 incorrect code attempts".to_string()
                 ));
             }
-            return Err("Code incorrect 3 times. Pairing request cancelled.".to_string());
+            return Err(PairingError::new(
+                "cancelled",
+                "Code incorrect 3 times. Pairing request cancelled.",
+            ));
         }
         let remaining = MAX_FAILED_ATTEMPTS - pending_ref.failed_attempts;
-        return Err(format!("Incorrect code. Attempts remaining: {remaining}"));
+        return Err(PairingError::new(
+            "invalid_code",
+            format!("Incorrect code. Attempts remaining: {remaining}"),
+        ));
     }
 
     if pending_ref.responder.is_closed() {
         let _ = lock.take();
-        return Err("Pairing request connection was closed by the client".to_string());
+        return Err(PairingError::new(
+            "closed",
+            "Pairing request connection was closed by the client",
+        ));
     }
 
-    let raw_key = generate_key().map_err(|e| format!("Failed to generate API key: {e}"))?;
+    let raw_key = generate_key()
+        .map_err(|e| PairingError::new("internal", format!("Failed to generate API key: {e}")))?;
     let hash = hash_key(&raw_key);
     let hex_hash = hash_to_hex(&hash);
     let now_iso = chrono::Utc::now().to_rfc3339();
@@ -228,7 +256,8 @@ pub fn approve_pairing(code: &str) -> Result<IssuedApiKeySummary, String> {
         revoked_at: None,
     };
 
-    save_new_key(&issued).map_err(|e| format!("Failed to persist issued key: {e}"))?;
+    save_new_key(&issued)
+        .map_err(|e| PairingError::new("internal", format!("Failed to persist issued key: {e}")))?;
 
     let pending = lock.take().expect("pending exists");
     let summary = IssuedApiKeySummary {

@@ -4,7 +4,7 @@
 1. The oldest open PR of mine whose action (`loop-shared/scripts/pr_state.py`)
    is a gatekeeper action (`review`, `escalate`):
    `{"kind": "pr", "number": N, "action": "...", ...}`.
-2. Else the oldest `auto:producer` issue without `validated` or `rejected`:
+2. Else the oldest open issue without `validated`, `rejected`, or `approved`:
    `{"kind": "issue", "number": N}`.
 3. Else `{"kind": "none"}`.
 

@@ -37,7 +37,7 @@ import {
   useAgentSessionListState,
 } from '@/context/AgentSessionListContext';
 import { useUpdateContext } from '@/context/UpdateContext';
-import { useInfiniteScroll } from '@/features/agent/components/use-session-scroll';
+import { useInfiniteScroll } from '@/features/agent/components/use-list-infinite-scroll';
 import { useKnownDirectChildCounts } from '@/features/agent/components/use-known-direct-child-counts';
 import { getLogger } from '@/lib/logger';
 import { cn } from '@/lib/utils';
