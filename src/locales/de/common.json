@@ -1799,6 +1799,7 @@
       "queued": "In Warteschlange",
       "cancel": "Abbrechen",
       "cancelNamed": "Wartenden Prompt abbrechen: {{preview}}",
+      "cancelFailed": "Der wartende Prompt konnte nicht abgebrochen werden. Bitte versuche es erneut.",
       "more": "+{{count}} weitere"
     },
     "bubble": {
@@ -1901,7 +1902,8 @@
       "commandExecutionFailed": "Befehlsausführung fehlgeschlagen",
       "retrySessionStart": "Sessionstart wiederholen",
       "backToSessions": "Zurück zu den Sessions",
-      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden."
+      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
+      "sendFailed": "Nachricht wurde nicht gesendet. Bitte versuche es erneut."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Bild konnte nicht geladen werden",

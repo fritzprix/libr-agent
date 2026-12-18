@@ -1799,6 +1799,7 @@
       "queued": "Queued",
       "cancel": "Cancel queued prompt",
       "cancelNamed": "Cancel queued prompt: {{preview}}",
+      "cancelFailed": "Could not cancel the queued prompt. Please try again.",
       "more": "+{{count}} more"
     },
     "bubble": {
@@ -1901,7 +1902,8 @@
       "commandExecutionFailed": "Command execution failed",
       "retrySessionStart": "Retry session start",
       "backToSessions": "Back to sessions",
-      "retrySessionStartFailed": "Could not retry the session start."
+      "retrySessionStartFailed": "Could not retry the session start.",
+      "sendFailed": "Message not sent. Please try again."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",

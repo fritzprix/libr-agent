@@ -1789,6 +1789,7 @@
       "queued": "대기",
       "cancel": "대기 중인 프롬프트 취소",
       "cancelNamed": "대기 중인 프롬프트 취소: {{preview}}",
+      "cancelFailed": "대기 중인 프롬프트를 취소하지 못했습니다. 다시 시도해 주세요.",
       "more": "+{{count}}개 더"
     },
     "bubble": {
@@ -1891,7 +1892,8 @@
       "commandExecutionFailed": "명령어 실행에 실패했습니다",
       "retrySessionStart": "세션 다시 시작",
       "backToSessions": "세션 목록으로",
-      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다."
+      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
+      "sendFailed": "메시지를 보내지 못했습니다. 다시 시도해 주세요."
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",

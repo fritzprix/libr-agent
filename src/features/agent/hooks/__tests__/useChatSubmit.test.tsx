@@ -553,6 +553,26 @@ describe('useChatSubmit', () => {
     expect(result.current.input).toBe('/do-thing');
   });
 
+  it('toasts the localized failure when a message send fails (#3565)', async () => {
+    // #3565: the catch path restored the typed text and logged only, so the
+    // text reappearing had no local explanation (the error bubble lives in the
+    // message list, which may be scrolled out of view).
+    mockState.submit.mockRejectedValueOnce(new Error('inject failed'));
+    const { result } = renderHook(() => useChatSubmit(baseProps()));
+
+    act(() => {
+      result.current.setInput('hello there');
+    });
+    await act(async () => {
+      await result.current.handleSubmit();
+    });
+
+    expect(mockState.toastError).toHaveBeenCalledWith(
+      enCommon.agent.chat.sendFailed,
+    );
+    expect(result.current.input).toBe('hello there');
+  });
+
   it('toasts the Korean oversize text when the ko locale is loaded (#3404)', async () => {
     mockState.lang = 'ko';
     const { result } = renderHook(() =>

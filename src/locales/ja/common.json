@@ -1799,6 +1799,7 @@
       "queued": "待機中",
       "cancel": "キャンセル",
       "cancelNamed": "待機中のプロンプトをキャンセル: {{preview}}",
+      "cancelFailed": "待機中のプロンプトをキャンセルできませんでした。もう一度お試しください。",
       "more": "他 {{count}} 件"
     },
     "bubble": {
@@ -1901,7 +1902,8 @@
       "commandExecutionFailed": "コマンドの実行に失敗しました",
       "retrySessionStart": "セッションを再開始",
       "backToSessions": "セッション一覧へ戻る",
-      "retrySessionStartFailed": "セッションを再開始できませんでした。"
+      "retrySessionStartFailed": "セッションを再開始できませんでした。",
+      "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",
