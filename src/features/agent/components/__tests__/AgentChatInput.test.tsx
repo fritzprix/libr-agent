@@ -531,7 +531,10 @@ describe('AgentChatInput', () => {
 
     const pill = screen.getByText(/agent\.chat\.yoloModeActive/);
     expect(pill.className).not.toMatch(/absolute|-top-\d/);
-    expect(pill.className).toContain('animate-pulse');
+    // #3577: the mode pill is static (the infinite pulse was dropped) and
+    // 11px so the mode label stays readable.
+    expect(pill.className).not.toContain('animate-pulse');
+    expect(pill.className).toContain('text-[11px]');
     expect(pill.className).toContain('bg-amber-500/10');
   });
 
@@ -542,7 +545,10 @@ describe('AgentChatInput', () => {
 
     const pill = screen.getByText(/agent\.chat\.fullAutoModeActive/);
     expect(pill.className).not.toMatch(/absolute|-top-\d/);
-    expect(pill.className).toContain('animate-pulse');
+    // #3577: the mode pill is static (the infinite pulse was dropped) and
+    // 11px so the mode label stays readable.
+    expect(pill.className).not.toContain('animate-pulse');
+    expect(pill.className).toContain('text-[11px]');
     expect(pill.className).toContain('bg-indigo-500/10');
   });
 

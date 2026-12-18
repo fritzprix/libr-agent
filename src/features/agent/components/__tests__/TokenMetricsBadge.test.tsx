@@ -99,6 +99,16 @@ describe('TokenMetricsBadge', () => {
     );
   });
 
+  // #3577: the cache label moves from 10px to 11px so the chrome text
+  // stays readable for laymen.
+  it('keeps the cache label at 11px (#3577)', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
+
+    expect(screen.getByTestId('context-gauge-cache').className).toContain(
+      'text-[11px]',
+    );
+  });
+
   it('moves the exact input number into the tooltip', () => {
     render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
 

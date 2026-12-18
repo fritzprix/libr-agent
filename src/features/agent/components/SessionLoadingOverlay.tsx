@@ -120,8 +120,8 @@ function McpServerStatusList({
           >
             <ServerStatusIcon server={server} />
             <span className="font-medium truncate">{server.name}</span>
-            <span className="opacity-70 shrink-0">{server.transport}</span>
-            <span className="opacity-80 truncate">
+            <span className="opacity-90 shrink-0">{server.transport}</span>
+            <span className="opacity-90 truncate">
               {serverStatusLabel(server, t)}
             </span>
             {server.status === 'failed' && sessionId ? (
@@ -192,14 +192,14 @@ export function SessionLoadingOverlay({
             <div
               className={
                 variant === 'blocking'
-                  ? 'text-muted-foreground font-medium animate-pulse'
+                  ? 'text-muted-foreground font-medium animate-pulse motion-reduce:animate-none'
                   : 'text-muted-foreground font-medium'
               }
               aria-hidden="true"
             >
               {label}
             </div>
-            <div className="text-xs text-muted-foreground/70">
+            <div className="text-xs text-muted-foreground/90">
               {initializationStep ? (
                 <span className="animate-in fade-in slide-in-from-bottom-1 duration-300">
                   {initializationStep}

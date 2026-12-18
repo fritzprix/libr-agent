@@ -20,6 +20,27 @@ describe('SessionLoadingOverlay', () => {
     vi.clearAllMocks();
   });
 
+  // #3577: dimmed chrome text sits at opacity-90 and the blocking-label
+  // pulse stops under prefers-reduced-motion.
+  it('dims chrome at opacity-90 and guards the pulse with motion-reduce (#3577)', () => {
+    const servers: SessionRuntimeServerState[] = [
+      { name: 's1', transport: 'stdio', status: 'ready', toolCount: 1 },
+    ];
+
+    const { container } = render(
+      <SessionLoadingOverlay
+        label="Loading session"
+        variant="blocking"
+        servers={servers}
+      />,
+    );
+
+    expect(container.querySelector('.opacity-90')).not.toBeNull();
+    const pulsing = container.querySelector('.animate-pulse');
+    expect(pulsing).not.toBeNull();
+    expect(pulsing?.className).toContain('motion-reduce:animate-none');
+  });
+
   it('renders servers list and shows retry button for failed servers when sessionId is provided', async () => {
     const servers: SessionRuntimeServerState[] = [
       {
