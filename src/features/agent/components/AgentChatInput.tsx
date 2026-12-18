@@ -580,6 +580,8 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
         ref={chatInputRef}
         onSubmit={handleSubmit}
         className={formClassName}
+        data-testid="agent-chat-input"
+        data-drag-state={dragState}
       >
         <FileAttachment
           files={fileAttachmentFiles}

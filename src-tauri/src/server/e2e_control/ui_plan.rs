@@ -294,6 +294,64 @@ pub const NO_TARGET_ACTIONS: [&str; 2] = ["type", "key"];
 /// (#3596). `none` clears every forced state from the page.
 pub const FORCE_STATES: [&str; 3] = ["hover", "focus-visible", "none"];
 
+/// #3605: `ui/drag-drop` body. The snapshot runner synthesizes Tauri
+/// drag-drop events because `DnDContext` only receives them from the OS via
+/// `webview.onDragDropEvent` (src/context/DnDContext.tsx:134) — a DOM
+/// DragEvent never populates `payload.paths`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DragDropBody {
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub paths: Vec<String>,
+    pub x: Option<i32>,
+    pub y: Option<i32>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct DragDropPlan {
+    pub kind: String,
+    pub paths: Vec<String>,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Kinds whose payload must carry at least one path. `over` rides on the
+/// paths `enter` already registered in the frontend.
+pub const DRAG_PATH_KINDS: [&str; 2] = ["enter", "drop"];
+
+/// Validate and normalize a `ui/drag-drop` body (#3605).
+pub fn plan_drag_drop(body: &DragDropBody) -> Result<DragDropPlan, (StatusCode, String)> {
+    let kind = body.kind.trim().to_ascii_lowercase();
+    if !["enter", "over", "leave", "drop"].contains(&kind.as_str()) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("unknown drag type '{kind}'; supported: enter, over, leave, drop"),
+        ));
+    }
+    if body.x.is_some() ^ body.y.is_some() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "x and y must be provided together".to_string(),
+        ));
+    }
+    if DRAG_PATH_KINDS.contains(&kind.as_str())
+        && body.paths.iter().all(|path| path.trim().is_empty())
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("drag '{kind}' requires at least one path"),
+        ));
+    }
+    Ok(DragDropPlan {
+        kind,
+        paths: body.paths.clone(),
+        x: body.x.unwrap_or(0),
+        y: body.y.unwrap_or(0),
+    })
+}
+
 /// Validate and normalize a `ui/input` body. `hover` maps to `move` (the
 /// desktop handler has no separate hover). Pointer actions and `scroll` must
 /// target an element or explicit window coordinates — never the free cursor
@@ -678,6 +736,64 @@ mod tests {
             .unwrap_err()
             .1
             .contains("element target"));
+    }
+
+    #[test]
+    fn plan_drag_drop_validates_kinds_paths_and_coordinates() {
+        // #3605: enter/drop carry paths; over/leave do not.
+        let plan = plan_drag_drop(&DragDropBody {
+            kind: "ENTER".to_string(),
+            paths: vec!["/tmp/a.zip".to_string()],
+            x: Some(10),
+            y: Some(20),
+        })
+        .unwrap();
+        assert_eq!(
+            plan,
+            DragDropPlan {
+                kind: "enter".to_string(),
+                paths: vec!["/tmp/a.zip".to_string()],
+                x: 10,
+                y: 20,
+            }
+        );
+
+        let over = plan_drag_drop(&DragDropBody {
+            kind: "over".to_string(),
+            paths: vec![],
+            x: None,
+            y: None,
+        })
+        .unwrap();
+        assert_eq!(over.kind, "over");
+        assert_eq!((over.x, over.y), (0, 0));
+
+        let bad_kind = plan_drag_drop(&DragDropBody {
+            kind: "hover".to_string(),
+            paths: vec![],
+            x: None,
+            y: None,
+        })
+        .unwrap_err();
+        assert!(bad_kind.1.contains("unknown drag type"));
+
+        let no_paths = plan_drag_drop(&DragDropBody {
+            kind: "drop".to_string(),
+            paths: vec![],
+            x: None,
+            y: None,
+        })
+        .unwrap_err();
+        assert!(no_paths.1.contains("at least one path"));
+
+        let lone_axis = plan_drag_drop(&DragDropBody {
+            kind: "leave".to_string(),
+            paths: vec![],
+            x: Some(1),
+            y: None,
+        })
+        .unwrap_err();
+        assert!(lone_axis.1.contains("x and y"));
     }
 
     #[test]

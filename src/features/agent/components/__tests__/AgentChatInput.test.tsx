@@ -591,6 +591,11 @@ describe('AgentChatInput', () => {
     expect(
       screen.getByPlaceholderText('agent.input.placeholderDropInvalid'),
     ).toBeInTheDocument();
+    // #3605: the snapshot runner gates on these attributes.
+    expect(screen.getByTestId('agent-chat-input')).toHaveAttribute(
+      'data-drag-state',
+      'invalid',
+    );
   });
 
   it('shows the valid drop state when dragging an accepted file', () => {
@@ -607,6 +612,11 @@ describe('AgentChatInput', () => {
     expect(
       screen.getByPlaceholderText('agent.input.placeholderDropValid'),
     ).toBeInTheDocument();
+    // #3605: the snapshot runner gates on these attributes.
+    expect(screen.getByTestId('agent-chat-input')).toHaveAttribute(
+      'data-drag-state',
+      'valid',
+    );
   });
 
   // #3573: the composer textarea must carry combobox semantics toward the

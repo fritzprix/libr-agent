@@ -51,6 +51,8 @@ const STEP_KINDS = new Set([
   'send',
   'emulate',
   'release',
+  'drag',
+  'dragEnd',
 ]);
 
 function parseWindowSize(value) {
@@ -136,6 +138,30 @@ function validateScreens(screens) {
         if (typeof value !== 'string' || !value.trim()) {
           throw new Error(
             `screen "${screen.name}" waitGone step requires a selector`,
+          );
+        }
+      }
+      if (kind === 'drag') {
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          Array.isArray(value) ||
+          !Array.isArray(value.paths) ||
+          !value.paths.length ||
+          !value.paths.every((path) => typeof path === 'string' && path.trim())
+        ) {
+          throw new Error(
+            `screen "${screen.name}" drag step requires a non-empty paths array`,
+          );
+        }
+        const hasX = value.x !== undefined;
+        const hasY = value.y !== undefined;
+        if (
+          hasX !== hasY ||
+          (hasX && (typeof value.x !== 'number' || typeof value.y !== 'number'))
+        ) {
+          throw new Error(
+            `screen "${screen.name}" drag step x and y must be numbers provided together (omitted = element center)`,
           );
         }
       }
@@ -637,6 +663,43 @@ try {
       summary(
         `emulate: coarse-pointer active (warnings: ${reply.errors.join('; ') || 'none'})`,
       );
+    },
+    // #3605: synthesize a Tauri drag into the webview. DnDContext receives
+    // drag state only from the OS via webview.onDragDropEvent, so DOM
+    // DragEvents cannot reach the composer drop hints; this step emits the
+    // same `tauri://drag-drop` event through the ui/drag-drop route —
+    // `enter` registers the payload paths, `over` triggers the hover state.
+    // With x/y omitted the position is the target element center in CSS
+    // pixels, the same coordinate space DnDContext's findTarget compares
+    // against getBoundingClientRect (src/context/DnDContext.tsx:71-96).
+    drag: async (value) => {
+      let { x, y } = value;
+      if (x === undefined || y === undefined) {
+        const target =
+          typeof value.target === 'string' && value.target.trim()
+            ? value.target
+            : '[data-testid="agent-chat-input"]';
+        const reply = await elements(target);
+        const match = reply.elements.find((element) => element.visible);
+        if (!match) {
+          throw new Error(`drag: no visible element for "${target}"`);
+        }
+        x = Math.round(match.rect.x + match.rect.width / 2);
+        y = Math.round(match.rect.y + match.rect.height / 2);
+      }
+      await control('ui/drag-drop', {
+        type: 'enter',
+        paths: value.paths,
+        x,
+        y,
+      });
+      await control('ui/drag-drop', { type: 'over', x, y });
+    },
+    // #3605: clear the hover state a previous `drag:` step leaves behind
+    // (dragState persists until leave/drop). A position-less `leave`
+    // broadcasts to every registered drop zone.
+    dragEnd: async () => {
+      await control('ui/drag-drop', { type: 'leave' });
     },
   };
 

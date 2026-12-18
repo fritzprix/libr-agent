@@ -379,6 +379,46 @@ async fn handle_input(body: InputBody) -> Result<JsonReply, Infallible> {
     }
 }
 
+/// Synthesize one Tauri drag-drop event into the webview (#3605). The
+/// frontend `DnDContext` only receives drag state from the OS through
+/// `webview.onDragDropEvent`, so snapshot screens cannot reach the composer
+/// drop hints with DOM events; this route emits the same event name and
+/// payload shape (`tauri://drag-drop`) the Tauri runtime uses on real OS
+/// drags (tauri-runtime `DragDropEvent`: type/position/paths).
+async fn handle_drag_drop(body: DragDropBody) -> Result<JsonReply, Infallible> {
+    let plan = match plan_drag_drop(&body) {
+        Ok(plan) => plan,
+        Err((status, error)) => return Ok(json_error(status, error)),
+    };
+    let Some(app) = get_app_handle() else {
+        return Ok(json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no app handle: this process has no GUI window (headless)",
+        ));
+    };
+    if app
+        .emit(
+            "tauri://drag-drop",
+            json!({
+                "type": &plan.kind,
+                "position": { "x": plan.x, "y": plan.y },
+                "paths": &plan.paths,
+            }),
+        )
+        .is_err()
+    {
+        return Ok(json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "could not reach the frontend webview",
+        ));
+    }
+    Ok(json_ok(&json!({
+        "dispatched": true,
+        "type": &plan.kind,
+        "paths": &plan.paths,
+    })))
+}
+
 /// Element-target input: resolve the element and dispatch the action as DOM
 /// events inside the webview — the default path per the owner ruling.
 async fn handle_dom_input(
@@ -766,6 +806,17 @@ pub fn ui_routes(
         .and(warp::post())
         .and_then(handle_restart);
 
+    // POST /api/e2e-control/ui/drag-drop
+    let drag_drop = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("ui"))
+        .and(warp::path("drag-drop"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and(crate::server::routes::json_body())
+        .and_then(handle_drag_drop);
+
     // POST /api/e2e-control/ui/wait
     let wait = warp::path("api")
         .and(warp::path("e2e-control"))
@@ -784,4 +835,5 @@ pub fn ui_routes(
         .or(input)
         .or(restart)
         .or(wait)
+        .or(drag_drop)
 }

@@ -43,6 +43,18 @@
 #                        keeps the fine-pointer capture (scripts/cdp-media-emulation.mjs).
 #                        The state is cleared at the start of every screen that does not
 #                        declare it.
+#   drag: {paths: [...], x?, y?, target?}
+#                        synthesize Tauri drag-and-drop events (#3605): emits
+#                        `enter` (carrying the paths) + `over` through the
+#                        ui/drag-drop control route, which re-emits the
+#                        `tauri://drag-drop` event DnDContext listens for —
+#                        DOM DragEvents never populate payload.paths. The
+#                        position defaults to the center of the `target`
+#                        element (default [data-testid="agent-chat-input"]);
+#                        explicit x/y are CSS pixels.
+#   dragEnd: true         clear the drag hover state left by a previous
+#                        `drag:` step (emits `leave` to every drop zone);
+#                        dragState persists until leave/drop.
 #
 # The extension is never connected on CI, so the install steps list
 # ('... ol') appears once the Agent browser section has loaded its status.
@@ -860,6 +872,26 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - input: { action: type, selector: 'textarea', text: '@' }
       - waitFor: '#input-token-listbox'
+  # #3605: composer drop hints. DnDContext only receives drag state from the
+  # OS via webview.onDragDropEvent, so the runner synthesizes the same
+  # `tauri://drag-drop` event through the ui/drag-drop route. The drop hint
+  # validates file types by extension only (attachment-picker.ts), so the
+  # paths never need to exist on disk. dragState persists until leave/drop:
+  # the second screen starts with dragEnd to clear the first screen's hover,
+  # and both run after the other composer screens so the leak stays local.
+  - name: chat-session-drop-hint-invalid
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - drag: { paths: [/tmp/snapshot-drop-invalid.zip] }
+      - waitFor: '[data-testid="agent-chat-input"][data-drag-state="invalid"]'
+  - name: chat-session-drop-hint-valid
+    steps:
+      - dragEnd: true
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - drag: { paths: [/tmp/snapshot-drop-valid.png] }
+      - waitFor: '[data-testid="agent-chat-input"][data-drag-state="valid"]'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays
