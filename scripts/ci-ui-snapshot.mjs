@@ -53,6 +53,7 @@ const STEP_KINDS = new Set([
   'release',
   'drag',
   'dragEnd',
+  'state',
 ]);
 
 function parseWindowSize(value) {
@@ -488,6 +489,26 @@ try {
     // released state. Screens that keep the hold for capture omit it.
     release: () => {
       mock.release();
+    },
+    // #3601: pin or restore the session status + runtime state through the
+    // debug e2e plane, so a screen can capture a transient lifecycle state
+    // (the blocking loader's failed state) deterministically.
+    state: async (spec, screenSessions) => {
+      const sessionId = screenSessions[screenSessions.length - 1];
+      if (!sessionId) {
+        throw new Error(
+          'state step requires a session step before it on the same screen',
+        );
+      }
+      const ref = `sessions/${encodeURIComponent(sessionId)}/state/`;
+      if (spec && spec.release) {
+        await control(`${ref}release`, {});
+        return;
+      }
+      if (!spec || !spec.hold || typeof spec.hold !== 'object') {
+        throw new Error('state step requires a hold object or release: true');
+      }
+      await control(`${ref}hold`, spec.hold);
     },
     click: (selector) => control('ui/input', { action: 'click', selector }),
     // ui/input scrolls its target into view before dispatching the action.

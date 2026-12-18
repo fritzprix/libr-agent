@@ -50,6 +50,7 @@ use super::interactions::{
     handle_circuit_break_resume, handle_get_interactions, handle_tool_approval, handle_user_prompt,
 };
 use super::scheduled_tasks::{handle_scheduled_task_create, handle_scheduled_task_delete};
+use super::session_state::{handle_session_state_hold, handle_session_state_release};
 use super::window::handle_window;
 
 pub use super::interactions::{
@@ -254,7 +255,7 @@ pub fn e2e_control_routes_with_capability(
     // UI automation routes (#2902) live in `ui.rs` and use the same
     // `capability_guard(capability)` filter, so the pins in the gating tests
     // cover them.
-    let ui = super::ui::ui_routes(capability.clone(), agent_manager);
+    let ui = super::ui::ui_routes(capability.clone(), agent_manager.clone());
 
     // POST /api/e2e-control/picker (no agent manager: resolves the next native dialog)
     let picker = warp::path("api")
@@ -298,6 +299,36 @@ pub fn e2e_control_routes_with_capability(
         .and(warp::delete())
         .and_then(handle_scheduled_task_delete);
 
+    // POST /api/e2e-control/sessions/:ref/state/hold: pin the session status
+    // and runtime state so a snapshot screen can capture a transient lifecycle
+    // state (the blocking loader's failed state, #3601)
+    let state_hold = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("sessions"))
+        .and(warp::path::param::<String>())
+        .and(warp::path("state"))
+        .and(warp::path("hold"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and(agent_manager.clone())
+        .and(super::super::routes::json_body())
+        .and_then(handle_session_state_hold);
+
+    // POST /api/e2e-control/sessions/:ref/state/release: restore the pinned
+    // status and runtime state (#3601)
+    let state_release = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("sessions"))
+        .and(warp::path::param::<String>())
+        .and(warp::path("state"))
+        .and(warp::path("release"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and(agent_manager.clone())
+        .and_then(handle_session_state_release);
+
     // POST /api/e2e-control/window (no agent manager: show/hide + resize the main window, #2903)
     let window = warp::path("api")
         .and(warp::path("e2e-control"))
@@ -317,6 +348,8 @@ pub fn e2e_control_routes_with_capability(
         .or(picker_take)
         .or(scheduled_task_create)
         .or(scheduled_task_delete)
+        .or(state_hold)
+        .or(state_release)
         .or(window)
         .or(ui)
 }
