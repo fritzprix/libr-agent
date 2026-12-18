@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TokenUsage } from '@/lib/ai-service/types';
@@ -295,6 +295,90 @@ describe('TokenMetricsBadge', () => {
 
     expectTooltipLacks('Context 25%');
     fireEvent.click(screen.getByTestId('metrics-badge'));
+    expectTooltipHas('Context 25%');
+  });
+
+  // #3574: the trigger must be a focusable control with an accessible name,
+  // operable from the keyboard, not mouse-only.
+  it('exposes button semantics and an accessible name (#3574)', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
+
+    const trigger = screen.getByTestId('metrics-badge');
+    expect(trigger.tagName).toBe('BUTTON');
+    expect(trigger).toHaveAccessibleName('Context 25%');
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('opens the tooltip via keyboard activation (#3574)', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
+
+    const trigger = screen.getByTestId('metrics-badge');
+    expectTooltipLacks('Context 25%');
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    expectTooltipHas('Context 25%');
+    fireEvent.keyDown(trigger, { key: ' ' });
+    fireEvent.keyUp(trigger, { key: ' ' });
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  // #3574 G1.1: the e2e bridge focuses the trigger before clicking
+  // (e2e-ui-bridge.tsx dispatches focus() + pointerdown/up + click in one
+  // sequence, falling back to MouseEvent where PointerEvent is missing —
+  // jsdom has no PointerEvent). Radix's TooltipTrigger composes its own
+  // onFocus (open) and onClick (close) around the component's handlers, so
+  // the focus-then-click sequence must still end with the tooltip open.
+  it('keeps the tooltip open after a focus-then-click sequence (#3574 G1.1)', () => {
+    render(<TokenMetricsBadge usage={null} preflight={makePreflight()} />);
+
+    const PointerEventImpl =
+      typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
+    const trigger = screen.getByTestId('metrics-badge');
+    act(() => {
+      trigger.focus();
+      trigger.dispatchEvent(
+        new PointerEventImpl('pointerdown', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+        }),
+      );
+      trigger.dispatchEvent(
+        new MouseEvent('mousedown', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 1,
+        }),
+      );
+      trigger.dispatchEvent(
+        new PointerEventImpl('pointerup', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 0,
+        }),
+      );
+      trigger.dispatchEvent(
+        new MouseEvent('mouseup', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 0,
+        }),
+      );
+      trigger.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          buttons: 0,
+        }),
+      );
+    });
+
     expectTooltipHas('Context 25%');
   });
 

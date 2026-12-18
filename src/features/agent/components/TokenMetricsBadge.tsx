@@ -140,13 +140,48 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
   return (
     <Tooltip open={tooltipOpen} onOpenChange={setTooltipOpen}>
       <TooltipTrigger asChild>
-        <div
+        <button
+          type="button"
           data-testid="metrics-badge"
           aria-busy={compacting || undefined}
-          onClick={() => setTooltipOpen((open) => !open)}
+          aria-label={gaugeTitle}
+          aria-expanded={tooltipOpen}
+          onFocus={(event) => {
+            // #3574 G1.1: Radix's trigger opens the tooltip on focus when no
+            // pointer is down (react-tooltip/dist/index.mjs:202-204). The old
+            // non-focusable <div> never received focus, but this <button>
+            // does (e2e bridge and real clicks focus it), so suppress the
+            // auto-open: the badge opens on hover or explicit activation.
+            event.preventDefault();
+          }}
+          onPointerDown={(event) => {
+            // #3574 G1.1: Radix's trigger closes the tooltip on pointer-down
+            // while open (react-tooltip/dist/index.mjs:196-200). Suppress it
+            // so the click toggle below is not raced by a close one step
+            // earlier in the same press.
+            event.preventDefault();
+          }}
+          onClick={(event) => {
+            // #3574 G1.1: Radix composes its own onClick (close) after this
+            // handler (react-tooltip/dist/index.mjs:206); preventDefault
+            // suppresses it so the toggle below is the only state change.
+            event.preventDefault();
+            setTooltipOpen((open) => !open);
+          }}
+          onKeyDown={(event) => {
+            // #3574: jsdom does not implement the native button activation
+            // behavior, and browsers would otherwise fire a synthesized click
+            // after the keydown. Handle Enter/Space explicitly and cancel the
+            // default so the tooltip toggles exactly once per key press.
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              setTooltipOpen((open) => !open);
+            }
+          }}
           className={cn(
             STATUS_BAR_PILL_CLASS,
             'cursor-pointer font-mono tabular-nums text-muted-foreground',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
             className,
           )}
         >
@@ -245,7 +280,7 @@ export const TokenMetricsBadge = memo(function TokenMetricsBadge({
               </span>
             )}
           </div>
-        </div>
+        </button>
       </TooltipTrigger>
       <TooltipContent side="bottom" align="end">
         <div className="flex flex-col gap-0.5">
