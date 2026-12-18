@@ -28,13 +28,11 @@ use crate::agent::AgentSessionManager;
 
 pub use circuit_break::{pending_circuit_break, resume_circuit_break_message, PendingCircuitBreak};
 
-/// Tauri command the frontend `safeInvoke` wrapper consults before the real
-/// invoke (#3604). Always registered; answers `false` while nothing is armed.
-/// Lives at the module root so `tauri::generate_handler!` finds the command's
-/// hidden items here.
-#[tauri::command]
-pub fn e2e_take_invoke_failure(command: String) -> bool {
-    fail_invoke::take(&command)
+/// Consume one armed invoke failure for `command` (#3604). Called by the
+/// always-compiled `e2e_ui_bridge::e2e_take_invoke_failure` Tauri command in
+/// debug builds.
+pub fn take_invoke_failure(command: &str) -> bool {
+    fail_invoke::take(command)
 }
 pub use handlers::{
     capability_guard, e2e_control_routes, e2e_control_routes_with_capability,

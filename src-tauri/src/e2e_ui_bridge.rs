@@ -13,7 +13,9 @@
 //! inert unless the control plane is enabled (debug build **and**
 //! `LIBRAGENT_E2E_CONTROL=1` **and** an explicit `LIBRAGENT_DATA_DIR`), which
 //! mirrors `e2e_control::token::e2e_control_enabled`. In release builds the
-//! `debug_assertions` check fails and all three commands just return errors.
+//! `debug_assertions` check fails: the probe commands (`e2e_ui_enabled`,
+//! `e2e_take_invoke_failure`) return inert `false` values and the report
+//! commands return the "control plane is disabled" error.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -117,6 +119,22 @@ pub fn dialog_open() -> bool {
 #[tauri::command]
 pub fn e2e_ui_enabled() -> bool {
     ui_bridge_enabled()
+}
+
+/// Tauri command the frontend `safeInvoke` wrapper consults before the real
+/// invoke (#3604). Always registered so `tauri::generate_handler!` compiles in
+/// release builds; answers `false` in release builds or while nothing is armed.
+#[tauri::command]
+pub fn e2e_take_invoke_failure(command: String) -> bool {
+    #[cfg(all(debug_assertions, feature = "gui"))]
+    {
+        crate::server::e2e_control::take_invoke_failure(&command)
+    }
+    #[cfg(not(all(debug_assertions, feature = "gui")))]
+    {
+        let _ = command;
+        false
+    }
 }
 
 /// Report a request-scoped payload (inspect / target results) from the
