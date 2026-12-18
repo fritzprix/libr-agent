@@ -1667,15 +1667,15 @@
       "refreshRequiresApiKey": "Add an API key to enable model refresh",
       "configureRequired": "Configure AI Model",
       "tooltip": {
-        "maxInputContext": "Max Input Context",
-        "nativeContext": "native: {{tokens}}",
-        "maxOutputTokens": "Max Output Tokens",
-        "temperature": "Temperature",
+        "maxInputContext": "How much of your conversation the AI can read at once",
+        "nativeContext": "the model's own limit: {{tokens}}",
+        "maxOutputTokens": "How much the AI can write back at once",
+        "temperature": "How random the answers are",
         "temperatureDefault": "Default",
-        "thinkingEffort": "Thinking Effort",
-        "contextStrategy": "Context Strategy",
-        "contextStrategyCompact": "Compact",
-        "contextStrategyWindow": "Window"
+        "thinkingEffort": "How hard the AI thinks before answering",
+        "contextStrategy": "How the AI keeps older messages",
+        "contextStrategyCompact": "Summarized",
+        "contextStrategyWindow": "Kept as written"
       }
     },
     "toolsModal": {

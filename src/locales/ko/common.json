@@ -1657,15 +1657,15 @@
       "refreshRequiresApiKey": "모델 새로고침을 사용하려면 API 키를 추가하세요",
       "configureRequired": "AI 모델 설정 필요",
       "tooltip": {
-        "maxInputContext": "최대 입력 길이",
-        "nativeContext": "모델 기본값: {{tokens}}",
-        "maxOutputTokens": "최대 출력 토큰",
-        "temperature": "온도",
+        "maxInputContext": "AI가 한 번에 읽을 수 있는 대화 분량",
+        "nativeContext": "모델 자체 한도: {{tokens}}",
+        "maxOutputTokens": "AI가 한 번에 써 낼 수 있는 분량",
+        "temperature": "답변이 얼마나 무작위인지",
         "temperatureDefault": "기본값",
-        "thinkingEffort": "사고 강도",
-        "contextStrategy": "컨텍스트 전략",
-        "contextStrategyCompact": "압축",
-        "contextStrategyWindow": "슬라이딩 창"
+        "thinkingEffort": "AI가 답변 전에 얼마나 깊이 생각하는지",
+        "contextStrategy": "AI가 이전 대화를 보관하는 방식",
+        "contextStrategyCompact": "요약해서 보관",
+        "contextStrategyWindow": "원문 그대로 보관"
       }
     },
     "toolsModal": {
