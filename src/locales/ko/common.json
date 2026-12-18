@@ -1924,7 +1924,9 @@
       "cancelFailed": "프롬프트 취소에 실패했습니다.",
       "submitFailed": "답변 전송에 실패했습니다.",
       "other": "기타",
-      "otherInputLabel": "{{question}} (기타)"
+      "otherInputLabel": "{{question}} (기타)",
+      "cancelHint": "취소하면 에이전트가 답변 없이 계속 진행합니다.",
+      "cancelHintSecret": "취소하면 에이전트가 이 값 없이 계속 진행합니다. 저장되는 값은 없습니다."
     },
     "codeBlock": {
       "copy": "코드 복사",

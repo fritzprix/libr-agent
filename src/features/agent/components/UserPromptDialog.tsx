@@ -166,6 +166,15 @@ export default function UserPromptDialog({
               </div>
             )}
 
+            <p
+              className="text-muted-foreground text-xs"
+              data-testid="user-prompt-cancel-hint"
+            >
+              {payload.kind === 'secret'
+                ? t('agent.userPromptDialog.cancelHintSecret')
+                : t('agent.userPromptDialog.cancelHint')}
+            </p>
+
             <DialogFooter>
               <Button
                 type="button"

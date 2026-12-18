@@ -176,6 +176,49 @@ describe('UserPromptDialog', () => {
     });
   });
 
+  it('states the consequence of cancelling a question prompt', () => {
+    render(
+      <UserPromptDialog sessionId="session-1" promptState={questionPrompt} />,
+    );
+
+    expect(
+      screen.getByText('Cancel and the agent continues without your answer.'),
+    ).toBeInTheDocument();
+  });
+
+  it('states that cancelling a secret prompt saves nothing', () => {
+    render(
+      <UserPromptDialog sessionId="session-1" promptState={secretPrompt} />,
+    );
+
+    expect(
+      screen.getByText(
+        'Cancel and the agent continues without this value. Nothing is saved.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows the cancel hint before Escape cancels the prompt', async () => {
+    render(
+      <UserPromptDialog sessionId="session-1" promptState={secretPrompt} />,
+    );
+
+    const hint = screen.getByTestId('user-prompt-cancel-hint');
+    expect(hint).toBeVisible();
+    // The hint is visible before the Escape keypress, so the user knows the
+    // consequence at the moment of the action (#3571).
+    expect(mocks.cancelUserPrompt).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+
+    await waitFor(() => {
+      expect(mocks.cancelUserPrompt).toHaveBeenCalledWith(
+        'session-1',
+        'req-secret',
+      );
+    });
+  });
+
   it('surfaces a toast when cancelling fails', async () => {
     mocks.cancelUserPrompt.mockRejectedValue(new Error('backend down'));
 

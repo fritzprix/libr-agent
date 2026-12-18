@@ -1934,7 +1934,9 @@
       "cancelFailed": "Falha ao cancelar a solicitação.",
       "submitFailed": "Falha ao enviar sua resposta.",
       "other": "Outro",
-      "otherInputLabel": "{{question}} (Outro)"
+      "otherInputLabel": "{{question}} (Outro)",
+      "cancelHint": "Ao cancelar, o agente continua sem sua resposta.",
+      "cancelHintSecret": "Ao cancelar, o agente continua sem este valor. Nada é salvo."
     },
     "codeBlock": {
       "copy": "Copiar código",
