@@ -54,6 +54,7 @@ const STEP_KINDS = new Set([
   'drag',
   'dragEnd',
   'state',
+  'fail',
 ]);
 
 function parseWindowSize(value) {
@@ -163,6 +164,24 @@ function validateScreens(screens) {
         ) {
           throw new Error(
             `screen "${screen.name}" drag step x and y must be numbers provided together (omitted = element center)`,
+          );
+        }
+      }
+      if (kind === 'fail') {
+        const command = typeof value === 'string' ? value : value?.command;
+        if (typeof command !== 'string' || !command.trim()) {
+          throw new Error(
+            `screen "${screen.name}" fail step requires a command name`,
+          );
+        }
+        if (
+          value &&
+          typeof value === 'object' &&
+          value.times !== undefined &&
+          (!Number.isInteger(value.times) || value.times < 1)
+        ) {
+          throw new Error(
+            `screen "${screen.name}" fail step times must be a positive integer`,
           );
         }
       }
@@ -513,6 +532,20 @@ try {
     click: (selector) => control('ui/input', { action: 'click', selector }),
     // ui/input scrolls its target into view before dispatching the action.
     reveal: (selector) => control('ui/input', { action: 'move', selector }),
+    // #3604: arm the next N rejects of a named backend invoke so the send
+    // step's failure toast can be captured; `times` defaults to one.
+    fail: (value) => {
+      const command = typeof value === 'string' ? value : value?.command;
+      if (typeof command !== 'string' || !command.trim()) {
+        throw new Error('fail step requires a command name');
+      }
+      const times =
+        value && typeof value === 'object' ? value.times : undefined;
+      return control('fail-invoke', {
+        command: command.trim(),
+        ...(times === undefined ? {} : { times }),
+      });
+    },
     window: async (value) => {
       const { width, height } = parseWindowSize(value);
       const reply = await control('window', { width, height });
@@ -808,6 +841,13 @@ try {
       // #3426: a previous screen's leftover script must not leak into this
       // one; each screen queues its own `llm:` entries.
       mock.reset();
+      // #3604: drop a reject armed by a previous screen that never reached
+      // its send step, so it cannot fail this screen's first invoke.
+      try {
+        await control('fail-invoke', undefined, 'DELETE');
+      } catch (error) {
+        summary(`${name}: fail-invoke reset failed: ${error.message}`);
+      }
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.
       // Closing the held CDP sessions reverts the overrides — Emulation.*
