@@ -1935,6 +1935,10 @@
       "submitFailed": "Falha ao enviar sua resposta.",
       "other": "Outro",
       "otherInputLabel": "{{question}} (Outro)"
+    },
+    "codeBlock": {
+      "copy": "Copiar código",
+      "copied": "Copiado"
     }
   },
   "scheduledTasks": {

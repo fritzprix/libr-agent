@@ -1925,6 +1925,10 @@
       "submitFailed": "답변 전송에 실패했습니다.",
       "other": "기타",
       "otherInputLabel": "{{question}} (기타)"
+    },
+    "codeBlock": {
+      "copy": "코드 복사",
+      "copied": "복사됨"
     }
   },
   "scheduledTasks": {
