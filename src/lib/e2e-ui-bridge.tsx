@@ -26,6 +26,17 @@ import { readCachedUiScale } from '@/lib/ui-scale';
 /** True after the first successful `e2e_ui_enabled` ping in this document. */
 let bridgeActive = false;
 
+/**
+ * Whether the debug E2E control plane is active in this document.
+ *
+ * Code outside the bridge uses this to skip debug-only IPC: the flag stays
+ * false in normal and release runs, where `e2e_ui_enabled` never answers
+ * true, so those runs pay no extra round trip (#3646 G1.1).
+ */
+export function isE2eBridgeActive(): boolean {
+  return bridgeActive;
+}
+
 /** Pending open dialog count tracked by mounted DialogContent instances. */
 let mountedDialogCount = 0;
 

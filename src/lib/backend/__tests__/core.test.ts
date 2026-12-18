@@ -7,6 +7,17 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(),
 }));
 
+/**
+ * The debug E2E bridge flag (#3646 G1.1). The fail-invoke probe only runs
+ * while it is true, so tests opt in explicitly instead of silently paying an
+ * extra IPC round trip for every call.
+ */
+let mockBridgeActive = false;
+
+vi.mock('@/lib/e2e-ui-bridge', () => ({
+  isE2eBridgeActive: () => mockBridgeActive,
+}));
+
 const mockDebug = vi.fn();
 const mockError = vi.fn();
 
@@ -42,6 +53,8 @@ function routeInvoke(
 
 describe('core backend module', () => {
   beforeEach(() => {
+    // Production default: no debug E2E control plane attached (#3646 G1.1).
+    mockBridgeActive = false;
     vi.mocked(invoke).mockReset();
     vi.mocked(getLogger).mockClear();
     mockDebug.mockClear();
@@ -75,10 +88,27 @@ describe('core backend module', () => {
     await expect(safeInvoke('test_command')).rejects.toThrow('test error');
     expect(mockError).toHaveBeenCalledWith('invoke failed', { cmd: 'test_command', err: error });
   });
+
+  it('skips the fail-invoke probe while the e2e bridge is inactive (#3646 G1.1)', async () => {
+    // The armed probe answers `true`, so an ungated probe would turn this
+    // call into an injected failure instead of the real result.
+    vi.mocked(invoke).mockImplementation(
+      routeInvoke(true, 'success result') as never,
+    );
+
+    const result = await safeInvoke('test_command');
+
+    expect(result).toBe('success result');
+    expect(invoke).not.toHaveBeenCalledWith(PROBE_CMD, {
+      command: 'test_command',
+    });
+  });
 });
 
 describe('safeInvoke fail-invoke injection (#3604)', () => {
   beforeEach(() => {
+    // The injection only exists while the debug E2E control plane is active.
+    mockBridgeActive = true;
     vi.mocked(invoke).mockReset();
     vi.mocked(getLogger).mockClear();
     mockDebug.mockClear();

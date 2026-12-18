@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { isE2eBridgeActive } from '@/lib/e2e-ui-bridge';
 import { getLogger } from '@/lib/logger';
 import { recordStartupIpcCall } from '@/lib/performance/startup-metrics';
 
@@ -35,16 +36,21 @@ export async function safeInvoke<T>(
     });
     // Debug-only fail-invoke injection (#3604): a running e2e run can arm a
     // reject for this exact command so failure toasts can be captured.
-    let injected: boolean | null = null;
-    try {
-      injected = await invoke<boolean | null>('e2e_take_invoke_failure', {
-        command: cmd,
-      });
-    } catch {
-      // Platform without the debug command (e.g. plain browser dev): no injection.
-    }
-    if (injected === true) {
-      throw new Error(`E2E injected failure for ${cmd}`);
+    // This probe costs one extra IPC round trip per call, so it only runs
+    // while the debug E2E control plane is active (#3646 G1.1) — normal and
+    // release runs never pay for it.
+    if (isE2eBridgeActive()) {
+      let injected: boolean | null = null;
+      try {
+        injected = await invoke<boolean | null>('e2e_take_invoke_failure', {
+          command: cmd,
+        });
+      } catch {
+        // Platform without the debug command (e.g. plain browser dev): no injection.
+      }
+      if (injected === true) {
+        throw new Error(`E2E injected failure for ${cmd}`);
+      }
     }
     const result = await invoke<T>(cmd, args ?? {});
     const durationMs =
