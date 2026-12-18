@@ -783,6 +783,15 @@ try {
   // the first-seen screen, so the guard keeps its full force everywhere else.
   const SAME_STATE_PAIRS = new Set([
     ['chat-error-bubble', 'session-reopen-error'].sort().join('=='),
+    // #3576: the portrait sheet is a radix dialog and the shortcut screen
+    // proves Ctrl+Shift+K must NOT close it, so both captures settle on the
+    // identical 500x680 sheet-open state by design (run 50184426940).
+    [
+      'chat-session-shortcut-ignored-behind-dialog',
+      'chat-session-side-panel-portrait',
+    ]
+      .sort()
+      .join('=='),
   ]);
 
   const seenHashes = new Map();
