@@ -5,6 +5,14 @@
 // #3426) runs alongside the app: screens script LLM answers with `llm:` steps
 // and trigger turns with `send:` steps, so LLM failure and tool-call UI can be
 // captured without an API key or any external network call.
+// Step vocabulary additions (#3589):
+// - `waitGone: '<selector>'` waits for a selector to have no visible element;
+//   allowed anywhere `waitFor` is and may terminate a screen, so "the thing
+//   goes away" acceptance criteria are capturable as post-action PNGs.
+// - `llm: { hold: true }` parks the scripted turn mid-stream (mock server
+//   omits the terminating chunks) so the session stays in a guarded status
+//   (Busy) deterministically on all OS runners; `release: true`-style
+//   `release` steps unpark held turns when a screen must continue past them.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +39,7 @@ const PANEL = '[role="tabpanel"][data-state="active"]';
 const STEP_KINDS = new Set([
   'goto',
   'waitFor',
+  'waitGone',
   'click',
   'reveal',
   'window',
@@ -41,6 +50,7 @@ const STEP_KINDS = new Set([
   'llm',
   'send',
   'emulate',
+  'release',
 ]);
 
 function parseWindowSize(value) {
@@ -122,11 +132,18 @@ function validateScreens(screens) {
           `screen "${screen.name}" emulate step supports only "coarse-pointer" (found ${JSON.stringify(value)})`,
         );
       }
+      if (kind === 'waitGone') {
+        if (typeof value !== 'string' || !value.trim()) {
+          throw new Error(
+            `screen "${screen.name}" waitGone step requires a selector`,
+          );
+        }
+      }
       lastKind = kind;
     }
-    if (lastKind !== 'waitFor') {
+    if (lastKind !== 'waitFor' && lastKind !== 'waitGone') {
       throw new Error(
-        `screen "${screen.name}" must end with waitFor (found "${lastKind}")`,
+        `screen "${screen.name}" must end with waitFor or waitGone (found "${lastKind}")`,
       );
     }
   }
@@ -430,6 +447,22 @@ try {
       poll(`visible ${selector}`, WAIT_FOR_POLL_ATTEMPTS, async () =>
         (await elements(selector)).elements.some((element) => element.visible),
       ),
+    // #3589: absence assertion — the inverse of waitFor with the same poll
+    // budget, so a screen can end on "the element is gone" (post-action PNG).
+    waitGone: (selector) =>
+      poll(
+        `gone ${selector}`,
+        WAIT_FOR_POLL_ATTEMPTS,
+        async () =>
+          !(await elements(selector)).elements.some(
+            (element) => element.visible,
+          ),
+      ),
+    // #3589: unpark mock-LLM `hold: true` turns so later steps observe the
+    // released state. Screens that keep the hold for capture omit it.
+    release: () => {
+      mock.release();
+    },
     click: (selector) => control('ui/input', { action: 'click', selector }),
     // ui/input scrolls its target into view before dispatching the action.
     reveal: (selector) => control('ui/input', { action: 'move', selector }),
