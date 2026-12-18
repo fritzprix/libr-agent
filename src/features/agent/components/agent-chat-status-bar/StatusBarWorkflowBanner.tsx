@@ -227,11 +227,18 @@ export function StatusBarWorkflowBanner({
   }
 
   const config = getStatusConfig();
+  // #3562: the banner is the live status surface, so it carries a live
+  // region and its role follows the tone: errors interrupt, everything else
+  // waits. The chat-stream announcer (#3558) only speaks finished messages
+  // and turn completion, so the two regions never double-read a transition.
+  const isErrorState = Boolean(error || llmError);
 
   return (
     <div
       data-testid="agent-workflow-status"
       data-workflow-status={workflowStatus}
+      role={isErrorState ? 'alert' : 'status'}
+      aria-live={isErrorState ? 'assertive' : 'polite'}
       className={`flex items-center justify-between px-4 py-1.5 ${config.className}`}
     >
       <div className="flex items-center gap-2">
