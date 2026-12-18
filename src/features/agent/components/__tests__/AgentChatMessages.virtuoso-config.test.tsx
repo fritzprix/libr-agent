@@ -617,7 +617,7 @@ describe('AgentChatMessages – Virtuoso list configuration', () => {
     expect(virtuosoProps.atBottomThreshold).toBe(getVisualBottomThreshold());
     expect(virtuosoProps.followOutput).toBe(false);
     expect(virtuosoProps.skipAnimationFrameInResizeObserver).toBe(true);
-    expect(getVisualBottomThreshold()).toBe(4);
+    expect(getVisualBottomThreshold()).toBe(16);
   });
 
   it('treats only tiny distances as pinned to the bottom', () => {
