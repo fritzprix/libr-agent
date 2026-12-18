@@ -152,7 +152,9 @@ screens:
   # portrait sheet is a radix dialog ([role="dialog"]); with it open, the
   # Cmd/Ctrl+Shift+K shell toggle must not fire. If the dialog guard in
   # usePanelShortcuts regressed, toggleShell would close the sheet and the
-  # final data-state="open" gate below would fail.
+  # final data-state="open" gate below would fail. The final frame is
+  # intentionally identical to `chat-session-side-panel-portrait` (same
+  # visual state; whitelisted in the runner's SAME_STATE_PAIRS).
   - name: chat-session-shortcut-ignored-behind-dialog
     steps:
       - window: 500x680
