@@ -116,6 +116,12 @@
     "removeFile": "移除 {{name}}",
     "attachFilesTooltip": "最多 {{size}} MB · 文档、图片、音频"
   },
+  "mermaid": {
+    "rendering": "正在渲染图表",
+    "failed": "Mermaid 图表渲染失败",
+    "showSource": "显示源码",
+    "hideSource": "隐藏源码"
+  },
   "common": {
     "loading": "正在加载...",
     "cancel": "取消",
@@ -132,7 +138,8 @@
   },
   "baseBubble": {
     "copy": "将 {{title}} 复制到剪贴板",
-    "toggle": "切换 {{title}}"
+    "toggle": "切换 {{title}}",
+    "yesterdayTime": "昨天 {{time}}"
   },
   "error": {
     "title": "出错了",
@@ -1048,6 +1055,7 @@
       "pairingTitle": "代理配对请求",
       "pairingDescription": "外部代理“{{name}}”正在请求访问 Session API。请输入代理屏幕上显示的 6 位代码以授权。",
       "pairingCodeLabel": "配对代码 (xxx-yyy)",
+      "pairingCodePlaceholder": "例如：abc-123",
       "pairingSuccess": "已成功与 {{name}} 配对",
       "pairingRejected": "已拒绝配对请求",
       "pairingExpiresIn": "剩余时间 {{time}}"
@@ -1589,6 +1597,11 @@
       "submitSuccess": "答案已提交，代理正在继续。",
       "submitNotReady": "会话尚未就绪。请稍后再次提交。",
       "duplicateSubmit": "您的答案正在提交中。"
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "缓存 {{value}}",
@@ -2149,7 +2162,12 @@
     "skillSourceAssistant": "助手",
     "skillSourceUser": "用户",
     "skillSourceSystem": "系统",
-    "skillSourceGlobal": "全局"
+    "skillSourceGlobal": "全局",
+    "inputTokenAriaLabel": "输入令牌建议",
+    "tokenTypeSkillDescription": "将技能文档注入上下文",
+    "tokenTypeFileDescription": "引用工作区文件而不内联其全部内容",
+    "tokenTypeToolDescription": "为特定工具添加强调提示",
+    "tokenTypePlaybookDescription": "执行已保存的剧本工作流"
   },
   "errorBubble": {
     "title": "错误",

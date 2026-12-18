@@ -37,6 +37,15 @@ export const INPUT_TOKEN_LISTBOX_ID = 'input-token-listbox';
 export const inputTokenOptionId = (index: number) =>
   `${INPUT_TOKEN_LISTBOX_ID}-option-${index}`;
 
+/** #3569: localized descriptions for the built-in input token types
+ * (#3569). Falls back to the hard-coded `type.description` for unknown types. */
+const BUILTIN_TOKEN_DESCRIPTION_KEYS: Record<string, string> = {
+  skill: 'mentions.tokenTypeSkillDescription',
+  file: 'mentions.tokenTypeFileDescription',
+  tool: 'mentions.tokenTypeToolDescription',
+  playbook: 'mentions.tokenTypePlaybookDescription',
+};
+
 export function InputTokenDropdown({
   mode,
   onSelectType,
@@ -122,7 +131,7 @@ export function InputTokenDropdown({
     <ul
       id={INPUT_TOKEN_LISTBOX_ID}
       role="listbox"
-      aria-label="Input token suggestions"
+      aria-label={t('mentions.inputTokenAriaLabel')}
       className="absolute bottom-full left-0 mb-1 z-50 w-80 max-h-60 overflow-y-auto no-scrollbar rounded-md border border-border bg-popover text-popover-foreground shadow-md text-sm"
     >
       {mode.kind === 'commands'
@@ -179,7 +188,9 @@ export function InputTokenDropdown({
               >
                 <span className="font-medium font-mono">{type.label}</span>
                 <span className="text-xs text-muted-foreground">
-                  {type.description}
+                  {BUILTIN_TOKEN_DESCRIPTION_KEYS[type.name]
+                    ? t(BUILTIN_TOKEN_DESCRIPTION_KEYS[type.name])
+                    : type.description}
                 </span>
               </li>
             ))

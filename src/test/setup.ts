@@ -5,16 +5,22 @@ import 'fake-indexeddb/auto';
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import enCommon from '@/locales/en/common.json';
+import koCommon from '@/locales/ko/common.json';
 
 // Initialize dummy i18next instance to silence NO_I18NEXT_INSTANCE warnings.
 // initImmediate: false makes init synchronous so translations are ready before
 // any test code runs, preventing flaky NO_I18NEXT_INSTANCE warnings.
+// ko is registered alongside en so locale-resolving code paths (e.g. #3569
+// date-utils "Yesterday") can be exercised in tests.
 i18n.use(initReactI18next).init({
   lng: 'en',
   fallbackLng: 'en',
   ns: ['common'],
   defaultNS: 'common',
-  resources: { en: { common: enCommon } },
+  resources: {
+    en: { common: enCommon },
+    ko: { common: koCommon },
+  },
   interpolation: { escapeValue: false }, // not needed for React as it escapes by default
   react: { useSuspense: false },
   initImmediate: false,

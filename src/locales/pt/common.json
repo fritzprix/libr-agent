@@ -116,6 +116,12 @@
     "removeFile": "Remover {{name}}",
     "attachFilesTooltip": "Até {{size}} MB · documentos, imagens, áudio"
   },
+  "mermaid": {
+    "rendering": "Renderizando diagrama",
+    "failed": "Falha ao renderizar o diagrama Mermaid",
+    "showSource": "Mostrar código",
+    "hideSource": "Ocultar código"
+  },
   "common": {
     "loading": "Carregando...",
     "cancel": "Cancelar",
@@ -132,7 +138,8 @@
   },
   "baseBubble": {
     "copy": "Copiar {{title}} para a área de transferência",
-    "toggle": "Alternar {{title}}"
+    "toggle": "Alternar {{title}}",
+    "yesterdayTime": "Ontem {{time}}"
   },
   "error": {
     "title": "Algo deu errado",
@@ -1048,6 +1055,7 @@
       "pairingTitle": "Solicitação de pareamento de agente",
       "pairingDescription": "O agente externo \"{{name}}\" está solicitando acesso à Session API. Digite o código de 6 caracteres exibido na tela do agente para autorizar.",
       "pairingCodeLabel": "Código de pareamento (xxx-yyy)",
+      "pairingCodePlaceholder": "ex.: abc-123",
       "pairingSuccess": "Pareado com {{name}} com sucesso",
       "pairingRejected": "Solicitação de pareamento rejeitada",
       "pairingExpiresIn": "Expira em {{time}}"
@@ -1589,6 +1597,11 @@
       "submitSuccess": "Resposta enviada — o agente está continuando.",
       "submitNotReady": "A sessão ainda não estava pronta. Envie novamente em instantes.",
       "duplicateSubmit": "Sua resposta já está sendo enviada."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "Cache {{value}}",
@@ -2149,7 +2162,12 @@
     "skillSourceAssistant": "Assistente",
     "skillSourceUser": "Usuário",
     "skillSourceSystem": "Sistema",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "Sugestões de tokens de entrada",
+    "tokenTypeSkillDescription": "Injetar a documentação da skill no contexto",
+    "tokenTypeFileDescription": "Referenciar um arquivo do workspace sem incluir todo o seu conteúdo",
+    "tokenTypeToolDescription": "Adicionar uma dica de atenção para uma ferramenta específica",
+    "tokenTypePlaybookDescription": "Executar um fluxo de trabalho de playbook salvo"
   },
   "errorBubble": {
     "title": "Erro",
