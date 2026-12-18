@@ -1685,7 +1685,10 @@
       "resumeAriaLabel": "Resume workflow",
       "resumeTooltip": "Resume",
       "sendAriaLabel": "Send message",
-      "sendTooltip": "Send"
+      "sendTooltip": "Send",
+      "queueAriaLabel": "Queue message",
+      "queueTooltip": "Queue message",
+      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose."
     },
     "toolGroup": {
       "header_one": "Tool Executions ({{count}} call)",
@@ -1709,6 +1712,8 @@
     },
     "toolCalling": "Tool calling...",
     "toolExecuting": "Tool executing...",
+    "toolFailed": "Tool failed",
+    "toolSucceeded": "Tool succeeded",
     "compact": {
       "failed": "Could not compact the conversation",
       "succeeded": "Context compacted"
@@ -1862,6 +1867,7 @@
       "queued": "Queued",
       "cancel": "Cancel queued prompt",
       "cancelNamed": "Cancel queued prompt: {{preview}}",
+      "cancelFailed": "Could not cancel the queued prompt. Please try again.",
       "more": "+{{count}} more"
     },
     "bubble": {
@@ -1952,6 +1958,7 @@
       "playbookStartedAutomatically": "Playbook started automatically",
       "failedToStartPlaybookWorkflow": "Failed to start playbook workflow",
       "sessionContextUnavailable": "Session context is unavailable.",
+      "backToSessions": "Back to sessions",
       "effortFallbackNotice": "This server does not support {{effort}}. {{applied}} is applied instead.",
       "effortOmittedNotice": "This server does not support {{effort}}. The default is applied.",
       "sessionNotFoundOrFailed": "Session not found or failed to load.",
@@ -1964,7 +1971,8 @@
       "retrySessionStart": "Retry session start",
       "backToSessions": "Back to sessions",
       "retrySessionStartFailed": "Could not retry the session start.",
-      "preparingDocker": "Preparing Docker workspace ({{image}})"
+      "preparingDocker": "Preparing Docker workspace ({{image}})",
+      "sendFailed": "Message not sent. Please try again."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",

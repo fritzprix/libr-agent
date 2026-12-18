@@ -274,7 +274,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
     ).toBeInTheDocument();
   });
 
-  it('styles failed rows and the status icon neutrally without destructive colors (#3401)', () => {
+  it('tints failed rows and the status icon destructively (#3566, supersedes #3401)', () => {
     mockDetailLevel = 'simple';
     const toolCall = makeToolCall('call-12');
     const toolResultWithError = makeToolResult('call-12', true);
@@ -283,7 +283,12 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
       <ToolCallCompactItem toolCall={toolCall} toolResult={toolResultWithError} />,
     );
 
-    expect(container.innerHTML).not.toContain('destructive');
+    // The failure icon and the collapsed-row summary carry the tint.
+    expect(container.innerHTML).toContain('text-destructive');
+    expect(
+      container.querySelector('[data-testid="tool-error-summary"]'),
+    ).not.toBeNull();
+    // The row chrome stays neutral so the tint reads as the signal.
     expect(container.querySelector('[class*="bg-muted/50"]')).not.toBeNull();
   });
 
@@ -304,7 +309,8 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
       <ToolCallCompactItem toolCall={toolCall} toolResult={cancelledResult} />,
     );
 
-    expect(container.innerHTML).not.toContain('destructive');
+    // Cancellation is a failure outcome: same destructive tint (#3566).
+    expect(container.innerHTML).toContain('text-destructive');
     expect(container.querySelector('[class*="bg-muted/50"]')).not.toBeNull();
   });
 
@@ -326,5 +332,49 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
     // The UI snapshot screen waits on this hook; the item stays collapsed.
     expect(getByTestId('tool-call-error')).toBeInTheDocument();
     expect(queryByTestId('tool-details')).not.toBeInTheDocument();
+  });
+
+  it('tints the failed icon destructive and shows a one-line summary in simple mode (#3566)', () => {
+    mockDetailLevel = 'simple';
+    const toolCall = makeToolCall('call-15');
+    const toolResultWithError = makeToolResult('call-15', false, {
+      metadata: { toolError: true },
+      content: [{ type: 'text', text: 'disk full\n\nstack trace here' }],
+    });
+
+    const { getByTestId, getByRole, getByLabelText } = render(
+      <ToolCallCompactItem
+        toolCall={toolCall}
+        toolResult={toolResultWithError}
+      />,
+    );
+
+    // Terminal failure icon: destructive tint + accessible name.
+    const icon = getByRole('img', { name: 'agent.toolFailed' });
+    expect(icon).toHaveClass('text-destructive');
+
+    // Collapsed failed row carries a one-line truncated error summary.
+    const summary = getByTestId('tool-error-summary');
+    expect(summary.textContent).toBe('disk full');
+    expect(summary.className).toContain('truncate');
+    expect(summary.className).toContain('text-destructive');
+
+    // Expanding swaps the summary for the full details.
+    fireEvent.click(getByLabelText('agentChat.toolDetails.toggleAriaLabel'));
+    expect(getByTestId('tool-details')).toBeInTheDocument();
+    expect(summary).not.toBeInTheDocument();
+  });
+
+  it('labels the terminal success icon (#3566)', () => {
+    mockDetailLevel = 'developer';
+    const toolCall = makeToolCall('call-16');
+    const toolResult = makeToolResult('call-16', false);
+
+    const { getByRole } = render(
+      <ToolCallCompactItem toolCall={toolCall} toolResult={toolResult} />,
+    );
+
+    const icon = getByRole('img', { name: 'agent.toolSucceeded' });
+    expect(icon).toHaveClass('text-success');
   });
 });

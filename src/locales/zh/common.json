@@ -1685,7 +1685,10 @@
       "resumeAriaLabel": "恢复工作流",
       "resumeTooltip": "恢复",
       "sendAriaLabel": "发送消息",
-      "sendTooltip": "发送"
+      "sendTooltip": "发送",
+      "queueAriaLabel": "将消息加入队列",
+      "queueTooltip": "将消息加入队列",
+      "keyboardHints": "Enter发送消息，Shift+Enter换行。候选列表打开时，用方向键移动、Enter选择。"
     },
     "toolGroup": {
       "header_one": "工具执行 ({{count}} 次调用)",
@@ -1709,6 +1712,8 @@
     },
     "toolCalling": "正在调用工具...",
     "toolExecuting": "正在执行工具...",
+    "toolFailed": "工具调用失败",
+    "toolSucceeded": "工具调用成功",
     "compact": {
       "failed": "无法压缩对话上下文",
       "succeeded": "对话上下文已压缩"
@@ -1862,6 +1867,7 @@
       "queued": "已排队",
       "cancel": "取消排队",
       "cancelNamed": "取消排队的提示词: {{preview}}",
+      "cancelFailed": "无法取消排队的提示词。请重试。",
       "more": "还有 +{{count}} 个"
     },
     "bubble": {
@@ -1952,6 +1958,7 @@
       "playbookStartedAutomatically": "已自动启动剧本",
       "failedToStartPlaybookWorkflow": "启动剧本工作流失败",
       "sessionContextUnavailable": "会话上下文不可用。",
+      "backToSessions": "返回会话列表",
       "effortFallbackNotice": "此服务器不支持 {{effort}}。将改为应用 {{applied}}。",
       "effortOmittedNotice": "此服务器不支持 {{effort}}。将应用默认值。",
       "sessionNotFoundOrFailed": "未找到会话或加载失败。",
@@ -1964,7 +1971,8 @@
       "retrySessionStart": "重新启动会话",
       "backToSessions": "返回会话列表",
       "retrySessionStartFailed": "无法重新启动会话。",
-      "preparingDocker": "正在准备 Docker 工作区 ({{image}})"
+      "preparingDocker": "正在准备 Docker 工作区 ({{image}})",
+      "sendFailed": "消息未发送。请重试。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "无法加载图像",

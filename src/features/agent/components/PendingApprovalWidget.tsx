@@ -16,10 +16,15 @@ import {
   Loader2,
   Shield,
   TriangleAlert,
+  ChevronDown,
+  ChevronUp,
+  Terminal,
+  FileText,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PendingApproval } from '@/context/AgentSessionContext';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { summarizeApprovalArguments } from '@/features/agent/lib/approval-arguments';
 
 import type { ExecutionMode } from '@/context/agent-session/types';
 
@@ -60,6 +65,7 @@ export function PendingApprovalWidget({
 }: PendingApprovalWidgetProps) {
   const { t } = useTranslation();
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [expandedArgs, setExpandedArgs] = useState<Record<string, boolean>>({});
   const firstCardRef = useRef<HTMLDivElement | null>(null);
   const submittingIdRef = useRef<string | null>(null);
 
@@ -155,6 +161,14 @@ export function PendingApprovalWidget({
         }
 
         const isSubmitting = submittingId === approval.toolCallId;
+        // #3570: lead with a readable one-line summary when we have one;
+        // the raw JSON stays available as an expandable details layer.
+        const summary = summarizeApprovalArguments(
+          approval.toolName,
+          argsParsed,
+        );
+        const argsExpanded =
+          expandedArgs[approval.toolCallId] ?? summary === null;
         const isHardApproval = approval.approvalKind === 'hard';
         const title = isHardApproval
           ? t('agent.approval.hardTitle', 'Hard Approval Required')
@@ -223,20 +237,58 @@ export function PendingApprovalWidget({
               </div>
             </CardHeader>
             <CardContent className="pb-4">
+              {summary && (
+                <div
+                  className="mb-2 flex items-start gap-2 rounded-md border border-border/50 bg-background/50 px-3 py-2"
+                  data-testid="approval-args-summary"
+                >
+                  {summary.kind === 'command' ? (
+                    <Terminal
+                      size={14}
+                      className="mt-0.5 shrink-0 text-muted-foreground"
+                    />
+                  ) : (
+                    <FileText
+                      size={14}
+                      className="mt-0.5 shrink-0 text-muted-foreground"
+                    />
+                  )}
+                  <code className="text-xs font-mono break-all">
+                    {summary.text}
+                  </code>
+                </div>
+              )}
               <div className="rounded-md bg-background/50 border border-border/50 overflow-hidden">
-                <div className="bg-muted/30 px-3 py-1.5 flex items-center gap-2 border-b border-border/50">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedArgs((prev) => ({
+                      ...prev,
+                      [approval.toolCallId]: !argsExpanded,
+                    }))
+                  }
+                  aria-expanded={argsExpanded}
+                  className="w-full bg-muted/30 px-3 py-1.5 flex items-center gap-2 border-b border-border/50 text-left"
+                >
                   <Code size={12} className="text-muted-foreground" />
-                  <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
+                  <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider flex-1">
                     {t('agent.approval.arguments', 'Arguments')}
                   </span>
-                </div>
-                <ScrollArea className="max-h-32">
-                  <div className="p-3 text-xs font-mono whitespace-pre-wrap break-all">
-                    {typeof argsParsed === 'object'
-                      ? JSON.stringify(argsParsed, null, 2)
-                      : String(argsParsed)}
-                  </div>
-                </ScrollArea>
+                  {argsExpanded ? (
+                    <ChevronUp size={12} className="text-muted-foreground" />
+                  ) : (
+                    <ChevronDown size={12} className="text-muted-foreground" />
+                  )}
+                </button>
+                {argsExpanded && (
+                  <ScrollArea className="max-h-32">
+                    <div className="p-3 text-xs font-mono whitespace-pre-wrap break-all">
+                      {typeof argsParsed === 'object'
+                        ? JSON.stringify(argsParsed, null, 2)
+                        : String(argsParsed)}
+                    </div>
+                  </ScrollArea>
+                )}
               </div>
             </CardContent>
             <CardFooter className="flex justify-end gap-2 pt-0">

@@ -1685,7 +1685,10 @@
       "resumeAriaLabel": "Reprendre le workflow",
       "resumeTooltip": "Reprendre",
       "sendAriaLabel": "Envoyer le message",
-      "sendTooltip": "Envoyer"
+      "sendTooltip": "Envoyer",
+      "queueAriaLabel": "Mettre le message en file d'attente",
+      "queueTooltip": "Mettre le message en file d'attente",
+      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide."
     },
     "toolGroup": {
       "header_one": "Exécutions d'outils ({{count}} appel)",
@@ -1709,6 +1712,8 @@
     },
     "toolCalling": "Appel de l'outil...",
     "toolExecuting": "Exécution de l'outil...",
+    "toolFailed": "Échec de l'outil",
+    "toolSucceeded": "Outil terminé",
     "compact": {
       "failed": "Impossible de compresser la conversation",
       "succeeded": "Contexte compressé"
@@ -1862,6 +1867,7 @@
       "queued": "En attente",
       "cancel": "Annuler",
       "cancelNamed": "Annuler le prompt en attente : {{preview}}",
+      "cancelFailed": "Impossible d'annuler le prompt en attente. Veuillez réessayer.",
       "more": "+{{count}} de plus"
     },
     "bubble": {
@@ -1952,6 +1958,7 @@
       "playbookStartedAutomatically": "Scénario démarré automatiquement",
       "failedToStartPlaybookWorkflow": "Échec du démarrage du workflow du scénario",
       "sessionContextUnavailable": "Le contexte de session est indisponible.",
+      "backToSessions": "Retour aux sessions",
       "effortFallbackNotice": "Ce serveur ne prend pas en charge {{effort}}. {{applied}} est appliqué à la place.",
       "effortOmittedNotice": "Ce serveur ne prend pas en charge {{effort}}. La valeur par défaut est appliquée.",
       "sessionNotFoundOrFailed": "Session introuvable ou chargement impossible.",
@@ -1964,7 +1971,8 @@
       "retrySessionStart": "Relancer la session",
       "backToSessions": "Retour aux sessions",
       "retrySessionStartFailed": "Impossible de relancer la session.",
-      "preparingDocker": "Préparation de l'espace de travail Docker ({{image}})"
+      "preparingDocker": "Préparation de l'espace de travail Docker ({{image}})",
+      "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Échec du chargement de l'image",

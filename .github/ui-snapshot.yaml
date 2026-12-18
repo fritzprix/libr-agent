@@ -342,6 +342,21 @@ screens:
       # with the same waitFor-first / waitFor-last sandwich as above.
       - reveal: '[data-testid="tool-call-error"]'
       - waitFor: '[data-testid="tool-call-error"]'
+  # #3570: the approval card must lead with a humanized one-line argument
+  # summary (terminal icon + command preview for shell tools) above the raw
+  # JSON, which now sits behind the expandable "Arguments" details layer and
+  # is collapsed by default. The mock LLM issues a workspace__runShell tool
+  # call; the bundled sensitive-tools list (sensitive_tools.json) gates it
+  # behind a pending approval, so the card renders un-answered and the
+  # summary row is the capture target. The card anchors above the composer
+  # and stays inside the macOS 684 px clamp, so no reveal step is needed.
+  - name: chat-session-approval-card
+    steps:
+      - session: approval-card-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { toolCall: { name: workspace__runShell, arguments: { command: "echo snapshot" } } }
+      - send: Show the approval card.
+      - waitFor: '[data-testid="approval-args-summary"]'
   # #3398 G1.1: the busy banner is the neutral "Processing your request..."
   # line — #3398 made busy and queued neutral instead of warning orange. The
   # mock holds the answer (delayMs pauses before each streamed chunk), so the
@@ -445,6 +460,17 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
+  # #3563: the session-not-found dead end is now a centered empty-state
+  # (icon + one-line cause + Back to sessions / Retry, AgentChatView.tsx
+  # SessionFailureEmptyState). A route session id the backend does not know
+  # fails openAgentSession and renders the view; the not_found session-gone
+  # reason deliberately keeps it (AgentSessionKeepAliveHost.tsx).
+  - name: chat-session-not-found
+    steps:
+      - goto: /agent/session-not-found-ci
+      - waitFor: 'div[role="alert"]'
+      - reveal: 'div[role="alert"]'
+      - waitFor: 'div[role="alert"] button'
   # #3525/#3543: the status bar picker truncates `Provider · Model`
   # (sm:w-[11.5rem]) and shows the active model settings in a hover tooltip
   # (AgentModelPicker.tsx) — but only while the picker is disabled, i.e. the
@@ -567,6 +593,54 @@ screens:
       - waitFor: '[data-testid="status-bar-tool-override-indicator"]'
       - click: 'button[aria-controls="agent-side-panel-shell"]'
       - waitFor: '[data-testid="tool-override-reset"]'
+  # #3553: the workspace file preview renders Markdown through the same shared
+  # buildMarkdownComponents + remarkGfm/remarkMath + rehypeKatex path as chat
+  # (headings, lists, tables, Prism code, mermaid SVG, KaTeX). The snapshot
+  # workspace starts empty, so a scripted workspace__writeFile tool call
+  # creates the file during the turn; the workspace panel refreshes on message
+  # events (useWorkspaceFiles.ts:226-237), and the file-row wait doubles as the
+  # turn-completion gate. The final wait gates on the rendered mermaid SVG
+  # (MermaidBlock renders data-testid="mermaid-diagram" only when the SVG is
+  # ready), proving the same CodeBlock/MermaidBlock path as chat. The unique
+  # file name avoids collisions with pre-existing workspace files.
+  # ORDERING: this screen sends a turn, so it must run before
+  # `chat-session-context-gauge-warning`, which saves Max Input Context 8K.
+  # Run 50102235545 placed this screen after it: the tool-heavy system prompt
+  # (29,810 conservative tokens) exceeded the 8,192 window, preflight blocked
+  # the LLM request ("Rust preflight blocked LLM request ...
+  # conservative_prompt_tokens=29810" in the run's app.log), the tool call
+  # never dispatched, and the file-row wait timed out. This screen saves no
+  # settings, so moving it earlier is safe.
+  - name: workspace-file-preview-markdown
+    steps:
+      - session: preview-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      # workspace__writeFile is in the default requires_approval list
+      # (src-tauri/src/mcp/builtin/workspace/sensitive_tools.json), so in
+      # Normal mode the tool call opens an approval card that no runner step
+      # answers and the file is never written (run 50096147993: the file-row
+      # wait timed out). YOLO auto-approves it — the same mode switch the
+      # chat-session-yolo-pill screen uses.
+      - click: '[data-testid="execution-mode-control"] button:nth-of-type(2)'
+      - waitFor: '[data-testid="execution-mode-pill"]'
+      - llm:
+          {
+            toolCall:
+              {
+                name: workspace__writeFile,
+                arguments:
+                  {
+                    path: 'ui-snapshot-preview-3553.md',
+                    content: "# Snapshot Preview\n\nThe workspace file preview renders Markdown like chat.\n\n- Heading, list, table below\n- Prism code fence\n- Mermaid diagram\n- Inline KaTeX math\n\n## Table\n\n| Feature | Renders |\n| --- | --- |\n| Table | Yes |\n\n## Code\n\n```ts\nconst greeting = 'hello';\n```\n\n## Mermaid\n\n```mermaid\ngraph TD;\n  A[Start] --> B[Rendered];\n```\n\nInline math: $\\alpha + \\beta$ renders via KaTeX.\n",
+                  },
+              },
+          }
+      - send: Write the preview file, then finish.
+      - panel: workspace
+      - waitFor: 'span[title="ui-snapshot-preview-3553.md"]'
+      - click: 'span[title="ui-snapshot-preview-3553.md"]'
+      - waitFor: '[role="region"][aria-label="Markdown preview"]'
+      - waitFor: '[role="region"][aria-label="Markdown preview"] [data-testid="mermaid-diagram"]'
   # #3433 round 2 (G2.2): the header gauge reads PreflightTokenMetrics
   # (calculateContextGauge in token-metrics.ts), which the backend computes
   # locally and emits before the request (token_limit.rs:53-70), so the
@@ -631,6 +705,19 @@ screens:
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"]'
       - reveal: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"] + p'
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 10"]'
+  # #3573: the composer textarea carries combobox semantics toward the
+  # @/ suggestion listbox. The wiring itself is semantic (aria-expanded /
+  # aria-controls / aria-activedescendant + an sr-only hint), so this screen
+  # evidences the visible half: typing "@" opens the listbox the textarea
+  # now references. The sr-only hint string is announced, not painted, so no
+  # capture can show it (the runner screenshots pixels; see
+  # scripts/ci-ui-snapshot.mjs capture step).
+  - name: chat-session-composer-suggestions
+    steps:
+      - session: composer-suggestions-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input: { action: type, selector: 'textarea', text: '@' }
+      - waitFor: '#input-token-listbox'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays

@@ -1685,7 +1685,10 @@
       "resumeAriaLabel": "ワークフローを再開",
       "resumeTooltip": "再開",
       "sendAriaLabel": "メッセージを送信",
-      "sendTooltip": "送信"
+      "sendTooltip": "送信",
+      "queueAriaLabel": "メッセージをキューに追加",
+      "queueTooltip": "メッセージをキューに追加",
+      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。"
     },
     "toolGroup": {
       "header_one": "ツール実行 ({{count}} 回呼び出し)",
@@ -1709,6 +1712,8 @@
     },
     "toolCalling": "ツールを呼び出しています...",
     "toolExecuting": "ツールを実行しています...",
+    "toolFailed": "ツールの呼び出しに失敗",
+    "toolSucceeded": "ツールの呼び出しに成功",
     "compact": {
       "failed": "会話のコンテキストを圧縮できませんでした",
       "succeeded": "会話のコンテキストを圧縮しました"
@@ -1862,6 +1867,7 @@
       "queued": "待機中",
       "cancel": "キャンセル",
       "cancelNamed": "待機中のプロンプトをキャンセル: {{preview}}",
+      "cancelFailed": "待機中のプロンプトをキャンセルできませんでした。もう一度お試しください。",
       "more": "他 {{count}} 件"
     },
     "bubble": {
@@ -1952,6 +1958,7 @@
       "playbookStartedAutomatically": "プレイブックが自動的に開始されました",
       "failedToStartPlaybookWorkflow": "プレイブックワークフローの開始に失敗しました",
       "sessionContextUnavailable": "セッションコンテキストを利用できません。",
+      "backToSessions": "セッション一覧へ戻る",
       "effortFallbackNotice": "このサーバーは {{effort}} をサポートしていません。代わりに {{applied}}が適用されます。",
       "effortOmittedNotice": "このサーバーは {{effort}} をサポートしていません。デフォルトが適用されます。",
       "sessionNotFoundOrFailed": "セッションが見つからないか、読み込みに失敗しました。",
@@ -1964,7 +1971,8 @@
       "retrySessionStart": "セッションを再開始",
       "backToSessions": "セッション一覧へ戻る",
       "retrySessionStartFailed": "セッションを再開始できませんでした。",
-      "preparingDocker": "Docker ワークスペースを準備中 ({{image}})"
+      "preparingDocker": "Docker ワークスペースを準備中 ({{image}})",
+      "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",

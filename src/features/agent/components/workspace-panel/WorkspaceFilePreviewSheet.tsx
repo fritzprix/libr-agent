@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import {
   Copy,
   Check,
@@ -27,7 +26,6 @@ import { useClipboard } from '@/hooks/useClipboard';
 import { cn } from '@/lib/utils';
 import { useRustBackend } from '@/hooks/use-rust-backend';
 import { useIsDarkMode } from '@/hooks/use-is-dark-mode';
-import { isSafeExternalUrl } from '@/features/agent/components/AgentMessageRenderer/utils/url';
 import type { WorkspaceFileContent } from '@/lib/backend';
 import type { FileNode } from './types';
 import {
@@ -36,6 +34,11 @@ import {
   getLanguageFromFileName,
 } from './fileIconUtils';
 import { CodeBlock } from '@/features/agent/components/AgentMessageRenderer/components/CodeBlock';
+import {
+  buildMarkdownComponents,
+  REMARK_PLUGINS,
+  REHYPE_PLUGINS,
+} from '@/features/agent/components/AgentMessageRenderer/config/markdown';
 
 export interface WorkspaceFilePreviewSheetProps {
   file: FileNode | null;
@@ -155,6 +158,10 @@ export const WorkspaceFilePreviewSheet = ({
   const language = useMemo(
     () => (activeFile ? getLanguageFromFileName(activeFile.name) : 'text'),
     [activeFile],
+  );
+  const markdownComponents = useMemo(
+    () => buildMarkdownComponents(isDark),
+    [isDark],
   );
 
   const pathSegments = useMemo(() => {
@@ -514,32 +521,12 @@ export const WorkspaceFilePreviewSheet = ({
                     'agent.workspace.markdownPreview',
                     'Markdown preview',
                   )}
-                  className="flex-1 overflow-auto agent-chat-scrollbar p-6 prose dark:prose-invert max-w-none text-xs leading-relaxed focus:outline-none"
+                  className="flex-1 overflow-auto agent-chat-scrollbar p-6 max-w-none text-sm leading-relaxed focus:outline-none"
                 >
                   <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      a: ({ href, children, ...props }) => {
-                        if (!isSafeExternalUrl(href)) {
-                          return (
-                            <span className="text-muted-foreground">
-                              {children}
-                            </span>
-                          );
-                        }
-                        return (
-                          <a
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-primary hover:bg-primary/10 rounded px-1 py-0.5 underline underline-offset-4 font-medium transition-colors"
-                            {...props}
-                          >
-                            {children}
-                          </a>
-                        );
-                      },
-                    }}
+                    remarkPlugins={REMARK_PLUGINS}
+                    rehypePlugins={REHYPE_PLUGINS}
+                    components={markdownComponents}
                   >
                     {content.content}
                   </ReactMarkdown>

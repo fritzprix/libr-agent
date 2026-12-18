@@ -1685,7 +1685,10 @@
       "resumeAriaLabel": "Reanudar flujo de trabajo",
       "resumeTooltip": "Reanudar",
       "sendAriaLabel": "Enviar mensaje",
-      "sendTooltip": "Enviar"
+      "sendTooltip": "Enviar",
+      "queueAriaLabel": "Poner mensaje en cola",
+      "queueTooltip": "Poner mensaje en cola",
+      "keyboardHints": "Enter envía el mensaje. Shift+Enter añade una línea nueva. Con la lista abierta, las flechas mueven la opción y Enter la elige."
     },
     "toolGroup": {
       "header_one": "Ejecuciones de herramientas ({{count}} llamada)",
@@ -1709,6 +1712,8 @@
     },
     "toolCalling": "Llamando a la herramienta...",
     "toolExecuting": "Ejecutando herramienta...",
+    "toolFailed": "Error en la herramienta",
+    "toolSucceeded": "Herramienta completada",
     "compact": {
       "failed": "No se pudo comprimir la conversación",
       "succeeded": "Contexto comprimido"
@@ -1862,6 +1867,7 @@
       "queued": "En cola",
       "cancel": "Cancelar",
       "cancelNamed": "Cancelar indicación en cola: {{preview}}",
+      "cancelFailed": "No se pudo cancelar la indicación en cola. Inténtalo de nuevo.",
       "more": "+{{count}} más"
     },
     "bubble": {
@@ -1952,6 +1958,7 @@
       "playbookStartedAutomatically": "Playbook iniciado automáticamente",
       "failedToStartPlaybookWorkflow": "No se pudo iniciar el flujo del playbook",
       "sessionContextUnavailable": "El contexto de la sesión no está disponible.",
+      "backToSessions": "Volver a las sesiones",
       "effortFallbackNotice": "Este servidor no admite {{effort}}. En su lugar se aplicará {{applied}}.",
       "effortOmittedNotice": "Este servidor no admite {{effort}}. Se aplicará el valor predeterminado.",
       "sessionNotFoundOrFailed": "No se encontró la sesión o no se pudo cargar.",
@@ -1964,7 +1971,8 @@
       "retrySessionStart": "Reintentar el inicio de la sesión",
       "backToSessions": "Volver a las sesiones",
       "retrySessionStartFailed": "No se pudo reintentar el inicio de la sesión.",
-      "preparingDocker": "Preparando el espacio de trabajo Docker ({{image}})"
+      "preparingDocker": "Preparando el espacio de trabajo Docker ({{image}})",
+      "sendFailed": "El mensaje no se ha enviado. Inténtalo de nuevo."
     },
     "mediaRenderer": {
       "failedToLoadImage": "No se pudo cargar la imagen",

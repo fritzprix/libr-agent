@@ -1685,7 +1685,10 @@
       "resumeAriaLabel": "Workflow fortsetzen",
       "resumeTooltip": "Fortsetzen",
       "sendAriaLabel": "Nachricht senden",
-      "sendTooltip": "Senden"
+      "sendTooltip": "Senden",
+      "queueAriaLabel": "Nachricht in Warteschlange stellen",
+      "queueTooltip": "Nachricht in Warteschlange stellen",
+      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie."
     },
     "toolGroup": {
       "header_one": "Werkzeugausführungen ({{count}} Aufruf)",
@@ -1709,6 +1712,8 @@
     },
     "toolCalling": "Werkzeug wird aufgerufen...",
     "toolExecuting": "Werkzeug wird ausgeführt...",
+    "toolFailed": "Werkzeug fehlgeschlagen",
+    "toolSucceeded": "Werkzeug erfolgreich",
     "compact": {
       "failed": "Der Konversationskontext konnte nicht komprimiert werden",
       "succeeded": "Kontext komprimiert"
@@ -1862,6 +1867,7 @@
       "queued": "In Warteschlange",
       "cancel": "Abbrechen",
       "cancelNamed": "Wartenden Prompt abbrechen: {{preview}}",
+      "cancelFailed": "Der wartende Prompt konnte nicht abgebrochen werden. Bitte versuche es erneut.",
       "more": "+{{count}} weitere"
     },
     "bubble": {
@@ -1952,6 +1958,7 @@
       "playbookStartedAutomatically": "Playbook automatisch gestartet",
       "failedToStartPlaybookWorkflow": "Playbook-Workflow konnte nicht gestartet werden",
       "sessionContextUnavailable": "Sitzungskontext ist nicht verfügbar.",
+      "backToSessions": "Zurück zu den Sessions",
       "effortFallbackNotice": "Dieser Server unterstützt {{effort}} nicht. Stattdessen wird {{applied}} angewendet.",
       "effortOmittedNotice": "Dieser Server unterstützt {{effort}} nicht. Der Standardwert wird angewendet.",
       "sessionNotFoundOrFailed": "Sitzung nicht gefunden oder Laden fehlgeschlagen.",
@@ -1964,7 +1971,8 @@
       "retrySessionStart": "Sessionstart wiederholen",
       "backToSessions": "Zurück zu den Sessions",
       "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
-      "preparingDocker": "Docker-Arbeitsbereich wird vorbereitet ({{image}})"
+      "preparingDocker": "Docker-Arbeitsbereich wird vorbereitet ({{image}})",
+      "sendFailed": "Nachricht wurde nicht gesendet. Bitte versuche es erneut."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Bild konnte nicht geladen werden",

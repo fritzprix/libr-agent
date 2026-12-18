@@ -37,7 +37,11 @@ const mocks = vi.hoisted(() => ({
   clearSessionHistory: vi.fn(),
   applyExecutionMode: vi.fn(),
   setInput: vi.fn(),
+  input: '',
   onTokenInputChange: vi.fn(),
+  // #3573: mutable token-dropdown state so tests can open the listbox.
+  tokenStage: { kind: 'idle' } as { kind: string },
+  typeResults: [] as Array<{ name: string; label: string }>,
   handleSubmit: vi.fn((e?: Event) => e?.preventDefault?.()),
   workflowStatus: 'idle' as SessionWorkflowStatus,
   executionMode: 'safe' as 'safe' | 'yolo' | 'unsafe',
@@ -141,8 +145,8 @@ vi.mock('@/features/agent/hooks/usePlaybookSearch', () => ({
 
 vi.mock('@/features/agent/hooks/useInputToken', () => ({
   useInputToken: () => ({
-    stage: { kind: 'idle' },
-    typeResults: [],
+    stage: mocks.tokenStage,
+    typeResults: mocks.typeResults,
     skillResults: [],
     toolResults: [],
     commandResults: [],
@@ -174,7 +178,7 @@ vi.mock('@/features/agent/hooks/useAgentFileAttachment', () => ({
 
 vi.mock('@/features/agent/hooks/useChatSubmit', () => ({
   useChatSubmit: () => ({
-    input: '',
+    input: mocks.input,
     setInput: mocks.setInput,
     isSubmitting: mocks.isSubmitting,
     handleSubmit: mocks.handleSubmit,
@@ -216,8 +220,11 @@ describe('AgentChatInput', () => {
     mocks.executionMode = 'safe';
     mocks.isSubmitting = false;
     mocks.isSessionLoading = false;
+    mocks.input = '';
     mocks.pendingApprovals = [];
     mocks.pendingUserPrompt = null;
+    mocks.tokenStage = { kind: 'idle' };
+    mocks.typeResults = [];
     mocks.isCompacting.mockReturnValue(false);
     vi.mocked(toast.info).mockClear();
   });
@@ -252,6 +259,37 @@ describe('AgentChatInput', () => {
     expect(
       screen.getByLabelText('agent.input.cancelAriaLabel'),
     ).toBeInTheDocument();
+  });
+
+  it('shows a Queue submit affordance while busy and clicking it submits through the same path', () => {
+    // #3560: while busy the send button is replaced by Cancel, so mouse-only
+    // users need a visible click target to queue the message they typed.
+    mocks.workflowStatus = 'busy';
+    mocks.input = 'follow-up question';
+
+    render(<AgentChatInput />);
+
+    const queue = screen.getByLabelText('agent.input.queueAriaLabel');
+    expect(queue).toBeInTheDocument();
+    expect(queue).toHaveAttribute('type', 'submit');
+    expect(
+      screen.getByLabelText('agent.input.cancelAriaLabel'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(queue);
+
+    expect(mocks.handleSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the Queue affordance while busy when there is no content', () => {
+    mocks.workflowStatus = 'busy';
+
+    render(<AgentChatInput />);
+
+    const matches = screen.getAllByLabelText('agent.input.queueAriaLabel');
+    const button = matches.find((element) => element.tagName === 'BUTTON');
+    expect(button).toBeDefined();
+    expect(button).toBeDisabled();
   });
 
   it('cancels the active workflow when Escape is pressed', async () => {
@@ -541,5 +579,59 @@ describe('AgentChatInput', () => {
     expect(
       screen.getByPlaceholderText('agent.input.placeholderDropValid'),
     ).toBeInTheDocument();
+  });
+
+  // #3573: the composer textarea must carry combobox semantics toward the
+  // @// suggestion listbox so screen readers announce its state.
+  it('exposes combobox state on the textarea while the dropdown is open', () => {
+    mocks.tokenStage = { kind: 'typing-type' };
+    mocks.typeResults = [
+      { name: 'file', label: '@file' },
+      { name: 'tool', label: '@tool' },
+    ];
+
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveAttribute('aria-expanded', 'true');
+    expect(textarea).toHaveAttribute('aria-controls', 'input-token-listbox');
+    expect(textarea).toHaveAttribute(
+      'aria-activedescendant',
+      'input-token-listbox-option-0',
+    );
+    expect(textarea).toHaveAttribute(
+      'aria-describedby',
+      'agent-chat-input-keyboard-hints',
+    );
+    expect(document.getElementById('agent-chat-input-keyboard-hints')).not.toBeNull();
+  });
+
+  it('announces the highlighted option and follows arrow-key navigation', () => {
+    mocks.tokenStage = { kind: 'typing-type' };
+    mocks.typeResults = [
+      { name: 'file', label: '@file' },
+      { name: 'tool', label: '@tool' },
+    ];
+
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(textarea).toHaveAttribute(
+      'aria-activedescendant',
+      'input-token-listbox-option-1',
+    );
+    expect(
+      document.getElementById('input-token-listbox-option-1'),
+    ).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('reports closed combobox state when the dropdown is not open', () => {
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveAttribute('aria-expanded', 'false');
+    expect(textarea).not.toHaveAttribute('aria-controls');
+    expect(textarea).not.toHaveAttribute('aria-activedescendant');
   });
 });
