@@ -301,6 +301,7 @@ fn ui_pure_helpers_enforce_pid_scoping_and_validation() {
         scroll_amount: None,
         axis: None,
         button: None,
+        force_states: vec![],
     })
     .unwrap();
     assert_eq!(plan.action, "move");

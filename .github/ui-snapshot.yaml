@@ -137,6 +137,23 @@ screens:
       # (round-1 G1.1: a 500x680 window is portrait on all 3 OSes).
       - click: 'button[aria-controls="agent-side-panel-shell"]'
       - waitFor: '[data-testid="desktop-panel-rail"][data-open="true"]'
+  # #3596: the panel resize handle is transparent at rest; its only resting
+  # affordance is `hover:bg-primary/20` (PanelResizeHandle.tsx), and synthetic
+  # DOM events cannot trigger CSS :hover. `forceStates` marks the element and
+  # injects the shipped hover declarations, so the capture shows them.
+  - name: chat-session-side-panel-resize-handle-hover
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-testid="desktop-panel-rail"][data-open="true"]'
+      - input:
+          {
+            action: hover,
+            selector: '[data-testid="panel-resize-handle"]',
+            forceStates: [hover],
+          }
+      - waitFor: '[data-testid="panel-resize-handle"][data-e2e-force~="hover"]'
   # #3486 round-1 (G1.1): portrait overlay — 500x680 has height > width on
   # all 3 OSes (macOS clamps height around 684px), so `useIsPortrait` is true
   # and the side panel opens as an overlay sheet covering both the messages
@@ -354,7 +371,14 @@ screens:
     steps:
       - session: approval-card-demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - llm: { toolCall: { name: workspace__runShell, arguments: { command: "echo snapshot" } } }
+      - llm:
+          {
+            toolCall:
+              {
+                name: workspace__runShell,
+                arguments: { command: 'echo snapshot' },
+              },
+          }
       - send: Show the approval card.
       - waitFor: '[data-testid="approval-args-summary"]'
   # #3398 G1.1: the busy banner is the neutral "Processing your request..."

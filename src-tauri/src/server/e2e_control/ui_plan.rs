@@ -248,6 +248,7 @@ pub struct InputPlan {
     pub scroll_amount: Option<i32>,
     pub axis: Option<String>,
     pub button: Option<String>,
+    pub force_states: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -265,6 +266,12 @@ pub struct InputBody {
     pub scroll_amount: Option<i32>,
     pub axis: Option<String>,
     pub button: Option<String>,
+    /// #3596: pseudo-states to force on the element target (`hover`,
+    /// `focus-visible`, or `none` to clear). Synthetic DOM events cannot
+    /// trigger CSS `:hover` / `:focus-visible`, so the bridge paints them
+    /// from derived CSS rules instead.
+    #[serde(default)]
+    pub force_states: Vec<String>,
 }
 
 /// Actions that drive the pointer and therefore need a target (#2902 G1.2:
@@ -282,6 +289,10 @@ pub const POINTER_ACTIONS: [&str; 5] = [
 /// here: a wheel event lands on the window under the **pointer**, not the
 /// focused one, so it must carry a verifiable target point (#2902 G2.1).
 pub const NO_TARGET_ACTIONS: [&str; 2] = ["type", "key"];
+
+/// Pseudo-states a `forceStates` input step may force on its element target
+/// (#3596). `none` clears every forced state from the page.
+pub const FORCE_STATES: [&str; 3] = ["hover", "focus-visible", "none"];
 
 /// Validate and normalize a `ui/input` body. `hover` maps to `move` (the
 /// desktop handler has no separate hover). Pointer actions and `scroll` must
@@ -364,6 +375,28 @@ pub fn plan_input(body: &InputBody) -> Result<InputPlan, (StatusCode, String)> {
         ));
     }
 
+    for state in &body.force_states {
+        if !FORCE_STATES.contains(&state.as_str()) {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                format!(
+                    "unknown forceState '{state}'; supported: hover, focus-visible, none"
+                ),
+            ));
+        }
+    }
+    if !matches!(target, InputTarget::Element { .. })
+        && body
+            .force_states
+            .iter()
+            .any(|state| state != "none")
+    {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "forceStates requires an element target: selector or testId".to_string(),
+        ));
+    }
+
     Ok(InputPlan {
         action,
         target,
@@ -373,6 +406,7 @@ pub fn plan_input(body: &InputBody) -> Result<InputPlan, (StatusCode, String)> {
         scroll_amount: body.scroll_amount,
         axis: body.axis.clone(),
         button: body.button.clone(),
+        force_states: body.force_states.clone(),
     })
 }
 
@@ -620,7 +654,29 @@ mod tests {
             scroll_amount: None,
             axis: None,
             button: None,
+            force_states: vec![],
         }
+    }
+
+    #[test]
+    fn plan_input_force_states_validate_values_and_require_element_target() {
+        // #3596: forceStates rides on element-target inputs.
+        let mut b = body("hover");
+        b.selector = Some("[data-testid=\"panel-resize-handle\"]".to_string());
+        b.force_states = vec!["hover".to_string()];
+        let plan = plan_input(&b).unwrap();
+        assert_eq!(plan.force_states, vec!["hover".to_string()]);
+
+        let mut bad = body("hover");
+        bad.selector = Some("button".to_string());
+        bad.force_states = vec!["active".to_string()];
+        assert!(plan_input(&bad).unwrap_err().1.contains("unknown forceState"));
+
+        let mut viewport = body("hover");
+        viewport.x = Some(10);
+        viewport.y = Some(20);
+        viewport.force_states = vec!["focus-visible".to_string()];
+        assert!(plan_input(&viewport).unwrap_err().1.contains("element target"));
     }
 
     #[test]

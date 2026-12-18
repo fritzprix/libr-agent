@@ -403,6 +403,7 @@ async fn handle_dom_input(
                 "scrollAmount": &plan.scroll_amount,
                 "axis": &plan.axis,
                 "button": &plan.button,
+                "forceStates": &plan.force_states,
             }),
         )
         .is_err()
