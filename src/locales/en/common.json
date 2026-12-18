@@ -1048,7 +1048,8 @@
       "pairingDescription": "External agent \"{{name}}\" is requesting Session API access. Enter the 6-character code shown on the agent screen to authorize.",
       "pairingCodeLabel": "Pairing Code (xxx-yyy)",
       "pairingSuccess": "Successfully paired with {{name}}",
-      "pairingRejected": "Pairing request rejected"
+      "pairingRejected": "Pairing request rejected",
+      "pairingExpiresIn": "Expires in {{time}}"
     }
   },
   "mcpServer": {

@@ -1,6 +1,6 @@
 use crate::server::pairing::{
     approve_pairing, get_pending_pairing, list_issued_keys, reject_pending_pairing,
-    revoke_issued_key, IssuedApiKeySummary, PendingPairingInfo,
+    revoke_issued_key, IssuedApiKeySummary, PairingError, PendingPairingInfo,
 };
 
 #[tauri::command]
@@ -9,7 +9,7 @@ pub fn get_pending_session_api_pairing() -> Option<PendingPairingInfo> {
 }
 
 #[tauri::command]
-pub fn approve_session_api_pairing(code: String) -> Result<IssuedApiKeySummary, String> {
+pub fn approve_session_api_pairing(code: String) -> Result<IssuedApiKeySummary, PairingError> {
     approve_pairing(&code)
 }
 

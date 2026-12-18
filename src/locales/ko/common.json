@@ -1048,7 +1048,8 @@
       "pairingDescription": "외부 에이전트 \"{{name}}\"이(가) Session API 연결을 요청했습니다. 해당 에이전트 화면에 표시된 6자리 코드를 입력해주세요.",
       "pairingCodeLabel": "페어링 코드 (xxx-yyy)",
       "pairingSuccess": "{{name}} 에이전트와 성공적으로 페어링되었습니다",
-      "pairingRejected": "페어링 요청이 거절되었습니다"
+      "pairingRejected": "페어링 요청이 거절되었습니다",
+      "pairingExpiresIn": "만료까지 {{time}}"
     }
   },
   "mcpServer": {

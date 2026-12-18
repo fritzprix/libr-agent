@@ -1048,7 +1048,8 @@
       "pairingDescription": "外部エージェント「{{name}}」が Session API へのアクセスを要求しています。許可するには、エージェントの画面に表示された 6 文字のコードを入力してください。",
       "pairingCodeLabel": "ペアリングコード (xxx-yyy)",
       "pairingSuccess": "{{name}} とのペアリングに成功しました",
-      "pairingRejected": "ペアリング要求を拒否しました"
+      "pairingRejected": "ペアリング要求を拒否しました",
+      "pairingExpiresIn": "残り時間 {{time}}"
     }
   },
   "mcpServer": {

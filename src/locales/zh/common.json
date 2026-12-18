@@ -1048,7 +1048,8 @@
       "pairingDescription": "外部代理“{{name}}”正在请求访问 Session API。请输入代理屏幕上显示的 6 位代码以授权。",
       "pairingCodeLabel": "配对代码 (xxx-yyy)",
       "pairingSuccess": "已成功与 {{name}} 配对",
-      "pairingRejected": "已拒绝配对请求"
+      "pairingRejected": "已拒绝配对请求",
+      "pairingExpiresIn": "剩余时间 {{time}}"
     }
   },
   "mcpServer": {
