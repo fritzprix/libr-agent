@@ -35,32 +35,84 @@ describe('cleanup-merged-branches listLocalBranches', () => {
       windowsHide: true,
     }).trim();
 
-  const commit = (file: string) => {
+  // #3606: under Windows Defender / parallel load a git spawn can exceed the
+  // exec timeout even though the child completed (or finishes after the kill).
+  // Setup retries are idempotency-aware: commands safe to repeat (init, config,
+  // add) are retried once on spawn timeout; non-idempotent ones (branch create,
+  // commit) tolerate an already-completed first attempt instead of failing.
+  const spawnTimedOut = (err: unknown) => {
+    const e = err as { code?: string; status?: number | null };
+    return e?.code === 'ETIMEDOUT' && e?.status == null;
+  };
+
+  const retrySpawnTimeout = (fn: () => string, done?: RegExp) => {
+    const attempt = () => {
+      try {
+        return fn();
+      } catch (err) {
+        if (done && err instanceof Error && done.test(err.message)) return '';
+        throw err;
+      }
+    };
+    try {
+      return attempt();
+    } catch (err) {
+      if (!spawnTimedOut(err)) throw err;
+      return attempt();
+    }
+  };
+
+  const commitFile = (file: string) => {
     writeFileSync(join(repo, file), file);
-    git('add', file);
-    git('commit', '-q', '--no-gpg-sign', '-m', file);
+    retrySpawnTimeout(() => git('add', '--', file));
+    // A timed-out attempt may already have committed: skip when the file is
+    // clean instead of failing with an empty-commit error (#3606).
+    if (git('status', '--porcelain', '--', file).trim() !== '') {
+      retrySpawnTimeout(
+        () => git('commit', '-q', '--no-gpg-sign', '-m', file),
+        /nothing to commit/i,
+      );
+    }
+  };
+
+  const createBranch = (name: string, { checkout = false } = {}) => {
+    // Branch create is not idempotent: a timed-out first attempt may have
+    // created the ref, so tolerate the already-exists outcome and re-switch
+    // when the branch still has to be checked out (#3606).
+    retrySpawnTimeout(
+      () => (checkout ? git('switch', '-q', '-c', name) : git('branch', name)),
+      /already exists/i,
+    );
+    if (checkout) git('switch', '-q', name);
   };
 
   // Windows git init/commit is slow under Defender; pay setup once and give
   // the hook more than the 10s default. Two tests used to each rebuild the repo.
   beforeAll(() => {
     repo = mkdtempSync(join(tmpdir(), 'cleanup-merged-branches-'));
-    git('init', '-q', '-b', 'main');
+    retrySpawnTimeout(() => git('init', '-q', '-b', 'main'));
     const hooksDir = join(repo, '.git', 'hooks-disabled');
     mkdirSync(hooksDir);
-    git('config', 'core.hooksPath', hooksDir);
-    git('config', 'core.fsmonitor', 'false');
-    commit('base.txt');
-    git('branch', 'dev/0.9.x');
+    retrySpawnTimeout(() => git('config', 'core.hooksPath', hooksDir));
+    retrySpawnTimeout(() => git('config', 'core.fsmonitor', 'false'));
+    commitFile('base.txt');
+    createBranch('dev/0.9.x');
     // Merged: its tip is the base tip.
-    git('branch', 'feat/merged');
+    createBranch('feat/merged');
     // Not merged: one commit ahead of main.
-    git('switch', '-q', '-c', 'feat/unmerged');
-    commit('extra.txt');
-  }, 30000);
+    createBranch('feat/unmerged', { checkout: true });
+    commitFile('extra.txt');
+  }, 60000);
 
   afterAll(() => {
-    rmSync(repo, { recursive: true, force: true });
+    // A killed git process can still hold the temp dir for a moment; let the
+    // removal retry the handle instead of failing the suite with EBUSY (#3606).
+    rmSync(repo, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+      retryDelay: 500,
+    });
   });
 
   it('lists real branches only when HEAD is detached (#2707)', () => {
