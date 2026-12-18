@@ -424,6 +424,27 @@ mod tests {
         assert_eq!(approved_ids.len(), 2);
     }
 
+    #[test]
+    fn code_enforced_approvals_stay_pending_under_non_canonical_spellings() {
+        let mut approvals = HashMap::new();
+        approvals.insert(
+            "upper".to_string(),
+            approval_for_tool("TOOL__selectTools", PendingApprovalKind::Hard),
+        );
+        approvals.insert(
+            "spaced".to_string(),
+            approval_for_tool(" tool__selectTools", PendingApprovalKind::Hard),
+        );
+        approvals.insert(
+            "soft".to_string(),
+            approval_for_tool("runShell", PendingApprovalKind::Standard),
+        );
+        assert_eq!(
+            pending_approval_ids(&approvals, true),
+            vec!["soft".to_string()]
+        );
+    }
+
     fn approval_for_tool(tool_name: &str, kind: PendingApprovalKind) -> PendingApprovalData {
         let (sender, _rx) = oneshot::channel();
         PendingApprovalData {
