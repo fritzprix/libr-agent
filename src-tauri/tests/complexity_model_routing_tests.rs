@@ -48,7 +48,7 @@ fn resolve_uses_independent_level_overrides() {
 }
 
 #[test]
-fn spawn_and_message_tools_require_complexity() {
+fn spawn_and_message_tools_complexity_contract() {
     let tools = all_tools();
     for name in ["spawnSession", "messageToSession"] {
         let tool = tools
@@ -65,10 +65,7 @@ fn spawn_and_message_tools_require_complexity() {
             panic!("{name} input_schema must be an object with required fields");
         };
 
-        assert!(
-            required.iter().any(|k| k == "complexity"),
-            "{name} must require complexity"
-        );
+        // Both tools keep the complexity enum property.
         let complexity = properties
             .get("complexity")
             .unwrap_or_else(|| panic!("{name} missing complexity prop"));
@@ -77,5 +74,32 @@ fn spawn_and_message_tools_require_complexity() {
             .as_ref()
             .unwrap_or_else(|| panic!("{name} complexity must be an enum"));
         assert_eq!(enums, &vec![json!("low"), json!("normal"), json!("high")]);
+
+        // messageToSession always requires complexity. spawnSession requires
+        // it only when fork is false or absent (#3637), so the schema keeps
+        // it out of `required` and the description states the exception.
+        if name == "messageToSession" {
+            assert!(
+                required.iter().any(|k| k == "complexity"),
+                "{name} must require complexity"
+            );
+        } else {
+            assert!(
+                !required.iter().any(|k| k == "complexity"),
+                "spawnSession complexity is conditionally required (#3637)"
+            );
+            assert!(
+                required.iter().any(|k| k == "task"),
+                "spawnSession must require task"
+            );
+            let description = complexity
+                .description
+                .as_deref()
+                .unwrap_or_else(|| panic!("spawnSession complexity needs a description"));
+            assert!(
+                description.contains("fork"),
+                "spawnSession complexity description must state the fork exception: {description}"
+            );
+        }
     }
 }

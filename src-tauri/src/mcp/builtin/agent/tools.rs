@@ -189,21 +189,30 @@ fn spawn_session_tool() -> MCPTool {
                 "Pass configId (config template ID, NOT a sessionId), complexity (low|normal|high), and a clear task description.",
                 "Choose the minimum sufficient complexity so the child uses the cheapest suitable model.",
                 "Plain children start in a clean isolated workspace and cannot see caller files. To review or edit caller deliverables, pass workspaceOverride=\"current\" (also \".\" or \"inherit\") or an absolute path. Org children inherit the org root workspace by default.",
+                "With fork: true, the child starts from a copy of the caller conversation and shares the caller workspace directory. configId and complexity are then optional: the child inherits the caller assistant and model unless you pass them as overrides. A fork rejects workspaceOverride.",
                 "Set waitForResult=true to block until the child finishes (optional timeout, default 3600s).",
             ],
             &[],
         ),
         input_schema: object_prop(
             vec![
-                ("configId".to_string(), string_prop_required("Exact agent configuration template ID to use (from agent__listAgents(type='configs')). Do NOT pass a sessionId here — for existing sessions use agent__messageToSession. Do not put the agent name here.")),
+                ("configId".to_string(), string_prop_required("Exact agent configuration template ID to use (from agent__listAgents(type='configs')). Do NOT pass a sessionId here — for existing sessions use agent__messageToSession. Do not put the agent name here. Required unless fork is true; with fork true it overrides the child assistant (default: the caller's).")),
                 (
                     "complexity".to_string(),
                     enum_prop_required(
                         vec!["low", "normal", "high"],
-                        crate::mcp::builtin::agent::utils::complexity_param_description(),
+                        &format!(
+                            "{} With fork: true this is optional: omit it to keep the caller's model.",
+                            crate::mcp::builtin::agent::utils::complexity_param_description()
+                        ),
                     ),
                 ),
-                ("workspaceOverride".to_string(), string_prop(None, None, Some("Child workspace binding. Omit for an isolated plain-child workspace (org children still inherit the org root). Use \"current\", \".\", or \"inherit\" to share this session's effective workspace root (see Agent Runtime Identity). Or pass an absolute path to another existing workspace."))),
+                ("fork".to_string(), {
+                    let mut schema = boolean_prop(Some("Create the child as a fork of this conversation: the child copies the caller messages (without the unfinished spawnSession tool call), shares the caller workspace directory, and starts with task as its first user message. configId and complexity become optional overrides; workspaceOverride must be omitted. Default is false."));
+                    schema.default = Some(json!(false));
+                    schema
+                }),
+                ("workspaceOverride".to_string(), string_prop(None, None, Some("Child workspace binding. Omit for an isolated plain-child workspace (org children still inherit the org root). Use \"current\", \".\", or \"inherit\" to share this session's effective workspace root (see Agent Runtime Identity). Or pass an absolute path to another existing workspace. Not allowed together with fork: true."))),
                 ("waitForResult".to_string(), {
                     let mut schema = boolean_prop(Some("If true, block until the session reaches a terminal result and return that final answer. Uses timeout (default 3600s) as the maximum wait."));
                     schema.default = Some(json!(false));
@@ -220,11 +229,10 @@ fn spawn_session_tool() -> MCPTool {
                 ),
                 ("task".to_string(), string_prop_required("The specific task description for the sub-agent.")),
             ],
-            vec![
-                "configId".to_string(),
-                "complexity".to_string(),
-                "task".to_string(),
-            ],
+            // #3637: `configId` and `complexity` stay required only when
+            // `fork` is false or absent; the handler enforces that condition
+            // because JSON Schema cannot express it here.
+            vec!["task".to_string()],
             None,
         ),
         output_schema: None,
