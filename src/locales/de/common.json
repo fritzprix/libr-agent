@@ -1319,7 +1319,8 @@
       "liveReplyEmpty": "Der Agent ist ohne Text fertig.",
       "liveToolResult": "Werkzeug {{tool}} ist fertig.",
       "liveToolResultUnnamed": "Ein Werkzeug ist fertig.",
-      "liveTurnComplete": "Der Zug des Agenten ist abgeschlossen."
+      "liveTurnComplete": "Der Zug des Agenten ist abgeschlossen.",
+      "liveMessagePosition": "Nachricht {{index}} von {{count}}"
     },
     "approval": {
       "hardTitle": "Erweiterte Genehmigung erforderlich",

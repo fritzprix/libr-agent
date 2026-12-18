@@ -4,7 +4,10 @@ import {
   type ComponentPropsWithoutRef,
   forwardRef,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
+  useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Virtuoso, type Components } from 'react-virtuoso';
@@ -414,11 +417,93 @@ export function AgentChatMessages() {
     turnComplete: t('agent.messages.liveTurnComplete', 'Agent turn complete.'),
   });
 
+  // #3579: keyboard traversal stops on message groups. ArrowUp/ArrowDown move
+  // the roving focus stop between the mounted groups and speak the position
+  // through the same live region the stream announcer uses (#3558). Groups
+  // Virtuoso has unmounted are not stops yet: scroll to them first, then
+  // arrow in — a documented virtualization reachability limit.
+  const [rovingMessageIndex, setRovingMessageIndex] = useState(0);
+  const [navigationAnnouncement, setNavigationAnnouncement] = useState('');
+  // #3622 G1.1: the announcement needs the FULL group count, but the keydown
+  // effect must not re-register on every message change — keep a render-synced
+  // ref instead of closing over `groupedMessages`.
+  const groupedCountRef = useRef(groupedMessages.length);
+  groupedCountRef.current = groupedMessages.length;
+  useEffect(() => {
+    // A finished-message announcement supersedes a navigation one.
+    setNavigationAnnouncement('');
+  }, [liveAnnouncement]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey
+      ) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      // Only inside the message list, never while typing in a field.
+      if (!target?.closest?.('[data-testid="agent-chat-messages"]')) return;
+      if (
+        target.closest(
+          'input, textarea, [contenteditable="true"], [role="combobox"]',
+        )
+      ) {
+        return;
+      }
+      const stops = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-message-index]'),
+      );
+      if (stops.length === 0) return;
+      const activeIndex = stops.findIndex(
+        (stop) =>
+          stop === document.activeElement ||
+          stop.contains(document.activeElement),
+      );
+      const current =
+        activeIndex >= 0
+          ? activeIndex
+          : stops.findIndex((stop) => stop.tabIndex === 0);
+      const next =
+        event.key === 'ArrowDown'
+          ? Math.min(current + 1, stops.length - 1)
+          : Math.max(current - 1, 0);
+      if (current < 0 || next === current) return;
+      event.preventDefault();
+      const focusedStop = stops[next];
+      focusedStop.focus();
+      // #3622 G1.1: Virtuoso mounts a slice of the conversation, so the DOM
+      // array position `next` is not the group index. The roving `tabIndex`
+      // and the announcement both compare against `data-message-index`.
+      const parsed = Number(focusedStop.dataset.messageIndex);
+      const groupIndex = Number.isNaN(parsed) ? next : parsed;
+      setRovingMessageIndex(groupIndex);
+      setNavigationAnnouncement(
+        t(
+          'agent.messages.liveMessagePosition',
+          'Message {{index}} of {{count}}',
+          {
+            index: groupIndex + 1,
+            count: groupedCountRef.current,
+          },
+        ),
+      );
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [t]);
+
   return (
     <ScrollerContext.Provider value={scrollerContextValue}>
-      <div className="relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+      <div
+        data-testid="agent-chat-messages"
+        className="relative flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden"
+      >
         <LiveAnnouncer
-          message={liveAnnouncement}
+          message={navigationAnnouncement || liveAnnouncement}
           data-testid="agent-chat-live-announcer"
         />
         <Virtuoso
@@ -444,7 +529,17 @@ export function AgentChatMessages() {
           increaseViewportBy={VIRTUOSO_INCREASE_VIEWPORT_BY}
           startReached={handleReachTop}
           totalListHeightChanged={handleTotalListHeightChanged}
-          itemContent={renderMessageGroup}
+          itemContent={(index: number, groupedMessage: GroupedMessage) => (
+            // #3579: each message group is one keyboard traversal stop with a
+            // roving tabIndex so the list exposes exactly one Tab stop.
+            <div
+              data-message-index={index}
+              tabIndex={rovingMessageIndex === index ? 0 : -1}
+              onFocus={() => setRovingMessageIndex(index)}
+            >
+              {renderMessageGroup(index, groupedMessage)}
+            </div>
+          )}
         />
         {pendingApprovals.length > 0 && !isPinned ? (
           <div className="pointer-events-none absolute inset-x-0 top-3 z-20 flex justify-center px-4">

@@ -1319,7 +1319,8 @@
       "liveReplyEmpty": "智能体已结束，没有文本。",
       "liveToolResult": "工具 {{tool}} 已结束。",
       "liveToolResultUnnamed": "一个工具已结束。",
-      "liveTurnComplete": "智能体回合已结束。"
+      "liveTurnComplete": "智能体回合已结束。",
+      "liveMessagePosition": "第 {{index}} 条消息，共 {{count}} 条"
     },
     "approval": {
       "hardTitle": "需要高级审批",

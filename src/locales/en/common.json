@@ -1319,7 +1319,8 @@
       "liveReplyEmpty": "Agent finished with no text.",
       "liveToolResult": "Tool {{tool}} finished.",
       "liveToolResultUnnamed": "A tool finished.",
-      "liveTurnComplete": "Agent turn complete."
+      "liveTurnComplete": "Agent turn complete.",
+      "liveMessagePosition": "Message {{index}} of {{count}}"
     },
     "approval": {
       "hardTitle": "Hard Approval Required",
