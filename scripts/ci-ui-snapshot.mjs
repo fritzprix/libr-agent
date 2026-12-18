@@ -667,7 +667,8 @@ try {
     // #3605: synthesize a Tauri drag into the webview. DnDContext receives
     // drag state only from the OS via webview.onDragDropEvent, so DOM
     // DragEvents cannot reach the composer drop hints; this step emits the
-    // same `tauri://drag-drop` event through the ui/drag-drop route —
+    // matching per-kind `tauri://drag-*` runtime events through the
+    // ui/drag-drop route —
     // `enter` registers the payload paths, `over` triggers the hover state.
     // With x/y omitted the position is the target element center in CSS
     // pixels, the same coordinate space DnDContext's findTarget compares

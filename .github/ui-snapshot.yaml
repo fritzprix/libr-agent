@@ -47,7 +47,8 @@
 #                        synthesize Tauri drag-and-drop events (#3605): emits
 #                        `enter` (carrying the paths) + `over` through the
 #                        ui/drag-drop control route, which re-emits the
-#                        `tauri://drag-drop` event DnDContext listens for —
+#                        matching `tauri://drag-*` runtime events DnDContext
+#                        listens for —
 #                        DOM DragEvents never populate payload.paths. The
 #                        position defaults to the center of the `target`
 #                        element (default [data-testid="agent-chat-input"]);
@@ -874,7 +875,8 @@ screens:
       - waitFor: '#input-token-listbox'
   # #3605: composer drop hints. DnDContext only receives drag state from the
   # OS via webview.onDragDropEvent, so the runner synthesizes the same
-  # `tauri://drag-drop` event through the ui/drag-drop route. The drop hint
+  # per-kind `tauri://drag-*` runtime events through the ui/drag-drop route.
+  # The drop hint
   # validates file types by extension only (attachment-picker.ts), so the
   # paths never need to exist on disk. dragState persists until leave/drop:
   # the second screen starts with dragEnd to clear the first screen's hover,

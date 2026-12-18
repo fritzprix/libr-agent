@@ -352,6 +352,37 @@ pub fn plan_drag_drop(body: &DragDropBody) -> Result<DragDropPlan, (StatusCode, 
     })
 }
 
+/// The Tauri runtime event name carrying each drag kind (#3605).
+///
+/// `webview.onDragDropEvent` (`@tauri-apps/api/webview.js`) subscribes to four
+/// distinct events — `tauri://drag-enter`, `tauri://drag-over`,
+/// `tauri://drag-drop`, `tauri://drag-leave` — and re-tags each with a fixed
+/// `type`. Emitting a single `tauri://drag-drop` for every kind made the JS
+/// wrapper re-tag `enter`/`over` as `drop`, so the composer hover state
+/// (`data-drag-state`) was never set and the drop-hint screens timed out.
+pub fn drag_event_name(kind: &str) -> &'static str {
+    match kind {
+        "enter" => "tauri://drag-enter",
+        "over" => "tauri://drag-over",
+        "drop" => "tauri://drag-drop",
+        // `plan_drag_drop` validated the kind; "leave" is the remaining case.
+        _ => "tauri://drag-leave",
+    }
+}
+
+/// The payload each Tauri drag runtime event must carry (#3605).
+///
+/// The JS wrapper reads `paths` and `position` from the raw payload:
+/// enter/drop use both, over uses only `position`, and the leave wrapper
+/// ignores the payload entirely.
+pub fn drag_event_payload(kind: &str, x: i32, y: i32, paths: &[String]) -> Value {
+    let position = json!({ "x": x, "y": y });
+    match kind {
+        "enter" | "drop" => json!({ "position": position, "paths": paths }),
+        _ => json!({ "position": position }),
+    }
+}
+
 /// Validate and normalize a `ui/input` body. `hover` maps to `move` (the
 /// desktop handler has no separate hover). Pointer actions and `scroll` must
 /// target an element or explicit window coordinates — never the free cursor
@@ -794,6 +825,36 @@ mod tests {
         })
         .unwrap_err();
         assert!(lone_axis.1.contains("x and y"));
+    }
+
+    #[test]
+    fn drag_event_helpers_map_kinds_to_runtime_events_and_payloads() {
+        // #3605 CI fix: the JS onDragDropEvent wrapper subscribes to four
+        // distinct `tauri://drag-*` events and re-tags each with a fixed
+        // type, so the route must emit per-kind event names with the
+        // matching payload shape.
+        assert_eq!(drag_event_name("enter"), "tauri://drag-enter");
+        assert_eq!(drag_event_name("over"), "tauri://drag-over");
+        assert_eq!(drag_event_name("drop"), "tauri://drag-drop");
+        assert_eq!(drag_event_name("leave"), "tauri://drag-leave");
+
+        let paths = vec!["/tmp/a.zip".to_string()];
+        assert_eq!(
+            drag_event_payload("enter", 10, 20, &paths),
+            json!({ "position": { "x": 10, "y": 20 }, "paths": ["/tmp/a.zip"] })
+        );
+        assert_eq!(
+            drag_event_payload("over", 10, 20, &paths),
+            json!({ "position": { "x": 10, "y": 20 } })
+        );
+        assert_eq!(
+            drag_event_payload("drop", 10, 20, &paths),
+            json!({ "position": { "x": 10, "y": 20 }, "paths": ["/tmp/a.zip"] })
+        );
+        assert_eq!(
+            drag_event_payload("leave", 0, 0, &[]),
+            json!({ "position": { "x": 0, "y": 0 } })
+        );
     }
 
     #[test]
