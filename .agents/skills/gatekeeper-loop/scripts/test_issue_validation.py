@@ -47,7 +47,7 @@ class FakeGh:
 
 
 class NextIssueTest(unittest.TestCase):
-    def test_picks_oldest_unjudged_producer_issue(self):
+    def test_picks_oldest_unjudged_issue(self):
         fake = FakeGh([
             issue(3, ["auto:producer", "auto:security"], created="2026-10-29T00:00:00Z"),
             issue(1, ["auto:producer", "auto:e2e", "validated"], created="2026-10-01T00:00:00Z"),
@@ -59,9 +59,25 @@ class NextIssueTest(unittest.TestCase):
         self.assertEqual(picked["number"], 3)
         self.assertEqual(picked["task"], "security")
 
+    def test_picks_unjudged_issue_without_producer_label(self):
+        # #3616: any open issue without a verdict or `approved` is eligible,
+        # and `gh issue list` is no longer filtered by `--label auto:producer`.
+        fake = FakeGh([
+            issue(5, ["auto:producer", "auto:e2e", "validated"], created="2026-10-01T00:00:00Z"),
+            issue(6, ["bug"], created="2026-10-02T00:00:00Z"),
+        ])
+        with patch.object(issue_validation, "gh", fake):
+            picked = issue_validation.next_issue()
+        self.assertEqual(picked["number"], 6)
+        self.assertEqual(picked["task"], "unknown")
+        list_call = fake.calls[0]
+        self.assertEqual(list_call[:3], ("issue", "list", "--state"))
+        self.assertNotIn("--label", list_call)
+
     def test_judged_issues_are_skipped(self):
         fake = FakeGh([issue(1, ["auto:producer", "auto:e2e", "validated"]),
-                       issue(2, ["auto:producer", "auto:e2e", "rejected"])])
+                       issue(2, ["auto:producer", "auto:e2e", "rejected"]),
+                       issue(3, ["bug", "approved"])])
         out = io.StringIO()
         with patch.object(issue_validation, "gh", fake), contextlib.redirect_stdout(out):
             code = issue_validation.main(["next"])
@@ -116,13 +132,23 @@ class JudgeTest(unittest.TestCase):
         self.run_judge(fake, 8, "rejected", reason="Already fixed in src/a.rs:12.")
         self.assertEqual(fake.added_labels(), ["rejected"])
 
-    def test_already_judged_or_foreign_issue_is_refused(self):
-        for labels in (["auto:producer", "auto:e2e", "validated"], ["bug"]):
+    def test_already_judged_or_approved_issue_is_refused(self):
+        for labels in (["auto:producer", "auto:e2e", "validated"],
+                       ["bug", "rejected"],
+                       ["bug", "approved"]):
             fake = FakeGh([issue(9, labels)])
             with self.assertRaises(ValueError, msg=labels):
                 self.run_judge(fake, 9, "validated")
             self.assertEqual(fake.edited_bodies, {})
             self.assertEqual(fake.added_labels(), [])
+
+    def test_validates_issue_without_producer_label(self):
+        # #3616: issues filed without `auto:producer` are judged like any other.
+        fake = FakeGh([issue(14, ["bug", "auto:e2e"])])
+        result = self.run_judge(fake, 14, "validated")
+        self.assertEqual(fake.added_labels(), ["validated"])
+        self.assertIn("Gatekeeper validation: validated", fake.edited_bodies[14])
+        self.assertEqual(result["verdict"], "validated")
 
     def test_closed_issue_is_refused(self):
         fake = FakeGh([issue(10, ["auto:producer", "auto:e2e"], state="CLOSED")])

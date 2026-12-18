@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Validate producer-loop issues for gatekeeper-loop.
+"""Validate open issues for gatekeeper-loop.
 
 Usage:
   issue_validation.py next
-      -> JSON of the oldest open `auto:producer` issue without `validated` or `rejected`,
-         or `NONE` (exit 1).
+      -> JSON of the oldest open issue without `validated`, `rejected`, or
+         `approved` (with or without `auto:producer`), or `NONE` (exit 1).
   issue_validation.py judge N --verdict validated|rejected --reason-file F
       -> add the verdict label and append the reason and evidence to the issue body.
 
@@ -20,7 +20,11 @@ import sys
 from pathlib import Path
 
 PRODUCER_LABEL = "auto:producer"
+APPROVED_LABEL = "approved"
 VERDICTS = ("validated", "rejected")
+# Labels meaning the issue was already dealt with: the two verdicts plus
+# `approved` (#3616). An issue is eligible while it carries none of them.
+JUDGED_LABELS = (*VERDICTS, APPROVED_LABEL)
 TASK_LABEL_PREFIX = "auto:"
 SECTION_MARKER = "<!-- gatekeeper-loop: issue-validation verdict={verdict} -->"
 
@@ -46,8 +50,13 @@ def producer_task(labels: list[str]) -> str:
     return tasks[0] if tasks else "unknown"
 
 
-def is_unjudged_producer_issue(labels: list[str]) -> bool:
-    return PRODUCER_LABEL in labels and not any(verdict in labels for verdict in VERDICTS)
+def is_unjudged_issue(labels: list[str]) -> bool:
+    """Eligible when none of `validated`, `rejected`, or `approved` is present.
+
+    The `auto:producer` label no longer gates eligibility (#3616): every open
+    issue is validated, regardless of how it was filed.
+    """
+    return not any(label in labels for label in JUDGED_LABELS)
 
 
 def format_issue_comments(raw_comments: list[dict]) -> list[dict]:
@@ -63,10 +72,10 @@ def format_issue_comments(raw_comments: list[dict]) -> list[dict]:
 
 
 def next_issue() -> dict | None:
-    out = gh("issue", "list", "--state", "open", "--label", PRODUCER_LABEL,
+    out = gh("issue", "list", "--state", "open",
              "--json", "number,title,labels,createdAt,comments", "--limit", "100")
     candidates = [issue for issue in json.loads(out or "[]")
-                  if is_unjudged_producer_issue(label_names(issue))]
+                  if is_unjudged_issue(label_names(issue))]
     if not candidates:
         return None
     oldest = min(candidates, key=lambda issue: (issue.get("createdAt") or "", issue["number"]))
@@ -89,8 +98,11 @@ def judge(number: int, verdict: str, reason: str) -> dict:
     labels = label_names(issue)
     if issue.get("state") != "OPEN":
         raise ValueError(f"issue #{number} is not open")
-    if not is_unjudged_producer_issue(labels):
-        raise ValueError(f"issue #{number} is not an unjudged {PRODUCER_LABEL} issue")
+    if not is_unjudged_issue(labels):
+        raise ValueError(
+            f"issue #{number} already has a verdict or `{APPROVED_LABEL}` "
+            f"(labels: {', '.join(labels) or 'none'})"
+        )
 
     body = (issue.get("body") or "").rstrip()
     section = (f"{SECTION_MARKER.format(verdict=verdict)}\n"
