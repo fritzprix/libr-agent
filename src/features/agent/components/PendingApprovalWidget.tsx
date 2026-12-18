@@ -308,9 +308,7 @@ export function PendingApprovalWidget({
                 data-testid="tool-approval-approve"
                 onClick={() => handleResponse(approval.toolCallId, true)}
                 disabled={isSubmitting}
-                title={t(
-                  'agent.approval.approveShortcut',
-                )}
+                title={t('agent.approval.approveShortcut')}
                 aria-keyshortcuts="Meta+Enter Control+Enter"
                 className={
                   isHardApproval
