@@ -225,7 +225,7 @@ function AgentMessageBubbleImpl({
                           ? t('agent.bubble.system')
                           : msg.role === 'tool'
                             ? t('agent.bubble.tool')
-                            : msg.role.toUpperCase()}
+                            : null}
                 </>
               )}
             </div>
