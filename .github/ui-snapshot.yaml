@@ -376,21 +376,17 @@ screens:
   # The macOS runner clamps the window to 1000x684, which leaves the message
   # column too short to fit the bubble without scrolling, so reveal the bubble
   # header first: the title and body then stay in the capture on every OS.
+  # #3650: the send goes through the `send:` step, like every other error
+  # screen (chat-session-llm-error-503 and friends). Typing into the composer
+  # and clicking submit raced it: in run 50260210448 the Windows app log shows
+  # no message injection at all between 09:09:40 and 09:11:57, so the scripted
+  # 401 was never requested and the guide button never appeared.
   - name: chat-error-bubble
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { status: 401 }
-      # #3648: on a fresh session the composer's submit button stays
-      # disabled until the session hydrates (isSessionLoading /
-      # !isProxyReady in AgentChatInput.tsx). On a slow runner the click
-      # below used to land on the still-disabled button and get swallowed
-      # (no form submit, no [useChatSubmit] log, no error bubble). Wait
-      # for the composer to be ready before typing and before clicking.
-      - waitFor: 'form textarea:not([disabled])'
-      - input: { action: type, selector: 'form textarea', text: 'hello' }
-      - waitFor: 'form button[type="submit"]:not([disabled])'
-      - click: 'form button[type="submit"]'
+      - send: Show the API key problem guide.
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
