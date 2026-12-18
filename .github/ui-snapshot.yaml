@@ -392,7 +392,10 @@ screens:
     steps:
       - session: busy-demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - llm: { text: 'Quick answer.', delayMs: 400 }
+      # The turn must stay Busy long enough for the busy-status waitFor to
+      # poll it before completing; 400ms finished inside the poll interval on
+      # ubuntu/windows (run 50200069112: screens not captured).
+      - llm: { text: 'Quick answer.', delayMs: 3000 }
       - send: Say something quickly.
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
       - waitGone: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
