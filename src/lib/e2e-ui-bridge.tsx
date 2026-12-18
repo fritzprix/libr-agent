@@ -363,17 +363,15 @@ function ensureForceSheet(): HTMLStyleElement {
   return sheet;
 }
 
-/** Read every style rule from every stylesheet this page can introspect. */
+/** Read every style rule from every stylesheet this page can introspect,
+ * including rules nested inside media/supports/layer groups: Tailwind v4
+ * emits `hover:` utilities inside `@media (hover: hover)` (#3596), and a
+ * flat walk finds nothing in the built app, so every capture renders the
+ * resting state. */
 function collectStyleRules(): { selectorText: string; cssText: string }[] {
   const out: { selectorText: string; cssText: string }[] = [];
-  for (const sheet of Array.from(document.styleSheets)) {
-    let rules: CSSRuleList | null = null;
-    try {
-      rules = sheet.cssRules;
-    } catch {
-      continue; // cross-origin sheet: the cssRules getter throws
-    }
-    if (!rules) continue;
+  const walk = (rules: CSSRuleList | null | undefined) => {
+    if (!rules) return;
     for (const rule of Array.from(rules)) {
       const style = rule as CSSStyleRule;
       if (style.selectorText && style.style) {
@@ -381,8 +379,20 @@ function collectStyleRules(): { selectorText: string; cssText: string }[] {
           selectorText: style.selectorText,
           cssText: style.style.cssText,
         });
+        continue;
       }
+      const group = rule as CSSGroupingRule;
+      if (group.cssRules) walk(group.cssRules);
     }
+  };
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList | null = null;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue; // cross-origin sheet: the cssRules getter throws
+    }
+    walk(rules);
   }
   return out;
 }

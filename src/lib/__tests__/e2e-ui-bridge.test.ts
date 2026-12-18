@@ -203,6 +203,26 @@ describe('forceStates pseudo-state painting (#3596)', () => {
     expect(sheet.textContent).not.toContain('rgb(0, 0, 255)');
   });
 
+  it('derives rules nested in media groups (Tailwind v4 hover media, #3596)', () => {
+    // Tailwind v4 wraps `hover:` utilities in `@media (hover: hover)`; a flat
+    // stylesheet walk finds nothing there and captures render the resting
+    // state, so the walk must descend into grouping rules.
+    const style = document.createElement('style');
+    style.dataset.probe = 'true';
+    style.textContent =
+      '@media (hover: hover) { .force-probe:hover { background-color: rgb(0, 128, 0); } }';
+    document.head.appendChild(style);
+    const el = document.createElement('div');
+    el.className = 'force-probe';
+    document.body.appendChild(el);
+
+    const description = applyForceStates(el, ['hover']);
+    expect(description).toContain('1 derived rule');
+    const sheet = document.getElementById('e2e-force-states') as HTMLStyleElement;
+    expect(sheet.textContent).toContain('[data-e2e-force~="hover"]');
+    expect(sheet.textContent).toContain('rgb(0, 128, 0)');
+  });
+
   it('forces focus-visible and clears every forced state with none', () => {
     const style = document.createElement('style');
     style.dataset.probe = 'true';
