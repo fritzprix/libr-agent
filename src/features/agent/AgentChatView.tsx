@@ -222,7 +222,8 @@ function AgentChatComposer() {
 function AgentChatInner() {
   const isMobile = useIsMobile();
   const isPortrait = useIsPortrait();
-  // Overlay (sheet) whenever side-by-side push does not fit: narrow or portrait.
+  // Overlay (sheet) whenever side-by-side push does not fit: narrow, or
+  // portrait but still narrow (#3584 gates portrait on width).
   const overlayPanels = isMobile || isPortrait;
   const { closeShell, openShell, isShellOpen } = useAgentPanels();
   const showSidePanel = isShellOpen();
