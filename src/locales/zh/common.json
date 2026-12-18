@@ -113,7 +113,8 @@
     "attachFiles": "附加文件",
     "attachedFilesLabel": "已附加文件:",
     "attachedFilesList": "已附加文件列表",
-    "removeFile": "移除 {{name}}"
+    "removeFile": "移除 {{name}}",
+    "attachFilesTooltip": "最多 {{size}} MB · 文档、图片、音频"
   },
   "common": {
     "loading": "正在加载...",
@@ -1662,7 +1663,7 @@
       }
     },
     "attachment": {
-      "sessionError": "无法附加文件：会话不可用。",
+      "sessionError": "暂时无法附加文件——会话仍在打开。请稍后再试。",
       "validationError": "验证拖放文件失败。请重试。",
       "processingFileError": "处理文件 \"{{filePath}}\" 时出错: {{error}}",
       "processingBatchError": "处理文件时出错: {{error}}"
@@ -1673,7 +1674,7 @@
       "placeholderUploading": "正在上传...",
       "placeholderWaitingMcp": "正在加载 MCP 工具… 发现完成或超时后即可发送。",
       "placeholderBusy": "代理忙碌。消息将排队...",
-      "placeholderDefault": "咨询代理或拖放文件... (使用 @ 引用)",
+      "placeholderDefault": "询问 agent 或拖入文件…（@ 引用，/ 命令）",
       "proxyNotReadyToast": "会话工具仍在加载。请等待 MCP 发现完成或超时。",
       "ariaLabel": "聊天输入",
       "cancelAriaLabel": "取消请求",
@@ -1690,7 +1691,8 @@
       "sendTooltip": "发送",
       "queueAriaLabel": "将消息加入队列",
       "queueTooltip": "将消息加入队列",
-      "keyboardHints": "Enter发送消息，Shift+Enter换行。候选列表打开时，用方向键移动、Enter选择。"
+      "keyboardHints": "Enter发送消息，Shift+Enter换行。候选列表打开时，用方向键移动、Enter选择。",
+      "busyAttachHint": "附件将随你的下一条消息发送。"
     },
     "toolGroup": {
       "header_one": "工具执行 ({{count}} 次调用)",
@@ -1973,8 +1975,6 @@
       "commandFailed": "命令失败",
       "commandExecutionFailed": "命令执行失败",
       "retrySessionStart": "重新启动会话",
-      "retrySessionStartFailed": "无法重新启动会话。",
-      "backToSessions": "返回会话列表",
       "retrySessionStartFailed": "无法重新启动会话。",
       "preparingDocker": "正在准备 Docker 工作区 ({{image}})",
       "sendFailed": "消息未发送。请重试。"

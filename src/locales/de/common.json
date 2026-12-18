@@ -113,7 +113,8 @@
     "attachFiles": "Dateien anhängen",
     "attachedFilesLabel": "Angehängte Dateien:",
     "attachedFilesList": "Angehängte Dateien",
-    "removeFile": "{{name}} entfernen"
+    "removeFile": "{{name}} entfernen",
+    "attachFilesTooltip": "Bis zu {{size}} MB · Dokumente, Bilder, Audio"
   },
   "common": {
     "loading": "Ladevorgang...",
@@ -1662,7 +1663,7 @@
       }
     },
     "attachment": {
-      "sessionError": "Datei kann nicht angehängt werden: Sitzung nicht verfügbar.",
+      "sessionError": "Dateien können noch nicht angehängt werden — die Session wird noch geöffnet. Bitte gleich erneut versuchen.",
       "validationError": "Fehler beim Verifizieren abgelegter Dateien. Bitte erneut versuchen.",
       "processingFileError": "Fehler beim Verarbeiten der Datei \"{{filePath}}\": {{error}}",
       "processingBatchError": "Fehler beim Verarbeiten der Dateien: {{error}}"
@@ -1673,7 +1674,7 @@
       "placeholderUploading": "Wird hochgeladen...",
       "placeholderWaitingMcp": "MCP-Werkzeuge werden geladen… Senden freigeben, wenn Erkennung fertig ist oder abläuft.",
       "placeholderBusy": "Agent beschäftigt. Nachricht wird in Warteschlange gestellt...",
-      "placeholderDefault": "Agent fragen oder Dateien ablegen... (@ für Referenzen)",
+      "placeholderDefault": "Agent fragen oder Dateien ablegen... (@ für Referenzen, / für Befehle)",
       "proxyNotReadyToast": "Sitzungswerkzeuge werden noch geladen. Warten Sie, bis die MCP-Erkennung fertig ist oder abläuft.",
       "ariaLabel": "Chat-Eingabe",
       "cancelAriaLabel": "Anfrage abbrechen",
@@ -1690,7 +1691,8 @@
       "sendTooltip": "Senden",
       "queueAriaLabel": "Nachricht in Warteschlange stellen",
       "queueTooltip": "Nachricht in Warteschlange stellen",
-      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie."
+      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie.",
+      "busyAttachHint": "Angehängte Dateien werden mit deiner nächsten Nachricht gesendet."
     },
     "toolGroup": {
       "header_one": "Werkzeugausführungen ({{count}} Aufruf)",
@@ -1973,8 +1975,6 @@
       "commandFailed": "Befehl fehlgeschlagen",
       "commandExecutionFailed": "Befehlsausführung fehlgeschlagen",
       "retrySessionStart": "Sessionstart wiederholen",
-      "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
-      "backToSessions": "Zurück zu den Sessions",
       "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
       "preparingDocker": "Docker-Arbeitsbereich wird vorbereitet ({{image}})",
       "sendFailed": "Nachricht wurde nicht gesendet. Bitte versuche es erneut."

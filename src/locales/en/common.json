@@ -113,7 +113,8 @@
     "attachFiles": "Attach files",
     "attachedFilesLabel": "Attached Files:",
     "attachedFilesList": "Attached files",
-    "removeFile": "Remove {{name}}"
+    "removeFile": "Remove {{name}}",
+    "attachFilesTooltip": "Up to {{size}} MB · docs, images, audio"
   },
   "common": {
     "loading": "Loading...",
@@ -1662,7 +1663,7 @@
       }
     },
     "attachment": {
-      "sessionError": "Cannot attach file: session not available.",
+      "sessionError": "Cannot attach files yet — the session is still opening. Please try again in a moment.",
       "validationError": "Failed to validate dropped files. Please try again.",
       "processingFileError": "Error processing file \"{{filePath}}\": {{error}}",
       "processingBatchError": "Error processing files: {{error}}"
@@ -1673,7 +1674,7 @@
       "placeholderUploading": "Uploading...",
       "placeholderWaitingMcp": "Loading MCP tools… Send unlocks when discovery finishes or times out.",
       "placeholderBusy": "Agent busy. Message will be queued...",
-      "placeholderDefault": "Query agent or drop files... (@ for references)",
+      "placeholderDefault": "Query agent or drop files... (@ for references, / for commands)",
       "proxyNotReadyToast": "Session tools are still loading. Wait until MCP discovery finishes or times out.",
       "ariaLabel": "Chat input",
       "cancelAriaLabel": "Cancel request",
@@ -1690,7 +1691,8 @@
       "sendTooltip": "Send",
       "queueAriaLabel": "Queue message",
       "queueTooltip": "Queue message",
-      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose."
+      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose.",
+      "busyAttachHint": "Attached files will be sent with your next message."
     },
     "toolGroup": {
       "header_one": "Tool Executions ({{count}} call)",
@@ -1973,8 +1975,6 @@
       "commandFailed": "Command failed",
       "commandExecutionFailed": "Command execution failed",
       "retrySessionStart": "Retry session start",
-      "retrySessionStartFailed": "Could not retry the session start.",
-      "backToSessions": "Back to sessions",
       "retrySessionStartFailed": "Could not retry the session start.",
       "preparingDocker": "Preparing Docker workspace ({{image}})",
       "sendFailed": "Message not sent. Please try again."

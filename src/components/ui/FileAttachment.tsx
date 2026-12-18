@@ -50,6 +50,7 @@ export default function FileAttachment({
   compact = false,
   disabled = false,
   showFileCount = true,
+  maxFileSize,
   buttonClassName,
 }: FileAttachmentProps) {
   const { t } = useTranslation('common');
@@ -59,6 +60,20 @@ export default function FileAttachment({
     (allowedExtensions.length > 0
       ? allowedExtensions.map((ext) => `.${ext}`).join(',')
       : undefined);
+
+  // #3586 B-8: state the real upload cap and expected kinds up front instead
+  // of letting users discover the limit via a toast. Wires the formerly dead
+  // maxFileSize prop (fed from session settings by AgentChatInput).
+  const attachTooltip =
+    typeof maxFileSize === 'number' && maxFileSize > 0
+      ? t(
+          'fileAttachment.attachFilesTooltip',
+          'Up to {{size}} MB · docs, images, audio',
+          {
+            size: maxFileSize,
+          },
+        )
+      : t('fileAttachment.attachFiles', 'Attach files');
 
   const handleFileSelect = () => {
     if (disabled) return;
@@ -113,9 +128,7 @@ export default function FileAttachment({
               </Button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>
-            {t('fileAttachment.attachFiles', 'Attach files')}
-          </TooltipContent>
+          <TooltipContent>{attachTooltip}</TooltipContent>
         </Tooltip>
 
         {/* File Count Indicator */}
@@ -164,9 +177,7 @@ export default function FileAttachment({
             <Paperclip className="h-4 w-4" />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>
-          {t('fileAttachment.attachFiles', 'Attach files')}
-        </TooltipContent>
+        <TooltipContent>{attachTooltip}</TooltipContent>
       </Tooltip>
 
       {/* Attached Files Display */}
