@@ -263,6 +263,7 @@ pub(crate) fn configure_tauri_builder(
             download_workspace_file,
             crate::e2e_picker::e2e_take_picker_override,
             crate::e2e_ui_bridge::e2e_ui_enabled,
+            crate::server::e2e_control::e2e_take_invoke_failure,
             crate::e2e_ui_bridge::e2e_ui_report,
             crate::e2e_ui_bridge::e2e_ui_report_dialog,
             export_and_download_zip,

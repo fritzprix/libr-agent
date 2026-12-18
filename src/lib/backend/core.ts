@@ -33,6 +33,19 @@ export async function safeInvoke<T>(
       cmd,
       args: options?.loggedArgs === undefined ? args : options.loggedArgs,
     });
+    // Debug-only fail-invoke injection (#3604): a running e2e run can arm a
+    // reject for this exact command so failure toasts can be captured.
+    let injected: boolean | null = null;
+    try {
+      injected = await invoke<boolean | null>('e2e_take_invoke_failure', {
+        command: cmd,
+      });
+    } catch {
+      // Platform without the debug command (e.g. plain browser dev): no injection.
+    }
+    if (injected === true) {
+      throw new Error(`E2E injected failure for ${cmd}`);
+    }
     const result = await invoke<T>(cmd, args ?? {});
     const durationMs =
       (typeof performance !== 'undefined' ? performance.now() : Date.now()) -

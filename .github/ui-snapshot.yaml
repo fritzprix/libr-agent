@@ -28,6 +28,10 @@
 #                        chunk. The app has no API key configured and makes no external calls.
 #   send: <text>         post a user message to the screen's last session and start the agent
 #                        turn (needs a session: step before it; e.g. send: hello)
+#   fail: <command>      make the next Tauri invoke of <command> reject so the
+#                        resulting failure toast can be captured (object form
+#                        {command, times} arms several rejects; the runner
+#                        clears armed rejects at every screen start)
 #   emulate: coarse-pointer
 #                        force coarse-pointer media evaluation for the rest of this screen,
 #                        so UI gated on (@media(hover:hover)_and_(pointer:fine)) renders its
@@ -917,6 +921,18 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - drag: { paths: [/tmp/snapshot-drop-valid.png] }
       - waitFor: '[data-testid="agent-chat-input"][data-drag-state="valid"]'
+  # #3604: the send-failure toast only fires from a rejected Tauri invoke, so
+  # no screen could capture it before: the fail: step arms one reject of
+  # agent_submit_user_prompt, the composer submit consumes it, and the toast
+  # is the captured evidence.
+  - name: chat-send-failure-toast
+    steps:
+      - session: fail-toast-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - fail: agent_submit_user_prompt
+      - input: { action: type, selector: 'form textarea', text: 'hello' }
+      - click: 'form button[type="submit"]'
+      - waitFor: '[data-sonner-toast]'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays

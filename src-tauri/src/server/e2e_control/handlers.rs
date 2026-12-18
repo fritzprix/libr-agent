@@ -46,6 +46,7 @@ use crate::agent::AgentSessionManager;
 use crate::server::access_guard::AccessDenied;
 use crate::server::e2e_control::token::{capability_token, header_matches};
 
+use super::fail_invoke::{handle_fail_invoke, handle_fail_invoke_clear};
 use super::interactions::{
     handle_circuit_break_resume, handle_get_interactions, handle_tool_approval, handle_user_prompt,
 };
@@ -328,6 +329,23 @@ pub fn e2e_control_routes_with_capability(
         .and(warp::post())
         .and(agent_manager.clone())
         .and_then(handle_session_state_release);
+    // POST /api/e2e-control/fail-invoke: arm the next N rejects of a named
+    // backend invoke so a failure toast can be captured (#3604)
+    let fail_invoke = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("fail-invoke"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and(super::super::routes::json_body())
+        .and_then(handle_fail_invoke);
+    let fail_invoke_clear = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("fail-invoke"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::delete())
+        .and_then(handle_fail_invoke_clear);
 
     // POST /api/e2e-control/window (no agent manager: show/hide + resize the main window, #2903)
     let window = warp::path("api")
@@ -350,6 +368,8 @@ pub fn e2e_control_routes_with_capability(
         .or(scheduled_task_delete)
         .or(state_hold)
         .or(state_release)
+        .or(fail_invoke)
+        .or(fail_invoke_clear)
         .or(window)
         .or(ui)
 }
