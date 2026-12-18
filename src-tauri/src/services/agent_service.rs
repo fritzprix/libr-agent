@@ -1,3 +1,4 @@
+pub mod fork;
 mod lineage;
 mod messages;
 mod reset;
