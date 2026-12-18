@@ -95,7 +95,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
     expect(queryByTestId('tool-details')).not.toBeInTheDocument();
 
     // User can manually expand via toggle button
-    fireEvent.click(getByLabelText('agentChat.toolDetails.toggleAriaLabel'));
+    fireEvent.click(getByLabelText('agent.toolDetails.toggleAriaLabel'));
     expect(queryByTestId('tool-details')).toBeInTheDocument();
   });
 
@@ -115,7 +115,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
     expect(queryByTestId('tool-details')).not.toBeInTheDocument();
 
     // Manually expand
-    fireEvent.click(getByLabelText('agentChat.toolDetails.toggleAriaLabel'));
+    fireEvent.click(getByLabelText('agent.toolDetails.toggleAriaLabel'));
     expect(queryByTestId('tool-details')).toBeInTheDocument();
 
     // 3. Switch to developer mode — expand state persists
@@ -144,7 +144,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
     expect(queryByTestId('tool-details')).toBeInTheDocument();
 
     // 3. User manually collapses it
-    const toggleButton = getByLabelText('agentChat.toolDetails.toggleAriaLabel');
+    const toggleButton = getByLabelText('agent.toolDetails.toggleAriaLabel');
     fireEvent.click(toggleButton);
     expect(queryByTestId('tool-details')).not.toBeInTheDocument();
 
@@ -200,7 +200,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
 
     expect(getByTestId('tool-details')).toBeInTheDocument();
     expect(
-      queryByLabelText('agentChat.toolDetails.toggleAriaLabel'),
+      queryByLabelText('agent.toolDetails.toggleAriaLabel'),
     ).not.toBeInTheDocument();
   });
 
@@ -255,7 +255,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
 
     expect(getByTestId('tool-details')).toBeInTheDocument();
     expect(
-      queryByLabelText('agentChat.toolDetails.toggleAriaLabel'),
+      queryByLabelText('agent.toolDetails.toggleAriaLabel'),
     ).not.toBeInTheDocument();
   });
 
@@ -270,7 +270,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
 
     expect(queryByTestId('tool-details')).not.toBeInTheDocument();
     expect(
-      getByLabelText('agentChat.toolDetails.toggleAriaLabel'),
+      getByLabelText('agent.toolDetails.toggleAriaLabel'),
     ).toBeInTheDocument();
   });
 
@@ -360,7 +360,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
     expect(summary.className).toContain('text-destructive');
 
     // Expanding swaps the summary for the full details.
-    fireEvent.click(getByLabelText('agentChat.toolDetails.toggleAriaLabel'));
+    fireEvent.click(getByLabelText('agent.toolDetails.toggleAriaLabel'));
     expect(getByTestId('tool-details')).toBeInTheDocument();
     expect(summary).not.toBeInTheDocument();
   });

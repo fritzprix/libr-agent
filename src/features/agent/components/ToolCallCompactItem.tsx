@@ -165,8 +165,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
     () => parseToolName(toolCall.function.name),
     [toolCall.function.name],
   );
-  const displayToolName =
-    toolName || t('agent.toolDetails.preparingTool', 'Preparing tool...');
+  const displayToolName = toolName || t('agent.toolDetails.preparingTool');
 
   const parsedArgs = useMemo(
     () => parseToolArguments(toolCall.function.arguments),
@@ -241,7 +240,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
             aria-expanded={isExpanded}
             aria-controls={detailsId}
             aria-label={t(
-              'agentChat.toolDetails.toggleAriaLabel',
+              'agent.toolDetails.toggleAriaLabel',
               'Toggle {{toolName}} details',
               { toolName: displayToolName },
             )}
@@ -337,7 +336,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
         aria-expanded={isExpanded}
         aria-controls={detailsId}
         aria-label={t(
-          'agentChat.toolDetails.toggleAriaLabel',
+          'agent.toolDetails.toggleAriaLabel',
           'Toggle {{toolName}} details',
           { toolName: displayToolName },
         )}

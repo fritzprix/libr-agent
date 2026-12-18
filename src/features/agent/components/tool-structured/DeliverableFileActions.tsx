@@ -132,12 +132,7 @@ export const DeliverableFileActions: React.FC<DeliverableFileActionsProps> = ({
 
   const handleDownload = async () => {
     if (!activeSessionId) {
-      toast.error(
-        t(
-          'agent.toolStructured.noSessionForDownload',
-          'No active session found for download',
-        ),
-      );
+      toast.error(t('agent.toolStructured.noSessionForDownload'));
       return;
     }
     if (isDownloading) return;
@@ -150,16 +145,14 @@ export const DeliverableFileActions: React.FC<DeliverableFileActionsProps> = ({
       );
       if (resultPath && !resultPath.includes('cancelled')) {
         toast.success(
-          t('agent.toolStructured.downloadSuccess', 'Saved: {{file}}', {
+          t('agent.toolStructured.downloadSuccess', {
             file: item.name,
           }),
         );
       }
     } catch (error) {
       logger.error('Failed to download deliverable file', error);
-      toast.error(
-        t('agent.toolStructured.downloadFileError', 'Failed to download file'),
-      );
+      toast.error(t('agent.toolStructured.downloadFileError'));
     } finally {
       setIsDownloading(false);
     }
@@ -189,21 +182,15 @@ export const DeliverableFileActions: React.FC<DeliverableFileActionsProps> = ({
                 <TooltipTrigger asChild>
                   <span
                     data-testid="deliverable-not-found"
-                    title={t(
-                      'agent.toolStructured.fileNotFoundHint',
-                      'This file was expected but could not be found in the workspace. The agent may have written to a different location, or the workspace may have changed since the report was generated.',
-                    )}
+                    title={t('agent.toolStructured.fileNotFoundHint')}
                     className="inline-flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive"
                   >
                     <AlertTriangle className="h-3 w-3" />
-                    {t('agent.toolStructured.fileNotFound', 'Not found')}
+                    {t('agent.toolStructured.fileNotFound')}
                   </span>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-xs text-balance">
-                  {t(
-                    'agent.toolStructured.fileNotFoundHint',
-                    'This file was expected but could not be found in the workspace. The agent may have written to a different location, or the workspace may have changed since the report was generated.',
-                  )}
+                  {t('agent.toolStructured.fileNotFoundHint')}
                 </TooltipContent>
               </Tooltip>
             ) : null}
@@ -244,7 +231,7 @@ export const DeliverableFileActions: React.FC<DeliverableFileActionsProps> = ({
             ) : (
               <ExternalLink className="mr-1 h-3.5 w-3.5" />
             )}
-            {t('agent.toolStructured.openWithApp', 'Open')}
+            {t('agent.toolStructured.openWithApp')}
           </Button>
         ) : null}
 
