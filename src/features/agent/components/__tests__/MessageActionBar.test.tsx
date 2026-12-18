@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import type { Message } from '@/models/chat';
 import type { MCPContent } from '@/lib/mcp';
 import { MessageActionBar } from '../MessageActionBar';
@@ -455,6 +456,91 @@ describe('MessageActionBar', () => {
         fileName: 'A_B_Widget.html',
         content: '<p>Hi</p>\n',
       });
+    });
+  });
+});
+
+// #3638: the fork button creates a new session from the fork point message.
+describe('MessageActionBar – fork button (#3638)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('shows the fork button on user messages and forks at the fork point', async () => {
+    const onFork = vi.fn().mockResolvedValue(undefined);
+    render(
+      <MessageActionBar
+        message={createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'fix the bug' }],
+        })}
+        tone="user"
+        forkPointMessageId="user-msg-1"
+        onFork={onFork}
+      />,
+    );
+
+    const fork = screen.getByRole('button', {
+      name: 'agent.bubble.actionBar.forkAria',
+    });
+    expect(fork).toBeVisible();
+
+    fireEvent.click(fork);
+    expect(onFork).toHaveBeenCalledWith('user-msg-1');
+    // Flush the busy-state reset so React does not warn about a late update.
+    await waitFor(() => {
+      expect(fork).toBeEnabled();
+    });
+  });
+
+  it('shows the fork button on assistant messages', () => {
+    render(
+      <MessageActionBar
+        message={createMessage()}
+        forkPointMessageId="msg-1"
+        onFork={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(
+      screen.getByRole('button', {
+        name: 'agent.bubble.actionBar.forkAria',
+      }),
+    ).toBeVisible();
+  });
+
+  it('hides the fork button when no fork handler is provided', () => {
+    render(
+      <MessageActionBar message={createMessage()} forkPointMessageId="msg-1" />,
+    );
+
+    expect(
+      screen.queryByRole('button', {
+        name: 'agent.bubble.actionBar.forkAria',
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('toasts the fork error when the fork handler rejects', async () => {
+    const onFork = vi.fn().mockRejectedValue(new Error('fork failed'));
+    render(
+      <MessageActionBar
+        message={createMessage()}
+        forkPointMessageId="msg-1"
+        onFork={onFork}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'agent.bubble.actionBar.forkAria',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+        'agent.bubble.actionBar.forkError',
+      );
     });
   });
 });

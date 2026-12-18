@@ -15,6 +15,7 @@ use crate::mcp::types::{MCPTool, ServiceContext};
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::SessionMetadata;
 use crate::server::session_ownership;
+use crate::services::agent_service::fork::ForkSessionParams;
 use crate::services::agent_service::remove_lineage;
 use crate::services::AgentService;
 use crate::state::get_session_repository;
@@ -307,6 +308,27 @@ pub async fn agent_delete_session_only(
             "orphanedIds": orphaned_ids
         })),
     })
+}
+
+/// Fork a session into a new independent session containing the conversation
+/// up to and including `up_to_message_id` (#3638).
+///
+/// The new session shares the source workspace directory and records
+/// `forked_from` = source session id. `parent_session_id` stays empty: a UI
+/// fork branches the conversation, it is not a child delegation. Returns the
+/// new session id.
+#[command]
+pub async fn agent_fork_session(
+    session_id: String,
+    up_to_message_id: Option<String>,
+) -> Result<String, String> {
+    AgentService::fork_session(ForkSessionParams {
+        source_session_id: session_id,
+        up_to_message_id,
+        parent_session_id: None,
+        name: None,
+    })
+    .await
 }
 
 /// Get available tools for a specific agent session

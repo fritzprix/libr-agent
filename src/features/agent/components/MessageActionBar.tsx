@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   FileDown,
+  GitFork,
   Loader2,
   Pencil,
   Printer,
@@ -49,7 +50,14 @@ import { resolveMessageDocument } from '@/features/agent/lib/message-document';
 
 const logger = getLogger('MessageActionBar');
 
-type BusyAction = 'copy' | 'tools' | 'markdown' | 'pdf' | 'regenerate' | null;
+type BusyAction =
+  | 'copy'
+  | 'tools'
+  | 'markdown'
+  | 'pdf'
+  | 'regenerate'
+  | 'fork'
+  | null;
 
 export interface MessageActionBarProps {
   message: Message;
@@ -60,6 +68,14 @@ export interface MessageActionBarProps {
   /** Show regenerate control for the latest completed assistant turn. */
   canRegenerate?: boolean;
   onRegenerate?: () => void | Promise<void>;
+  /**
+   * Message id that marks the fork point (#3638): for a normal message the
+   * message itself, for a tool group the last message so the fork includes
+   * the tool results. The fork button only renders when `onFork` is given.
+   */
+  forkPointMessageId?: string;
+  /** Fork handler; throwing shows the fork error toast and stays put. */
+  onFork?: (messageId: string) => void | Promise<void>;
   className?: string;
 }
 
@@ -142,6 +158,8 @@ function MessageActionBarImpl({
   tone = 'assistant',
   canRegenerate = false,
   onRegenerate,
+  forkPointMessageId,
+  onFork,
   className,
 }: MessageActionBarProps) {
   const { t } = useTranslation();
@@ -215,6 +233,21 @@ function MessageActionBarImpl({
       setBusyAction(null);
     }
   }, [isBusy, onRegenerate, showRegenerate, t]);
+
+  const handleFork = useCallback(async () => {
+    if (isBusy || !onFork || !forkPointMessageId) {
+      return;
+    }
+    setBusyAction('fork');
+    try {
+      await onFork(forkPointMessageId);
+    } catch (error) {
+      logger.error('Failed to fork the conversation', error);
+      toast.error(t('agent.bubble.actionBar.forkError'));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [forkPointMessageId, isBusy, onFork, t]);
 
   const handleCopyTools = useCallback(async () => {
     if (isBusy || !hasToolCalls) {
@@ -465,6 +498,22 @@ function MessageActionBarImpl({
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+
+      {onFork ? (
+        <IconActionButton
+          label={t('agent.bubble.actionBar.forkAria')}
+          tooltip={t('agent.bubble.actionBar.forkTooltip')}
+          onClick={() => {
+            void handleFork();
+          }}
+          disabled={isBusy || !forkPointMessageId}
+          isBusy={busyAction === 'fork'}
+          showCheck={false}
+          isUserTone={isUserTone}
+        >
+          <GitFork className="h-3.5 w-3.5" />
+        </IconActionButton>
+      ) : null}
     </div>
   );
 }

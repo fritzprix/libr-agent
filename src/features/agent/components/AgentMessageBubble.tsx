@@ -37,6 +37,12 @@ interface AgentMessageBubbleProps {
   /** Show regenerate on this bubble's action bar (latest idle assistant turn). */
   canRegenerate?: boolean;
   onRegenerate?: () => void | Promise<void>;
+  /**
+   * Fork handler passed through to the message action bar (#3638). The fork
+   * point is computed here: the last message of a tool group so the fork
+   * includes the tool results; for a normal message, the message itself.
+   */
+  onFork?: (messageId: string) => void | Promise<void>;
 }
 
 interface ChannelBubbleMetadata {
@@ -72,6 +78,7 @@ function AgentMessageBubbleImpl({
   toolDetailLevel = 'simple',
   canRegenerate = false,
   onRegenerate,
+  onFork,
 }: AgentMessageBubbleProps) {
   const { t, i18n } = useTranslation();
   const isSimpleMode = toolDetailLevel === 'simple';
@@ -88,6 +95,13 @@ function AgentMessageBubbleImpl({
   const displayContent: MCPContent[] | undefined = useMemo(() => {
     return computeDisplayContent(msg, groupedMessages, groupedToolCalls);
   }, [groupedMessages, groupedToolCalls, msg]);
+
+  // #3638: fork point — the last message of a tool group (normal or error)
+  // so the fork includes the tool results; the message itself otherwise.
+  const forkPointMessageId =
+    groupedMessages && groupedMessages.length > 0
+      ? groupedMessages[groupedMessages.length - 1].id
+      : msg.id;
 
   const hasUIResource = useMemo(() => {
     const contents = displayContent || msg.content || [];
@@ -366,6 +380,8 @@ function AgentMessageBubbleImpl({
                   tone="assistant"
                   canRegenerate={canRegenerate}
                   onRegenerate={onRegenerate}
+                  forkPointMessageId={forkPointMessageId}
+                  onFork={onFork}
                 />
                 {msg.createdAt ? (
                   <span
@@ -401,6 +417,8 @@ function AgentMessageBubbleImpl({
                   tone={isStandardUserMessage ? 'user' : 'assistant'}
                   canRegenerate={canRegenerate && !isStandardUserMessage}
                   onRegenerate={onRegenerate}
+                  forkPointMessageId={forkPointMessageId}
+                  onFork={onFork}
                 />
                 {msg.createdAt && (
                   <span

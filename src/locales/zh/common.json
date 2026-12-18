@@ -1939,7 +1939,10 @@
         "regenerateTooltip": "重新生成回复",
         "regenerateError": "重新生成回复失败",
         "editAria": "编辑",
-        "editTooltip": "在输入框中编辑消息"
+        "editTooltip": "在输入框中编辑消息",
+        "forkAria": "派生",
+        "forkTooltip": "从此处派生新对话",
+        "forkError": "派生对话失败"
       }
     },
     "start": {

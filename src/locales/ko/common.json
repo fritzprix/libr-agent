@@ -1929,7 +1929,10 @@
         "regenerateTooltip": "응답 다시 생성",
         "regenerateError": "응답을 다시 생성하지 못했습니다",
         "editAria": "메시지 편집",
-        "editTooltip": "메시지를 입력창으로 보내 수정"
+        "editTooltip": "메시지를 입력창으로 보내 수정",
+        "forkAria": "포크",
+        "forkTooltip": "여기서 포크",
+        "forkError": "대화 포크에 실패했습니다"
       }
     },
     "start": {

@@ -18,7 +18,16 @@ vi.mock('../AgentMessageRenderer', () => ({
 }));
 
 vi.mock('../MessageActionBar', () => ({
-  MessageActionBar: () => <div data-testid="message-action-bar" />,
+  MessageActionBar: ({
+    forkPointMessageId,
+  }: {
+    forkPointMessageId?: string;
+  }) => (
+    <div
+      data-testid="message-action-bar"
+      data-fork-point={forkPointMessageId}
+    />
+  ),
 }));
 
 const createMessage = (overrides: Partial<Message> = {}): Message => ({
@@ -369,5 +378,101 @@ describe('AgentMessageBubble - document-mode footer reveal (#3463)', () => {
     const footer = screen.getByTestId('message-footer');
     expect(footer).toContainElement(screen.getByTestId('message-timestamp'));
     expect(footer).not.toHaveClass(`${finePointer}:opacity-0`);
+  });
+});
+
+// #3638: the fork point is the last message of a group (so the fork includes
+// the tool results); a normal message forks at itself.
+describe('AgentMessageBubble - fork point (#3638)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('uses the message id as the fork point for a normal message', () => {
+    const msg = createMessage({
+      id: 'msg-9',
+      role: 'user',
+      content: [{ type: 'text', text: 'hi' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={msg}
+        messageLayout="bubble"
+        toolDetailLevel="simple"
+        onFork={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
+      'data-fork-point',
+      'msg-9',
+    );
+  });
+
+  it('uses the last message of a tool group as the fork point', () => {
+    const anchor = createMessage({
+      id: 'assistant-1',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'calling a tool' }],
+    });
+    const toolResult = createMessage({
+      id: 'tool-1',
+      role: 'tool',
+      tool_call_id: 'call-1',
+      content: [{ type: 'text', text: 'Tool result' }],
+    });
+
+    render(
+      <AgentMessageBubble
+        message={anchor}
+        groupedMessages={[anchor, toolResult]}
+        groupedToolCalls={[
+          {
+            id: 'call-1',
+            type: 'function',
+            function: { name: 'workspace__runShell', arguments: '{}' },
+          },
+        ]}
+        messageLayout="bubble"
+        toolDetailLevel="simple"
+        onFork={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
+      'data-fork-point',
+      'tool-1',
+    );
+  });
+
+  it('uses the last message of a tool error group as the fork point', () => {
+    const first = createMessage({
+      id: 'err-1',
+      role: 'tool',
+      tool_call_id: 'call-1',
+    });
+    const second = createMessage({
+      id: 'err-2',
+      role: 'tool',
+      tool_call_id: 'call-2',
+    });
+
+    render(
+      <AgentMessageBubble
+        message={first}
+        groupedMessages={[first, second]}
+        toolErrorGroup={true}
+        messageLayout="bubble"
+        toolDetailLevel="developer"
+        onFork={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
+      'data-fork-point',
+      'err-2',
+    );
   });
 });

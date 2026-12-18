@@ -1939,7 +1939,10 @@
         "regenerateTooltip": "Antwort neu generieren",
         "regenerateError": "Antwort konnte nicht neu generiert werden",
         "editAria": "Bearbeiten",
-        "editTooltip": "Nachricht im Eingabefeld bearbeiten"
+        "editTooltip": "Nachricht im Eingabefeld bearbeiten",
+        "forkAria": "Abspalten",
+        "forkTooltip": "Von hier abspalten",
+        "forkError": "Konnte die Unterhaltung nicht abspalten"
       }
     },
     "start": {
