@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -423,6 +424,11 @@ export function AgentChatMessages() {
   // arrow in — a documented virtualization reachability limit.
   const [rovingMessageIndex, setRovingMessageIndex] = useState(0);
   const [navigationAnnouncement, setNavigationAnnouncement] = useState('');
+  // #3622 G1.1: the announcement needs the FULL group count, but the keydown
+  // effect must not re-register on every message change — keep a render-synced
+  // ref instead of closing over `groupedMessages`.
+  const groupedCountRef = useRef(groupedMessages.length);
+  groupedCountRef.current = groupedMessages.length;
   useEffect(() => {
     // A finished-message announcement supersedes a navigation one.
     setNavigationAnnouncement('');
@@ -467,15 +473,21 @@ export function AgentChatMessages() {
           : Math.max(current - 1, 0);
       if (current < 0 || next === current) return;
       event.preventDefault();
-      stops[next].focus();
-      setRovingMessageIndex(next);
+      const focusedStop = stops[next];
+      focusedStop.focus();
+      // #3622 G1.1: Virtuoso mounts a slice of the conversation, so the DOM
+      // array position `next` is not the group index. The roving `tabIndex`
+      // and the announcement both compare against `data-message-index`.
+      const parsed = Number(focusedStop.dataset.messageIndex);
+      const groupIndex = Number.isNaN(parsed) ? next : parsed;
+      setRovingMessageIndex(groupIndex);
       setNavigationAnnouncement(
         t(
           'agent.messages.liveMessagePosition',
           'Message {{index}} of {{count}}',
           {
-            index: next + 1,
-            count: stops.length,
+            index: groupIndex + 1,
+            count: groupedCountRef.current,
           },
         ),
       );

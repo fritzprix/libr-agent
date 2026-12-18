@@ -8,6 +8,7 @@ import type { GroupedMessage } from '@/hooks/useMessageGrouping';
 import {
   installMockResizeObserver,
   resetAgentChatMessagesHarness,
+  virtuosoIndexOffset,
   type AgentChatMessagesTestHarness,
 } from './AgentChatMessages.compaction-setup';
 
@@ -224,6 +225,34 @@ describe('AgentChatMessages – keyboard message navigation (#3579)', () => {
     fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });
     expect(document.activeElement).toBe(stops[0]);
     expect(announcer).toHaveTextContent('Message 1 of 2');
+  });
+
+  it('keeps the roving stop and the announcement on the Virtuoso group index when earlier groups are unmounted (#3622 G1.1)', () => {
+    const first = makeMessage('m1', 'First message');
+    const second = makeMessage('m2', 'Second message');
+    chatState.messages = [first, second];
+    groupedMessagesMock.splice(0, groupedMessagesMock.length, singleEntry(first), singleEntry(second));
+    // Simulate Virtuoso mounting only groups 20..21 of a longer conversation.
+    virtuosoIndexOffset.current = 20;
+
+    render(<AgentChatMessages />);
+
+    const stops = getStops();
+    expect(stops[0]).toHaveAttribute('data-message-index', '20');
+    expect(stops[1]).toHaveAttribute('data-message-index', '21');
+
+    stops[0].focus();
+    fireEvent.keyDown(stops[0], { key: 'ArrowDown' });
+
+    const after = getStops();
+    expect(document.activeElement).toBe(after[1]);
+    // The roving tab stop follows the focused GROUP index (21), not the DOM
+    // position (1) — otherwise no mounted stop keeps tabIndex="0".
+    expect(after[1]).toHaveAttribute('tabindex', '0');
+    expect(after[0]).toHaveAttribute('tabindex', '-1');
+    expect(screen.getByTestId('agent-chat-live-announcer')).toHaveTextContent(
+      'Message 22 of 2',
+    );
   });
 
   it('does not move focus when the event is not inside the message list', () => {
