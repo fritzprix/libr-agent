@@ -1939,7 +1939,10 @@
         "regenerateTooltip": "Régénérer la réponse",
         "regenerateError": "Échec de la régénération de la réponse",
         "editAria": "Modifier",
-        "editTooltip": "Modifier le message dans la zone de saisie"
+        "editTooltip": "Modifier le message dans la zone de saisie",
+        "forkAria": "Forker",
+        "forkTooltip": "Forker à partir d'ici",
+        "forkError": "Échec du fork de la conversation"
       }
     },
     "start": {

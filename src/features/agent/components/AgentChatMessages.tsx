@@ -10,6 +10,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
 import { Virtuoso, type Components } from 'react-virtuoso';
 import { useAgentChat } from '@/context/AgentChatContext';
 import { useAgentSession } from '@/context/AgentSessionContext';
@@ -32,6 +33,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { forkSession } from '@/lib/backend/session-crud';
 import { useSettings } from '@/hooks/use-settings';
 import type { MessageLayoutStyle } from '@/lib/services/settings-service';
 
@@ -144,6 +146,20 @@ export function AgentChatMessages() {
     ? getCompactedRange(session.id)
     : undefined;
   const { refetchSessionFiles } = useAgentResourceAttachment();
+
+  // #3638: fork the current session at the clicked message and open the new
+  // session. A failed fork throws; MessageActionBar shows the error toast.
+  const navigate = useNavigate();
+  const handleFork = useCallback(
+    async (messageId: string) => {
+      if (!session?.id) {
+        return;
+      }
+      const newSessionId = await forkSession(session.id, messageId);
+      navigate(`/agent/${newSessionId}`);
+    },
+    [navigate, session?.id],
+  );
 
   useFileRefetcher({ messages, refetchSessionFiles });
 
@@ -307,6 +323,16 @@ export function AgentChatMessages() {
               toolDetailLevel={toolDetailLevel}
               canRegenerate={canRegenerate}
               onRegenerate={regenerateLastTurn}
+              onFork={handleFork}
+              // #3638: a real tool_group keeps only the assistant message in
+              // `messages`; the consumed tool result ids are recorded in
+              // `coveredMessageIds`. Fork at the last covered id (the last
+              // tool result) so the fork keeps the whole tool chain.
+              forkPointMessageId={
+                groupedMessage.coveredMessageIds[
+                  groupedMessage.coveredMessageIds.length - 1
+                ]
+              }
             />
             {compactDivider}
           </div>
@@ -326,6 +352,7 @@ export function AgentChatMessages() {
               toolDetailLevel={toolDetailLevel}
               canRegenerate={canRegenerate}
               onRegenerate={regenerateLastTurn}
+              onFork={handleFork}
             />
             {compactDivider}
           </div>
@@ -372,6 +399,7 @@ export function AgentChatMessages() {
             toolDetailLevel={toolDetailLevel}
             canRegenerate={canRegenerate}
             onRegenerate={regenerateLastTurn}
+            onFork={handleFork}
           />
           {compactDivider}
         </div>
@@ -382,6 +410,7 @@ export function AgentChatMessages() {
       canRegenerateLatest,
       compactedEvent,
       compactedRange?.toId,
+      handleFork,
       isPinned,
       latestGroupedMessageId,
       messageLayout,

@@ -1939,7 +1939,10 @@
         "regenerateTooltip": "応答を再生成",
         "regenerateError": "応答の再生成に失敗しました",
         "editAria": "編集",
-        "editTooltip": "入力欄でメッセージを編集"
+        "editTooltip": "入力欄でメッセージを編集",
+        "forkAria": "フォーク",
+        "forkTooltip": "ここからフォーク",
+        "forkError": "フォークに失敗しました"
       }
     },
     "start": {

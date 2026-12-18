@@ -328,6 +328,18 @@ screens:
       - waitFor: '[aria-label="Regenerate"]'
       - emulate: coarse-pointer
       - waitFor: '[data-testid="message-action-bar"]'
+  # #3638: the Fork button in the assistant action bar creates a new session
+  # and opens it. The forked session's sidebar entry carries the "Forked from
+  # session" badge; combining it with the active sidebar button proves the
+  # app navigated to the new session after the fork.
+  - name: chat-session-fork-navigation
+    steps:
+      - session: fork-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - send: Reply with one short sentence.
+      - waitFor: '[data-testid="message-footer"]'
+      - click: '[data-testid="message-footer"] button[aria-label="Fork"]'
+      - waitFor: '[data-slot="sidebar-menu-button"][data-active="true"] [title^="Forked from session"]'
   - name: planning-panel
     steps:
       - session: demo

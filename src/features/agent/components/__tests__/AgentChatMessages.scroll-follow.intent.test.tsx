@@ -24,6 +24,13 @@ const {
   resetHarness,
 } = setupScrollFollowHarness();
 
+// #3638: AgentChatMessages uses useNavigate for the fork action; the
+// bare renders in these suites have no <Router>, so stub the hook.
+const mockNavigate = vi.fn();
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mockNavigate,
+}));
+
 vi.mock('@/context/AgentChatContext', () => ({
   useAgentChat: () => ({
     messages: chatState.messages,

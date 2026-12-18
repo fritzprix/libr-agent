@@ -1939,7 +1939,10 @@
         "regenerateTooltip": "Regenerar respuesta",
         "regenerateError": "No se pudo regenerar la respuesta",
         "editAria": "Editar",
-        "editTooltip": "Editar el mensaje para reenviarlo"
+        "editTooltip": "Editar el mensaje para reenviarlo",
+        "forkAria": "Bifurcar",
+        "forkTooltip": "Bifurcar desde aquí",
+        "forkError": "Error al bifurcar la conversación"
       }
     },
     "start": {

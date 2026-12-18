@@ -1939,7 +1939,10 @@
         "regenerateTooltip": "Regenerate response",
         "regenerateError": "Failed to regenerate response",
         "editAria": "Edit",
-        "editTooltip": "Edit and resend in composer"
+        "editTooltip": "Edit and resend in composer",
+        "forkAria": "Fork",
+        "forkTooltip": "Fork from here",
+        "forkError": "Failed to fork the conversation"
       }
     },
     "start": {
