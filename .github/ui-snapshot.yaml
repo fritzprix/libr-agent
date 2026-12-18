@@ -436,6 +436,32 @@ screens:
       - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
       - send: Tell me something slowly.
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3589: absence assertion — the busy banner must disappear once the turn
+  # completes. The screen ends on waitGone, so the captured PNG is the
+  # post-action frame showing the banner gone (the "indicator disappears"
+  # shape that previously fell back to `not producible`).
+  - name: chat-session-busy-gone
+    steps:
+      - session: busy-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      # The turn must stay Busy long enough for the busy-status waitFor to
+      # poll it before completing; 400ms finished inside the poll interval on
+      # ubuntu/windows (run 50200069112: screens not captured).
+      - llm: { text: 'Quick answer.', delayMs: 3000 }
+      - send: Say something quickly.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - waitGone: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3589: deterministic guarded state — the mock LLM parks the turn
+  # (`hold: true`) so the session stays Busy and the guarded controls stay
+  # disabled through capture, on all three OS runners. No `release` step:
+  # the held stream stays open until the runner kills the process tree.
+  - name: chat-session-held-busy-disabled
+    steps:
+      - session: busy-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
   # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
   # stack (AgentChatInput.tsx), directly under ComposerBusyTipStrip
   # (AgentChatView.tsx:197-199 render order). This screen clicks YOLO in the
