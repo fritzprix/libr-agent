@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  applyForceStates,
   collectInspectableElements,
   dispatchDomInput,
   handleInspect,
@@ -165,5 +166,95 @@ describe('e2e-ui-bridge helpers (#2902)', () => {
     expect(payload.payload.elements).toHaveLength(1);
 
     window.localStorage.removeItem('libragent.uiScale');
+  });
+});
+describe('forceStates pseudo-state painting (#3596)', () => {
+  const cleanup = () => {
+    document.getElementById('e2e-force-states')?.remove();
+    document.querySelectorAll('style[data-probe]').forEach((node) => node.remove());
+    document.body.innerHTML = '';
+  };
+
+  afterEach(cleanup);
+
+  it('injects the shipped hover declarations for the forced element', () => {
+    const style = document.createElement('style');
+    style.dataset.probe = 'true';
+    style.textContent =
+      '.force-probe:hover { background-color: rgb(255, 0, 0); } ' +
+      '.other:hover { color: rgb(0, 0, 255); }';
+    document.head.appendChild(style);
+    const el = document.createElement('div');
+    el.className = 'force-probe';
+    document.body.appendChild(el);
+
+    const description = dispatchDomInput(el, {
+      requestId: 'req-force-1',
+      action: 'hover',
+      forceStates: ['hover'],
+    });
+
+    expect(description).toContain('forceStates: hover');
+    expect(el.getAttribute('data-e2e-force')).toBe('hover');
+    const sheet = document.getElementById('e2e-force-states') as HTMLStyleElement;
+    expect(sheet.textContent).toContain('[data-e2e-force~="hover"]');
+    expect(sheet.textContent).toContain('background-color:');
+    // The non-matching `.other:hover` rule must not leak into the sheet.
+    expect(sheet.textContent).not.toContain('rgb(0, 0, 255)');
+  });
+
+  it('derives rules nested in media groups (Tailwind v4 hover media, #3596)', () => {
+    // Tailwind v4 wraps `hover:` utilities in `@media (hover: hover)`; a flat
+    // stylesheet walk finds nothing there and captures render the resting
+    // state, so the walk must descend into grouping rules.
+    const style = document.createElement('style');
+    style.dataset.probe = 'true';
+    style.textContent =
+      '@media (hover: hover) { .force-probe:hover { background-color: rgb(0, 128, 0); } }';
+    document.head.appendChild(style);
+    const el = document.createElement('div');
+    el.className = 'force-probe';
+    document.body.appendChild(el);
+
+    const description = applyForceStates(el, ['hover']);
+    expect(description).toContain('1 derived rule');
+    const sheet = document.getElementById('e2e-force-states') as HTMLStyleElement;
+    expect(sheet.textContent).toContain('[data-e2e-force~="hover"]');
+    expect(sheet.textContent).toContain('rgb(0, 128, 0)');
+  });
+
+  it('forces focus-visible and clears every forced state with none', () => {
+    const style = document.createElement('style');
+    style.dataset.probe = 'true';
+    style.textContent =
+      '.force-probe:focus-visible { outline: 2px solid rgb(0, 0, 255); }';
+    document.head.appendChild(style);
+    const el = document.createElement('div');
+    el.className = 'force-probe';
+    document.body.appendChild(el);
+
+    const forced = applyForceStates(el, ['focus-visible']);
+    expect(forced).toContain('focus-visible');
+    expect(el.getAttribute('data-e2e-force')).toBe('focus-visible');
+    const sheet = document.getElementById('e2e-force-states') as HTMLStyleElement;
+    expect(sheet.textContent).toContain('[data-e2e-force~="focus-visible"]');
+    expect(sheet.textContent).toContain('outline:');
+
+    const cleared = applyForceStates(el, ['none']);
+    expect(cleared).toContain('none');
+    expect(el.hasAttribute('data-e2e-force')).toBe(false);
+    expect((document.getElementById('e2e-force-states') as HTMLStyleElement).textContent).toBe(
+      '',
+    );
+  });
+
+  it('ignores unknown state names instead of failing the input', () => {
+    const el = document.createElement('div');
+    el.className = 'force-probe';
+    document.body.appendChild(el);
+
+    const description = applyForceStates(el, ['active']);
+    expect(description).toContain('none (cleared)');
+    expect(el.hasAttribute('data-e2e-force')).toBe(false);
   });
 });
