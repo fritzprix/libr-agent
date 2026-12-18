@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "メッセージを送信",
       "sendTooltip": "送信",
       "queueAriaLabel": "メッセージをキューに追加",
-      "queueTooltip": "メッセージをキューに追加"
+      "queueTooltip": "メッセージをキューに追加",
+      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。"
     },
     "toolGroup": {
       "header_one": "ツール実行 ({{count}} 回呼び出し)",

@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "Enviar mensagem",
       "sendTooltip": "Enviar",
       "queueAriaLabel": "Enfileirar mensagem",
-      "queueTooltip": "Enfileirar mensagem"
+      "queueTooltip": "Enfileirar mensagem",
+      "keyboardHints": "Enter envia a mensagem. Shift+Enter adiciona uma nova linha. Com a lista aberta, as setas movem a opção e Enter a escolhe."
     },
     "toolGroup": {
       "header_one": "Execuções de Ferramentas ({{count}} chamada)",

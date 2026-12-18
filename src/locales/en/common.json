@@ -1625,7 +1625,8 @@
       "sendAriaLabel": "Send message",
       "sendTooltip": "Send",
       "queueAriaLabel": "Queue message",
-      "queueTooltip": "Queue message"
+      "queueTooltip": "Queue message",
+      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose."
     },
     "toolGroup": {
       "header_one": "Tool Executions ({{count}} call)",

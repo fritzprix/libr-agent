@@ -29,7 +29,11 @@ import { SkillsConflictDialog } from '@/features/skills/components/SkillsConflic
 import { useInputToken } from '../hooks/useInputToken';
 import { usePluginCommands } from '../hooks/usePluginCommands';
 import { usePlaybookSearch } from '../hooks/usePlaybookSearch';
-import { InputTokenDropdown } from './InputTokenDropdown';
+import {
+  InputTokenDropdown,
+  INPUT_TOKEN_LISTBOX_ID,
+  inputTokenOptionId,
+} from './InputTokenDropdown';
 import {
   useDnDContext,
   type DragAndDropEvent,
@@ -44,6 +48,10 @@ import { useClipboardImage } from '../hooks/useClipboardImage';
 import { LayeredPendingQueue } from './LayeredPendingQueue';
 
 const logger = getLogger('AgentChatInput');
+
+// #3573: id of the sr-only keyboard-hint element the composer textarea
+// references via aria-describedby.
+const CHAT_INPUT_KEYBOARD_HINTS_ID = 'agent-chat-input-keyboard-hints';
 
 const textareaStyle = {
   msOverflowStyle: 'none',
@@ -115,6 +123,18 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     session?.assistant?.id,
     playbookQuery,
   );
+
+  // #3573: mirror the dropdown state on the textarea so screen readers get
+  // combobox semantics (expanded, controlled listbox, active option).
+  const [tokenActiveIndex, setTokenActiveIndex] = useState(0);
+  const tokenDropdownOpen =
+    stage.kind !== 'idle' &&
+    (typeResults.length > 0 ||
+      skillResults.length > 0 ||
+      toolResults.length > 0 ||
+      fileResults.length > 0 ||
+      playbookResults.length > 0 ||
+      commandResults.length > 0);
 
   const {
     pendingFiles,
@@ -492,52 +512,47 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           ⚡ {t('agent.chat.fullAutoModeActive', 'Full Auto Active')}
         </div>
       )}
-      {stage.kind !== 'idle' &&
-        (typeResults.length > 0 ||
-          skillResults.length > 0 ||
-          toolResults.length > 0 ||
-          fileResults.length > 0 ||
-          playbookResults.length > 0 ||
-          commandResults.length > 0) && (
-          <InputTokenDropdown
-            mode={
-              stage.kind === 'typing-type'
-                ? { kind: 'types', items: typeResults }
-                : stage.kind === 'typing-command'
-                  ? { kind: 'commands', items: commandResults }
-                  : stage.typeName === 'tool'
-                    ? { kind: 'tools', items: toolResults }
-                    : stage.typeName === 'file'
-                      ? { kind: 'files', items: fileResults }
-                      : stage.typeName === 'playbook'
-                        ? { kind: 'playbooks', items: playbookResults }
-                        : { kind: 'skills', items: skillResults }
-            }
-            onSelectType={(typeName) => {
-              const cursorPos =
-                textareaRef.current?.selectionStart ?? input.length;
-              const newValue = onTypeSelect(typeName, input, cursorPos);
-              setInput(newValue);
-              requestAnimationFrame(() => {
-                if (textareaRef.current) {
-                  const pos = newValue.length - (input.length - cursorPos);
-                  textareaRef.current.setSelectionRange(pos, pos);
-                  textareaRef.current.focus();
-                }
-              });
-            }}
-            onSelectArg={(arg) => {
-              const cursorPos =
-                textareaRef.current?.selectionStart ?? input.length;
-              const newValue = onArgSelect(arg, input, cursorPos);
-              setInput(newValue);
-              requestAnimationFrame(() => {
-                textareaRef.current?.focus();
-              });
-            }}
-            onDismiss={onDismiss}
-          />
-        )}
+      {tokenDropdownOpen && (
+        <InputTokenDropdown
+          mode={
+            stage.kind === 'typing-type'
+              ? { kind: 'types', items: typeResults }
+              : stage.kind === 'typing-command'
+                ? { kind: 'commands', items: commandResults }
+                : stage.typeName === 'tool'
+                  ? { kind: 'tools', items: toolResults }
+                  : stage.typeName === 'file'
+                    ? { kind: 'files', items: fileResults }
+                    : stage.typeName === 'playbook'
+                      ? { kind: 'playbooks', items: playbookResults }
+                      : { kind: 'skills', items: skillResults }
+          }
+          onSelectType={(typeName) => {
+            const cursorPos =
+              textareaRef.current?.selectionStart ?? input.length;
+            const newValue = onTypeSelect(typeName, input, cursorPos);
+            setInput(newValue);
+            requestAnimationFrame(() => {
+              if (textareaRef.current) {
+                const pos = newValue.length - (input.length - cursorPos);
+                textareaRef.current.setSelectionRange(pos, pos);
+                textareaRef.current.focus();
+              }
+            });
+          }}
+          onSelectArg={(arg) => {
+            const cursorPos =
+              textareaRef.current?.selectionStart ?? input.length;
+            const newValue = onArgSelect(arg, input, cursorPos);
+            setInput(newValue);
+            requestAnimationFrame(() => {
+              textareaRef.current?.focus();
+            });
+          }}
+          onDismiss={onDismiss}
+          onActiveIndexChange={setTokenActiveIndex}
+        />
+      )}
       <LayeredPendingQueue
         items={pendingQueue}
         onCancel={cancelPendingPrompt}
@@ -570,7 +585,16 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           spellCheck="false"
           rows={1}
           aria-label={t('agent.input.ariaLabel')}
+          aria-expanded={tokenDropdownOpen}
+          aria-controls={tokenDropdownOpen ? INPUT_TOKEN_LISTBOX_ID : undefined}
+          aria-activedescendant={
+            tokenDropdownOpen ? inputTokenOptionId(tokenActiveIndex) : undefined
+          }
+          aria-describedby={CHAT_INPUT_KEYBOARD_HINTS_ID}
         />
+        <span id={CHAT_INPUT_KEYBOARD_HINTS_ID} className="sr-only">
+          {t('agent.input.keyboardHints')}
+        </span>
         {isBusy ? (
           <>
             {/* #3560: a visible click target to queue while busy. The send
