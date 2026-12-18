@@ -360,7 +360,7 @@ describe('ToolCallCompactItem Rendering and Transitions', () => {
     expect(summary.className).toContain('text-destructive');
 
     // Expanding swaps the summary for the full details.
-    fireEvent.click(getByLabelText('agentChat.toolDetails.toggleAriaLabel'));
+    fireEvent.click(getByLabelText('agent.toolDetails.toggleAriaLabel'));
     expect(getByTestId('tool-details')).toBeInTheDocument();
     expect(summary).not.toBeInTheDocument();
   });
