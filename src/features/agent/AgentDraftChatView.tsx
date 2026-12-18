@@ -275,6 +275,7 @@ function DraftChatInner() {
                     type="button"
                     variant="outline"
                     size="sm"
+                    data-testid="workspace-pick-button"
                     onClick={() => void handlePickWorkspace()}
                     className="gap-2"
                   >
