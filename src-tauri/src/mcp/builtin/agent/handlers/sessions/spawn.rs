@@ -409,8 +409,7 @@ async fn spawn_fork_inner(
     // same lineage guards as a normal spawn: the parent spawn lock, then the
     // inherited depth/fanout limits. Rejection returns a guided error before
     // any row is created.
-    let parent_spawn_guard =
-        acquire_parent_spawn_guard(Some(caller_session_id)).await;
+    let parent_spawn_guard = acquire_parent_spawn_guard(Some(caller_session_id)).await;
     let lineage_meta = match resolve_fork_lineage(caller_session_id).await {
         Ok(meta) => meta,
         Err(error) => {

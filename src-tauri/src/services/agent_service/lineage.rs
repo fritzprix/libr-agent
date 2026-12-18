@@ -132,9 +132,7 @@ pub async fn resolve_spawn_lineage(
 /// (#3655 G1.1). Resolves through the same path as a normal spawn, so a fork
 /// inherits the parent's `max_depth` / `max_fanout`, is rejected at the limit,
 /// and gets `parent.depth + 1`.
-pub async fn resolve_fork_lineage(
-    parent_id: &str,
-) -> Result<SessionLineageMeta, String> {
+pub async fn resolve_fork_lineage(parent_id: &str) -> Result<SessionLineageMeta, String> {
     resolve_child_lineage_with_limits(parent_id, None, None, None).await
 }
 
@@ -323,10 +321,16 @@ mod tests {
         setup_state().await;
         let session_repo = state::get_session_repository();
         let parent = SessionMetadata::test_fixture("parent-fan");
-        session_repo.upsert_session(&parent).await.expect("parent row");
+        session_repo
+            .upsert_session(&parent)
+            .await
+            .expect("parent row");
         let mut child_row = SessionMetadata::test_fixture("child-1");
         child_row.parent_session_id = Some("parent-fan".to_string());
-        session_repo.upsert_session(&child_row).await.expect("child row");
+        session_repo
+            .upsert_session(&child_row)
+            .await
+            .expect("child row");
         lineage_store().write().await.insert(
             "parent-fan".to_string(),
             meta(None, "parent-fan", 0, None, Some(1)),
