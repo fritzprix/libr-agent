@@ -377,7 +377,15 @@ screens:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { status: 401 }
+      # #3648: on a fresh session the composer's submit button stays
+      # disabled until the session hydrates (isSessionLoading /
+      # !isProxyReady in AgentChatInput.tsx). On a slow runner the click
+      # below used to land on the still-disabled button and get swallowed
+      # (no form submit, no [useChatSubmit] log, no error bubble). Wait
+      # for the composer to be ready before typing and before clicking.
+      - waitFor: 'form textarea:not([disabled])'
       - input: { action: type, selector: 'form textarea', text: 'hello' }
+      - waitFor: 'form button[type="submit"]:not([disabled])'
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
@@ -617,7 +625,11 @@ screens:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { status: 401 }
+      # #3648: same disabled-composer race as chat-error-bubble — wait
+      # for the composer to be ready before typing and before clicking.
+      - waitFor: 'form textarea:not([disabled])'
       - input: { action: type, selector: 'form textarea', text: 'hello' }
+      - waitFor: 'form button[type="submit"]:not([disabled])'
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - goto: /history
