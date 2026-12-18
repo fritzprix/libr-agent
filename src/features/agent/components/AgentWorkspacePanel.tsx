@@ -5,7 +5,7 @@ import {
   useRef,
   type MutableRefObject,
 } from 'react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
   Tooltip,
@@ -377,6 +377,14 @@ export function AgentWorkspacePanel({
 
   const isPanelDropActive = dragState.isOver || activeDropDir === rootPath;
 
+  // Compact Docker badge for the top toolbar row (#3617).
+  const dockerBadge =
+    session.workspaceIsolation === 'docker' ? (
+      <span className="text-[9px] font-mono font-bold text-primary bg-primary/10 rounded px-1.5 py-0.5 border border-primary/20 scale-90 origin-left">
+        🐳 DOCKER
+      </span>
+    ) : null;
+
   return (
     <div
       id="agent-workspace-panel"
@@ -400,11 +408,14 @@ export function AgentWorkspacePanel({
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               {variant !== 'tab' ? (
-                <PanelEyebrow icon={<Folder className="h-3.5 w-3.5" />}>
-                  {t('agent.workspace.title')}
-                </PanelEyebrow>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <PanelEyebrow icon={<Folder className="h-3.5 w-3.5" />}>
+                    {t('agent.workspace.title')}
+                  </PanelEyebrow>
+                  {dockerBadge}
+                </div>
               ) : (
-                <div />
+                <div className="flex items-center">{dockerBadge}</div>
               )}
               <div className="flex items-center gap-1">
                 <Tooltip>
@@ -495,27 +506,6 @@ export function AgentWorkspacePanel({
                     {t('agent.workspace.refresh')}
                   </TooltipContent>
                 </Tooltip>
-              </div>
-            </div>
-
-            <div className="space-y-1">
-              <CardTitle
-                className="truncate text-sm font-medium"
-                title={rootPath}
-              >
-                {rootPath}
-              </CardTitle>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <p className="text-[11px] text-muted-foreground">
-                  {isOverrideActive
-                    ? t('agent.workspace.usingCustom')
-                    : t('agent.workspace.title')}
-                </p>
-                {session?.workspaceIsolation === 'docker' && (
-                  <span className="text-[9px] font-mono font-bold text-primary bg-primary/10 rounded px-1.5 py-0.5 border border-primary/20 scale-90 origin-left">
-                    🐳 DOCKER
-                  </span>
-                )}
               </div>
             </div>
 
