@@ -322,13 +322,18 @@ pub async fn agent_fork_session(
     session_id: String,
     up_to_message_id: Option<String>,
 ) -> Result<String, String> {
-    AgentService::fork_session(ForkSessionParams {
+    let new_id = AgentService::fork_session(ForkSessionParams {
         source_session_id: session_id,
         up_to_message_id,
         parent_session_id: None,
         name: None,
     })
-    .await
+    .await?;
+    // Emit resource updated event for frontend cache revalidation so the
+    // sidebar session list (useSessionListEventSync) picks up the new session
+    // right after the fork navigates to it (#3638, matching creation.rs).
+    crate::agent::events::emit_resource_updated("session", "create", Some(new_id.clone()));
+    Ok(new_id)
 }
 
 /// Get available tools for a specific agent session

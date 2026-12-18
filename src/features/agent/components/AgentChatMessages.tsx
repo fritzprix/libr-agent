@@ -324,6 +324,15 @@ export function AgentChatMessages() {
               canRegenerate={canRegenerate}
               onRegenerate={regenerateLastTurn}
               onFork={handleFork}
+              // #3638: a real tool_group keeps only the assistant message in
+              // `messages`; the consumed tool result ids are recorded in
+              // `coveredMessageIds`. Fork at the last covered id (the last
+              // tool result) so the fork keeps the whole tool chain.
+              forkPointMessageId={
+                groupedMessage.coveredMessageIds[
+                  groupedMessage.coveredMessageIds.length - 1
+                ]
+              }
             />
             {compactDivider}
           </div>

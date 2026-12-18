@@ -381,8 +381,9 @@ describe('AgentMessageBubble - document-mode footer reveal (#3463)', () => {
   });
 });
 
-// #3638: the fork point is the last message of a group (so the fork includes
-// the tool results); a normal message forks at itself.
+// #3638: the fork point is the last covered message of a tool group (the last
+// tool result, supplied by the parent from coveredMessageIds); a tool error
+// group forks at its last message; a normal message forks at itself.
 describe('AgentMessageBubble - fork point (#3638)', () => {
   afterEach(() => {
     cleanup();
@@ -411,23 +412,21 @@ describe('AgentMessageBubble - fork point (#3638)', () => {
     );
   });
 
-  it('uses the last message of a tool group as the fork point', () => {
+  it('uses the parent-supplied fork point for a real tool group', () => {
+    // Real useMessageGrouping output for a tool_group: `groupedMessages`
+    // holds only the assistant message; the consumed tool result ids live in
+    // coveredMessageIds, and the parent passes the last covered id so the
+    // fork keeps the tool chain (#3638 G1.1).
     const anchor = createMessage({
       id: 'assistant-1',
       role: 'assistant',
       content: [{ type: 'text', text: 'calling a tool' }],
     });
-    const toolResult = createMessage({
-      id: 'tool-1',
-      role: 'tool',
-      tool_call_id: 'call-1',
-      content: [{ type: 'text', text: 'Tool result' }],
-    });
 
     render(
       <AgentMessageBubble
         message={anchor}
-        groupedMessages={[anchor, toolResult]}
+        groupedMessages={[anchor]}
         groupedToolCalls={[
           {
             id: 'call-1',
@@ -435,6 +434,7 @@ describe('AgentMessageBubble - fork point (#3638)', () => {
             function: { name: 'workspace__runShell', arguments: '{}' },
           },
         ]}
+        forkPointMessageId="tool-1"
         messageLayout="bubble"
         toolDetailLevel="simple"
         onFork={vi.fn()}

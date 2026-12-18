@@ -39,10 +39,19 @@ interface AgentMessageBubbleProps {
   onRegenerate?: () => void | Promise<void>;
   /**
    * Fork handler passed through to the message action bar (#3638). The fork
-   * point is computed here: the last message of a tool group so the fork
-   * includes the tool results; for a normal message, the message itself.
+   * point is computed here, or supplied explicitly via `forkPointMessageId`:
+   * the last message of a tool group so the fork includes the tool results;
+   * for a normal message, the message itself.
    */
   onFork?: (messageId: string) => void | Promise<void>;
+  /**
+   * Explicit fork point id from the parent (#3638). Real `tool_group` groups
+   * keep only the assistant message in `groupedMessages`; the consumed tool
+   * result ids live in `coveredMessageIds`, so the parent passes the last
+   * covered id to keep the tool chain in the fork. Overrides the local
+   * fallback computation when provided.
+   */
+  forkPointMessageId?: string;
 }
 
 interface ChannelBubbleMetadata {
@@ -79,6 +88,7 @@ function AgentMessageBubbleImpl({
   canRegenerate = false,
   onRegenerate,
   onFork,
+  forkPointMessageId,
 }: AgentMessageBubbleProps) {
   const { t, i18n } = useTranslation();
   const isSimpleMode = toolDetailLevel === 'simple';
@@ -96,12 +106,15 @@ function AgentMessageBubbleImpl({
     return computeDisplayContent(msg, groupedMessages, groupedToolCalls);
   }, [groupedMessages, groupedToolCalls, msg]);
 
-  // #3638: fork point — the last message of a tool group (normal or error)
-  // so the fork includes the tool results; the message itself otherwise.
-  const forkPointMessageId =
-    groupedMessages && groupedMessages.length > 0
+  // #3638: fork point — the parent passes the last covered message id for
+  // tool groups (the last tool result), because a real `tool_group` keeps
+  // only the assistant message in `groupedMessages`. Otherwise the last
+  // message of the group, or the message itself.
+  const resolvedForkPointMessageId =
+    forkPointMessageId ??
+    (groupedMessages && groupedMessages.length > 0
       ? groupedMessages[groupedMessages.length - 1].id
-      : msg.id;
+      : msg.id);
 
   const hasUIResource = useMemo(() => {
     const contents = displayContent || msg.content || [];
@@ -380,7 +393,7 @@ function AgentMessageBubbleImpl({
                   tone="assistant"
                   canRegenerate={canRegenerate}
                   onRegenerate={onRegenerate}
-                  forkPointMessageId={forkPointMessageId}
+                  forkPointMessageId={resolvedForkPointMessageId}
                   onFork={onFork}
                 />
                 {msg.createdAt ? (
@@ -417,7 +430,7 @@ function AgentMessageBubbleImpl({
                   tone={isStandardUserMessage ? 'user' : 'assistant'}
                   canRegenerate={canRegenerate && !isStandardUserMessage}
                   onRegenerate={onRegenerate}
-                  forkPointMessageId={forkPointMessageId}
+                  forkPointMessageId={resolvedForkPointMessageId}
                   onFork={onFork}
                 />
                 {msg.createdAt && (

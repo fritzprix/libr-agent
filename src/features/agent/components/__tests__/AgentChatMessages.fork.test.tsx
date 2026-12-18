@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentChatMessages } from '../AgentChatMessages';
@@ -149,12 +149,8 @@ vi.mock('@/features/agent/hooks/useFileRefetcher', () => ({
   useFileRefetcher: vi.fn(),
 }));
 
-vi.mock('@/hooks/useMessageGrouping', () => ({
-  useMessageGrouping: () => ({
-    groupedMessages: groupedMessagesMock.slice(),
-    toolResultsMap: new Map(),
-  }),
-}));
+// #3638 G1.1: the real useMessageGrouping is used (no mock) so the tool-group
+// fork point test exercises the production grouping output.
 
 // The real AgentMessageBubble + MessageActionBar render the fork button;
 // only their content renderer is stubbed.
@@ -245,6 +241,55 @@ describe('AgentChatMessages – fork from the message action bar (#3638)', () =>
 
     await waitFor(() => {
       expect(mockForkSession).toHaveBeenCalledWith('session-1', 'user-msg-1');
+      expect(mockNavigate).toHaveBeenCalledWith('/agent/session-forked-1');
+    });
+  });
+
+  // #3638 G1.1: a real tool_group keeps only the assistant message in
+  // `messages`; the consumed tool result ids are recorded in
+  // `coveredMessageIds`. Forking the group must use the last tool result id,
+  // not the assistant message id, so the fork keeps the tool chain.
+  it('forks at the last tool result for a real tool_group', async () => {
+    const assistantMsg: Message = {
+      id: 'assistant-msg-1',
+      sessionId: 'session-1',
+      threadId: 'session-1',
+      role: 'assistant',
+      content: [{ type: 'text', text: 'calling a tool' }],
+      tool_calls: [
+        {
+          id: 'call-1',
+          type: 'function',
+          function: { name: 'workspace__runShell', arguments: '{}' },
+        },
+      ],
+    };
+    const toolResult: Message = {
+      id: 'tool-result-1',
+      sessionId: 'session-1',
+      threadId: 'session-1',
+      role: 'tool',
+      tool_call_id: 'call-1',
+      content: [{ type: 'text', text: 'Tool result' }],
+    };
+    chatState.messages = [forkSourceMessage, assistantMsg, toolResult];
+
+    render(<AgentChatMessages />);
+
+    // Scope to the tool-group bubble: the user bubble above also has a Fork
+    // button (forking at the user message itself).
+    const toolGroupFooter = screen.getByTestId('message-footer');
+    fireEvent.click(
+      within(toolGroupFooter).getByRole('button', {
+        name: 'agent.bubble.actionBar.forkAria',
+      }),
+    );
+
+    await waitFor(() => {
+      expect(mockForkSession).toHaveBeenCalledWith(
+        'session-1',
+        'tool-result-1',
+      );
       expect(mockNavigate).toHaveBeenCalledWith('/agent/session-forked-1');
     });
   });
