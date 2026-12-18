@@ -1,6 +1,11 @@
 import * as React from 'react';
 
 const MOBILE_BREAKPOINT = 768;
+/**
+ * Portrait windows at or above this width fit a side-by-side push layout,
+ * so they are treated as landscape for panel presentation (#3584).
+ */
+export const PORTRAIT_PUSH_FIT_WIDTH_PX = 1024;
 const getServerSnapshot = () => false;
 const mediaQueryStoreCache = new Map<
   string,
@@ -55,7 +60,13 @@ export function useIsMobile(breakpoint = MOBILE_BREAKPOINT) {
 
 export function useIsPortrait() {
   const mediaQueryStore = React.useMemo(
-    () => getMediaQueryStore('(orientation: portrait)'),
+    () =>
+      // #3584: a bare `(orientation: portrait)` also matched wide windows
+      // where push would fit; gate on width so portrait >= 1024px behaves
+      // as landscape.
+      getMediaQueryStore(
+        `(orientation: portrait) and (max-width: ${PORTRAIT_PUSH_FIT_WIDTH_PX - 1}px)`,
+      ),
     [],
   );
 
