@@ -2442,6 +2442,16 @@
         "title": "Suivre la mémoire de conversation en un coup d'œil",
         "body": "La nouvelle jauge de contexte dans l'en-tête affiche l'espace utilisé, et Paramètres → Général regroupe les options de fenêtre de contexte dans une seule carte.",
         "cta": "Ouvrir les paramètres généraux"
+      },
+      "conversationFork": {
+        "title": "Brancher la conversation",
+        "body": "Ouvrez les actions d'un message et choisissez Fork pour scinder la conversation à partir de ce point dans une nouvelle session. L'original est conservé, ce qui vous permet d'essayer une autre direction.",
+        "cta": "Ouvrir le chat"
+      },
+      "editAndResend": {
+        "title": "Modifier et renvoyer un message",
+        "body": "Ouvrez les actions de votre propre message et choisissez Edit pour le replacer dans la zone de saisie, le corriger, puis le renvoyer.",
+        "cta": "Ouvrir le chat"
       }
     }
   }

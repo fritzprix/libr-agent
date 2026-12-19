@@ -1,3 +1,36 @@
+## [0.9.38] - 2026-12-19
+
+### 🚀 Features & Capabilities
+
+- **Fork a conversation from any message** (#3638, #3655). A new **Fork** action on the message action bar branches the conversation at that message into a new session, so you can try a different direction without losing the original. Forks cut at the last covered message (a tool group forks after its results), the new session inherits lineage and shared-workspace ownership, and a "Forked from session …" marker records the origin.
+- **Edit and resend your own messages**. The message action bar gains an **Edit** action that loads your message back into the composer, so you can fix a typo or rephrase and resend instead of retyping.
+- **Per-session tool selection and overrides** (#3520, #3522, #3517). A new `tool__selectTools` capability lets an agent choose which tools a session may use; the UI shows the active per-session tool override state with a **Reset** action, and the override persists across restarts and applies at tool resolution.
+- **Choose a work location when starting a session** (#3619). The new-session screen gains a **work location** button so you can pick where a session runs before you start it.
+- **Chat navigation and composer ergonomics**. ArrowUp/ArrowDown move across message groups, fenced code blocks gain a **Copy** button, the token-metrics badge becomes a keyboard-operable button, the composer textarea gets combobox semantics, and a visible **Queue** button appears while the agent is busy.
+- **Readable approvals and tool failures**. Approval cards now lead with a humanized argument summary, failed tool calls are readable at a glance, unsafe-mode tool approval is enforced, and unanswered approval cards time out.
+- **Model picker shows the active settings on hover**, and the workspace file preview renders markdown like chat.
+- **Screen-reader and live-region announcements**: chat stream progress, workflow banner status transitions, and the failed loader are announced.
+
+### 🐛 Fixes & Hardening
+
+- **Chat scrolling**: the scroll engine no longer flaps on sub-pixel deltas or stale indices, and keyboard/scrollbar upward scrolls are treated as scroll intent (#3557).
+- **Failure recovery**: failed sends and failed queue cancels toast, session failure views show an icon, cause, and escape actions, and the blocking-loader failed state is recoverable and announced with **Retry** kept.
+- **Focus & keyboard**: rename-trigger focus is restored after session rename, the roving tabindex follows the Virtuoso group index, panel shortcuts are ignored behind open modals, and a shell-toggle shortcut was added; a tooltip trigger no longer races the click toggle (#3574).
+- **Accessibility**: sub-AA contrast and unguarded pulses fixed in chat chrome, and the panel resize handle anchors to the rail boundary (#3556).
+- **MCP & tools**: configured server IDs are recorded on Reuse and for every rebuilt proxy, session proxy tool config reconciles at the request boundary, and external server managers are reused on builtin-only proxy recreate (#3521).
+- **Concurrency**: per-provider LLM slots are held per session, not per request (#3538).
+- **Sessions**: tool overrides survive in-memory upserts and migration down, preflight token metrics persist and restore (#3526), the Docker host path is kept on the surviving session (#3646), and independent forks are root lineage rows (#3655).
+- **Drag & drop**: dragged files validate against the picker accept list, and per-kind Tauri drag events make drop-hint state work (#3605).
+- **Approvals & pairing**: policy matches canonical builtin tool names (#3640), pairing approvals serialize a typed error, the pairing countdown is labeled, errors are classified by code, and Escape is documented.
+- **Status bar**: unified soft-pill chrome.
+- **i18n**: remaining hard-coded UI strings localized (#3569), 66 missing locale keys added and the `agentChat` namespace typo fixed, and model-picker tooltip terms glossed in plain language.
+
+### 🔧 Performance & Internal
+
+- **E2E & UI snapshots**: added a `waitGone` absence step and held-busy mock LLM directive, `forceStates` pseudo-state painting, settle-then-pin hold guards, session-state pinning via the e2e control plane, fail-invoke toast capture, and fork-navigation / drag-drop / approval-summary screens; the e2e UI bridge is gated behind the debug GUI cfg for release builds.
+- **Module splits & hygiene**: `ui_plan.rs` split into purposeful modules, the worker `preflight` made deterministic and Windows-hardened, and crash-recovery tombstones kept with empty assistant turns dropped.
+- **Dependencies**: bumped `@tauri-apps/api` to 2.12 (aligned with the Rust tauri crate), `tauri-plugin-mcp-bridge` to 0.13.3, and `chrono`, `markdown2pdf`, `calamine`, `serde`, `serde_json`, `walkdir`, `objc2`, `webview2-com`, and `tauri-plugin-prevent-default`.
+
 ## [0.9.37] - 2026-12-14
 
 ### 🚀 Features & Capabilities

@@ -2442,6 +2442,16 @@
         "title": "Veja o uso de memória do chat num relance",
         "body": "O novo medidor de contexto no cabeçalho mostra o espaço usado, e Configurações → Geral agora reúne as opções de janela de contexto em um único cartão.",
         "cta": "Abrir configurações gerais"
+      },
+      "conversationFork": {
+        "title": "Bifurcar a conversa",
+        "body": "Abra as ações de qualquer mensagem e escolha Fork para bifurcar a conversa a partir desse ponto numa nova sessão. O original é mantido, por isso pode experimentar outra direção.",
+        "cta": "Abrir chat"
+      },
+      "editAndResend": {
+        "title": "Editar e reenviar uma mensagem",
+        "body": "Abra as ações da sua própria mensagem e escolha Edit para a colocar de volta no compositor, corrigi-la e enviá-la novamente.",
+        "cta": "Abrir chat"
       }
     }
   }

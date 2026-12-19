@@ -2442,6 +2442,16 @@
         "title": "Chat-Speicher auf einen Blick sehen",
         "body": "Die neue Kontextanzeige in der Chat-Kopfzeile zeigt den aktuellen Verbrauch, und Einstellungen → Allgemein fasst die Kontextfenster-Optionen in einer Karte zusammen.",
         "cta": "Allgemeine Einstellungen öffnen"
+      },
+      "conversationFork": {
+        "title": "Chat verzweigen",
+        "body": "Öffnen Sie die Aktionen einer beliebigen Nachricht und wählen Sie Fork, um den Chat von dieser Stelle aus in eine neue Sitzung zu verzweigen. Das Original bleibt erhalten, sodass Sie eine andere Richtung ausprobieren können.",
+        "cta": "Chat öffnen"
+      },
+      "editAndResend": {
+        "title": "Nachricht bearbeiten und erneut senden",
+        "body": "Öffnen Sie die Aktionen Ihrer eigenen Nachricht und wählen Sie Edit, um sie zurück in den Composer zu laden, zu korrigieren und erneut zu senden.",
+        "cta": "Chat öffnen"
       }
     }
   }

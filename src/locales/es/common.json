@@ -2442,6 +2442,16 @@
         "title": "Ve el uso de memoria del chat de un vistazo",
         "body": "El nuevo indicador de contexto en la cabecera muestra el espacio usado, y Configuración → General agrupa las opciones de ventana de contexto en una sola tarjeta.",
         "cta": "Abrir configuración general"
+      },
+      "conversationFork": {
+        "title": "Bifurcar la conversación",
+        "body": "Abra las acciones de cualquier mensaje y elija Fork para bifurcar la conversación desde ese punto en una nueva sesión. El original se conserva, por lo que puede probar otra dirección.",
+        "cta": "Abrir chat"
+      },
+      "editAndResend": {
+        "title": "Editar y reenviar un mensaje",
+        "body": "Abra las acciones de su propio mensaje y elija Edit para volver a colocarlo en el compositor, corregirlo y enviarlo de nuevo.",
+        "cta": "Abrir chat"
       }
     }
   }

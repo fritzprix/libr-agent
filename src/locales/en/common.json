@@ -2442,6 +2442,16 @@
         "title": "See chat memory at a glance",
         "body": "The new context gauge in the chat header shows how much conversation space is used, and Settings → General now groups context-window options into one card.",
         "cta": "Open General settings"
+      },
+      "conversationFork": {
+        "title": "Fork a conversation",
+        "body": "Open the actions on any message and choose Fork to branch the chat from that point into a new session, so you can try another direction without losing the original.",
+        "cta": "Open chat"
+      },
+      "editAndResend": {
+        "title": "Edit and resend a message",
+        "body": "Open the actions on your own message and choose Edit to put it back in the composer, fix it, and send it again.",
+        "cta": "Open chat"
       }
     }
   }

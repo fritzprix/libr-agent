@@ -1,6 +1,6 @@
 ---
 title: Sessions
-description: 'Find, bookmark, and delete sessions; regenerate the last turn; manage workspace overrides and /reload.'
+description: 'Find, bookmark, and delete sessions; regenerate, fork, and edit-resend; manage workspace overrides and /reload.'
 ---
 
 # Sessions
@@ -58,6 +58,14 @@ During a session, the Chat picker changes **Provider/Model for this session only
 ### Regenerate last turn
 
 When the session is **idle** (not streaming), the latest assistant message shows a **Regenerate** action. It discards that completed turn and re-runs from the preceding user message. Use this when you want another take without pasting the same prompt again. Error-path retry remains available when a turn fails.
+
+### Fork a conversation
+
+The **Fork** action on a message branches the conversation from that point into a new session. Use it to try another direction while keeping the original session intact. The fork cuts at the last covered message (a tool group forks after its results), and the new session carries a "Forked from session …" marker that records the origin.
+
+### Edit and resend a message
+
+The **Edit** action on your own message loads it back into the composer. Use it to fix a typo or rephrase and send it again.
 
 ---
 
