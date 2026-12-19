@@ -1,0 +1,113 @@
+name: 🧊 Release Freeze Gate
+
+# Verifies the artifact we SHIP, not a debug build.
+#
+# The E2E control plane is compiled out of release binaries
+# (src-tauri/src/server/routes.rs gates it behind debug_assertions), so the
+# existing smoke matrix only ever proved something about a debug build. The
+# Session API is not gated, so a release build is fully verifiable over HTTP.
+#
+# Run this BEFORE cutting a release tag. See docs/guides/release-freeze-gate.md.
+on:
+  workflow_dispatch:
+    inputs:
+      frozen_sha:
+        description: 'Commit to freeze. Empty = the selected ref.'
+        required: false
+        default: ''
+      skip_smoke:
+        description: 'Skip the Session API smoke matrix (static checks + assertions only).'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  freeze-gate:
+    name: Release freeze gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.frozen_sha || github.sha }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+          shared-key: libragent-rust
+          cache-on-failure: true
+
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Tauri and Xvfb packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            libglib2.0-dev pkg-config libgtk-3-dev libpipewire-0.3-dev \
+            libclang-dev libegl-dev libgbm-dev libxkbcommon-dev \
+            xvfb xauth dbus-x11
+          echo "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------------
+      # Static gates. These two are the ones ci.yml never ran: the only --release
+      # GUI build is release.yml's tauri-action, which runs AFTER the tag is
+      # pushed, so an E0433-class bug (#3653) reached the freeze undetected.
+      # ---------------------------------------------------------------------
+      - name: Release-profile compile check (GUI)
+        run: pnpm rust:check --release
+
+      - name: Release-profile compile check (headless)
+        run: pnpm rust:check --no-default-features --features workspace-str-replace --release
+
+      # i18n parity. Four i18n PRs landed in the v0.9.37 window (#3608 alone was
+      # 66 missing keys across 8 locales) and neither audit ran in any workflow.
+      - name: i18n key parity
+        run: pnpm i18n:audit
+
+      - name: i18n language standards
+        run: pnpm i18n:standards
+
+      # ---------------------------------------------------------------------
+      # Build the release artifact (no bundle: signing/bundling is release.yml's
+      # job; this gate verifies the binary, not the installer).
+      # ---------------------------------------------------------------------
+      - name: Build Tauri app (release, no bundle)
+        run: |
+          start=$(date +%s)
+          pnpm tauri build --no-bundle
+          echo "Release build took $(( $(date +%s) - start ))s"
+
+      - name: Verify the release artifact
+        env:
+          SKIP_SMOKE: ${{ inputs.skip_smoke }}
+          FROZEN_SHA: ${{ inputs.frozen_sha || github.sha }}
+        run: |
+          ARGS=(--out "${{ runner.temp }}/release-gate" --expect-sha "$FROZEN_SHA")
+          if [ "$SKIP_SMOKE" = "true" ]; then ARGS+=(--skip-smoke); fi
+          node scripts/release-freeze-gate.mjs "${ARGS[@]}"
+
+      - name: Upload freeze record
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-freeze-record
+          path: ${{ runner.temp }}/release-gate/
+          if-no-files-found: warn
