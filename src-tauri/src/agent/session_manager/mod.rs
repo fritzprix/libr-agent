@@ -1,10 +1,13 @@
 use crate::agent::context::registry::ContextRegistry;
 use crate::agent::context::time_location::TimeLocationContextProvider;
 use crate::agent::events::AgentEventDispatcher;
+#[cfg(all(debug_assertions, feature = "gui"))]
 use crate::agent::runtime_state::SessionRuntimeState;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
-use crate::repositories::{SessionRepository, SessionStatus};
+use crate::repositories::SessionRepository;
+#[cfg(all(debug_assertions, feature = "gui"))]
+use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -146,6 +149,7 @@ impl AgentSessionManager {
 
     /// Debug e2e control plane (#3601): pin the session status so a snapshot
     /// screen can capture a transient lifecycle state deterministically.
+    #[cfg(all(debug_assertions, feature = "gui"))]
     pub(crate) async fn update_session_status_for_e2e(
         &self,
         session_id: &str,
@@ -163,6 +167,7 @@ impl AgentSessionManager {
 
     /// Debug e2e control plane (#3601): pin the session runtime state; the
     /// blocking loader reads `phase` and `initialization` from it.
+    #[cfg(all(debug_assertions, feature = "gui"))]
     pub(crate) async fn set_runtime_state_for_e2e(
         &self,
         session_id: &str,
