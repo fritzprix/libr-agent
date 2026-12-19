@@ -2,16 +2,15 @@
  * useSessionHistorySearch server-request tests (#3685 split of the
  * 837-line `useSessionHistorySearch.test.ts`): how the hook builds
  * the `agent_list_sessions` request from the search text and the
- * bookmarked, scheduled, and status filters. The mock preamble below
- * is a verbatim copy of the former monolith's setup; test bodies are
- * unchanged. Cross-file vi.mock does not apply in this vitest setup,
- * so each suite repeats the preamble.
+ * bookmarked, scheduled, and status filters. Test bodies are unchanged; the shared builders now live in
+ * `./useSessionHistorySearch.fixtures` (G1.1 on #3712) and only the
+ * small `vi.mock` blocks stay per suite.
  */
 
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSessionHistorySearch } from '../useSessionHistorySearch';
-import type { AgentSession } from '@/models/agent';
+import { makeMetadata, makeSession } from './useSessionHistorySearch.fixtures';
 import { resetWaitingForSlotRegistry } from '@/lib/waiting-slot';
 
 const safeInvoke = vi.fn();
@@ -37,40 +36,6 @@ vi.mock('@/lib/logger', () => ({
     error: vi.fn(),
   }),
 }));
-
-function makeSession(id: string, name: string, updatedAtMs: number): AgentSession {
-  return {
-    id,
-    name,
-    status: 'idle',
-    model: 'gpt',
-    provider: 'openai',
-    createdAt: new Date(updatedAtMs),
-    updatedAt: new Date(updatedAtMs),
-    isBookmarked: false,
-    executionMode: 'normal',
-    workspaceIsolation: 'host',
-  };
-}
-
-function makeMetadata(
-  id: string,
-  name: string,
-  updatedAt: number,
-): Record<string, unknown> {
-  return {
-    id,
-    name,
-    status: 'idle',
-    model: 'gpt',
-    provider: 'openai',
-    createdAt: updatedAt,
-    updatedAt,
-    isBookmarked: false,
-    executionMode: 'normal',
-    workspaceIsolation: 'host',
-  };
-}
 
 describe('useSessionHistorySearch server search request', () => {
   const browseSessions = [
