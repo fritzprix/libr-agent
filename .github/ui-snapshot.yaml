@@ -1,5 +1,6 @@
 # Screens that the UI snapshot workflow captures, saved as <name>.png.
-# A change to this file starts the workflow on a pull request.
+# A change to this file starts the workflow on a pull request and on a push
+# to main or dev/*.
 # To capture a new screen, add an entry.
 # To capture the existing screens again without a change to this list,
 # run the workflow by hand: gh workflow run ui-snapshot.yml --ref <branch>
