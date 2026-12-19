@@ -24,11 +24,23 @@ export const AgentChatMessagesList = forwardRef<
   const isDocumentMode = isDocumentMessageLayout(context.messageLayout);
   // Document mode: keep a small gutter; bubble mode: match classic 16px rail.
   const horizontalPadding = isDocumentMode ? '24px' : '16px';
+  // #3558: the stream is a log to assistive tech, and it is busy while the
+  // agent is still writing (so a reader does not crawl half-written bubbles).
+  const isGenerating =
+    context.workflowStatus === 'busy' || context.workflowStatus === 'queued';
 
   return (
     <div
       {...domProps}
       ref={ref}
+      role="log"
+      // `role="log"` implies aria-live="polite"; turn it off here because the
+      // list is virtualized — scrolling mounts and unmounts items, which would
+      // announce old messages — and because the dedicated announcer
+      // (`agent-chat-live-announcer`) already speaks one sentence per finished
+      // message. Without this, each new message is announced twice.
+      aria-live="off"
+      aria-busy={isGenerating || undefined}
       style={{
         // Preserve Virtuoso's paddingTop/paddingBottom — they are the
         // virtualization offsets for off-screen items, not visual chrome.
@@ -92,10 +104,14 @@ export function AgentChatMessagesFooter({
     context.workflowStatus,
   );
   const isDocumentMode = isDocumentMessageLayout(context.messageLayout);
+  // A session that is running again has no error to show: any error still held
+  // here is the previous turn's, and the busy indicator already speaks (#3549).
+  const showSessionError =
+    context.workflowStatus !== 'busy' && context.workflowStatus !== 'queued';
 
   return (
     <div className={cn(isDocumentMode ? 'px-0' : 'px-4')}>
-      {context.agentError && (
+      {showSessionError && context.agentError && (
         <div className="self-start mt-2">
           <ErrorBubble
             error={context.agentError}
@@ -106,7 +122,7 @@ export function AgentChatMessagesFooter({
         </div>
       )}
 
-      {context.agentLlmError && (
+      {showSessionError && context.agentLlmError && (
         <div className="self-start mt-2">
           <ErrorBubble
             error={context.agentLlmError}

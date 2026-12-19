@@ -1,3 +1,4 @@
+pub mod fork;
 mod lineage;
 mod messages;
 mod reset;
@@ -9,7 +10,8 @@ use crate::models::workspace_isolation::{DockerWorkspaceConfig, WorkspaceIsolati
 use crate::session::get_session_manager;
 
 pub use lineage::{
-    lineage_store, normalize_explicit_org, remove_lineage, resolve_child_session_model_provider,
+    acquire_parent_spawn_guard, lineage_store, normalize_explicit_org, remove_lineage,
+    resolve_child_session_model_provider, resolve_fork_lineage,
 };
 pub use workspace::{is_restricted_system_path, resolve_workspace_override_path};
 
@@ -228,8 +230,9 @@ impl AgentService {
         use crate::mcp::types::MCPResponseResult;
         use crate::state::get_mcp_service_proxy_manager;
 
-        if crate::agent::tool_approvals::requests_root_execution(&tool_name, &args) {
-            return Err(crate::agent::tool_approvals::ROOT_EXECUTION_NEEDS_APPROVAL.to_string());
+        if let Some(refusal) = crate::agent::tool_approvals::direct_call_refusal(&tool_name, &args)
+        {
+            return Err(refusal.to_string());
         }
 
         let proxy_manager = get_mcp_service_proxy_manager();
@@ -480,6 +483,25 @@ mod tests {
         assert!(
             tag.split('.').count() == 3 && tag.split('.').all(|part| part.parse::<u32>().is_ok()),
             "tag must be a release version, got '{tag}'"
+        );
+    }
+
+    /// #3523 AC3: the direct-call helper refuses a code-enforced tool before it
+    /// reaches the proxy, so every platform runs this check (the same case in
+    /// `tests/integration/approval_runtime_tests.rs` is `#![cfg(not(windows))]`).
+    #[tokio::test]
+    async fn call_builtin_tool_refuses_a_code_enforced_tool() {
+        let error = AgentService::call_builtin_tool(
+            "no-such-session".to_string(),
+            "tool__selectTools".to_string(),
+            serde_json::json!({}),
+        )
+        .await
+        .expect_err("a code-enforced tool cannot run without the user's approval");
+
+        assert_eq!(
+            error,
+            crate::agent::tool_approvals::UNCONDITIONAL_APPROVAL_NEEDS_APPROVAL
         );
     }
 }

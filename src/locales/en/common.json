@@ -113,7 +113,14 @@
     "attachFiles": "Attach files",
     "attachedFilesLabel": "Attached Files:",
     "attachedFilesList": "Attached files",
-    "removeFile": "Remove {{name}}"
+    "removeFile": "Remove {{name}}",
+    "attachFilesTooltip": "Up to {{size}} MB · docs, images, audio"
+  },
+  "mermaid": {
+    "rendering": "Rendering diagram",
+    "failed": "Failed to render Mermaid diagram",
+    "showSource": "Show source",
+    "hideSource": "Hide source"
   },
   "common": {
     "loading": "Loading...",
@@ -131,7 +138,8 @@
   },
   "baseBubble": {
     "copy": "Copy {{title}} to clipboard",
-    "toggle": "Toggle {{title}}"
+    "toggle": "Toggle {{title}}",
+    "yesterdayTime": "Yesterday {{time}}"
   },
   "error": {
     "title": "Something went wrong",
@@ -491,10 +499,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (optional proxy)",
       "openaiBaseUrlHint": "For vLLM, LM Studio, LocalAI, and other OpenAI-compatible servers, add a Custom OpenAI Provider below.",
-      "concurrencyLimit": "Request Concurrency Limit",
-      "concurrencyLimitToggle": "Toggle concurrency limit",
-      "concurrencyLimitValue": "Max concurrent requests",
-      "concurrencyLimitDescription": "Maximum simultaneous LLM requests to this provider. Unlimited when off.",
+      "concurrencyLimit": "Session Concurrency Limit",
+      "concurrencyLimitToggle": "Toggle session concurrency limit",
+      "concurrencyLimitValue": "Max concurrent sessions",
+      "concurrencyLimitDescription": "How many sessions this provider may serve at the same time. A session keeps its place between its tool calls. Off means no limit.",
       "unlimited": "Unlimited"
     },
     "chatInterface": {
@@ -1047,8 +1055,10 @@
       "pairingTitle": "Agent Pairing Request",
       "pairingDescription": "External agent \"{{name}}\" is requesting Session API access. Enter the 6-character code shown on the agent screen to authorize.",
       "pairingCodeLabel": "Pairing Code (xxx-yyy)",
+      "pairingCodePlaceholder": "e.g. abc-123",
       "pairingSuccess": "Successfully paired with {{name}}",
-      "pairingRejected": "Pairing request rejected"
+      "pairingRejected": "Pairing request rejected",
+      "pairingExpiresIn": "Expires in {{time}}"
     }
   },
   "mcpServer": {
@@ -1314,7 +1324,13 @@
       "scrollToLoadOlder": "Load older messages",
       "scrollToLatest": "Scroll to latest",
       "pendingApprovalsJump_one": "{{count}} tool awaiting approval — jump to respond",
-      "pendingApprovalsJump_other": "{{count}} tools awaiting approval — jump to respond"
+      "pendingApprovalsJump_other": "{{count}} tools awaiting approval — jump to respond",
+      "liveReply": "Agent replied: {{text}}",
+      "liveReplyEmpty": "Agent finished with no text.",
+      "liveToolResult": "Tool {{tool}} finished.",
+      "liveToolResultUnnamed": "A tool finished.",
+      "liveTurnComplete": "Agent turn complete.",
+      "liveMessagePosition": "Message {{index}} of {{count}}"
     },
     "approval": {
       "hardTitle": "Hard Approval Required",
@@ -1396,7 +1412,7 @@
       "toggleWorkspaceAria": "Toggle Workspace Files Panel",
       "toggleWorkspaceTooltip": "Toggle Workspace Files Panel",
       "toggleShellAria": "Toggle agent panels",
-      "toggleShellTooltip": "Toggle agent panels",
+      "toggleShellTooltip": "Toggle agent panels (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "Toggle agent panels (has updates)",
       "toggleProcessesAria": "Toggle Background Processes Panel",
       "toggleProcessesTooltip": "Toggle Background Processes Panel",
@@ -1421,7 +1437,9 @@
       "integrateExternalAgentAria": "Integrate into Agent Session (copy instructions)",
       "integrateExternalAgentTooltip": "Integrate into Agent Session (copy instructions)",
       "integrationInstructionCopied": "Integration instructions copied to clipboard. Paste them into your external AI agent.",
-      "integrationInstructionCopyFailed": "Failed to copy integration instructions to clipboard"
+      "integrationInstructionCopyFailed": "Failed to copy integration instructions to clipboard",
+      "toggleShellToolOverrideAria": "Toggle agent panels (tools differ from the assistant)",
+      "bookmarkError": "Failed to update bookmark"
     },
     "sessionExport": {
       "menuAria": "Export session",
@@ -1482,7 +1500,8 @@
       "uploadAria": "Upload files to workspace",
       "uploading": "Uploading...",
       "dropFiles": "Drop files here or click to upload",
-      "dropFolderHint": "Drop a folder here to set as workspace",
+      "dropFolderHint": "or drop a folder here",
+      "pickLocation": "Choose work location…",
       "dropDirToastError": "Drop directories in the central area to set workspace override.",
       "dropMixedFoldersError": "Drop files to import them, or a single folder to set workspace override.",
       "dropFolderIntoSubfolderError": "Dropping folders into subfolders is not supported.",
@@ -1507,7 +1526,68 @@
       "openingFile": "Opening...",
       "openFileError": "Failed to open file",
       "lineCount": "{{count}} lines",
-      "requestedPath": "Requested: {{path}}"
+      "requestedPath": "Requested: {{path}}",
+      "acceptanceCriteria": "Acceptance criteria",
+      "blockedTitle": "Blocked",
+      "deliverablesCount": "Deliverables ({{count}})",
+      "diffEmpty": "No diff to display",
+      "diffTruncated": "Diff preview was truncated by the tool",
+      "downloadFileError": "Failed to download file",
+      "downloadSuccess": "Saved: {{file}}",
+      "exitCode": "exit {{code}}",
+      "fileNotFound": "Not found",
+      "fileNotFoundHint": "This file was expected but could not be found in the workspace. The agent may have written to a different location, or the workspace may have changed since the report was generated.",
+      "noSessionForDownload": "No active session found for download",
+      "noShellOutput": "No output captured",
+      "openWithApp": "Open",
+      "partialResultTitle": "Partial result",
+      "replacementCount": "{{count}} occurrence(s)",
+      "resultSummary": "Outcome",
+      "resultTitle": "Final result",
+      "statusBlocked": "Blocked",
+      "statusPartial": "Partial",
+      "statusSuccess": "Completed",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "Replaced",
+      "unsupportedResultLink": "This link cannot be opened from the result panel",
+      "verificationProof": "Verification proof",
+      "agentCard": {
+        "copied": "Result copied",
+        "copyError": "Failed to copy result",
+        "copyResult": "Copy result",
+        "deleted": "Removed",
+        "deletedCascade": "Removed with {{count}} descendant session(s).",
+        "deletedHint": "Session data removed — no longer available.",
+        "failed": "Needs attention",
+        "fallback": "Sub-agent",
+        "finished": "Finished",
+        "hideResult": "Hide result",
+        "inProgress": "Working",
+        "lastOutput": "Last output",
+        "message": "Message",
+        "messageSent": "Messaged",
+        "noResultYet": "No final answer yet.",
+        "openChild": "Open session",
+        "paused": "Paused",
+        "recentActivity": "Recent activity",
+        "result": "Result",
+        "showLess": "Show less",
+        "showMore": "Show more",
+        "showResult": "Show result",
+        "spawned": "Started",
+        "stopNoop": "Already stopped",
+        "stopped": "Stopped",
+        "stoppedHint": "Forced stop by the parent agent — work may be incomplete.",
+        "task": "Task",
+        "terminated": "Stopped early",
+        "turns": "{{count}} turns",
+        "waitTimeout": "Still working",
+        "waitTimeoutHint": "The parent agent stopped waiting; the child may still be working.",
+        "workspaceInherited": "Shared workspace (org default)",
+        "workspaceIsolated": "Isolated workspace (default)",
+        "workspaceOverride": "Workspace override"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "Reasoning ran too long. Retrying with a fresh turn…",
@@ -1518,6 +1598,11 @@
       "submitSuccess": "Answer submitted — agent is continuing.",
       "submitNotReady": "The session was not ready yet. Please submit again in a moment.",
       "duplicateSubmit": "Your answer is already being submitted."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "Cache {{value}}",
@@ -1592,7 +1677,7 @@
       }
     },
     "attachment": {
-      "sessionError": "Cannot attach file: session not available.",
+      "sessionError": "Cannot attach files yet — the session is still opening. Please try again in a moment.",
       "validationError": "Failed to validate dropped files. Please try again.",
       "processingFileError": "Error processing file \"{{filePath}}\": {{error}}",
       "processingBatchError": "Error processing files: {{error}}"
@@ -1603,7 +1688,7 @@
       "placeholderUploading": "Uploading...",
       "placeholderWaitingMcp": "Loading MCP tools… Send unlocks when discovery finishes or times out.",
       "placeholderBusy": "Agent busy. Message will be queued...",
-      "placeholderDefault": "Query agent or drop files... (@ for references)",
+      "placeholderDefault": "Query agent or drop files... (@ for references, / for commands)",
       "proxyNotReadyToast": "Session tools are still loading. Wait until MCP discovery finishes or times out.",
       "ariaLabel": "Chat input",
       "cancelAriaLabel": "Cancel request",
@@ -1617,7 +1702,11 @@
       "resumeAriaLabel": "Resume workflow",
       "resumeTooltip": "Resume",
       "sendAriaLabel": "Send message",
-      "sendTooltip": "Send"
+      "sendTooltip": "Send",
+      "queueAriaLabel": "Queue message",
+      "queueTooltip": "Queue message",
+      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose.",
+      "busyAttachHint": "Attached files will be sent with your next message."
     },
     "toolGroup": {
       "header_one": "Tool Executions ({{count}} call)",
@@ -1636,17 +1725,24 @@
       "executing": "Executing tool...",
       "calling": "Calling tool...",
       "moreDetails": "Details",
-      "copyDetails": "Copy details"
+      "copyDetails": "Copy details",
+      "preparingTool": "Preparing tool..."
     },
     "toolCalling": "Tool calling...",
     "toolExecuting": "Tool executing...",
+    "toolFailed": "Tool failed",
+    "toolSucceeded": "Tool succeeded",
     "compact": {
       "failed": "Could not compact the conversation",
       "succeeded": "Context compacted"
     },
     "compactDivider": {
       "label": "Context compressed above",
-      "ariaLabel": "Context compressed at this point"
+      "ariaLabel": "Context compressed at this point",
+      "count": "{{count}} messages condensed",
+      "latestFallback": "Newest message folded into the summary",
+      "latestIncluded": "Latest included",
+      "summary": "Summary"
     },
     "modelPicker": {
       "provider": "Provider",
@@ -1654,7 +1750,18 @@
       "loading": "Loading...",
       "refreshModels": "Refresh models",
       "refreshRequiresApiKey": "Add an API key to enable model refresh",
-      "configureRequired": "Configure AI Model"
+      "configureRequired": "Configure AI Model",
+      "tooltip": {
+        "maxInputContext": "How much of your conversation the AI can read at once",
+        "nativeContext": "the model's own limit: {{tokens}}",
+        "maxOutputTokens": "How much the AI can write back at once",
+        "temperature": "How random the answers are",
+        "temperatureDefault": "Default",
+        "thinkingEffort": "How hard the AI thinks before answering",
+        "contextStrategy": "How the AI keeps older messages",
+        "contextStrategyCompact": "Summarized",
+        "contextStrategyWindow": "Kept as written"
+      }
     },
     "toolsModal": {
       "title": "Available Tools",
@@ -1686,6 +1793,17 @@
         "error": "Could not load plugins.",
         "retry": "Try again"
       }
+    },
+    "toolOverride": {
+      "description": "This session's tools differ from the assistant configuration.",
+      "reset": "Reset to assistant defaults",
+      "viewTools": "View tools",
+      "indicatorLabel": "Adjusted",
+      "indicatorTooltip": "This session's tools differ from the assistant configuration.",
+      "resetBlockedBusy": "Wait for the current turn to finish before resetting.",
+      "resetBlockedCompacting": "Wait for context compression to finish before resetting.",
+      "resetSuccess": "Tools reset to the assistant configuration.",
+      "resetError": "Failed to reset the tools"
     },
     "panels": {
       "shellTitle": "Agent panels",
@@ -1767,6 +1885,7 @@
       "queued": "Queued",
       "cancel": "Cancel queued prompt",
       "cancelNamed": "Cancel queued prompt: {{preview}}",
+      "cancelFailed": "Could not cancel the queued prompt. Please try again.",
       "more": "+{{count}} more"
     },
     "bubble": {
@@ -1780,6 +1899,8 @@
       "assistant": "ASSISTANT",
       "youQueued": "You (queued)",
       "you": "You",
+      "system": "System",
+      "tool": "Tool",
       "filesAttached_one": "1 file attached",
       "filesAttached_other": "{{count}} files attached",
       "attachedFilesAria": "Attached files",
@@ -1816,7 +1937,12 @@
         "exportHtmlError": "Failed to export HTML",
         "regenerateAria": "Regenerate",
         "regenerateTooltip": "Regenerate response",
-        "regenerateError": "Failed to regenerate response"
+        "regenerateError": "Failed to regenerate response",
+        "editAria": "Edit",
+        "editTooltip": "Edit and resend in composer",
+        "forkAria": "Fork",
+        "forkTooltip": "Fork from here",
+        "forkError": "Failed to fork the conversation"
       }
     },
     "start": {
@@ -1857,6 +1983,7 @@
       "playbookStartedAutomatically": "Playbook started automatically",
       "failedToStartPlaybookWorkflow": "Failed to start playbook workflow",
       "sessionContextUnavailable": "Session context is unavailable.",
+      "backToSessions": "Back to sessions",
       "effortFallbackNotice": "This server does not support {{effort}}. {{applied}} is applied instead.",
       "effortOmittedNotice": "This server does not support {{effort}}. The default is applied.",
       "sessionNotFoundOrFailed": "Session not found or failed to load.",
@@ -1865,7 +1992,11 @@
       "firstInputTooLarge": "First input is too large to start this session. Split it up or raise Max Input Context in Settings.",
       "fileUploadFailed": "Failed to upload files. Please try again.",
       "commandFailed": "Command failed",
-      "commandExecutionFailed": "Command execution failed"
+      "commandExecutionFailed": "Command execution failed",
+      "retrySessionStart": "Retry session start",
+      "retrySessionStartFailed": "Could not retry the session start.",
+      "preparingDocker": "Preparing Docker workspace ({{image}})",
+      "sendFailed": "Message not sent. Please try again."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",
@@ -1895,7 +2026,14 @@
       "cancelFailed": "Failed to cancel the prompt.",
       "submitFailed": "Failed to send your answer.",
       "other": "Other",
-      "otherInputLabel": "{{question}} (other)"
+      "otherInputLabel": "{{question}} (other)",
+      "cancelHint": "Cancel and the agent continues without your answer.",
+      "cancelHintSecret": "Cancel and the agent continues without this value. Nothing is saved.",
+      "questionsRemaining": "{{count}} questions remaining"
+    },
+    "codeBlock": {
+      "copy": "Copy code",
+      "copied": "Copied"
     }
   },
   "scheduledTasks": {
@@ -2030,7 +2168,12 @@
     "skillSourceAssistant": "Assistant",
     "skillSourceUser": "User",
     "skillSourceSystem": "System",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "Input token suggestions",
+    "tokenTypeSkillDescription": "Inject skill documentation into context",
+    "tokenTypeFileDescription": "Reference a workspace file without inlining its full content",
+    "tokenTypeToolDescription": "Add soft attention hint for a specific tool",
+    "tokenTypePlaybookDescription": "Execute a saved playbook workflow"
   },
   "errorBubble": {
     "title": "Error",
@@ -2299,6 +2442,16 @@
         "title": "See chat memory at a glance",
         "body": "The new context gauge in the chat header shows how much conversation space is used, and Settings → General now groups context-window options into one card.",
         "cta": "Open General settings"
+      },
+      "conversationFork": {
+        "title": "Fork a conversation",
+        "body": "Open the actions on any message and choose Fork to branch the chat from that point into a new session, so you can try another direction without losing the original.",
+        "cta": "Open chat"
+      },
+      "editAndResend": {
+        "title": "Edit and resend a message",
+        "body": "Open the actions on your own message and choose Edit to put it back in the composer, fix it, and send it again.",
+        "cta": "Open chat"
       }
     }
   }

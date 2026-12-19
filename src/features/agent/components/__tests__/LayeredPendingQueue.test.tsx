@@ -1,13 +1,28 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LayeredPendingQueue } from '../LayeredPendingQueue';
 import type { Message } from '@/models/chat';
 
+const mockToastError = vi.hoisted(() => vi.fn());
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, defaultValue?: string) => defaultValue ?? key,
+  }),
+}));
+
+vi.mock('sonner', () => ({
+  toast: { error: mockToastError },
+}));
+
+vi.mock('@/lib/logger', () => ({
+  getLogger: () => ({
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
   }),
 }));
 
@@ -51,5 +66,33 @@ describe('LayeredPendingQueue', () => {
     expect(card(true).className).not.toContain('absolute');
     expect(card(false).className).toContain('relative');
     expect(card(false).className).not.toContain('absolute');
+  });
+
+  it('toasts and swallows a rejected cancel so the card is not silent (#3565)', async () => {
+    // #3565: cancelPendingPrompt rethrows after recording the error, and the
+    // cancel button calls this handler with `void`. Without a catch the
+    // rejection escaped as an unhandled rejection and the card did nothing.
+    mockToastError.mockClear();
+    const onCancel = vi.fn().mockRejectedValue(new Error('cancel failed'));
+
+    render(
+      <LayeredPendingQueue
+        items={[queued('front', 'First prompt')]}
+        onCancel={onCancel}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: /Cancel queued prompt/ }),
+      );
+    });
+
+    await vi.waitFor(() => {
+      expect(mockToastError).toHaveBeenCalledWith(
+        'agent.pendingQueue.cancelFailed',
+      );
+    });
+    expect(onCancel).toHaveBeenCalledWith('front');
   });
 });

@@ -25,6 +25,12 @@ let fileNodeHandler:
   | ((event: DragAndDropEvent, payload: DragAndDropPayload) => void)
   | undefined;
 const mocks = vi.hoisted(() => ({
+  sessionState: {
+    session: { id: 'session-123' } as {
+      id: string;
+      workspaceIsolation?: string;
+    },
+  },
   subscribe: vi.fn(
     (
       _ref: unknown,
@@ -81,11 +87,8 @@ vi.mock('@/lib/backend', () => ({
 }));
 
 vi.mock('@/context/AgentSessionContext', () => {
-  const mockState = {
-    session: { id: 'session-123' },
-  };
   return {
-    useAgentSessionState: () => mockState,
+    useAgentSessionState: () => mocks.sessionState,
   };
 });
 
@@ -154,6 +157,8 @@ function renderWorkspacePanel(
 describe('AgentWorkspacePanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.sessionState.session = { id: 'session-123' };
+    vi.mocked(backend.getWorkspaceOverride).mockResolvedValue('');
     clearWorkspaceExpandedPathsCache();
     latestHandler = undefined;
     folderNodeHandler = undefined;
@@ -207,6 +212,53 @@ describe('AgentWorkspacePanel', () => {
     expect(uploadZone).toBeInTheDocument();
     expect(uploadZone).toHaveAttribute('role', 'button');
     expect(uploadZone).toHaveAttribute('tabIndex', '0');
+  });
+
+  it('does not render the root path or a duplicate workspace status line', async () => {
+    renderWorkspacePanel();
+
+    await waitFor(() => {
+      expect(screen.getAllByText('agent.workspace.title').length).toBeGreaterThan(
+        0,
+      );
+    });
+
+    // #3617: the hardcoded `./` heading is gone from the header.
+    expect(screen.queryByText('./')).not.toBeInTheDocument();
+    // The workspace title is shown once, in the panel eyebrow.
+    expect(screen.getAllByText('agent.workspace.title')).toHaveLength(1);
+  });
+
+  it('shows the custom-workspace notice only once when an override is active', async () => {
+    vi.mocked(backend.getWorkspaceOverride).mockResolvedValue('/custom/ws');
+
+    renderWorkspacePanel();
+
+    await waitFor(() => {
+      expect(screen.getAllByText('agent.workspace.usingCustom')).toHaveLength(1);
+    });
+  });
+
+  it('renders the Docker badge in the header for Docker-isolated sessions', () => {
+    mocks.sessionState.session = { id: 'session-123', workspaceIsolation: 'docker' };
+
+    renderWorkspacePanel();
+
+    expect(screen.getAllByText('🐳 DOCKER')).toHaveLength(1);
+  });
+
+  it('renders the Docker badge in the tab variant header', () => {
+    mocks.sessionState.session = { id: 'session-123', workspaceIsolation: 'docker' };
+
+    renderWorkspacePanel(<AgentWorkspacePanel variant="tab" />);
+
+    expect(screen.getAllByText('🐳 DOCKER')).toHaveLength(1);
+  });
+
+  it('does not render the Docker badge for non-Docker sessions', () => {
+    renderWorkspacePanel();
+
+    expect(screen.queryByText('🐳 DOCKER')).not.toBeInTheDocument();
   });
 
   it('triggers file upload dialog on click', async () => {

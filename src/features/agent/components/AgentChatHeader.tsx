@@ -10,6 +10,7 @@ import {
 } from '@/context/AgentSessionListContext';
 import { AGENT_PANEL_IDS, useAgentPanels } from '@/context/AgentPanelsContext';
 import { useAgentChatMessages } from '@/context/AgentChatContext';
+import { useClipboard } from '@/hooks/useClipboard';
 import { SessionFilesPopover } from '@/components/shared/SessionFilesPopover';
 import { Button } from '@/components/ui/button';
 import {
@@ -56,6 +57,9 @@ export function AgentChatHeader({
   const { isShellOpen, toggleShell, hasPanelAttention } = useAgentPanels();
   const shellOpen = isShellOpen();
   const shellAttention = AGENT_PANEL_IDS.some((id) => hasPanelAttention(id));
+  // #3522: an active tool override lives in the drawer, so the toggle has to
+  // say so while the drawer is closed — otherwise the badge is invisible.
+  const toolOverrideActive = session?.toolOverrideActive === true;
   const [bookmarkOverride, setBookmarkOverride] = useState<
     boolean | undefined
   >();
@@ -101,14 +105,16 @@ export function AgentChatHeader({
       await toggleBookmark(session.id);
     } catch {
       setBookmarkOverride(undefined);
-      toast.error(t('agent.header.bookmarkError', 'Failed to update bookmark'));
+      toast.error(t('agent.header.bookmarkError'));
     }
   };
+
+  const { copyToClipboard } = useClipboard();
 
   const handleCopyIntegrationInstruction = async () => {
     try {
       const instruction = getAgentIntegrationInstruction();
-      await navigator.clipboard.writeText(instruction);
+      await copyToClipboard(instruction);
       toast.success(
         t(
           'agent.header.integrationInstructionCopied',
@@ -181,7 +187,12 @@ export function AgentChatHeader({
                     'agent.header.toggleShellHasUpdatesAria',
                     'Toggle agent panels (has updates)',
                   )
-                : t('agent.header.toggleShellAria', 'Toggle agent panels')
+                : toolOverrideActive
+                  ? t(
+                      'agent.header.toggleShellToolOverrideAria',
+                      'Toggle agent panels (tools differ from the assistant)',
+                    )
+                  : t('agent.header.toggleShellAria', 'Toggle agent panels')
             }
             aria-controls="agent-side-panel-shell"
             aria-expanded={shellOpen}
@@ -190,11 +201,26 @@ export function AgentChatHeader({
             <PanelRight
               className={`h-4 w-4 ${shellOpen ? 'text-primary' : ''}`}
             />
-            <PanelAttentionDot visible={shellAttention} />
+            <PanelAttentionDot
+              visible={shellAttention || (toolOverrideActive && !shellOpen)}
+            />
           </Button>
         </TooltipTrigger>
         <TooltipContent>
-          {t('agent.header.toggleShellTooltip', 'Toggle agent panels')}
+          {shellAttention
+            ? t(
+                'agent.header.toggleShellTooltip',
+                'Toggle agent panels (⌘⇧K / Ctrl+Shift+K)',
+              )
+            : toolOverrideActive
+              ? t(
+                  'agent.toolOverride.indicatorTooltip',
+                  "This session's tools differ from the assistant configuration.",
+                )
+              : t(
+                  'agent.header.toggleShellTooltip',
+                  'Toggle agent panels (⌘⇧K / Ctrl+Shift+K)',
+                )}
         </TooltipContent>
       </Tooltip>
 

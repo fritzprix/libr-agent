@@ -49,6 +49,13 @@ const harness: AgentChatMessagesTestHarness = {
   hasVirtuosoHandle,
 };
 
+// #3638: AgentChatMessages uses useNavigate for the fork action; the
+// bare renders in these suites have no <Router>, so stub the hook.
+const mockNavigate = vi.fn();
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mockNavigate,
+}));
+
 vi.mock('@/context/AgentChatContext', () => ({
   useAgentChat: () => ({
     messages: chatState.messages,
@@ -617,7 +624,7 @@ describe('AgentChatMessages – Virtuoso list configuration', () => {
     expect(virtuosoProps.atBottomThreshold).toBe(getVisualBottomThreshold());
     expect(virtuosoProps.followOutput).toBe(false);
     expect(virtuosoProps.skipAnimationFrameInResizeObserver).toBe(true);
-    expect(getVisualBottomThreshold()).toBe(4);
+    expect(getVisualBottomThreshold()).toBe(16);
   });
 
   it('treats only tiny distances as pinned to the bottom', () => {

@@ -32,10 +32,19 @@ pub struct Model {
     pub docker_container_name: Option<String>,
     pub docker_host_workspace_path: Option<String>,
     pub status_reason: Option<String>,
+    /// JSON of the session-scoped tool configuration override (#3517):
+    /// builtin service aliases and MCP server ids the user picked for this
+    /// session with `tool__selectTools`. NULL means "no override".
+    pub tool_config_override_json: Option<String>,
     /// JSON summary of the error that ended the last turn (#3399): type,
     /// class, code, and `recoverable`. Cleared on every status change; never
     /// holds provider raw text.
     pub last_error: Option<String>,
+    /// JSON of the newest preflight token metrics for this session (#3526):
+    /// the status bar context gauge survives session switches and restarts
+    /// without waiting for a new message. Written by the preflight check and
+    /// cleared by a history reset.
+    pub last_preflight_token_metrics: Option<String>,
     /// Original session id when this session was written back as a fork by a
     /// `--session` headless run (#2860); NULL for merged or fresh sessions.
     pub forked_from: Option<String>,

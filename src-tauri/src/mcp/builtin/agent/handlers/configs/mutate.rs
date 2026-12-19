@@ -315,7 +315,7 @@ pub async fn update_agent(
                 )
                 .with_guidance(vec![
                     "This restriction prevents privilege escalation and identity drift during a session.".to_string(),
-                    "Active session tool access is fixed at session start; updating a template cannot inject tools into this running session.".to_string(),
+                    "Active session tool access is fixed at session start; updating a template cannot inject tools into this running session. Use tool__selectTools to change what this session may use instead.".to_string(),
                     "If this task requires a different configuration, delegate it using another agent configuration with the required permissions.".to_string(),
                     "List available agent configurations, then start a new delegated session with one that can perform the change."
                         .to_string(),
@@ -383,7 +383,7 @@ pub async fn update_agent(
                     &config,
                 ),
                 vec![
-                    "This updates the agent template only — it does not change tools in any currently running session.".to_string(),
+                    "This updates the agent template only — it does not change tools in any currently running session. Use tool__selectTools to change a running session's tools.".to_string(),
                     "Inspect the configuration details to verify the changes.".to_string(),
                     "Spawn a new session with agent__spawnSession(configId=...) to apply the updated tool access.".to_string(),
                 ],

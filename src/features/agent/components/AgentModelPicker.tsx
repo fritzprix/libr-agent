@@ -23,12 +23,17 @@ import {
   decodeModelChoice,
   encodeModelChoice,
 } from '@/lib/ai-service/model-choice-encoding';
-import type { ThinkingEffort } from '@/lib/ai-service/thinking-effort-mapping';
+import {
+  THINKING_EFFORT_DEFAULT_LABELS,
+  THINKING_EFFORT_LABEL_KEYS,
+  type ThinkingEffort,
+} from '@/lib/ai-service/thinking-effort-mapping';
 import type {
   CustomOpenAIProvider,
   ServiceConfig,
 } from '@/lib/services/settings-service';
-import { cn } from '@/lib/utils';
+import { cn, formatNumber } from '@/lib/utils';
+import { STATUS_BAR_PILL_CLASS } from '@/features/agent/components/agent-chat-status-bar/statusBarChrome';
 import { useSettings } from '@/hooks/use-settings';
 import { ThinkingEffortControl } from '@/features/settings/components/ThinkingEffortControl';
 import { useGroupedAgentModels } from '../hooks/useGroupedAgentModels';
@@ -82,7 +87,13 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
   const { t } = useTranslation('common');
   const navigate = useNavigate();
   const {
-    value: { advanced },
+    value: {
+      advanced,
+      temperature,
+      temperatureOverrideEnabled,
+      contextStrategy,
+      maxInputContext,
+    },
   } = useSettings();
 
   const effectiveThinkingEffort = thinkingEffort ?? advanced.thinkingEffort;
@@ -244,12 +255,17 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
   return (
     <div
       className={cn(
-        'flex max-w-full items-center gap-1.5 overflow-hidden rounded-lg border border-primary/20 bg-muted/50 px-2 py-1 font-mono text-xs',
-        disabled && 'pointer-events-none opacity-50',
+        STATUS_BAR_PILL_CLASS,
+        'font-mono',
+        // #3543: no `pointer-events-none` here — the child Select,
+        // ThinkingEffortControl, and refresh button each handle `disabled`
+        // individually, and the disabled model trigger's tooltip wrapper
+        // must stay hoverable and focusable.
+        disabled && 'opacity-50',
         className,
       )}
     >
-      <div className="h-2 w-2 shrink-0 rounded-full bg-primary/40" />
+      <div className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/50" />
 
       <Select
         value={selectedModelChoice}
@@ -258,10 +274,85 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
         onOpenChange={setSelectOpen}
         disabled={disabled || !hasConfiguredProviders}
       >
-        <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
-          {triggerLabel ? (
+        {triggerLabel && disabled ? (
+          // #3543: the model-config tooltip exists only while the picker is
+          // disabled (workflow busy). A disabled native button swallows
+          // pointer events, so the trigger is wrapped in a focusable span —
+          // the same pattern as the refresh button below — so hover and
+          // keyboard focus reliably open the tooltip.
+          <Tooltip open={selectOpen ? false : undefined}>
+            <TooltipTrigger asChild>
+              <span
+                tabIndex={0}
+                className="inline-flex min-w-0 flex-1 rounded focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:w-[11.5rem] sm:flex-none"
+              >
+                <SelectTrigger
+                  data-testid="agent-model-picker-trigger"
+                  className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate pointer-events-none"
+                >
+                  <span className="truncate">{triggerLabel}</span>
+                </SelectTrigger>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="max-w-xs space-y-1 p-2.5">
+              <p className="font-semibold leading-tight">{triggerLabel}</p>
+              {selectedModelInfo != null &&
+                selectedModelInfo.name !== currentModel && (
+                  <p className="opacity-70 text-xs">ID: {currentModel}</p>
+                )}
+              <div className="mt-1 space-y-0.5 border-t border-primary-foreground/20 pt-1 text-xs">
+                <p>
+                  {t('agent.modelPicker.tooltip.maxInputContext')}:{' '}
+                  {formatNumber(maxInputContext)}
+                  {selectedModelInfo?.contextWindow != null &&
+                    selectedModelInfo.contextWindow > 0 && (
+                      <>
+                        {' '}
+                        (
+                        {t('agent.modelPicker.tooltip.nativeContext', {
+                          tokens: formatNumber(selectedModelInfo.contextWindow),
+                        })}
+                        )
+                      </>
+                    )}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.maxOutputTokens')}:{' '}
+                  {formatNumber(advanced.defaultMaxOutputTokens)}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.temperature')}:{' '}
+                  {temperatureOverrideEnabled
+                    ? temperature
+                    : t('agent.modelPicker.tooltip.temperatureDefault')}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.thinkingEffort')}:{' '}
+                  {t(
+                    THINKING_EFFORT_LABEL_KEYS[effectiveThinkingEffort],
+                    THINKING_EFFORT_DEFAULT_LABELS[effectiveThinkingEffort],
+                  )}
+                </p>
+                <p>
+                  {t('agent.modelPicker.tooltip.contextStrategy')}:{' '}
+                  {contextStrategy === 'compact'
+                    ? t('agent.modelPicker.tooltip.contextStrategyCompact')
+                    : t('agent.modelPicker.tooltip.contextStrategyWindow')}
+                </p>
+              </div>
+            </TooltipContent>
+          </Tooltip>
+        ) : triggerLabel ? (
+          // #3543: an enabled picker is opened directly, so it renders no
+          // tooltip — the trigger stands alone.
+          <SelectTrigger
+            data-testid="agent-model-picker-trigger"
+            className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate"
+          >
             <span className="truncate">{triggerLabel}</span>
-          ) : (
+          </SelectTrigger>
+        ) : (
+          <SelectTrigger className="h-6 min-w-0 flex-1 border-none bg-transparent px-1 text-xs shadow-none gap-1 focus:ring-0 sm:w-[11.5rem] sm:flex-none [&>span]:truncate">
             <SelectValue
               placeholder={
                 hasConfiguredProviders
@@ -273,8 +364,8 @@ const AgentModelPickerComponent: FC<AgentModelPickerProps> = ({
                     })
               }
             />
-          )}
-        </SelectTrigger>
+          </SelectTrigger>
+        )}
         <SelectContent className="max-h-[300px]">
           {groupedModels.map((group) => {
             const modelEntries = Object.entries(group.models);

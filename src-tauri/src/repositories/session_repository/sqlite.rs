@@ -8,6 +8,7 @@ use sea_orm::{
 };
 use std::str::FromStr;
 
+use crate::agent::events::PreflightTokenMetrics;
 use crate::agent::llm::types::SessionLastError;
 use crate::entity::{prelude::*, session};
 use crate::execution_mode::ExecutionMode;
@@ -17,6 +18,7 @@ use super::contract::SessionRepository;
 use super::search::session_search_condition;
 use super::types::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionStatus,
+    SessionToolOverride,
 };
 
 const SESSION_UPSERT_COLUMNS: [session::Column; 25] = [
@@ -107,6 +109,17 @@ impl SqliteSessionRepository {
                     session.id, e
                 ))
             })?;
+        let tool_config_override_json = session
+            .tool_config_override
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| {
+                DbError::InvalidInput(format!(
+                    "Failed to serialize tool config override for session {}: {}",
+                    session.id, e
+                ))
+            })?;
 
         Ok(session::ActiveModel {
             id: Set(session.id.clone()),
@@ -145,11 +158,19 @@ impl SqliteSessionRepository {
             docker_container_name: Set(session.docker_container_name.clone()),
             docker_host_workspace_path: Set(session.docker_host_workspace_path.clone()),
             status_reason: Set(session.status_reason.clone()),
+            // Written on insert only: `ToolConfigOverrideJson` stays out of
+            // `SESSION_UPSERT_COLUMNS` (#3517) so a stale metadata copy can
+            // never clear an override stored by `update_session_tool_override`.
+            tool_config_override_json: Set(tool_config_override_json),
             forked_from: Set(session.forked_from.clone()),
             // `last_error` is owned by `set_last_error`/`update_status` (#3399):
             // never write it from a metadata copy, or a stale `upsert_session`
             // would clear or resurrect a stored summary.
             last_error: sea_orm::ActiveValue::NotSet,
+            // `last_preflight_token_metrics` is owned by
+            // `set_last_preflight_token_metrics` (#3526) for the same reason:
+            // a stale metadata copy must not clear the restored gauge.
+            last_preflight_token_metrics: sea_orm::ActiveValue::NotSet,
             // `sessions.version` is owned by the message-change triggers
             // (#2878): never write it from application code.
             version: sea_orm::ActiveValue::NotSet,
@@ -242,6 +263,38 @@ impl SessionRepository for SqliteSessionRepository {
         Ok(model
             .and_then(|row| row.last_error)
             .and_then(|text| serde_json::from_str::<SessionLastError>(&text).ok()))
+    }
+
+    async fn set_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+        value: Option<&PreflightTokenMetrics>,
+    ) -> Result<(), DbError> {
+        let stored = value
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| DbError::SerializationError(e.to_string()))?;
+
+        session::ActiveModel {
+            id: Set(session_id.to_string()),
+            last_preflight_token_metrics: Set(stored),
+            ..Default::default()
+        }
+        .update(&self.db)
+        .await?;
+
+        Ok(())
+    }
+
+    async fn get_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<PreflightTokenMetrics>, DbError> {
+        let model = Session::find_by_id(session_id).one(&self.db).await?;
+        // Stored text that is not valid JSON reads as no metrics (#3526).
+        Ok(model
+            .and_then(|row| row.last_preflight_token_metrics)
+            .and_then(|text| serde_json::from_str::<PreflightTokenMetrics>(&text).ok()))
     }
 
     async fn update_session_config(
@@ -502,6 +555,28 @@ impl SessionRepository for SqliteSessionRepository {
         .await
     }
 
+    async fn update_session_tool_override(
+        &self,
+        session_id: &str,
+        override_config: Option<&SessionToolOverride>,
+    ) -> Result<(), DbError> {
+        let override_json = override_config
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|e| {
+                DbError::InvalidInput(format!(
+                    "Failed to serialize tool config override for session {session_id}: {e}"
+                ))
+            })?;
+
+        self.apply_partial_update(session::ActiveModel {
+            id: Set(session_id.to_string()),
+            tool_config_override_json: Set(override_json),
+            ..Default::default()
+        })
+        .await
+    }
+
     async fn update_org_identity(
         &self,
         session_id: &str,
@@ -567,6 +642,25 @@ impl SessionRepository for SqliteSessionRepository {
         }
         .update(&self.db)
         .await?;
+
+        Ok(())
+    }
+
+    async fn clear_attention(
+        &self,
+        session_id: &str,
+        reason: SessionAttentionReason,
+    ) -> Result<(), DbError> {
+        session::Entity::update_many()
+            .col_expr(session::Column::LastAttentionAt, Expr::value(None::<i64>))
+            .col_expr(
+                session::Column::LastAttentionReason,
+                Expr::value(None::<String>),
+            )
+            .filter(session::Column::Id.eq(session_id.to_string()))
+            .filter(session::Column::LastAttentionReason.eq(reason.as_str()))
+            .exec(&self.db)
+            .await?;
 
         Ok(())
     }

@@ -57,6 +57,7 @@ pub fn build_session_metadata(session_id: &str) -> SessionMetadata {
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 
@@ -65,6 +66,7 @@ pub fn build_active_session(session_id: &str, messages: Vec<Message>) -> AgentSe
         metadata: build_session_metadata(session_id),
         is_running: false,
         waiting_for_slot: false,
+        provider_llm_permit: None,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(Mutex::new(())),
         cancellation_token: CancellationToken::new(),

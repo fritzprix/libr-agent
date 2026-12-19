@@ -6,6 +6,26 @@ import type { Spotlight } from './types';
  */
 export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
   {
+    id: 'conversation-fork',
+    sinceVersion: '0.9.38',
+    titleKey: 'spotlight.items.conversationFork.title',
+    bodyKey: 'spotlight.items.conversationFork.body',
+    ctaLabelKey: 'spotlight.items.conversationFork.cta',
+    href: { type: 'route', path: '/agent' },
+    surfaces: ['release', 'hub'],
+    priority: 1,
+  },
+  {
+    id: 'edit-and-resend',
+    sinceVersion: '0.9.38',
+    titleKey: 'spotlight.items.editAndResend.title',
+    bodyKey: 'spotlight.items.editAndResend.body',
+    ctaLabelKey: 'spotlight.items.editAndResend.cta',
+    href: { type: 'route', path: '/agent' },
+    surfaces: ['release', 'hub'],
+    priority: 2,
+  },
+  {
     id: 'provider-request-limit',
     sinceVersion: '0.9.36',
     titleKey: 'spotlight.items.providerRequestLimit.title',
@@ -13,7 +33,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.providerRequestLimit.cta',
     href: { type: 'settings', tab: 'ai-models' },
     surfaces: ['release', 'hub', 'wait'],
-    priority: 1,
+    priority: 3,
   },
   {
     id: 'context-gauge',
@@ -23,7 +43,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.contextGauge.cta',
     href: { type: 'settings', tab: 'general' },
     surfaces: ['release', 'hub', 'wait'],
-    priority: 2,
+    priority: 4,
   },
   {
     id: 'preserve-reasoning-compaction',
@@ -33,7 +53,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.preserveReasoningCompaction.cta',
     href: { type: 'settings', tab: 'advanced' },
     surfaces: ['release', 'hub'],
-    priority: 3,
+    priority: 5,
   },
   {
     id: 'plugins',
@@ -43,7 +63,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.plugins.cta',
     href: { type: 'route', path: '/mcp-servers' },
     surfaces: ['release', 'hub'],
-    priority: 4,
+    priority: 6,
   },
   {
     id: 'docs-export',
@@ -53,7 +73,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.docsExport.cta',
     href: { type: 'route', path: '/agent' },
     surfaces: ['release', 'hub'],
-    priority: 5,
+    priority: 7,
   },
   {
     id: 'ui-size',
@@ -63,7 +83,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.uiSize.cta',
     href: { type: 'settings', tab: 'general' },
     surfaces: ['release', 'hub'],
-    priority: 6,
+    priority: 8,
   },
   {
     id: 'everyday-chrome',
@@ -73,7 +93,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.everydayChrome.cta',
     href: { type: 'settings', tab: 'system' },
     surfaces: ['release', 'hub', 'wait'],
-    priority: 7,
+    priority: 9,
   },
   {
     id: 'org-portable-bundle',
@@ -83,7 +103,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.orgPortableBundle.cta',
     href: { type: 'route', path: '/org' },
     surfaces: ['release', 'hub'],
-    priority: 8,
+    priority: 10,
   },
   {
     id: 'regenerate-last-turn',
@@ -93,7 +113,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.regenerateLastTurn.cta',
     href: { type: 'route', path: '/agent' },
     surfaces: ['release', 'hub'],
-    priority: 9,
+    priority: 11,
   },
   {
     id: 'knowledge-distill-schedule',
@@ -106,7 +126,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
       action: 'setup-knowledge-distill-schedule',
     },
     surfaces: ['release', 'hub', 'wait'],
-    priority: 10,
+    priority: 12,
   },
   {
     id: 'starter-tasks',
@@ -116,7 +136,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.starterTasks.cta',
     href: { type: 'route', path: '/scheduled-tasks' },
     surfaces: ['release', 'hub', 'wait'],
-    priority: 11,
+    priority: 13,
   },
   {
     id: 'visualize-csv',
@@ -126,7 +146,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.visualize.cta',
     href: { type: 'route', path: '/agent' },
     surfaces: ['release', 'hub'],
-    priority: 12,
+    priority: 14,
   },
   {
     id: 'thinking-effort',
@@ -136,7 +156,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.thinkingEffort.cta',
     href: { type: 'settings', tab: 'ai-models' },
     surfaces: ['release', 'hub', 'wait'],
-    priority: 13,
+    priority: 15,
   },
   {
     id: 'knowledge-graph',
@@ -146,7 +166,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.knowledgeGraph.cta',
     href: { type: 'route', path: '/knowledge' },
     surfaces: ['release', 'hub', 'wait'],
-    priority: 14,
+    priority: 16,
   },
   {
     id: 'themes',
@@ -156,6 +176,6 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
     ctaLabelKey: 'spotlight.items.themes.cta',
     href: { type: 'settings', tab: 'general' },
     surfaces: ['hub'],
-    priority: 15,
+    priority: 17,
   },
 ];

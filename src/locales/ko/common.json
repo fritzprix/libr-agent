@@ -113,7 +113,14 @@
     "attachFiles": "파일 첨부",
     "attachedFilesLabel": "첨부된 파일:",
     "attachedFilesList": "첨부된 파일 목록",
-    "removeFile": "{{name}} 제거"
+    "removeFile": "{{name}} 제거",
+    "attachFilesTooltip": "최대 {{size}} MB · 문서, 이미지, 오디오"
+  },
+  "mermaid": {
+    "rendering": "다이어그램 렌더링 중",
+    "failed": "Mermaid 다이어그램 렌더링 실패",
+    "showSource": "소스 보기",
+    "hideSource": "소스 숨기기"
   },
   "common": {
     "loading": "로딩 중...",
@@ -131,7 +138,8 @@
   },
   "baseBubble": {
     "copy": "{{title}} 클립보드에 복사",
-    "toggle": "{{title}} 펼치기/접기"
+    "toggle": "{{title}} 펼치기/접기",
+    "yesterdayTime": "어제 {{time}}"
   },
   "error": {
     "title": "오류가 발생했습니다",
@@ -491,10 +499,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (선택적 프록시)",
       "openaiBaseUrlHint": "vLLM, LM Studio, LocalAI 등 OpenAI 호환 서버는 아래 Custom OpenAI Provider를 추가하세요.",
-      "concurrencyLimit": "요청 동시 실행 제한",
-      "concurrencyLimitToggle": "동시 실행 제한 전환",
-      "concurrencyLimitValue": "최대 동시 요청 수",
-      "concurrencyLimitDescription": "이 프로바이더에 대한 최대 동시 LLM 요청 수입니다. 끄면 무제한입니다.",
+      "concurrencyLimit": "세션 동시 실행 제한",
+      "concurrencyLimitToggle": "세션 동시 실행 제한 전환",
+      "concurrencyLimitValue": "최대 동시 세션 수",
+      "concurrencyLimitDescription": "이 프로바이더를 동시에 사용할 수 있는 세션 수입니다. 세션은 도구 호출 사이에도 자리를 유지합니다. 끄면 제한이 없습니다.",
       "unlimited": "무제한"
     },
     "chatInterface": {
@@ -1047,8 +1055,10 @@
       "pairingTitle": "AI 에이전트 페어링 승인",
       "pairingDescription": "외부 에이전트 \"{{name}}\"이(가) Session API 연결을 요청했습니다. 해당 에이전트 화면에 표시된 6자리 코드를 입력해주세요.",
       "pairingCodeLabel": "페어링 코드 (xxx-yyy)",
+      "pairingCodePlaceholder": "예: abc-123",
       "pairingSuccess": "{{name}} 에이전트와 성공적으로 페어링되었습니다",
-      "pairingRejected": "페어링 요청이 거절되었습니다"
+      "pairingRejected": "페어링 요청이 거절되었습니다",
+      "pairingExpiresIn": "만료까지 {{time}}"
     }
   },
   "mcpServer": {
@@ -1296,7 +1306,13 @@
           "잠재된 생각을",
           "설익은 아이디어를"
         ],
-        "flavors": ["...", " 🌪️", " 🥐", " 🐾", " ✨"]
+        "flavors": [
+          "...",
+          " 🌪️",
+          " 🥐",
+          " 🐾",
+          " ✨"
+        ]
       }
     },
     "messages": {
@@ -1304,7 +1320,13 @@
       "scrollToLoadOlder": "이전 메시지 불러오기",
       "scrollToLatest": "최신 메시지로 이동",
       "pendingApprovalsJump_one": "승인 대기 중인 도구 {{count}}개 — 이동하여 응답",
-      "pendingApprovalsJump_other": "승인 대기 중인 도구 {{count}}개 — 이동하여 응답"
+      "pendingApprovalsJump_other": "승인 대기 중인 도구 {{count}}개 — 이동하여 응답",
+      "liveReply": "에이전트 응답: {{text}}",
+      "liveReplyEmpty": "에이전트가 텍스트 없이 끝났습니다.",
+      "liveToolResult": "도구 {{tool}} 실행이 끝났습니다.",
+      "liveToolResultUnnamed": "도구 실행이 끝났습니다.",
+      "liveTurnComplete": "에이전트 작업이 끝났습니다.",
+      "liveMessagePosition": "메시지 {{index}}/{{count}}"
     },
     "approval": {
       "hardTitle": "강력한 승인 필요",
@@ -1386,7 +1408,7 @@
       "toggleWorkspaceAria": "워크스페이스 파일 패널 전환",
       "toggleWorkspaceTooltip": "워크스페이스 파일 패널 전환",
       "toggleShellAria": "에이전트 패널 전환",
-      "toggleShellTooltip": "에이전트 패널 전환",
+      "toggleShellTooltip": "에이전트 패널 전환 (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "에이전트 패널 전환 (업데이트 있음)",
       "toggleProcessesAria": "백그라운드 프로세스 패널 전환",
       "toggleProcessesTooltip": "백그라운드 프로세스 패널 전환",
@@ -1411,7 +1433,9 @@
       "integrateExternalAgentAria": "Agent Session에 통합하기 (지침 복사)",
       "integrateExternalAgentTooltip": "Agent Session에 통합하기 (지침 복사)",
       "integrationInstructionCopied": "에이전트 연동 지침이 클립보드에 복사되었습니다. 외부 AI 에이전트에 붙여넣으세요.",
-      "integrationInstructionCopyFailed": "에이전트 연동 지침 복사에 실패했습니다"
+      "integrationInstructionCopyFailed": "에이전트 연동 지침 복사에 실패했습니다",
+      "toggleShellToolOverrideAria": "에이전트 패널 열기/닫기 (도구가 어시스턴트와 다름)",
+      "bookmarkError": "북마크를 업데이트하지 못했습니다"
     },
     "sessionExport": {
       "menuAria": "세션 내보내기",
@@ -1472,7 +1496,8 @@
       "uploadAria": "워크스페이스에 파일 업로드",
       "uploading": "업로드 중...",
       "dropFiles": "여기에 파일을 놓거나 클릭하여 업로드하세요",
-      "dropFolderHint": "폴더를 여기에 놓아 워크스페이스로 설정하세요",
+      "dropFolderHint": "또는 폴더를 여기에 끌어다 놓기",
+      "pickLocation": "작업 위치 선택…",
       "dropDirToastError": "워크스페이스 재정의를 설정하려면 중앙 영역에 디렉토리를 놓으세요.",
       "dropMixedFoldersError": "파일은 가져오기를 위해 드롭하고, 워크스페이스 재정의는 단일 폴더만 드롭하세요.",
       "dropFolderIntoSubfolderError": "하위 폴더로 폴더를 드롭하는 것은 지원되지 않습니다.",
@@ -1497,7 +1522,68 @@
       "openingFile": "여는 중...",
       "openFileError": "파일을 열지 못했습니다",
       "lineCount": "{{count}}줄",
-      "requestedPath": "요청 경로: {{path}}"
+      "requestedPath": "요청 경로: {{path}}",
+      "acceptanceCriteria": "수용 기준",
+      "blockedTitle": "차단됨",
+      "deliverablesCount": "산출물 ({{count}})",
+      "diffEmpty": "표시할 변경 내역이 없습니다",
+      "diffTruncated": "도구가 변경 내역 미리보기를 잘라냈습니다",
+      "downloadFileError": "파일을 다운로드하지 못했습니다",
+      "downloadSuccess": "저장됨: {{file}}",
+      "exitCode": "종료 코드 {{code}}",
+      "fileNotFound": "찾을 수 없음",
+      "fileNotFoundHint": "이 파일이 있어야 했지만 작업 공간에서 찾을 수 없습니다. 에이전트가 다른 위치에 썼거나 보고서를 만든 뒤 작업 공간이 바뀌었을 수 있습니다.",
+      "noSessionForDownload": "다운로드할 활성 세션을 찾을 수 없습니다",
+      "noShellOutput": "수집된 출력이 없습니다",
+      "openWithApp": "열기",
+      "partialResultTitle": "부분 결과",
+      "replacementCount": "{{count}}개 항목",
+      "resultSummary": "결과 요약",
+      "resultTitle": "최종 결과",
+      "statusBlocked": "차단됨",
+      "statusPartial": "부분 완료",
+      "statusSuccess": "완료됨",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "교체됨",
+      "unsupportedResultLink": "이 링크는 결과 패널에서 열 수 없습니다",
+      "verificationProof": "검증 증빙",
+      "agentCard": {
+        "copied": "결과가 복사되었습니다",
+        "copyError": "결과를 복사하지 못했습니다",
+        "copyResult": "결과 복사",
+        "deleted": "삭제됨",
+        "deletedCascade": "하위 세션 {{count}}개와 함께 삭제되었습니다.",
+        "deletedHint": "세션 데이터가 삭제되어 더 이상 사용할 수 없습니다.",
+        "failed": "확인이 필요합니다",
+        "fallback": "하위 에이전트",
+        "finished": "완료됨",
+        "hideResult": "결과 숨기기",
+        "inProgress": "작업 중",
+        "lastOutput": "마지막 출력",
+        "message": "메시지",
+        "messageSent": "메시지 전송됨",
+        "noResultYet": "아직 최종 답변이 없습니다.",
+        "openChild": "세션 열기",
+        "paused": "일시 중지됨",
+        "recentActivity": "최근 활동",
+        "result": "결과",
+        "showLess": "간단히 보기",
+        "showMore": "더 보기",
+        "showResult": "결과 보기",
+        "spawned": "시작됨",
+        "stopNoop": "이미 중지됨",
+        "stopped": "중지됨",
+        "stoppedHint": "상위 에이전트가 강제로 중지했습니다. 작업이 완료되지 않았을 수 있습니다.",
+        "task": "작업",
+        "terminated": "조기 종료됨",
+        "turns": "{{count}}턴",
+        "waitTimeout": "계속 작업 중",
+        "waitTimeoutHint": "상위 에이전트가 기다리기를 멈췄지만 하위 세션은 계속 작업 중일 수 있습니다.",
+        "workspaceInherited": "공유 작업 공간 (조직 기본값)",
+        "workspaceIsolated": "격리된 작업 공간 (기본값)",
+        "workspaceOverride": "작업 공간 지정"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "추론이 너무 길어졌습니다. 새 턴으로 다시 시도합니다…",
@@ -1508,6 +1594,11 @@
       "submitSuccess": "답변이 전달되었습니다. 에이전트가 작업을 이어갑니다.",
       "submitNotReady": "세션이 아직 준비되지 않았습니다. 잠시 후 다시 제출해 주세요.",
       "duplicateSubmit": "답변이 이미 제출 처리 중입니다."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "캐시 {{value}}",
@@ -1582,7 +1673,7 @@
       }
     },
     "attachment": {
-      "sessionError": "파일을 첨부할 수 없습니다: 세션을 사용할 수 없습니다.",
+      "sessionError": "파일을 첨부할 수 없습니다 — 세션을 여는 중입니다. 잠시 후 다시 시도하세요.",
       "validationError": "드롭된 파일을 확인하지 못했습니다. 다시 시도해 주세요.",
       "processingFileError": "파일 \"{{filePath}}\" 처리 오류: {{error}}",
       "processingBatchError": "파일 처리 오류: {{error}}"
@@ -1593,7 +1684,7 @@
       "placeholderUploading": "업로드 중...",
       "placeholderWaitingMcp": "MCP 도구를 불러오는 중… 검색이 끝나거나 시간 초과되면 전송할 수 있습니다.",
       "placeholderBusy": "에이전트가 사용 중입니다. 메시지가 대기열에 추가됩니다...",
-      "placeholderDefault": "에이전트에게 질문하거나 파일을 놓으세요... (@로 참조)",
+      "placeholderDefault": "에이전트에게 질문하거나 파일을 놓으세요... (@ 참조, / 명령)",
       "proxyNotReadyToast": "세션 도구를 아직 불러오는 중입니다. MCP 검색이 끝나거나 시간 초과될 때까지 기다려 주세요.",
       "ariaLabel": "채팅 입력",
       "cancelAriaLabel": "요청 취소",
@@ -1607,7 +1698,11 @@
       "resumeAriaLabel": "워크플로 재개",
       "resumeTooltip": "재개",
       "sendAriaLabel": "메시지 보내기",
-      "sendTooltip": "보내기"
+      "sendTooltip": "보내기",
+      "queueAriaLabel": "메시지 대기열에 추가",
+      "queueTooltip": "메시지 대기열에 추가",
+      "keyboardHints": "Enter는 메시지를 보냅니다. Shift+Enter는 줄바꿈입니다. 추천 목록이 열려 있으면 방향키로 이동하고 Enter로 선택합니다.",
+      "busyAttachHint": "첨부한 파일은 다음 메시지와 함께 전송됩니다."
     },
     "toolGroup": {
       "header_one": "도구 실행 ({{count}}회 호출)",
@@ -1626,17 +1721,24 @@
       "executing": "도구 실행 중...",
       "calling": "도구 호출 중...",
       "moreDetails": "세부 정보",
-      "copyDetails": "세부 정보 복사"
+      "copyDetails": "세부 정보 복사",
+      "preparingTool": "도구 준비 중..."
     },
     "toolCalling": "도구 호출 중...",
     "toolExecuting": "도구 실행 중...",
+    "toolFailed": "도구 호출 실패",
+    "toolSucceeded": "도구 호출 성공",
     "compact": {
       "failed": "대화 컨텍스트를 압축하지 못했습니다",
       "succeeded": "대화 컨텍스트를 압축했습니다"
     },
     "compactDivider": {
       "label": "컨텍스트가 위에서 압축됨",
-      "ariaLabel": "이 지점에서 컨텍스트가 압축됨"
+      "ariaLabel": "이 지점에서 컨텍스트가 압축됨",
+      "count": "{{count}}개 메시지가 압축되었습니다",
+      "latestFallback": "최신 메시지가 요약에 포함되었습니다",
+      "latestIncluded": "포함된 최신 메시지",
+      "summary": "요약"
     },
     "modelPicker": {
       "provider": "제공자",
@@ -1644,7 +1746,18 @@
       "loading": "로딩 중...",
       "refreshModels": "모델 새로고침",
       "refreshRequiresApiKey": "모델 새로고침을 사용하려면 API 키를 추가하세요",
-      "configureRequired": "AI 모델 설정 필요"
+      "configureRequired": "AI 모델 설정 필요",
+      "tooltip": {
+        "maxInputContext": "AI가 한 번에 읽을 수 있는 대화 분량",
+        "nativeContext": "모델 자체 한도: {{tokens}}",
+        "maxOutputTokens": "AI가 한 번에 써 낼 수 있는 분량",
+        "temperature": "답변이 얼마나 무작위인지",
+        "temperatureDefault": "기본값",
+        "thinkingEffort": "AI가 답변 전에 얼마나 깊이 생각하는지",
+        "contextStrategy": "AI가 이전 대화를 보관하는 방식",
+        "contextStrategyCompact": "요약해서 보관",
+        "contextStrategyWindow": "원문 그대로 보관"
+      }
     },
     "toolsModal": {
       "title": "사용 가능한 도구",
@@ -1676,6 +1789,17 @@
         "error": "플러그인을 불러오지 못했습니다.",
         "retry": "다시 시도"
       }
+    },
+    "toolOverride": {
+      "description": "이 세션의 도구가 어시스턴트 설정과 다릅니다.",
+      "reset": "어시스턴트 기본값으로 되돌리기",
+      "viewTools": "도구 보기",
+      "indicatorLabel": "변경됨",
+      "indicatorTooltip": "이 세션의 도구가 어시스턴트 설정과 다릅니다.",
+      "resetBlockedBusy": "현재 작업이 끝난 뒤에 되돌릴 수 있습니다.",
+      "resetBlockedCompacting": "대화 요약이 끝난 뒤에 되돌릴 수 있습니다.",
+      "resetSuccess": "도구를 어시스턴트 설정으로 되돌렸습니다.",
+      "resetError": "도구를 되돌리지 못했습니다"
     },
     "panels": {
       "shellTitle": "에이전트 패널",
@@ -1757,6 +1881,7 @@
       "queued": "대기",
       "cancel": "대기 중인 프롬프트 취소",
       "cancelNamed": "대기 중인 프롬프트 취소: {{preview}}",
+      "cancelFailed": "대기 중인 프롬프트를 취소하지 못했습니다. 다시 시도해 주세요.",
       "more": "+{{count}}개 더"
     },
     "bubble": {
@@ -1770,6 +1895,8 @@
       "assistant": "어시스턴트",
       "youQueued": "나 (대기 중)",
       "you": "나",
+      "system": "시스템",
+      "tool": "도구",
       "filesAttached_one": "1개 파일 첨부됨",
       "filesAttached_other": "{{count}}개 파일 첨부됨",
       "attachedFilesAria": "첨부된 파일 목록",
@@ -1806,7 +1933,12 @@
         "exportHtmlError": "HTML 내보내기에 실패했습니다",
         "regenerateAria": "다시 생성",
         "regenerateTooltip": "응답 다시 생성",
-        "regenerateError": "응답을 다시 생성하지 못했습니다"
+        "regenerateError": "응답을 다시 생성하지 못했습니다",
+        "editAria": "메시지 편집",
+        "editTooltip": "메시지를 입력창으로 보내 수정",
+        "forkAria": "포크",
+        "forkTooltip": "여기서 포크",
+        "forkError": "대화 포크에 실패했습니다"
       }
     },
     "start": {
@@ -1847,6 +1979,7 @@
       "playbookStartedAutomatically": "플레이북이 자동으로 시작되었습니다",
       "failedToStartPlaybookWorkflow": "플레이북 워크플로우를 시작하지 못했습니다",
       "sessionContextUnavailable": "세션 컨텍스트를 사용할 수 없습니다.",
+      "backToSessions": "세션 목록으로",
       "effortFallbackNotice": "이 서버는 {{effort}}을(를) 지원하지 않습니다. 대신 {{applied}}이(가) 적용됩니다.",
       "effortOmittedNotice": "이 서버는 {{effort}}을(를) 지원하지 않습니다. 기본값이 적용됩니다.",
       "sessionNotFoundOrFailed": "세션을 찾을 수 없거나 불러오지 못했습니다.",
@@ -1855,7 +1988,11 @@
       "firstInputTooLarge": "첫 입력이 너무 커서 이 세션을 시작할 수 없습니다. 입력을 나누거나 설정에서 Max Input Context를 높이세요.",
       "fileUploadFailed": "파일을 업로드하지 못했습니다. 다시 시도해 주세요.",
       "commandFailed": "명령어 실행 실패",
-      "commandExecutionFailed": "명령어 실행에 실패했습니다"
+      "commandExecutionFailed": "명령어 실행에 실패했습니다",
+      "retrySessionStart": "세션 다시 시작",
+      "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
+      "preparingDocker": "Docker 작업 공간을 준비하는 중 ({{image}})",
+      "sendFailed": "메시지를 보내지 못했습니다. 다시 시도해 주세요."
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",
@@ -1885,7 +2022,14 @@
       "cancelFailed": "프롬프트 취소에 실패했습니다.",
       "submitFailed": "답변 전송에 실패했습니다.",
       "other": "기타",
-      "otherInputLabel": "{{question}} (기타)"
+      "otherInputLabel": "{{question}} (기타)",
+      "cancelHint": "취소하면 에이전트가 답변 없이 계속 진행합니다.",
+      "cancelHintSecret": "취소하면 에이전트가 이 값 없이 계속 진행합니다. 저장되는 값은 없습니다.",
+      "questionsRemaining": "남은 질문 {{count}}개"
+    },
+    "codeBlock": {
+      "copy": "코드 복사",
+      "copied": "복사됨"
     }
   },
   "scheduledTasks": {
@@ -2020,7 +2164,12 @@
     "skillSourceAssistant": "Assistant",
     "skillSourceUser": "User",
     "skillSourceSystem": "System",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "입력 토큰 추천",
+    "tokenTypeSkillDescription": "스킬 문서를 컨텍스트에 주입합니다",
+    "tokenTypeFileDescription": "워크스페이스 파일의 전체 내용을 포함하지 않고 참조합니다",
+    "tokenTypeToolDescription": "특정 도구에 주의 힌트를 추가합니다",
+    "tokenTypePlaybookDescription": "저장된 플레이북 워크플로를 실행합니다"
   },
   "errorBubble": {
     "title": "오류",
@@ -2289,6 +2438,16 @@
         "title": "대화 용량을 한눈에 확인해요",
         "body": "채팅 상단의 새 컨텍스트 게이지로 남은 대화 공간을 바로 보고, 설정 → 일반의 통합된 컨텍스트 창 카드에서 관련 옵션을 조정할 수 있어요.",
         "cta": "일반 설정 열기"
+      },
+      "conversationFork": {
+        "title": "대화를 분기해요",
+        "body": "메시지 액션에서 Fork를 선택하면 그 지점부터 새 세션으로 대화를 분기할 수 있어요. 원본 대화는 그대로 남으니까 다른 방향을 시도해 보세요.",
+        "cta": "채팅 열기"
+      },
+      "editAndResend": {
+        "title": "내 메시지를 수정해서 다시 보내요",
+        "body": "내 메시지 액션에서 Edit를 선택하면 입력창으로 다시 불러올 수 있어요. 수정한 뒤 다시 보내면 됩니다.",
+        "cta": "채팅 열기"
       }
     }
   }

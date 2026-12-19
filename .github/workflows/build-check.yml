@@ -3,7 +3,9 @@ name: Build check
 # On-demand Rust compile check for one OS. Workers run it when a change has
 # code for an OS they cannot compile locally (cfg(windows), cfg(target_os),
 # platform-only dependencies). No tests, no bundles, no artifacts.
-# It is not the main CI workflow, so the loop scripts do not count it as CI.
+# It is not the main CI workflow, so the loop scripts do not count it as CI
+# for `ciRan`; they do route its failures to the worker and wait for it while
+# it runs.
 # GitHub dispatches a workflow only after it is on the default branch or has
 # run once. The push trigger runs it (on ubuntu-latest) when this file changes
 # on dev/*, so it can be dispatched before it reaches main.

@@ -37,8 +37,8 @@ Scope: <what the PR claims and whether the diff does it>
 
 ### Requirements
 
-| Requirement | Evidence | Status |
-| ----------- | -------- | ------ |
+| Requirement                                                           | Evidence                                       | Status         |
+| --------------------------------------------------------------------- | ---------------------------------------------- | -------------- |
 | <requirement from the linked issue, earlier G item, or owner comment> | `<file>:<line>` or <run URL or attached image> | met or not met |
 ```
 
@@ -81,7 +81,7 @@ Total **<sum>/100**.
 
 ## Worker response
 
-The worker posts one `response` for each `changes-requested` verdict, after its push, with the same round number, and then adds `worker:done`. The label, not the comment, gives the PR back to the gatekeeper. It is the only worker answer kind. Answer every `G` item on its own line, in this form. The queue counts `declined` per item id.
+The worker posts one `response` for each `changes-requested` verdict, after its push, with the same round number, and then adds `worker:done`. The label gives the PR back to the gatekeeper; a `response` marker whose `head` matches the current head and is newer than the verdict is also recognized as the answer (#3540). It is the only worker answer kind. Answer every `G` item on its own line, in this form. The queue counts `declined` per item id.
 
 ```markdown
 <!-- worker-loop: response round=2 head=<new-sha> -->
@@ -94,13 +94,13 @@ The worker posts one `response` for each `changes-requested` verdict, after its 
 
 ## Labels
 
-| Label                          | Meaning                                                                                       |
-| ------------------------------ | --------------------------------------------------------------------------------------------- |
-| `gatekeeper:changes-requested` | The latest verdict requests changes.                                                          |
-| `gatekeeper:review-clean`      | Review is clean at the head. Adding it starts PR CI. The gatekeeper removes and adds it again for each clean verdict. |
-| `gatekeeper:approved`          | Approved at the head. A human merges.                                                         |
-| `gatekeeper:needs-human`       | Loop-skill or security-sensitive PR. A human checks it before the merge.                      |
-| `gatekeeper:escalated`         | The owner decides. The owner's next comment makes the PR `review`.                            |
-| `worker:done`                  | The worker pushed or answered after the last verdict. The gatekeeper removes it with every verdict. |
+| Label                          | Meaning                                                                                                                         |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `gatekeeper:changes-requested` | The latest verdict requests changes.                                                                                            |
+| `gatekeeper:review-clean`      | Review is clean at the head. Adding it starts PR CI. The gatekeeper removes and adds it again for each clean verdict.           |
+| `gatekeeper:approved`          | Approved at the head. A human merges.                                                                                           |
+| `gatekeeper:needs-human`       | Loop-skill, security-sensitive PR, or approved with verified `UI evidence: not producible`. A human checks it before the merge. |
+| `gatekeeper:escalated`         | The owner decides. The owner's next comment makes the PR `review`.                                                              |
+| `worker:done`                  | The worker pushed or answered after the last verdict. The gatekeeper removes it with every verdict.                             |
 
-Unmarked comments from the owner (or the shared account) after the last gatekeeper marker make the PR `review`, except after `changes-requested` at the head without `worker:done`: then the worker reads them while it addresses the verdict.
+Unmarked comments from the owner (or the shared account) after the last gatekeeper marker make the PR `review`, except after `changes-requested` without `worker:done` and without a `response` marker at the head: then the worker reads them while it addresses the verdict.

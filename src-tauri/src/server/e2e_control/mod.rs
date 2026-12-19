@@ -8,9 +8,11 @@
 //! capability token in the `X-LibrAgent-E2E-Control` header.
 
 mod circuit_break;
+mod fail_invoke;
 mod handlers;
 mod interactions;
 mod scheduled_tasks;
+mod session_state;
 mod token;
 pub mod ui;
 pub mod ui_plan;
@@ -25,6 +27,13 @@ use warp::{Filter, Rejection, Reply};
 use crate::agent::AgentSessionManager;
 
 pub use circuit_break::{pending_circuit_break, resume_circuit_break_message, PendingCircuitBreak};
+
+/// Consume one armed invoke failure for `command` (#3604). Called by the
+/// always-compiled `e2e_ui_bridge::e2e_take_invoke_failure` Tauri command in
+/// debug builds.
+pub fn take_invoke_failure(command: &str) -> bool {
+    fail_invoke::take(command)
+}
 pub use handlers::{
     capability_guard, e2e_control_routes, e2e_control_routes_with_capability,
     plan_circuit_break_resume, plan_picker_override, plan_user_prompt_action, plan_window,

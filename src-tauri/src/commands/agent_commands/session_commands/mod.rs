@@ -15,6 +15,7 @@ use crate::mcp::types::{MCPTool, ServiceContext};
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::SessionMetadata;
 use crate::server::session_ownership;
+use crate::services::agent_service::fork::ForkSessionParams;
 use crate::services::agent_service::remove_lineage;
 use crate::services::AgentService;
 use crate::state::get_session_repository;
@@ -309,6 +310,32 @@ pub async fn agent_delete_session_only(
     })
 }
 
+/// Fork a session into a new independent session containing the conversation
+/// up to and including `up_to_message_id` (#3638).
+///
+/// The new session shares the source workspace directory and records
+/// `forked_from` = source session id. `parent_session_id` stays empty: a UI
+/// fork branches the conversation, it is not a child delegation. Returns the
+/// new session id.
+#[command]
+pub async fn agent_fork_session(
+    session_id: String,
+    up_to_message_id: Option<String>,
+) -> Result<String, String> {
+    let new_id = AgentService::fork_session(ForkSessionParams {
+        source_session_id: session_id,
+        up_to_message_id,
+        parent_session_id: None,
+        name: None,
+    })
+    .await?;
+    // Emit resource updated event for frontend cache revalidation so the
+    // sidebar session list (useSessionListEventSync) picks up the new session
+    // right after the fork navigates to it (#3638, matching creation.rs).
+    crate::agent::events::emit_resource_updated("session", "create", Some(new_id.clone()));
+    Ok(new_id)
+}
+
 /// Get available tools for a specific agent session
 /// Returns the filtered tool list based on agent configuration
 /// This ensures UI displays the same tools that LLM can actually use
@@ -327,6 +354,20 @@ pub async fn agent_get_tools(
     session_id: String,
 ) -> Result<Vec<MCPTool>, String> {
     manager.get_tools_for_session(&session_id).await
+}
+
+/// Clear this session's tool override and go back to the assistant default (#3522).
+///
+/// Requires a person: the agent's own reset runs through `tool__selectTools`,
+/// which is approval-gated. Guarded like `reload_session` — refused while the
+/// session is busy, queued, provisioning, transitioning, or compacting.
+#[command]
+pub async fn agent_reset_session_tool_override(
+    manager: State<'_, AgentSessionManager>,
+    session_id: String,
+) -> Result<(), String> {
+    let resolved = resolve_tauri_session_ref(&session_id).await?;
+    manager.reset_session_tool_override(&resolved).await
 }
 
 /// Clear all agent sessions (used for "Clear All Sessions" feature)

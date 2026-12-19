@@ -15,7 +15,9 @@ import type { AgentSessionStateContextValue } from '@/context/agent-session/type
 import type { AgentSession } from '@/models/agent';
 import type { SessionRuntimeState } from '@/models/agent-ipc';
 import { agentCallBuiltinTool } from '@/lib/backend/agent-commands';
-import AgentChatView from '../AgentChatView';
+import AgentChatView, {
+  MOBILE_SHEET_COMPOSER_GUTTER_CLASS,
+} from '../AgentChatView';
 
 // Mock ResizeObserver for Radix UI (Tooltip/Popper) — jsdom has none.
 global.ResizeObserver = class ResizeObserver {
@@ -30,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   isPortrait: false,
   searchParams: new URLSearchParams(),
   setSearchParams: vi.fn(),
+  navigate: vi.fn(),
   injectMessages: vi.fn(),
   appendToolMessages: vi.fn(),
   submit: vi.fn(),
@@ -115,6 +118,9 @@ function createMockSession(): AgentSession {
 vi.mock('react-router-dom', () => ({
   useParams: () => ({ sessionId: 'session-2' }),
   useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
+  // #3561: AgentChatView now imports useNavigate for the failed-state
+  // "Back to sessions" action, so the mock must define it.
+  useNavigate: () => mocks.navigate,
 }));
 
 // The panels context, the side-panel shell, and the sheet primitives are NOT
@@ -126,6 +132,7 @@ vi.mock('@/context/AgentSessionContext', () => ({
   useOptionalAgentSessionState: () =>
     mocks.agentSessionState ?? createBaseSessionState(),
   useAgentSessionState: () => mocks.agentSessionState ?? createBaseSessionState(),
+  useAgentSessionActions: () => ({ resetSessionToolOverride: vi.fn() }),
 }));
 
 vi.mock('@/context/AgentChatContext', () => ({
@@ -315,5 +322,20 @@ describe('AgentChatView mobile sheet close (real path)', () => {
     expect(
       screen.queryByRole('region', { name: 'Agent panels' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps a composer gutter below the open mobile sheet (#3575)', async () => {
+    render(<AgentChatView />);
+    fireEvent.keyDown(document, { key: 'u', ctrlKey: true, shiftKey: true });
+    const dialog = await waitFor(() => {
+      const el = screen.getByRole('dialog');
+      expect(el).toBeInTheDocument();
+      return el;
+    });
+    // The sheet stops above the composer so the composer stays visible and
+    // tappable while a panel is open (no close→type→reopen cycle).
+    expect(dialog).toHaveClass(
+      ...MOBILE_SHEET_COMPOSER_GUTTER_CLASS.split(' '),
+    );
   });
 });

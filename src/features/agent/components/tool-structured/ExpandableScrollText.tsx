@@ -40,9 +40,9 @@ export const ExpandableScrollText: React.FC<ExpandableScrollTextProps> = ({
   const roughlyLong = trimmed.length > 180 || lineCount > collapsedLines;
   const showToggle = roughlyLong;
   const expandLabel =
-    showLabel ?? t('agent.toolStructured.agentCard.showResult', 'Show result');
+    showLabel ?? t('agent.toolStructured.agentCard.showResult');
   const collapseLabel =
-    hideLabel ?? t('agent.toolStructured.agentCard.hideResult', 'Hide result');
+    hideLabel ?? t('agent.toolStructured.agentCard.hideResult');
 
   return (
     <div data-testid={testId} className={cn('space-y-1', className)}>

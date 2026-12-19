@@ -14,7 +14,7 @@ import { AgentDraftWorkspacePreviewPanel } from './components/AgentDraftWorkspac
 import { AgentAttachedFilesBar } from './components/AgentAttachedFilesBar';
 import AgentSessionHeader from './components/AgentSessionHeader';
 import { DraftCapabilitiesSection } from './components/DraftCapabilitiesSection';
-import { Send, Loader2, Bot } from 'lucide-react';
+import { Send, Loader2, Bot, FolderOpen } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
 import { listConfiguredProviderGroups } from '@/lib/ai-service/configured-providers';
 import { EditorProvider } from '@/context/EditorContext';
@@ -29,6 +29,7 @@ import { useWorkspaceFiles } from './hooks/useWorkspaceFiles';
 import { DockerErrorModal } from './components/DockerErrorModal';
 
 import { AGENT_ATTACHMENT_PICKER_ACCEPT } from './lib/attachment-picker';
+import { openDialog } from '@/lib/backend/dialog';
 import { useTextareaAutosize } from '@/hooks/useTextareaAutosize';
 import { useClipboardImage } from './hooks/useClipboardImage';
 
@@ -151,6 +152,26 @@ function DraftChatInner() {
     attachFiles: addFiles,
   });
 
+  // #3619: pick the work location through the Tauri dialog (`openDialog`
+  // honors the E2E picker override). The backend pre-registers the persisted
+  // override at session creation (agent/lifecycle/creation.rs
+  // `resolve_workspace_override`), so no `registerDroppedFiles` is needed.
+  const handlePickWorkspace = useCallback(async () => {
+    try {
+      const result = await openDialog({
+        directory: true,
+        multiple: false,
+        title: t('agent.workspace.selectDirectoryTitle'),
+      });
+      if (typeof result === 'string' && result) {
+        setWorkspaceOverride(result);
+      }
+    } catch (err) {
+      logger.error('Workspace picker dialog failed', err);
+      toast.error(t('agent.workspace.setOverrideError'));
+    }
+  }, [t, setWorkspaceOverride]);
+
   if (isLoadingAssistant) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -180,7 +201,7 @@ function DraftChatInner() {
       initialValue={assistant}
       onFinalize={handleAssistantToolsSave}
     >
-      <div className="flex h-full w-full overflow-hidden rounded-2xl border border-border/50 bg-background font-sans shadow-[0_18px_48px_-28px_rgba(0,0,0,0.35)]">
+      <div className="flex h-full w-full overflow-hidden rounded-2xl border border-border/50 bg-background font-sans shadow-chat-surface">
         {/* Workspace Side Panel */}
         {workspaceOverride && (
           <AgentDraftWorkspacePreviewPanel
@@ -238,20 +259,39 @@ function DraftChatInner() {
                 </div>
               </div>
 
-              {/* Workspace State / Drop Hint */}
+              {/* Workspace State / Drop Zone (#3619): a visible pick button
+                  with the drag-and-drop hint as secondary text; the zone keeps
+                  the primary highlight while a valid folder is dragged over. */}
               {!workspaceOverride && (
                 <div
                   className={cn(
-                    'text-[11px] uppercase tracking-wider font-sans transition-all duration-300 border border-dashed rounded-full px-6 py-2 bg-background/50 backdrop-blur-sm shadow-sm',
+                    'flex flex-col items-center gap-1.5 font-sans transition-all duration-300 border border-dashed rounded-2xl px-6 py-3 bg-background/50 backdrop-blur-sm shadow-sm',
                     profileDragState === 'valid'
-                      ? 'opacity-100 font-bold border-primary/50 text-primary bg-primary/5 scale-105'
-                      : 'opacity-40 text-muted-foreground border-border hover:opacity-100',
+                      ? 'opacity-100 border-primary/50 bg-primary/5 scale-105'
+                      : 'opacity-70 border-border hover:opacity-100',
                   )}
                 >
-                  {t(
-                    'agent.workspace.dropFolderHint',
-                    'Drop folder to set workspace context',
-                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="workspace-pick-button"
+                    onClick={() => void handlePickWorkspace()}
+                    className="gap-2"
+                  >
+                    <FolderOpen className="h-4 w-4" />
+                    {t('agent.workspace.pickLocation')}
+                  </Button>
+                  <span
+                    className={cn(
+                      'text-[11px] uppercase tracking-wider',
+                      profileDragState === 'valid'
+                        ? 'font-bold text-primary'
+                        : 'text-muted-foreground',
+                    )}
+                  >
+                    {t('agent.workspace.dropFolderHint')}
+                  </span>
                 </div>
               )}
 

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Copy, Check } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getLogger } from '@/lib/logger';
 import { cn } from '@/lib/utils';
+import { useClipboard } from '@/hooks/useClipboard';
 
 const logger = getLogger('BaseBubble');
 
@@ -35,12 +36,13 @@ export const BaseBubble: React.FC<BaseBubbleProps> = ({
   const [copied, setCopied] = useState(false);
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
   const contentId = useId();
+  const { copyToClipboard: copyWithPlugin } = useClipboard();
 
   const copyToClipboard = async () => {
     if (!copyData) return;
 
     try {
-      await navigator.clipboard.writeText(copyData);
+      await copyWithPlugin(copyData);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {

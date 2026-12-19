@@ -143,6 +143,7 @@ pub async fn seed_continuable_session(db_path: &std::path::Path, workspace: &std
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     })
     .await
     .unwrap();
@@ -236,6 +237,7 @@ pub fn session_template() -> SessionMetadata {
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 

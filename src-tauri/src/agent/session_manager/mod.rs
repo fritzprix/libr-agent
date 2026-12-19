@@ -1,9 +1,13 @@
 use crate::agent::context::registry::ContextRegistry;
 use crate::agent::context::time_location::TimeLocationContextProvider;
 use crate::agent::events::AgentEventDispatcher;
+#[cfg(all(debug_assertions, feature = "gui"))]
+use crate::agent::runtime_state::SessionRuntimeState;
 use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::SessionRepository;
+#[cfg(all(debug_assertions, feature = "gui"))]
+use crate::repositories::SessionStatus;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
@@ -141,6 +145,42 @@ impl AgentSessionManager {
     /// Clone of the event dispatcher injected at construction (#3346).
     pub(crate) fn event_dispatcher(&self) -> Arc<dyn AgentEventDispatcher> {
         self.events.clone()
+    }
+
+    /// Debug e2e control plane (#3601): pin the session status so a snapshot
+    /// screen can capture a transient lifecycle state deterministically.
+    #[cfg(all(debug_assertions, feature = "gui"))]
+    pub(crate) async fn update_session_status_for_e2e(
+        &self,
+        session_id: &str,
+        status: SessionStatus,
+    ) -> Result<(), String> {
+        crate::agent::lifecycle::update_session_status_with_dispatcher(
+            &self.repositories().session,
+            self.active_sessions(),
+            self.event_dispatcher().as_ref(),
+            session_id,
+            status,
+        )
+        .await
+    }
+
+    /// Debug e2e control plane (#3601): pin the session runtime state; the
+    /// blocking loader reads `phase` and `initialization` from it.
+    #[cfg(all(debug_assertions, feature = "gui"))]
+    pub(crate) async fn set_runtime_state_for_e2e(
+        &self,
+        session_id: &str,
+        runtime_state: SessionRuntimeState,
+    ) {
+        let _ = self
+            .proxy_manager
+            .set_runtime_state(
+                session_id,
+                runtime_state,
+                Some(self.event_dispatcher().as_ref()),
+            )
+            .await;
     }
 
     /// Resolve message repository: returns injected repository or falls back to global state.

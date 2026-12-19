@@ -184,4 +184,19 @@ describe('useAgentFileAttachment', () => {
       droppedPath,
     ]);
   });
+
+  // #3564: validateFiles used to hardcode `true`, making the invalid-drop
+  // state unreachable. It must now reject unsupported types and accept
+  // everything on the picker accept list.
+  it('validateFiles marks unsupported drops invalid and accepted types valid', () => {
+    const { result } = renderHook(() => useAgentFileAttachment());
+
+    expect(result.current.validateFiles(['/tmp/archive.zip'])).toBe(false);
+    expect(result.current.validateFiles(['/tmp/notes.md'])).toBe(true);
+    expect(result.current.validateFiles(['/tmp/photo.png'])).toBe(true);
+    expect(
+      result.current.validateFiles(['/tmp/archive.zip', '/tmp/notes.md']),
+    ).toBe(false);
+    expect(result.current.validateFiles([])).toBe(true);
+  });
 });

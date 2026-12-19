@@ -19,11 +19,10 @@ import { getLogger } from '@/lib/logger';
 import { useOptionalAgentFilePreview } from '@/context/AgentFilePreviewContext';
 import { useOptionalAgentSessionState } from '@/context/AgentSessionContext';
 import { useIsDarkMode } from '@/hooks/use-is-dark-mode';
-import { CodeBlock } from '@/features/agent/components/AgentMessageRenderer/components/CodeBlock';
 import {
   REMARK_PLUGINS,
   REHYPE_PLUGINS,
-  STATIC_MARKDOWN_COMPONENTS,
+  buildMarkdownComponents,
 } from '@/features/agent/components/AgentMessageRenderer/config/markdown';
 import type { ReportResultData } from './types';
 import { DeliverableFileActions } from './DeliverableFileActions';
@@ -56,7 +55,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
       case 'success':
         return {
           icon: CheckCircle2,
-          label: t('agent.toolStructured.statusSuccess', 'Completed'),
+          label: t('agent.toolStructured.statusSuccess'),
           badgeClass:
             'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
           containerBorder: 'border-l-4 border-l-emerald-500',
@@ -64,7 +63,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
       case 'partial':
         return {
           icon: AlertTriangle,
-          label: t('agent.toolStructured.statusPartial', 'Partial'),
+          label: t('agent.toolStructured.statusPartial'),
           badgeClass:
             'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
           containerBorder: 'border-l-4 border-l-amber-500',
@@ -72,7 +71,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
       case 'blocked':
         return {
           icon: XCircle,
-          label: t('agent.toolStructured.statusBlocked', 'Blocked'),
+          label: t('agent.toolStructured.statusBlocked'),
           badgeClass:
             'bg-destructive/10 text-destructive border-destructive/20',
           containerBorder: 'border-l-4 border-l-destructive',
@@ -84,10 +83,10 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
   const displayTitle =
     data.title ||
     (data.status === 'partial'
-      ? t('agent.toolStructured.partialResultTitle', 'Partial result')
+      ? t('agent.toolStructured.partialResultTitle')
       : data.status === 'blocked'
-        ? t('agent.toolStructured.blockedTitle', 'Blocked')
-        : t('agent.toolStructured.resultTitle', 'Final result'));
+        ? t('agent.toolStructured.blockedTitle')
+        : t('agent.toolStructured.resultTitle'));
 
   const handleResultLinkClick = useCallback(
     async (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
@@ -111,12 +110,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
               return;
             }
             if (!activeSessionId) {
-              toast.error(
-                t(
-                  'agent.toolStructured.noSessionForDownload',
-                  'No active session found for download',
-                ),
-              );
+              toast.error(t('agent.toolStructured.noSessionForDownload'));
               return;
             }
             await openWorkspaceFileWithDefaultApp(action.path, activeSessionId);
@@ -126,12 +120,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
             await openPathWithDefaultApp(action.absolutePath);
             return;
           case 'blocked':
-            toast.error(
-              t(
-                'agent.toolStructured.unsupportedResultLink',
-                'This link cannot be opened from the result panel',
-              ),
-            );
+            toast.error(t('agent.toolStructured.unsupportedResultLink'));
             return;
         }
       } catch (error) {
@@ -149,24 +138,10 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
 
   const markdownComponents = useMemo(
     () => ({
-      ...STATIC_MARKDOWN_COMPONENTS,
       // Same Mermaid + Prism path as AgentMessageRenderer / chat bubbles.
-      code: ({
-        children,
-        className,
-        node: _node,
-        ...props
-      }: React.ComponentPropsWithoutRef<'code'> & {
-        inline?: boolean;
-        node?: unknown;
-      }) => {
-        void _node;
-        return (
-          <CodeBlock isDark={isDark} className={className} {...props}>
-            {children}
-          </CodeBlock>
-        );
-      },
+      ...buildMarkdownComponents(isDark),
+      // Report-specific link handling (classifies result links) — do not
+      // replace with the shared `a` override.
       a: ({
         href,
         children,
@@ -230,12 +205,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
             <div className="rounded-md border border-border/70 bg-muted/40 p-2.5 space-y-1.5">
               <div className="flex items-center gap-1.5 font-medium text-muted-foreground uppercase tracking-wider text-[11px]">
                 <ClipboardCheck className="h-3.5 w-3.5 text-foreground" />
-                <span>
-                  {t(
-                    'agent.toolStructured.acceptanceCriteria',
-                    'Acceptance criteria',
-                  )}
-                </span>
+                <span>{t('agent.toolStructured.acceptanceCriteria')}</span>
               </div>
               <div
                 data-testid="report-result-criteria"
@@ -256,12 +226,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
             <div className="rounded-md border border-border/70 bg-muted/40 p-2.5 space-y-1.5">
               <div className="flex items-center gap-1.5 font-medium text-muted-foreground uppercase tracking-wider text-[11px]">
                 <ShieldCheck className="h-3.5 w-3.5 text-foreground" />
-                <span>
-                  {t(
-                    'agent.toolStructured.verificationProof',
-                    'Verification proof',
-                  )}
-                </span>
+                <span>{t('agent.toolStructured.verificationProof')}</span>
               </div>
               <div
                 data-testid="report-result-proof"
@@ -283,7 +248,7 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
       {/* Result Markdown Content */}
       <div className="space-y-1.5 pt-1">
         <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-          {t('agent.toolStructured.resultSummary', 'Outcome')}
+          {t('agent.toolStructured.resultSummary')}
         </div>
         <div className="prose dark:prose-invert max-w-none text-sm leading-relaxed rounded-md bg-muted/20 border border-border/50 p-3.5">
           <ReactMarkdown
@@ -303,13 +268,9 @@ export const ReportResultCard: React.FC<ReportResultCardProps> = ({
             <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
               <Package className="h-4 w-4 text-foreground" />
               <span>
-                {t(
-                  'agent.toolStructured.deliverablesCount',
-                  'Deliverables ({{count}})',
-                  {
-                    count: data.deliverables.length,
-                  },
-                )}
+                {t('agent.toolStructured.deliverablesCount', {
+                  count: data.deliverables.length,
+                })}
               </span>
             </div>
           </div>

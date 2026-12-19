@@ -1,5 +1,6 @@
 //! `SessionRepository` trait contract.
 
+use crate::agent::events::PreflightTokenMetrics;
 use crate::agent::llm::types::SessionLastError;
 use async_trait::async_trait;
 
@@ -8,6 +9,7 @@ use crate::repositories::error::DbError;
 
 use super::types::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionStatus,
+    SessionToolOverride,
 };
 
 /// Session repository trait for abstraction and testability
@@ -38,6 +40,22 @@ pub trait SessionRepository: Send + Sync {
 
     /// Read the stored error summary; `None` when absent or not valid JSON.
     async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError>;
+
+    /// Store the newest preflight token metrics for the session (#3526);
+    /// `None` clears them. The status bar gauge is restored from here on
+    /// session open, so a switch or restart paints the last known usage.
+    async fn set_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+        value: Option<&PreflightTokenMetrics>,
+    ) -> Result<(), DbError>;
+
+    /// Read the stored preflight token metrics; `None` when absent or not
+    /// valid JSON.
+    async fn get_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<PreflightTokenMetrics>, DbError>;
 
     /// Update session configuration (model and/or provider)
     async fn update_session_config(
@@ -129,6 +147,15 @@ pub trait SessionRepository: Send + Sync {
         override_path: Option<String>,
     ) -> Result<(), DbError>;
 
+    /// Persist the session-scoped tool configuration override (#3517).
+    /// `None` clears the override so the session falls back to the assistant's
+    /// tool configuration.
+    async fn update_session_tool_override(
+        &self,
+        session_id: &str,
+        override_config: Option<&SessionToolOverride>,
+    ) -> Result<(), DbError>;
+
     /// Persist org identity metadata for a session. Passing None clears the field.
     async fn update_org_identity(
         &self,
@@ -150,6 +177,15 @@ pub trait SessionRepository: Send + Sync {
         &self,
         session_id: &str,
         last_attention_at: i64,
+        reason: SessionAttentionReason,
+    ) -> Result<(), DbError>;
+
+    /// Clear the session's attention marker when it still reports `reason`:
+    /// what raised it no longer waits for the user (a timed-out tool approval,
+    /// #3523).
+    async fn clear_attention(
+        &self,
+        session_id: &str,
         reason: SessionAttentionReason,
     ) -> Result<(), DbError>;
 }

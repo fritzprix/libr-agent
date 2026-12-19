@@ -26,13 +26,32 @@ interface InputTokenDropdownProps {
   onSelectType: (typeName: string) => void;
   onSelectArg: (arg: string) => void;
   onDismiss: () => void;
+  /** #3573: lets the composer textarea mirror the active option for
+   * aria-activedescendant while the listbox is open. */
+  onActiveIndexChange?: (index: number) => void;
 }
+
+/** #3573: stable ids so the composer textarea can reference the listbox
+ * (aria-controls) and the highlighted option (aria-activedescendant). */
+export const INPUT_TOKEN_LISTBOX_ID = 'input-token-listbox';
+export const inputTokenOptionId = (index: number) =>
+  `${INPUT_TOKEN_LISTBOX_ID}-option-${index}`;
+
+/** #3569: localized descriptions for the built-in input token types
+ * (#3569). Falls back to the hard-coded `type.description` for unknown types. */
+const BUILTIN_TOKEN_DESCRIPTION_KEYS: Record<string, string> = {
+  skill: 'mentions.tokenTypeSkillDescription',
+  file: 'mentions.tokenTypeFileDescription',
+  tool: 'mentions.tokenTypeToolDescription',
+  playbook: 'mentions.tokenTypePlaybookDescription',
+};
 
 export function InputTokenDropdown({
   mode,
   onSelectType,
   onSelectArg,
   onDismiss,
+  onActiveIndexChange,
 }: InputTokenDropdownProps) {
   const { t } = useTranslation();
   const count = mode.items.length;
@@ -71,6 +90,10 @@ export function InputTokenDropdown({
     resetDependencies: [kind, items],
   });
 
+  useEffect(() => {
+    onActiveIndexChange?.(activeIndex);
+  }, [activeIndex, onActiveIndexChange]);
+
   const getSkillSourceLabel = (skill: SkillMetadata) => {
     switch (skill.origin) {
       case 'workspace':
@@ -106,8 +129,9 @@ export function InputTokenDropdown({
 
   return (
     <ul
+      id={INPUT_TOKEN_LISTBOX_ID}
       role="listbox"
-      aria-label="Input token suggestions"
+      aria-label={t('mentions.inputTokenAriaLabel')}
       className="absolute bottom-full left-0 mb-1 z-50 w-80 max-h-60 overflow-y-auto no-scrollbar rounded-md border border-border bg-popover text-popover-foreground shadow-md text-sm"
     >
       {mode.kind === 'commands'
@@ -117,6 +141,7 @@ export function InputTokenDropdown({
               ref={(element) => {
                 itemRefs.current[i] = element;
               }}
+              id={inputTokenOptionId(i)}
               role="option"
               aria-selected={i === activeIndex}
               className={cn(
@@ -146,6 +171,7 @@ export function InputTokenDropdown({
                 ref={(element) => {
                   itemRefs.current[i] = element;
                 }}
+                id={inputTokenOptionId(i)}
                 role="option"
                 aria-selected={i === activeIndex}
                 className={cn(
@@ -162,7 +188,9 @@ export function InputTokenDropdown({
               >
                 <span className="font-medium font-mono">{type.label}</span>
                 <span className="text-xs text-muted-foreground">
-                  {type.description}
+                  {BUILTIN_TOKEN_DESCRIPTION_KEYS[type.name]
+                    ? t(BUILTIN_TOKEN_DESCRIPTION_KEYS[type.name])
+                    : type.description}
                 </span>
               </li>
             ))
@@ -173,6 +201,7 @@ export function InputTokenDropdown({
                   ref={(element) => {
                     itemRefs.current[i] = element;
                   }}
+                  id={inputTokenOptionId(i)}
                   role="option"
                   aria-selected={i === activeIndex}
                   className={cn(
@@ -204,6 +233,7 @@ export function InputTokenDropdown({
                     ref={(element) => {
                       itemRefs.current[i] = element;
                     }}
+                    id={inputTokenOptionId(i)}
                     role="option"
                     aria-selected={i === activeIndex}
                     className={cn(
@@ -230,6 +260,7 @@ export function InputTokenDropdown({
                       ref={(element) => {
                         itemRefs.current[i] = element;
                       }}
+                      id={inputTokenOptionId(i)}
                       role="option"
                       aria-selected={i === activeIndex}
                       className={cn(
@@ -264,6 +295,7 @@ export function InputTokenDropdown({
                         ref={(element) => {
                           itemRefs.current[i] = element;
                         }}
+                        id={inputTokenOptionId(i)}
                         role="option"
                         aria-selected={i === activeIndex}
                         className={cn(

@@ -6,6 +6,8 @@ import { AgentChatMessages } from '../AgentChatMessages';
 import {
   setScrollerMetrics,
   dispatchExplicitUpwardScroll,
+  dispatchKeyboardUpwardScroll,
+  dispatchScrollbarDragScroll,
   makeStreamingGroupEntry,
   makeStreamingMessage,
 } from './AgentChatMessages.compaction-setup';
@@ -21,6 +23,13 @@ const {
   resizeObserverCallbacks,
   resetHarness,
 } = setupScrollFollowHarness();
+
+// #3638: AgentChatMessages uses useNavigate for the fork action; the
+// bare renders in these suites have no <Router>, so stub the hook.
+const mockNavigate = vi.fn();
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mockNavigate,
+}));
 
 vi.mock('@/context/AgentChatContext', () => ({
   useAgentChat: () => ({
@@ -208,19 +217,19 @@ describe('AgentChatMessages – scroll intent detection', () => {
       });
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 388);
+        dispatchExplicitUpwardScroll(scroller!, 383);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 376);
+        dispatchExplicitUpwardScroll(scroller!, 366);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 364);
+        dispatchExplicitUpwardScroll(scroller!, 349);
       });
 
       expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
@@ -267,15 +276,15 @@ describe('AgentChatMessages – scroll intent detection', () => {
         scroller?.dispatchEvent(new Event('scroll'));
       });
 
-      scroller!.scrollTop = 388;
+      scroller!.scrollTop = 383;
       act(() => {
         scroller?.dispatchEvent(new Event('scroll'));
       });
-      scroller!.scrollTop = 376;
+      scroller!.scrollTop = 366;
       act(() => {
         scroller?.dispatchEvent(new Event('scroll'));
       });
-      scroller!.scrollTop = 364;
+      scroller!.scrollTop = 349;
       act(() => {
         scroller?.dispatchEvent(new Event('scroll'));
       });
@@ -330,7 +339,7 @@ describe('AgentChatMessages – scroll intent detection', () => {
 
       currentTime = 250;
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 388);
+        dispatchExplicitUpwardScroll(scroller!, 383);
       });
 
       currentTime = 260;
@@ -348,19 +357,19 @@ describe('AgentChatMessages – scroll intent detection', () => {
 
       currentTime = 500;
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 388);
+        dispatchExplicitUpwardScroll(scroller!, 383);
       });
 
       currentTime = 700;
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 376);
+        dispatchExplicitUpwardScroll(scroller!, 366);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       currentTime = 900;
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 364);
+        dispatchExplicitUpwardScroll(scroller!, 349);
       });
 
       expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
@@ -409,22 +418,247 @@ describe('AgentChatMessages – scroll intent detection', () => {
       });
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 388);
+        dispatchExplicitUpwardScroll(scroller!, 383);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 376);
+        dispatchExplicitUpwardScroll(scroller!, 366);
       });
 
       expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
 
       act(() => {
-        dispatchExplicitUpwardScroll(scroller!, 364);
+        dispatchExplicitUpwardScroll(scroller!, 349);
       });
 
       expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
+    } finally {
+      performanceNowSpy.mockRestore();
+      global.requestAnimationFrame = originalRequestAnimationFrame;
+      global.cancelAnimationFrame = originalCancelAnimationFrame;
+    }
+  });
+
+  it('pauses bottom follow after three keyboard-driven upward scrolls during streaming', () => {
+    const originalRequestAnimationFrame = global.requestAnimationFrame;
+    const originalCancelAnimationFrame = global.cancelAnimationFrame;
+    const performanceNowSpy = vi.spyOn(performance, 'now');
+    let currentTime = 0;
+
+    chatState.messages = [makeStreamingMessage()];
+    chatState.workflowStatus = 'busy';
+    groupedMessagesMock.splice(0, groupedMessagesMock.length, makeStreamingGroupEntry());
+
+    global.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    }) as typeof requestAnimationFrame;
+    global.cancelAnimationFrame = vi.fn();
+    performanceNowSpy.mockImplementation(() => currentTime);
+
+    try {
+      const { container } = render(<AgentChatMessages />);
+      const scroller = container.querySelector(
+        '.agent-chat-scrollbar',
+      ) as HTMLDivElement | null;
+
+      expect(scroller).not.toBeNull();
+
+      setScrollerMetrics(scroller!, {
+        scrollHeight: 500,
+        clientHeight: 100,
+        scrollTop: 400,
+      });
+
+      currentTime = 300;
+      act(() => {
+        scroller?.dispatchEvent(new Event('scroll'));
+      });
+
+      // Keyboard navigation moves the scroller with no wheel or touch event.
+      act(() => {
+        dispatchKeyboardUpwardScroll(scroller!, 383, 'ArrowUp');
+      });
+      expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
+
+      act(() => {
+        dispatchKeyboardUpwardScroll(scroller!, 366, 'PageUp');
+      });
+      expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
+
+      act(() => {
+        dispatchKeyboardUpwardScroll(scroller!, 349, 'ArrowUp');
+      });
+      expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
+    } finally {
+      performanceNowSpy.mockRestore();
+      global.requestAnimationFrame = originalRequestAnimationFrame;
+      global.cancelAnimationFrame = originalCancelAnimationFrame;
+    }
+  });
+
+  it('pauses bottom follow after three scrollbar-drag upward scrolls during streaming', () => {
+    const originalRequestAnimationFrame = global.requestAnimationFrame;
+    const originalCancelAnimationFrame = global.cancelAnimationFrame;
+    const performanceNowSpy = vi.spyOn(performance, 'now');
+    let currentTime = 0;
+
+    chatState.messages = [makeStreamingMessage()];
+    chatState.workflowStatus = 'busy';
+    groupedMessagesMock.splice(0, groupedMessagesMock.length, makeStreamingGroupEntry());
+
+    global.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    }) as typeof requestAnimationFrame;
+    global.cancelAnimationFrame = vi.fn();
+    performanceNowSpy.mockImplementation(() => currentTime);
+
+    try {
+      const { container } = render(<AgentChatMessages />);
+      const scroller = container.querySelector(
+        '.agent-chat-scrollbar',
+      ) as HTMLDivElement | null;
+
+      expect(scroller).not.toBeNull();
+
+      setScrollerMetrics(scroller!, {
+        scrollHeight: 500,
+        clientHeight: 100,
+        scrollTop: 400,
+      });
+
+      currentTime = 300;
+      act(() => {
+        scroller?.dispatchEvent(new Event('scroll'));
+      });
+
+      act(() => {
+        dispatchScrollbarDragScroll(scroller!, 383);
+      });
+      expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
+
+      act(() => {
+        dispatchScrollbarDragScroll(scroller!, 366);
+      });
+      expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
+
+      act(() => {
+        dispatchScrollbarDragScroll(scroller!, 349);
+      });
+      expect(screen.getByLabelText('Scroll to latest')).toBeInTheDocument();
+    } finally {
+      performanceNowSpy.mockRestore();
+      global.requestAnimationFrame = originalRequestAnimationFrame;
+      global.cancelAnimationFrame = originalCancelAnimationFrame;
+    }
+  });
+
+  it('does not treat a press on a message bubble as scrollbar intent during streaming', () => {
+    const originalRequestAnimationFrame = global.requestAnimationFrame;
+    const originalCancelAnimationFrame = global.cancelAnimationFrame;
+    const performanceNowSpy = vi.spyOn(performance, 'now');
+    let currentTime = 0;
+
+    chatState.messages = [makeStreamingMessage()];
+    chatState.workflowStatus = 'busy';
+    groupedMessagesMock.splice(0, groupedMessagesMock.length, makeStreamingGroupEntry());
+
+    global.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    }) as typeof requestAnimationFrame;
+    global.cancelAnimationFrame = vi.fn();
+    performanceNowSpy.mockImplementation(() => currentTime);
+
+    try {
+      const { container } = render(<AgentChatMessages />);
+      const scroller = container.querySelector(
+        '.agent-chat-scrollbar',
+      ) as HTMLDivElement | null;
+
+      expect(scroller).not.toBeNull();
+
+      setScrollerMetrics(scroller!, {
+        scrollHeight: 500,
+        clientHeight: 100,
+        scrollTop: 400,
+      });
+
+      currentTime = 300;
+      act(() => {
+        scroller?.dispatchEvent(new Event('scroll'));
+      });
+
+      // A press on a bubble (not the scroller box) must not arm the intent window.
+      const bubble = container.querySelector('.agent-chat-scrollbar > *');
+      expect(bubble).not.toBeNull();
+
+      act(() => {
+        bubble!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        scroller!.scrollTop = 383;
+        scroller!.dispatchEvent(new Event('scroll'));
+        bubble!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        scroller!.scrollTop = 366;
+        scroller!.dispatchEvent(new Event('scroll'));
+        bubble!.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        scroller!.scrollTop = 349;
+        scroller!.dispatchEvent(new Event('scroll'));
+      });
+
+      expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
+    } finally {
+      performanceNowSpy.mockRestore();
+      global.requestAnimationFrame = originalRequestAnimationFrame;
+      global.cancelAnimationFrame = originalCancelAnimationFrame;
+    }
+  });
+
+  it('does not treat a non-upward key as scroll intent during streaming', () => {
+    const originalRequestAnimationFrame = global.requestAnimationFrame;
+    const originalCancelAnimationFrame = global.cancelAnimationFrame;
+    const performanceNowSpy = vi.spyOn(performance, 'now');
+    let currentTime = 0;
+
+    chatState.messages = [makeStreamingMessage()];
+    chatState.workflowStatus = 'busy';
+    groupedMessagesMock.splice(0, groupedMessagesMock.length, makeStreamingGroupEntry());
+
+    global.requestAnimationFrame = ((callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    }) as typeof requestAnimationFrame;
+    global.cancelAnimationFrame = vi.fn();
+    performanceNowSpy.mockImplementation(() => currentTime);
+
+    try {
+      const { container } = render(<AgentChatMessages />);
+      const scroller = container.querySelector(
+        '.agent-chat-scrollbar',
+      ) as HTMLDivElement | null;
+
+      expect(scroller).not.toBeNull();
+
+      setScrollerMetrics(scroller!, {
+        scrollHeight: 500,
+        clientHeight: 100,
+        scrollTop: 400,
+      });
+
+      currentTime = 300;
+      act(() => {
+        scroller?.dispatchEvent(new Event('scroll'));
+      });
+
+      act(() => {
+        dispatchKeyboardUpwardScroll(scroller!, 383, 'ArrowDown');
+        dispatchKeyboardUpwardScroll(scroller!, 366, 'ArrowDown');
+        dispatchKeyboardUpwardScroll(scroller!, 349, 'ArrowDown');
+      });
+
+      expect(screen.queryByLabelText('Scroll to latest')).not.toBeInTheDocument();
     } finally {
       performanceNowSpy.mockRestore();
       global.requestAnimationFrame = originalRequestAnimationFrame;

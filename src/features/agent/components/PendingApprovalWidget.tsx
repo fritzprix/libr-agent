@@ -16,10 +16,15 @@ import {
   Loader2,
   Shield,
   TriangleAlert,
+  ChevronDown,
+  ChevronUp,
+  Terminal,
+  FileText,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PendingApproval } from '@/context/AgentSessionContext';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { summarizeApprovalArguments } from '@/features/agent/lib/approval-arguments';
 
 import type { ExecutionMode } from '@/context/agent-session/types';
 
@@ -60,6 +65,7 @@ export function PendingApprovalWidget({
 }: PendingApprovalWidgetProps) {
   const { t } = useTranslation();
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [expandedArgs, setExpandedArgs] = useState<Record<string, boolean>>({});
   const firstCardRef = useRef<HTMLDivElement | null>(null);
   const submittingIdRef = useRef<string | null>(null);
 
@@ -155,24 +161,23 @@ export function PendingApprovalWidget({
         }
 
         const isSubmitting = submittingId === approval.toolCallId;
+        // #3570: lead with a readable one-line summary when we have one;
+        // the raw JSON stays available as an expandable details layer.
+        const summary = summarizeApprovalArguments(
+          approval.toolName,
+          argsParsed,
+        );
+        const argsExpanded =
+          expandedArgs[approval.toolCallId] ?? summary === null;
         const isHardApproval = approval.approvalKind === 'hard';
         const title = isHardApproval
-          ? t('agent.approval.hardTitle', 'Hard Approval Required')
-          : t('agent.approval.title', 'Approval Required');
+          ? t('agent.approval.hardTitle')
+          : t('agent.approval.title');
         const subtitle = isHardApproval
           ? executionMode === 'yolo'
-            ? t(
-                'agent.approval.hardDescriptionYolo',
-                'YOLO mode is on, but this high-risk action still requires manual approval.',
-              )
-            : t(
-                'agent.approval.hardDescription',
-                'This high-risk action requires explicit approval.',
-              )
-          : t(
-              'agent.approval.description',
-              'The agent wants to execute this tool.',
-            );
+            ? t('agent.approval.hardDescriptionYolo')
+            : t('agent.approval.hardDescription')
+          : t('agent.approval.description');
         const containerClass = isHardApproval
           ? 'border-destructive/50 bg-destructive/5 shadow-md'
           : 'border-warning/50 bg-warning/5 shadow-md';
@@ -181,11 +186,11 @@ export function PendingApprovalWidget({
           : 'w-8 h-8 rounded-full bg-warning/20 flex items-center justify-center text-warning flex-shrink-0';
         const ApproveIcon = isHardApproval ? Shield : Check;
         const approvalKindLabel = isHardApproval
-          ? t('agent.approval.hardBadge', 'Hard approval')
-          : t('agent.approval.standardBadge', 'Standard approval');
+          ? t('agent.approval.hardBadge')
+          : t('agent.approval.standardBadge');
         const approveLabel = isHardApproval
-          ? t('agent.approval.hardApprove', 'Approve high-risk action')
-          : t('agent.approval.approve', 'Approve');
+          ? t('agent.approval.hardApprove')
+          : t('agent.approval.approve');
 
         const card = (
           <Card className={containerClass}>
@@ -223,29 +228,68 @@ export function PendingApprovalWidget({
               </div>
             </CardHeader>
             <CardContent className="pb-4">
-              <div className="rounded-md bg-background/50 border border-border/50 overflow-hidden">
-                <div className="bg-muted/30 px-3 py-1.5 flex items-center gap-2 border-b border-border/50">
-                  <Code size={12} className="text-muted-foreground" />
-                  <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
-                    {t('agent.approval.arguments', 'Arguments')}
-                  </span>
+              {summary && (
+                <div
+                  className="mb-2 flex items-start gap-2 rounded-md border border-border/50 bg-background/50 px-3 py-2"
+                  data-testid="approval-args-summary"
+                >
+                  {summary.kind === 'command' ? (
+                    <Terminal
+                      size={14}
+                      className="mt-0.5 shrink-0 text-muted-foreground"
+                    />
+                  ) : (
+                    <FileText
+                      size={14}
+                      className="mt-0.5 shrink-0 text-muted-foreground"
+                    />
+                  )}
+                  <code className="text-xs font-mono break-all">
+                    {summary.text}
+                  </code>
                 </div>
-                <ScrollArea className="max-h-32">
-                  <div className="p-3 text-xs font-mono whitespace-pre-wrap break-all">
-                    {typeof argsParsed === 'object'
-                      ? JSON.stringify(argsParsed, null, 2)
-                      : String(argsParsed)}
-                  </div>
-                </ScrollArea>
+              )}
+              <div className="rounded-md bg-background/50 border border-border/50 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedArgs((prev) => ({
+                      ...prev,
+                      [approval.toolCallId]: !argsExpanded,
+                    }))
+                  }
+                  aria-expanded={argsExpanded}
+                  className="w-full bg-muted/30 px-3 py-1.5 flex items-center gap-2 border-b border-border/50 text-left"
+                >
+                  <Code size={12} className="text-muted-foreground" />
+                  <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider flex-1">
+                    {t('agent.approval.arguments')}
+                  </span>
+                  {argsExpanded ? (
+                    <ChevronUp size={12} className="text-muted-foreground" />
+                  ) : (
+                    <ChevronDown size={12} className="text-muted-foreground" />
+                  )}
+                </button>
+                {argsExpanded && (
+                  <ScrollArea className="max-h-32">
+                    <div className="p-3 text-xs font-mono whitespace-pre-wrap break-all">
+                      {typeof argsParsed === 'object'
+                        ? JSON.stringify(argsParsed, null, 2)
+                        : String(argsParsed)}
+                    </div>
+                  </ScrollArea>
+                )}
               </div>
             </CardContent>
             <CardFooter className="flex justify-end gap-2 pt-0">
               <Button
                 variant="outline"
                 size="sm"
+                data-testid="tool-approval-reject"
                 onClick={() => handleResponse(approval.toolCallId, false)}
                 disabled={isSubmitting}
-                title={t('agent.approval.rejectShortcut', 'Reject (Esc)')}
+                title={t('agent.approval.rejectShortcut')}
                 aria-keyshortcuts="Escape"
                 className="hover:bg-destructive/10 hover:text-destructive hover:border-destructive/30"
               >
@@ -254,19 +298,17 @@ export function PendingApprovalWidget({
                 ) : (
                   <X className="w-3.5 h-3.5 mr-1.5" />
                 )}
-                {t('agent.approval.reject', 'Reject')}
+                {t('agent.approval.reject')}
                 <kbd className="ml-1.5 hidden sm:inline rounded border border-border/60 bg-muted/40 px-1 py-px text-[10px] font-normal text-muted-foreground">
                   Esc
                 </kbd>
               </Button>
               <Button
                 size="sm"
+                data-testid="tool-approval-approve"
                 onClick={() => handleResponse(approval.toolCallId, true)}
                 disabled={isSubmitting}
-                title={t(
-                  'agent.approval.approveShortcut',
-                  'Approve (⌘↵ / Ctrl+↵)',
-                )}
+                title={t('agent.approval.approveShortcut')}
                 aria-keyshortcuts="Meta+Enter Control+Enter"
                 className={
                   isHardApproval
@@ -281,7 +323,7 @@ export function PendingApprovalWidget({
                 )}
                 {approveLabel}
                 <kbd className="ml-1.5 hidden sm:inline rounded border border-current/20 bg-black/10 px-1 py-px text-[10px] font-normal opacity-80 dark:bg-white/10">
-                  {t('agent.approval.approveShortcutBadge', '⌘↵')}
+                  {t('agent.approval.approveShortcutBadge')}
                 </kbd>
               </Button>
             </CardFooter>

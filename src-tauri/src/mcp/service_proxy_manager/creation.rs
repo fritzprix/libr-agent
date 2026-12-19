@@ -88,7 +88,26 @@ fn log_create_proxy_metrics(metrics: &CreateProxyMetrics<'_>) {
 
 async fn cleanup_session_resources(manager: &MCPServiceProxyManager, session_id: &str) {
     manager.proxy_readiness.write().await.remove(session_id);
-    manager.runtime_states.write().await.remove(session_id);
+    // Keep the per-session sequence floor across a cleanup + recreate cycle.
+    // Dropping the state outright restarts the sequence at 1, so the UI can
+    // observe a sequence older than one it already applied (#3519). A default
+    // tombstone is invisible to readers: `get_runtime_state` already falls back
+    // to `SessionRuntimeState::default()`.
+    let mut runtime_states = manager.runtime_states.write().await;
+    let retained_sequence = runtime_states
+        .remove(session_id)
+        .map(|state| state.sequence)
+        .unwrap_or_default();
+    if retained_sequence > 0 {
+        runtime_states.insert(
+            session_id.to_string(),
+            SessionRuntimeState {
+                sequence: retained_sequence,
+                ..SessionRuntimeState::default()
+            },
+        );
+    }
+    drop(runtime_states);
     manager
         .session_server_configs
         .write()
@@ -297,6 +316,19 @@ impl MCPServiceProxyManager {
                         .write()
                         .await
                         .insert(session_id.clone(), loaded.clone());
+                    // #3520: the live servers stay, but the session's requested
+                    // IDs may have changed — a dropped ID whose config failed to
+                    // load leaves `existing_external_server_names` identical, so
+                    // this is the only place the reconcile can converge from.
+                    // Only record the requested IDs when the configs actually
+                    // loaded (gatekeeper G1.2): on a transient load error the
+                    // unloaded IDs must stay unrecorded so later turns retry
+                    // them instead of reconciling as already configured.
+                    if loaded.config_load_error.is_none() {
+                        existing
+                            .set_configured_mcp_server_ids(mcp_server_ids.clone())
+                            .await;
+                    }
                     // Lazy ensure_builtin_proxy writes ready with no dispatcher (no emit).
                     // On Reuse, promote incomplete snapshots and force-emit the store's
                     // authoritative state so FE remounts leave Hydrating.
@@ -374,6 +406,92 @@ impl MCPServiceProxyManager {
                         session_id, load_error
                     ));
                 }
+                ExistingProxyDisposition::RecreateBuiltinsOnly => {
+                    log::warn!(
+                        "Rebuilding proxy for session {} with a new builtin set only (builtin: {:?} -> {:?}, external unchanged: {:?})",
+                        session_id,
+                        existing_builtin_ids,
+                        loaded.requested_builtin_ids,
+                        existing_external_server_names
+                    );
+                    let old_handles = existing.reuse_handles();
+                    let proxy_build_start = Instant::now();
+                    let reuse_result = MCPServiceProxy::builder(
+                        session_id.clone(),
+                        self.db.clone(),
+                        self.session_manager.clone(),
+                        old_handles.http_manager.clone(),
+                        old_handles.stdio_manager.clone(),
+                    )
+                    .with_tool_ids(tool_ids.clone())
+                    // #3520: the rebuilt proxy must record the same requested
+                    // IDs, or the reconcile would see an empty list and rebuild
+                    // on every turn.
+                    .with_mcp_server_ids(mcp_server_ids.clone())
+                    .build_reusing(&existing)
+                    .await;
+                    if let Ok(new_proxy) = reuse_result {
+                        let new_arc = Arc::new(new_proxy);
+                        self.proxies
+                            .write()
+                            .await
+                            .insert(session_id.clone(), new_arc.clone());
+                        self.session_server_configs
+                            .write()
+                            .await
+                            .insert(session_id.clone(), loaded.clone());
+                        proxy_build_ms += proxy_build_start.elapsed().as_millis();
+
+                        // Readiness, runtime state and retry state survive the swap:
+                        // the external servers and their processes are the same
+                        // objects. A lazy ensure_builtin_proxy writes ready with no
+                        // dispatcher (no emit), so promote incomplete snapshots and
+                        // force-emit the store's authoritative state — exactly like
+                        // the Reuse path — to leave FE remounts out of Hydrating.
+                        let runtime_state = promote_builtin_reuse_runtime_state(
+                            self.get_runtime_state(&session_id).await,
+                            loaded.has_external_servers(),
+                        );
+                        let update_result = self
+                            .set_runtime_state(&session_id, runtime_state, dispatcher.as_deref())
+                            .await;
+                        if update_result.emitted {
+                            runtime_state_emits += 1;
+                        } else if let Some(dispatcher) = dispatcher.as_deref() {
+                            if super::runtime_updates::emit_runtime_state(
+                                &session_id,
+                                &update_result.runtime_state,
+                                Some(dispatcher),
+                            ) {
+                                runtime_state_emits += 1;
+                            }
+                        }
+
+                        log_create_proxy_metrics(&CreateProxyMetrics {
+                            session_id: &session_id,
+                            outcome: "recreated_builtins_only",
+                            stdio_servers: loaded.stdio_configs.len(),
+                            http_servers: loaded.http_configs.len(),
+                            runtime_state_emits,
+                            total_ms: total_start.elapsed().as_millis(),
+                            config_load_ms,
+                            cleanup_ms: 0,
+                            settings_ms: 0,
+                            http_startup_ms: 0,
+                            proxy_build_ms,
+                        });
+                        return Ok(new_arc);
+                    }
+
+                    log::error!(
+                        "Builtins-only reuse failed for session {}; falling back to a full recreate",
+                        session_id
+                    );
+                    self.proxies.write().await.remove(&session_id);
+                    // Only a failed reuse build can fall through here: drop the
+                    // stale proxy and let the common cleanup + full rebuild path
+                    // below take over.
+                }
                 ExistingProxyDisposition::Recreate => {
                     log::warn!(
                         "Recreating proxy for session {} due to config mismatch (builtin: {:?} -> {:?}, external: {:?} -> {:?})",
@@ -384,11 +502,13 @@ impl MCPServiceProxyManager {
                         loaded.requested_external_server_names
                     );
                     self.proxies.write().await.remove(&session_id);
-                    cleanup_session_resources(self, &session_id).await;
                 }
             }
         }
 
+        // Single cleanup for every rebuild path that did not return early:
+        // Recreate, Fail, and a RecreateBuiltinsOnly that fell through because
+        // its managers were gone or the reuse failed (issue #3521).
         let cleanup_start = Instant::now();
         cleanup_session_resources(self, &session_id).await;
         cleanup_ms += cleanup_start.elapsed().as_millis();
@@ -535,6 +655,7 @@ impl MCPServiceProxyManager {
             Arc::new(stdio_manager.clone()),
         )
         .with_tool_ids(tool_ids)
+        .with_mcp_server_ids(mcp_server_ids)
         .build()
         .await?;
         proxy_build_ms = proxy_build_start.elapsed().as_millis();
@@ -619,5 +740,40 @@ impl MCPServiceProxyManager {
         });
         log::info!("Created MCP service proxy for session: {}", session_id);
         Ok(proxy_arc)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cleanup_session_resources;
+    use crate::agent::runtime_state::SessionRuntimeState;
+
+    /// #3519 G1.5: a cleanup followed by a recreate must not restart the
+    /// sequence at 1, or the UI can observe a sequence older than one it has
+    /// already applied.
+    #[tokio::test]
+    async fn cleanup_keeps_the_runtime_state_sequence_floor() {
+        let _guard = crate::state::lock_test_global_state().await;
+        let env = crate::agent::lifecycle::creation::test_support::init_isolated_test_env().await;
+        let manager = env.proxy_manager;
+
+        manager.runtime_states.write().await.insert(
+            "session-sequence".to_string(),
+            SessionRuntimeState {
+                sequence: 7,
+                ..SessionRuntimeState::default()
+            },
+        );
+
+        cleanup_session_resources(&manager, "session-sequence").await;
+
+        let states = manager.runtime_states.read().await;
+        let retained = states
+            .get("session-sequence")
+            .expect("the sequence tombstone survives the cleanup");
+        assert_eq!(
+            retained.sequence, 7,
+            "the sequence must not restart at 1 after a cleanup"
+        );
     }
 }

@@ -8,8 +8,9 @@ import {
   type ReactNode,
   type CSSProperties,
 } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentCallBuiltinTool } from '@/lib/backend/agent-commands';
+import { safeInvoke } from '@/lib/backend/core';
 import { MCPContent } from '@/lib/mcp';
 import { toast } from 'sonner';
 import { useAgentChatActions } from '@/context/AgentChatContext';
@@ -50,6 +51,8 @@ import {
 } from '@/features/agent/lib/message-layout';
 import { cn } from '@/lib/utils';
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
+import { Button } from '@/components/ui/button';
+import { ArrowLeft, MonitorX, RotateCcw } from 'lucide-react';
 import {
   Sheet,
   SheetContent,
@@ -77,7 +80,6 @@ function getSessionLoadingLabel(
   if (isDockerProvisioning) {
     return t('agent.chat.preparingDocker', {
       image: dockerImage ?? 'Docker image',
-      defaultValue: 'Preparing Docker workspace ({{image}})',
     });
   }
   return isStartingSession
@@ -118,8 +120,14 @@ function DesktopPanelRail({ open, width, children }: DesktopPanelRailProps) {
       // Push layout: the rail is a flex sibling taking real width, so the chat
       // column narrows with it. Width changes reflow once per open/close —
       // never per frame (Virtuoso jitter).
+      // `relative` makes the rail the nearest positioned ancestor so
+      // PanelResizeHandle anchors at the rail's left edge (the chat/rail
+      // boundary) instead of the chat-body container (#3556).
       style={{ width: open ? width : 0 }}
-      className={cn('shrink-0 overflow-hidden', !open && 'pointer-events-none')}
+      className={cn(
+        'relative shrink-0 overflow-hidden',
+        !open && 'pointer-events-none',
+      )}
     >
       {children}
     </aside>
@@ -135,6 +143,13 @@ interface MobilePanelSheetProps {
   children: ReactNode;
 }
 
+// #3575: in overlay mode the sheet must leave a composer gutter at the bottom
+// of the viewport, so the composer stays visible and tappable while a panel
+// is open (close→type→reopen cycles are the defect). The sheet anchors from
+// the top and stops above the empty-composer height; a grown composer grows
+// upward into the sheet region but its lower part stays visible and tappable.
+export const MOBILE_SHEET_COMPOSER_GUTTER_CLASS = 'bottom-[7.5rem] h-auto';
+
 function MobilePanelSheet({
   children,
   description,
@@ -148,7 +163,10 @@ function MobilePanelSheet({
       {/* The shell header provides the close button; hide SheetContent's built-in one. */}
       <SheetContent
         side={side}
-        className="w-full max-w-none gap-0 p-0 sm:max-w-sm [&>button]:hidden"
+        className={cn(
+          'w-full max-w-none gap-0 p-0 sm:max-w-sm [&>button]:hidden',
+          MOBILE_SHEET_COMPOSER_GUTTER_CLASS,
+        )}
       >
         <SheetHeader className="sr-only">
           <SheetTitle>{title}</SheetTitle>
@@ -213,7 +231,8 @@ function AgentChatComposer() {
 function AgentChatInner() {
   const isMobile = useIsMobile();
   const isPortrait = useIsPortrait();
-  // Overlay (sheet) whenever side-by-side push does not fit: narrow or portrait.
+  // Overlay (sheet) whenever side-by-side push does not fit: narrow, or
+  // portrait but still narrow (#3584 gates portrait on width).
   const overlayPanels = isMobile || isPortrait;
   const { closeShell, openShell, isShellOpen } = useAgentPanels();
   const showSidePanel = isShellOpen();
@@ -230,6 +249,14 @@ function AgentChatInner() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const { pendingUserPrompt, session } = useAgentSessionState();
+  // #3587 B-15: warm the lazy UserPromptDialog chunk as soon as a prompt is
+  // pending, so the first open cannot render a frame with no dialog while
+  // the Suspense fallback (null) waits for the chunk.
+  useEffect(() => {
+    if (pendingUserPrompt) {
+      void import('./components/UserPromptDialog');
+    }
+  }, [pendingUserPrompt]);
   const { appendToolMessages, submit } = useAgentChatActions();
   const hasExecutedPlaybookRef = useRef(false);
   const hasOpenedShellRef = useRef(!overlayPanels && showSidePanel);
@@ -342,7 +369,7 @@ function AgentChatInner() {
         </Suspense>
       ) : null}
       <div
-        className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border/50 bg-background font-sans shadow-[0_18px_48px_-28px_rgba(0,0,0,0.35)]"
+        className="flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border/50 bg-background font-sans shadow-chat-surface"
         style={AGENT_CHAT_COMPOSER_OVERLAP_STYLE}
       >
         <AgentChatHeader />
@@ -404,6 +431,50 @@ function AgentChatInner() {
   );
 }
 
+/** #3563: centered empty-state for the two dead-end failure views (session
+ * not found, session context unavailable). Replaces the bare red-text line
+ * with an icon, the one-line cause, and visible escape actions. Retry
+ * re-runs the whole view: a fresh mount re-runs openAgentSession, the same
+ * reload primitive ErrorBoundary uses for a stuck view. */
+function SessionFailureEmptyState({
+  cause,
+  onRetry,
+}: {
+  cause: string;
+  onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  return (
+    <div className="flex h-full items-center justify-center p-4">
+      <div
+        className="flex max-w-sm flex-col items-center gap-3 text-center"
+        role="alert"
+      >
+        <MonitorX className="size-8 text-muted-foreground" aria-hidden="true" />
+        <p className="text-sm text-muted-foreground">{cause}</p>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => navigate('/agent')}
+            className="gap-1.5"
+          >
+            <ArrowLeft className="size-3.5" />
+            {t('agent.chat.backToSessions')}
+          </Button>
+          <Button type="button" size="sm" onClick={onRetry} className="gap-1.5">
+            <RotateCcw className="size-3.5" />
+            {t('common.retry')}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AgentChatViewContent({
   optionalSessionState,
   routeSessionId,
@@ -458,24 +529,48 @@ function AgentChatViewContent({
     currentStep: initializationStep,
   });
 
+  // #3561: recovery actions for the blocking loader's failed state — the
+  // failed state was a dead end (no session-level retry or back, and no
+  // alert semantics). Retry re-opens the session through the same
+  // agent_resume_session primitive the backend exposes for reopening.
+  // The blocking loader also shows when `!session` (the row has not loaded
+  // yet), so the id falls back to the route param — otherwise Retry vanishes
+  // exactly when the session failed to come up.
+  const retrySessionId = session?.id ?? routeSessionId;
+  const navigate = useNavigate();
+  const handleRetrySessionStart = useCallback(async () => {
+    if (!retrySessionId) return;
+    try {
+      await safeInvoke('agent_resume_session', { sessionId: retrySessionId });
+    } catch (error) {
+      logger.error('Failed to retry session start', error);
+      toast.error(t('agent.chat.retrySessionStartFailed'));
+    }
+  }, [retrySessionId, t]);
+
+  const handleBackToSessions = useCallback(() => {
+    navigate('/agent');
+  }, [navigate]);
+
   return (
     <AgentResourceAttachmentProvider sessionId={attachmentSessionId}>
       {shouldShowBlockingLoader ? (
         <SessionLoadingOverlay
           label={sessionLoadingLabel}
-          sessionId={session?.id}
+          sessionId={retrySessionId}
           initializationStep={initializationStep}
           initializationError={initializationError}
           servers={runtimeState.servers}
           initResult={runtimeState.initialization.result}
           variant="blocking"
+          onRetry={handleRetrySessionStart}
+          onBack={handleBackToSessions}
         />
       ) : !session ? (
-        <div className="flex h-full items-center justify-center p-4">
-          <div className="text-destructive">
-            {t('agent.chat.sessionNotFoundOrFailed')}
-          </div>
-        </div>
+        <SessionFailureEmptyState
+          cause={t('agent.chat.sessionNotFoundOrFailed')}
+          onRetry={() => window.location.reload()}
+        />
       ) : (
         <div className="relative h-full">
           <AgentChatProvider>
@@ -509,11 +604,10 @@ export default function AgentChatView() {
 
   if (!optionalSessionState) {
     return (
-      <div className="flex h-full items-center justify-center p-4">
-        <div className="text-destructive">
-          {t('agent.chat.sessionContextUnavailable')}
-        </div>
-      </div>
+      <SessionFailureEmptyState
+        cause={t('agent.chat.sessionContextUnavailable')}
+        onRetry={() => window.location.reload()}
+      />
     );
   }
 

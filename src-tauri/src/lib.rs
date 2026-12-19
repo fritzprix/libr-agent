@@ -53,7 +53,7 @@ use commands::agent_commands::{
     agent_clear_all_sessions, agent_count_sessions, agent_create_session,
     agent_create_session_with_initial_message, agent_delete_attachment, agent_delete_session,
     agent_delete_session_only, agent_execute_command, agent_execute_ui_tauri_action,
-    agent_factory_reset, agent_get_all_sessions, agent_get_available_tools,
+    agent_factory_reset, agent_fork_session, agent_get_all_sessions, agent_get_available_tools,
     agent_get_child_session_ids, agent_get_child_sessions, agent_get_compact_context,
     agent_get_descendant_session_ids, agent_get_pending_approval_counts, agent_get_pending_queue,
     agent_get_service_contexts, agent_get_session, agent_get_tools, agent_get_user_prompt,
@@ -62,7 +62,8 @@ use commands::agent_commands::{
     agent_inject_channel_message, agent_inject_channel_message_auto, agent_inject_messages,
     agent_list_attention_sessions, agent_list_plugin_commands, agent_list_sessions,
     agent_mark_session_viewed, agent_open_session, agent_pause_workflow,
-    agent_regenerate_last_turn, agent_report_llm_streaming_issue, agent_respond_channel_permission,
+    agent_regenerate_last_turn, agent_report_llm_streaming_issue,
+    agent_reset_session_tool_override, agent_respond_channel_permission,
     agent_respond_tool_approval, agent_resume_session, agent_resume_workflow, agent_send_message,
     agent_set_execution_mode, agent_submit_user_prompt, agent_terminate_workflow,
     agent_toggle_session_bookmark, agent_update_session_config, agent_update_session_name,
@@ -239,6 +240,7 @@ pub(crate) fn configure_tauri_builder(
     builder
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(prevent_browser_reload_plugin())
@@ -261,6 +263,7 @@ pub(crate) fn configure_tauri_builder(
             download_workspace_file,
             crate::e2e_picker::e2e_take_picker_override,
             crate::e2e_ui_bridge::e2e_ui_enabled,
+            crate::e2e_ui_bridge::e2e_take_invoke_failure,
             crate::e2e_ui_bridge::e2e_ui_report,
             crate::e2e_ui_bridge::e2e_ui_report_dialog,
             export_and_download_zip,
@@ -354,6 +357,7 @@ pub(crate) fn configure_tauri_builder(
             agent_list_plugin_commands,
             agent_delete_session,
             agent_delete_session_only,
+            agent_fork_session,
             agent_execute_command,
             agent_get_available_tools,
             agent_get_child_session_ids,
@@ -386,6 +390,7 @@ pub(crate) fn configure_tauri_builder(
             agent_update_session_name,
             agent_mark_session_viewed,
             agent_set_execution_mode,
+            agent_reset_session_tool_override,
             agent_respond_tool_approval,
             agent_get_pending_approval_counts,
             agent_get_compact_context,

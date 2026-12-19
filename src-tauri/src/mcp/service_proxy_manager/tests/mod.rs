@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 mod builtin_lifecycle;
+mod builtin_only_reuse;
 mod concurrency;
 mod descendant_cleanup;
 mod process_retention;

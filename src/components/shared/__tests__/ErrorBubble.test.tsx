@@ -38,6 +38,14 @@ vi.mock('@/lib/logger', () => ({
   getLogger: () => loggerMocks,
 }));
 
+const clipboardMocks = vi.hoisted(() => ({
+  writeText: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  writeText: (...args: unknown[]) => clipboardMocks.writeText(...args),
+}));
+
 describe('ErrorBubble', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -184,17 +192,13 @@ describe('ErrorBubble error guide (#3395)', () => {
   });
 
   it('copies the details text to the clipboard', async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', {
-      value: { writeText },
-      configurable: true,
-    });
+    clipboardMocks.writeText.mockResolvedValue(undefined);
 
     render(<ErrorBubble error={serverFaultError} />);
     fireEvent.click(screen.getByRole('button', { name: /Copy details/i }));
 
     await waitFor(() => {
-      expect(writeText).toHaveBeenCalledWith(
+      expect(clipboardMocks.writeText).toHaveBeenCalledWith(
         'HTTP 503: upstream connect error\nCode: RUST_EXECUTOR_HTTP\nStatus: 503',
       );
     });

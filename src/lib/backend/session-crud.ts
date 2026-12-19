@@ -123,6 +123,21 @@ export async function deleteSessionOnly(id: string): Promise<void> {
   });
 }
 
+/**
+ * Fork a session into a new independent session containing the conversation
+ * up to and including `upToMessageId` (#3638). The new session shares the
+ * source workspace directory. Returns the new session id.
+ */
+export async function forkSession(
+  sessionId: string,
+  upToMessageId?: string,
+): Promise<string> {
+  return safeInvoke<string>('agent_fork_session', {
+    sessionId,
+    upToMessageId,
+  });
+}
+
 export async function toggleSessionBookmark(
   id: string,
   bookmarked: boolean,

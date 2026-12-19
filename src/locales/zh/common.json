@@ -113,7 +113,14 @@
     "attachFiles": "附加文件",
     "attachedFilesLabel": "已附加文件:",
     "attachedFilesList": "已附加文件列表",
-    "removeFile": "移除 {{name}}"
+    "removeFile": "移除 {{name}}",
+    "attachFilesTooltip": "最多 {{size}} MB · 文档、图片、音频"
+  },
+  "mermaid": {
+    "rendering": "正在渲染图表",
+    "failed": "Mermaid 图表渲染失败",
+    "showSource": "显示源码",
+    "hideSource": "隐藏源码"
   },
   "common": {
     "loading": "正在加载...",
@@ -131,7 +138,8 @@
   },
   "baseBubble": {
     "copy": "将 {{title}} 复制到剪贴板",
-    "toggle": "切换 {{title}}"
+    "toggle": "切换 {{title}}",
+    "yesterdayTime": "昨天 {{time}}"
   },
   "error": {
     "title": "出错了",
@@ -491,10 +499,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1（可选代理）",
       "openaiBaseUrlHint": "对于 vLLM、LM Studio、LocalAI 和其他 OpenAI 兼容服务器，请在下方添加自定义 OpenAI 提供商。",
-      "concurrencyLimit": "请求并发限制",
-      "concurrencyLimitToggle": "切换并发限制",
-      "concurrencyLimitValue": "最大并发请求数",
-      "concurrencyLimitDescription": "此提供商的最大同时 LLM 请求数。关闭时无限制。",
+      "concurrencyLimit": "会话并发限制",
+      "concurrencyLimitToggle": "切换会话并发限制",
+      "concurrencyLimitValue": "最大并发会话数",
+      "concurrencyLimitDescription": "此提供商可同时服务的会话数量。会话在工具调用之间保持其位置。关闭时不限。",
       "unlimited": "无限制"
     },
     "chatInterface": {
@@ -1047,8 +1055,10 @@
       "pairingTitle": "代理配对请求",
       "pairingDescription": "外部代理“{{name}}”正在请求访问 Session API。请输入代理屏幕上显示的 6 位代码以授权。",
       "pairingCodeLabel": "配对代码 (xxx-yyy)",
+      "pairingCodePlaceholder": "例如：abc-123",
       "pairingSuccess": "已成功与 {{name}} 配对",
-      "pairingRejected": "已拒绝配对请求"
+      "pairingRejected": "已拒绝配对请求",
+      "pairingExpiresIn": "剩余时间 {{time}}"
     }
   },
   "mcpServer": {
@@ -1314,7 +1324,13 @@
       "scrollToLoadOlder": "加载更早的消息",
       "scrollToLatest": "滚动到底部最新消息",
       "pendingApprovalsJump_one": "有 {{count}} 个工具等待批准 — 点击处理",
-      "pendingApprovalsJump_other": "有 {{count}} 个工具等待批准 — 点击处理"
+      "pendingApprovalsJump_other": "有 {{count}} 个工具等待批准 — 点击处理",
+      "liveReply": "智能体回复：{{text}}",
+      "liveReplyEmpty": "智能体已结束，没有文本。",
+      "liveToolResult": "工具 {{tool}} 已结束。",
+      "liveToolResultUnnamed": "一个工具已结束。",
+      "liveTurnComplete": "智能体回合已结束。",
+      "liveMessagePosition": "第 {{index}} 条消息，共 {{count}} 条"
     },
     "approval": {
       "hardTitle": "需要高级审批",
@@ -1396,7 +1412,7 @@
       "toggleWorkspaceAria": "切换工作区文件面板",
       "toggleWorkspaceTooltip": "切换工作区文件面板",
       "toggleShellAria": "切换 Agent 面板",
-      "toggleShellTooltip": "切换 Agent 面板",
+      "toggleShellTooltip": "切换 Agent 面板 (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "切换 Agent 面板（有更新）",
       "toggleProcessesAria": "切换后台进程面板",
       "toggleProcessesTooltip": "切换后台进程面板",
@@ -1421,7 +1437,9 @@
       "integrateExternalAgentAria": "集成到代理会话（复制说明）",
       "integrateExternalAgentTooltip": "集成到代理会话（复制说明）",
       "integrationInstructionCopied": "集成说明已复制到剪贴板。请将其粘贴到您的外部 AI 代理中。",
-      "integrationInstructionCopyFailed": "无法将集成说明复制到剪贴板"
+      "integrationInstructionCopyFailed": "无法将集成说明复制到剪贴板",
+      "toggleShellToolOverrideAria": "切换智能体面板（工具与助手不同）",
+      "bookmarkError": "更新书签失败"
     },
     "sessionExport": {
       "menuAria": "导出会话",
@@ -1482,7 +1500,8 @@
       "uploadAria": "上传文件到工作区",
       "uploading": "正在上传...",
       "dropFiles": "拖放文件至此处或点击上传",
-      "dropFolderHint": "拖放文件夹至此处以设为工作区",
+      "dropFolderHint": "或将文件夹拖放到这里",
+      "pickLocation": "选择工作位置…",
       "dropDirToastError": "将目录拖放到中央区域以设置工作区覆盖。",
       "dropMixedFoldersError": "拖放文件可导入它们，拖放单个文件夹可设置工作区覆盖。",
       "dropFolderIntoSubfolderError": "不支持将文件夹拖放到子文件夹中。",
@@ -1507,7 +1526,68 @@
       "openingFile": "正在打开...",
       "openFileError": "打开文件失败",
       "lineCount": "{{count}} 行",
-      "requestedPath": "请求路径: {{path}}"
+      "requestedPath": "请求路径: {{path}}",
+      "acceptanceCriteria": "验收标准",
+      "blockedTitle": "已阻塞",
+      "deliverablesCount": "交付物 ({{count}})",
+      "diffEmpty": "没有可显示的差异",
+      "diffTruncated": "差异预览已被工具截断",
+      "downloadFileError": "下载文件失败",
+      "downloadSuccess": "已保存: {{file}}",
+      "exitCode": "退出码 {{code}}",
+      "fileNotFound": "未找到",
+      "fileNotFoundHint": "工作区中找不到这个文件。代理可能写到了其他位置，或者报告生成后工作区发生了变化。",
+      "noSessionForDownload": "找不到可下载的活跃会话",
+      "noShellOutput": "未捕获到输出",
+      "openWithApp": "打开",
+      "partialResultTitle": "部分结果",
+      "replacementCount": "{{count}} 处",
+      "resultSummary": "结果摘要",
+      "resultTitle": "最终结果",
+      "statusBlocked": "已阻塞",
+      "statusPartial": "部分完成",
+      "statusSuccess": "已完成",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "已替换",
+      "unsupportedResultLink": "无法从结果面板打开此链接",
+      "verificationProof": "验证证据",
+      "agentCard": {
+        "copied": "已复制结果",
+        "copyError": "复制结果失败",
+        "copyResult": "复制结果",
+        "deleted": "已移除",
+        "deletedCascade": "已连同 {{count}} 个子会话一起移除。",
+        "deletedHint": "会话数据已移除，不再可用。",
+        "failed": "需要处理",
+        "fallback": "子代理",
+        "finished": "已完成",
+        "hideResult": "隐藏结果",
+        "inProgress": "进行中",
+        "lastOutput": "最后输出",
+        "message": "消息",
+        "messageSent": "已发送消息",
+        "noResultYet": "还没有最终答复。",
+        "openChild": "打开会话",
+        "paused": "已暂停",
+        "recentActivity": "最近活动",
+        "result": "结果",
+        "showLess": "收起",
+        "showMore": "展开",
+        "showResult": "显示结果",
+        "spawned": "已开始",
+        "stopNoop": "已停止",
+        "stopped": "已停止",
+        "stoppedHint": "父代理强制停止了该会话，工作可能未完成。",
+        "task": "任务",
+        "terminated": "提前停止",
+        "turns": "{{count}} 轮",
+        "waitTimeout": "仍在处理",
+        "waitTimeoutHint": "父代理已停止等待，但子会话可能仍在工作。",
+        "workspaceInherited": "共享工作区（组织默认）",
+        "workspaceIsolated": "隔离工作区（默认）",
+        "workspaceOverride": "工作区覆盖"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "推理时间过长。正在以新回合重试…",
@@ -1518,6 +1598,11 @@
       "submitSuccess": "答案已提交，代理正在继续。",
       "submitNotReady": "会话尚未就绪。请稍后再次提交。",
       "duplicateSubmit": "您的答案正在提交中。"
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "缓存 {{value}}",
@@ -1592,7 +1677,7 @@
       }
     },
     "attachment": {
-      "sessionError": "无法附加文件：会话不可用。",
+      "sessionError": "暂时无法附加文件——会话仍在打开。请稍后再试。",
       "validationError": "验证拖放文件失败。请重试。",
       "processingFileError": "处理文件 \"{{filePath}}\" 时出错: {{error}}",
       "processingBatchError": "处理文件时出错: {{error}}"
@@ -1603,7 +1688,7 @@
       "placeholderUploading": "正在上传...",
       "placeholderWaitingMcp": "正在加载 MCP 工具… 发现完成或超时后即可发送。",
       "placeholderBusy": "代理忙碌。消息将排队...",
-      "placeholderDefault": "咨询代理或拖放文件... (使用 @ 引用)",
+      "placeholderDefault": "询问 agent 或拖入文件…（@ 引用，/ 命令）",
       "proxyNotReadyToast": "会话工具仍在加载。请等待 MCP 发现完成或超时。",
       "ariaLabel": "聊天输入",
       "cancelAriaLabel": "取消请求",
@@ -1617,7 +1702,11 @@
       "resumeAriaLabel": "恢复工作流",
       "resumeTooltip": "恢复",
       "sendAriaLabel": "发送消息",
-      "sendTooltip": "发送"
+      "sendTooltip": "发送",
+      "queueAriaLabel": "将消息加入队列",
+      "queueTooltip": "将消息加入队列",
+      "keyboardHints": "Enter发送消息，Shift+Enter换行。候选列表打开时，用方向键移动、Enter选择。",
+      "busyAttachHint": "附件将随你的下一条消息发送。"
     },
     "toolGroup": {
       "header_one": "工具执行 ({{count}} 次调用)",
@@ -1636,17 +1725,24 @@
       "executing": "正在执行工具...",
       "calling": "正在调用工具...",
       "moreDetails": "详细信息",
-      "copyDetails": "复制详细信息"
+      "copyDetails": "复制详细信息",
+      "preparingTool": "正在准备工具..."
     },
     "toolCalling": "正在调用工具...",
     "toolExecuting": "正在执行工具...",
+    "toolFailed": "工具调用失败",
+    "toolSucceeded": "工具调用成功",
     "compact": {
       "failed": "无法压缩对话上下文",
       "succeeded": "对话上下文已压缩"
     },
     "compactDivider": {
       "label": "上下文已在上方压缩",
-      "ariaLabel": "上下文在此处压缩"
+      "ariaLabel": "上下文在此处压缩",
+      "count": "已压缩 {{count}} 条消息",
+      "latestFallback": "最新消息已并入摘要",
+      "latestIncluded": "包含的最新消息",
+      "summary": "摘要"
     },
     "modelPicker": {
       "provider": "提供商",
@@ -1654,7 +1750,18 @@
       "loading": "正在加载...",
       "refreshModels": "刷新模型",
       "refreshRequiresApiKey": "添加 API 密钥以启用模型刷新",
-      "configureRequired": "配置 AI 模型"
+      "configureRequired": "配置 AI 模型",
+      "tooltip": {
+        "maxInputContext": "AI一次性能读到的对话量",
+        "nativeContext": "模型自身上限: {{tokens}}",
+        "maxOutputTokens": "AI一次性能写出的量",
+        "temperature": "回答的随机程度",
+        "temperatureDefault": "默认",
+        "thinkingEffort": "回答前AI思考的深度",
+        "contextStrategy": "AI保留旧消息的方式",
+        "contextStrategyCompact": "摘要保留",
+        "contextStrategyWindow": "原样保留"
+      }
     },
     "toolsModal": {
       "title": "可用工具",
@@ -1686,6 +1793,17 @@
         "error": "无法加载插件。",
         "retry": "重试"
       }
+    },
+    "toolOverride": {
+      "description": "此会话的工具与助手配置不同。",
+      "reset": "恢复为助手默认配置",
+      "viewTools": "查看工具",
+      "indicatorLabel": "已调整",
+      "indicatorTooltip": "此会话的工具与助手配置不同。",
+      "resetBlockedBusy": "请等当前回合结束后再恢复。",
+      "resetBlockedCompacting": "请等对话压缩结束后再恢复。",
+      "resetSuccess": "工具已恢复为助手配置。",
+      "resetError": "未能恢复工具"
     },
     "panels": {
       "shellTitle": "智能体面板",
@@ -1767,6 +1885,7 @@
       "queued": "已排队",
       "cancel": "取消排队",
       "cancelNamed": "取消排队的提示词: {{preview}}",
+      "cancelFailed": "无法取消排队的提示词。请重试。",
       "more": "还有 +{{count}} 个"
     },
     "bubble": {
@@ -1780,6 +1899,8 @@
       "assistant": "助手",
       "youQueued": "你（排队中）",
       "you": "你",
+      "system": "系统",
+      "tool": "工具",
       "filesAttached_one": "已附加 1 个文件",
       "filesAttached_other": "已附加 {{count}} 个文件",
       "attachedFilesAria": "附加文件",
@@ -1816,7 +1937,12 @@
         "exportHtmlError": "导出 HTML 失败",
         "regenerateAria": "重新生成",
         "regenerateTooltip": "重新生成回复",
-        "regenerateError": "重新生成回复失败"
+        "regenerateError": "重新生成回复失败",
+        "editAria": "编辑",
+        "editTooltip": "在输入框中编辑消息",
+        "forkAria": "派生",
+        "forkTooltip": "从此处派生新对话",
+        "forkError": "派生对话失败"
       }
     },
     "start": {
@@ -1857,6 +1983,7 @@
       "playbookStartedAutomatically": "已自动启动剧本",
       "failedToStartPlaybookWorkflow": "启动剧本工作流失败",
       "sessionContextUnavailable": "会话上下文不可用。",
+      "backToSessions": "返回会话列表",
       "effortFallbackNotice": "此服务器不支持 {{effort}}。将改为应用 {{applied}}。",
       "effortOmittedNotice": "此服务器不支持 {{effort}}。将应用默认值。",
       "sessionNotFoundOrFailed": "未找到会话或加载失败。",
@@ -1865,7 +1992,11 @@
       "firstInputTooLarge": "首次输入过大，无法启动此会话。请拆分输入，或在设置中提高 Max Input Context。",
       "fileUploadFailed": "文件上传失败。请重试。",
       "commandFailed": "命令失败",
-      "commandExecutionFailed": "命令执行失败"
+      "commandExecutionFailed": "命令执行失败",
+      "retrySessionStart": "重新启动会话",
+      "retrySessionStartFailed": "无法重新启动会话。",
+      "preparingDocker": "正在准备 Docker 工作区 ({{image}})",
+      "sendFailed": "消息未发送。请重试。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "无法加载图像",
@@ -1895,7 +2026,14 @@
       "cancelFailed": "取消提示失败。",
       "submitFailed": "发送您的回答失败。",
       "other": "其他",
-      "otherInputLabel": "{{question}} (其他)"
+      "otherInputLabel": "{{question}} (其他)",
+      "cancelHint": "取消后，代理将不带您的答案继续。",
+      "cancelHintSecret": "取消后，代理将不带此值继续。不会保存任何内容。",
+      "questionsRemaining": "还剩 {{count}} 个问题"
+    },
+    "codeBlock": {
+      "copy": "复制代码",
+      "copied": "已复制"
     }
   },
   "scheduledTasks": {
@@ -2030,7 +2168,12 @@
     "skillSourceAssistant": "助手",
     "skillSourceUser": "用户",
     "skillSourceSystem": "系统",
-    "skillSourceGlobal": "全局"
+    "skillSourceGlobal": "全局",
+    "inputTokenAriaLabel": "输入令牌建议",
+    "tokenTypeSkillDescription": "将技能文档注入上下文",
+    "tokenTypeFileDescription": "引用工作区文件而不内联其全部内容",
+    "tokenTypeToolDescription": "为特定工具添加强调提示",
+    "tokenTypePlaybookDescription": "执行已保存的剧本工作流"
   },
   "errorBubble": {
     "title": "错误",
@@ -2299,6 +2442,16 @@
         "title": "一眼查看对话上下文占用",
         "body": "聊天顶部新增上下文仪表盘以直观显示占用情况，设置 → 通用也将上下文窗口选项整合到了同一张卡片中。",
         "cta": "打开通用设置"
+      },
+      "conversationFork": {
+        "title": "分支对话",
+        "body": "打开任意消息的操作并选择 Fork，即可从该点开始将对话分支到新会话。原对话保持不变，因此你可以尝试不同的方向。",
+        "cta": "打开聊天"
+      },
+      "editAndResend": {
+        "title": "编辑并重新发送消息",
+        "body": "打开你自己消息的操作并选择 Edit，即可将其放回输入框，修改后再次发送。",
+        "cta": "打开聊天"
       }
     }
   }

@@ -37,6 +37,7 @@ export async function syncSessionMetadataFromBackend(
     }
 
     const executionMode = normalizeExecutionMode(metadata.executionMode);
+    const toolConfigOverride = metadata.toolConfigOverride ?? null;
 
     setters.applyExecutionMode(executionMode);
     setters.setSession((previous) =>
@@ -46,6 +47,12 @@ export async function syncSessionMetadataFromBackend(
             name: metadata.name,
             status: metadata.status,
             executionMode,
+            // #3522: the override changes while the session is open (the agent
+            // calls `tool__selectTools`, or the user resets), and every
+            // `resourceUpdated` event lands here — this whitelist is the only
+            // path that can clear or set the badge on a live session.
+            toolConfigOverride,
+            toolOverrideActive: toolConfigOverride != null,
           }
         : previous,
     );

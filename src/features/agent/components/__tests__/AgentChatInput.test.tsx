@@ -4,7 +4,10 @@ import type { ReactNode } from 'react';
 import { act } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentChatInput } from '../AgentChatInput';
-import { AGENT_ATTACHMENT_PICKER_ACCEPT } from '@/features/agent/lib/attachment-picker';
+import {
+  AGENT_ATTACHMENT_PICKER_ACCEPT,
+  isAttachmentAcceptablePath,
+} from '@/features/agent/lib/attachment-picker';
 import type { SessionWorkflowStatus } from '@/models/agent-ipc';
 import { toast } from 'sonner';
 
@@ -20,7 +23,10 @@ const mocks = vi.hoisted(() => ({
   handleFileAttachment: vi.fn(),
   removeFile: vi.fn(),
   processFileDrop: vi.fn(),
-  validateFiles: vi.fn(() => true),
+  validateFiles: vi.fn<(paths: string[]) => boolean>(() => true),
+  dndHandler: undefined as
+    | ((event: string, payload: { paths?: string[] }) => void)
+    | undefined,
   commitPendingFiles: vi.fn(),
   clearPendingFiles: vi.fn(),
   refetchSessionFiles: vi.fn(),
@@ -31,7 +37,11 @@ const mocks = vi.hoisted(() => ({
   clearSessionHistory: vi.fn(),
   applyExecutionMode: vi.fn(),
   setInput: vi.fn(),
+  input: '',
   onTokenInputChange: vi.fn(),
+  // #3573: mutable token-dropdown state so tests can open the listbox.
+  tokenStage: { kind: 'idle' } as { kind: string },
+  typeResults: [] as Array<{ name: string; label: string }>,
   handleSubmit: vi.fn((e?: Event) => e?.preventDefault?.()),
   workflowStatus: 'idle' as SessionWorkflowStatus,
   executionMode: 'safe' as 'safe' | 'yolo' | 'unsafe',
@@ -41,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   pendingApprovals: [] as Array<{ toolCallId: string }>,
   pendingUserPrompt: null as null | { requestId: string },
   isCompacting: vi.fn(() => false),
+  pendingFiles: [] as Array<{ filename: string }>,
 }));
 
 vi.mock('react-i18next', () => ({
@@ -100,7 +111,13 @@ vi.mock('@/context/LLMServiceContext', () => ({
 
 vi.mock('@/context/DnDContext', () => ({
   useDnDContext: () => ({
-    subscribe: () => () => undefined,
+    subscribe: (
+      _ref: unknown,
+      handler: (event: string, payload: { paths?: string[] }) => void,
+    ) => {
+      mocks.dndHandler = handler;
+      return () => undefined;
+    },
   }),
 }));
 
@@ -129,8 +146,8 @@ vi.mock('@/features/agent/hooks/usePlaybookSearch', () => ({
 
 vi.mock('@/features/agent/hooks/useInputToken', () => ({
   useInputToken: () => ({
-    stage: { kind: 'idle' },
-    typeResults: [],
+    stage: mocks.tokenStage,
+    typeResults: mocks.typeResults,
     skillResults: [],
     toolResults: [],
     commandResults: [],
@@ -147,7 +164,7 @@ vi.mock('@/hooks/useTextareaAutosize', () => ({
 
 vi.mock('@/features/agent/hooks/useAgentFileAttachment', () => ({
   useAgentFileAttachment: () => ({
-    pendingFiles: [],
+    pendingFiles: mocks.pendingFiles,
     commitPendingFiles: mocks.commitPendingFiles,
     clearPendingFiles: mocks.clearPendingFiles,
     isAttachmentLoading: false,
@@ -157,12 +174,13 @@ vi.mock('@/features/agent/hooks/useAgentFileAttachment', () => ({
     processFileDrop: mocks.processFileDrop,
     validateFiles: mocks.validateFiles,
     refetchSessionFiles: mocks.refetchSessionFiles,
+    maxAttachmentSizeMB: 50,
   }),
 }));
 
 vi.mock('@/features/agent/hooks/useChatSubmit', () => ({
   useChatSubmit: () => ({
-    input: '',
+    input: mocks.input,
     setInput: mocks.setInput,
     isSubmitting: mocks.isSubmitting,
     handleSubmit: mocks.handleSubmit,
@@ -204,8 +222,12 @@ describe('AgentChatInput', () => {
     mocks.executionMode = 'safe';
     mocks.isSubmitting = false;
     mocks.isSessionLoading = false;
+    mocks.input = '';
     mocks.pendingApprovals = [];
     mocks.pendingUserPrompt = null;
+    mocks.pendingFiles = [];
+    mocks.tokenStage = { kind: 'idle' };
+    mocks.typeResults = [];
     mocks.isCompacting.mockReturnValue(false);
     vi.mocked(toast.info).mockClear();
   });
@@ -240,6 +262,56 @@ describe('AgentChatInput', () => {
     expect(
       screen.getByLabelText('agent.input.cancelAriaLabel'),
     ).toBeInTheDocument();
+  });
+
+  it('shows the attach-to-next-message hint while busy with pending files', () => {
+    mocks.workflowStatus = 'busy';
+    mocks.pendingFiles = [{ filename: 'notes.txt' }];
+
+    render(<AgentChatInput />);
+
+    expect(screen.getByText('agent.input.busyAttachHint')).toBeInTheDocument();
+  });
+
+  it('hides the attach-to-next-message hint while idle even with pending files', () => {
+    mocks.pendingFiles = [{ filename: 'notes.txt' }];
+
+    render(<AgentChatInput />);
+
+    expect(
+      screen.queryByText('agent.input.busyAttachHint'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('shows a Queue submit affordance while busy and clicking it submits through the same path', () => {
+    // #3560: while busy the send button is replaced by Cancel, so mouse-only
+    // users need a visible click target to queue the message they typed.
+    mocks.workflowStatus = 'busy';
+    mocks.input = 'follow-up question';
+
+    render(<AgentChatInput />);
+
+    const queue = screen.getByLabelText('agent.input.queueAriaLabel');
+    expect(queue).toBeInTheDocument();
+    expect(queue).toHaveAttribute('type', 'submit');
+    expect(
+      screen.getByLabelText('agent.input.cancelAriaLabel'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(queue);
+
+    expect(mocks.handleSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('disables the Queue affordance while busy when there is no content', () => {
+    mocks.workflowStatus = 'busy';
+
+    render(<AgentChatInput />);
+
+    const matches = screen.getAllByLabelText('agent.input.queueAriaLabel');
+    const button = matches.find((element) => element.tagName === 'BUTTON');
+    expect(button).toBeDefined();
+    expect(button).toBeDisabled();
   });
 
   it('cancels the active workflow when Escape is pressed', async () => {
@@ -481,7 +553,10 @@ describe('AgentChatInput', () => {
 
     const pill = screen.getByText(/agent\.chat\.yoloModeActive/);
     expect(pill.className).not.toMatch(/absolute|-top-\d/);
-    expect(pill.className).toContain('animate-pulse');
+    // #3577: the mode pill is static (the infinite pulse was dropped) and
+    // 11px so the mode label stays readable.
+    expect(pill.className).not.toContain('animate-pulse');
+    expect(pill.className).toContain('text-[11px]');
     expect(pill.className).toContain('bg-amber-500/10');
   });
 
@@ -492,7 +567,109 @@ describe('AgentChatInput', () => {
 
     const pill = screen.getByText(/agent\.chat\.fullAutoModeActive/);
     expect(pill.className).not.toMatch(/absolute|-top-\d/);
-    expect(pill.className).toContain('animate-pulse');
+    // #3577: the mode pill is static (the infinite pulse was dropped) and
+    // 11px so the mode label stays readable.
+    expect(pill.className).not.toContain('animate-pulse');
+    expect(pill.className).toContain('text-[11px]');
     expect(pill.className).toContain('bg-indigo-500/10');
+  });
+
+  // #3564: drag-over runs the real accept list through the hook's
+  // validation, so an unsupported file lights the invalid drop state and
+  // an accepted file the valid one.
+  it('shows the invalid drop state when dragging an unsupported file', () => {
+    mocks.validateFiles.mockImplementation((paths: string[]) =>
+      paths.every((path) => isAttachmentAcceptablePath(path)),
+    );
+
+    render(<AgentChatInput />);
+
+    act(() => {
+      mocks.dndHandler?.('drag-over', { paths: ['/tmp/archive.zip'] });
+    });
+
+    expect(
+      screen.getByPlaceholderText('agent.input.placeholderDropInvalid'),
+    ).toBeInTheDocument();
+    // #3605: the snapshot runner gates on these attributes.
+    expect(screen.getByTestId('agent-chat-input')).toHaveAttribute(
+      'data-drag-state',
+      'invalid',
+    );
+  });
+
+  it('shows the valid drop state when dragging an accepted file', () => {
+    mocks.validateFiles.mockImplementation((paths: string[]) =>
+      paths.every((path) => isAttachmentAcceptablePath(path)),
+    );
+
+    render(<AgentChatInput />);
+
+    act(() => {
+      mocks.dndHandler?.('drag-over', { paths: ['/tmp/notes.md'] });
+    });
+
+    expect(
+      screen.getByPlaceholderText('agent.input.placeholderDropValid'),
+    ).toBeInTheDocument();
+    // #3605: the snapshot runner gates on these attributes.
+    expect(screen.getByTestId('agent-chat-input')).toHaveAttribute(
+      'data-drag-state',
+      'valid',
+    );
+  });
+
+  // #3573: the composer textarea must carry combobox semantics toward the
+  // @// suggestion listbox so screen readers announce its state.
+  it('exposes combobox state on the textarea while the dropdown is open', () => {
+    mocks.tokenStage = { kind: 'typing-type' };
+    mocks.typeResults = [
+      { name: 'file', label: '@file' },
+      { name: 'tool', label: '@tool' },
+    ];
+
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveAttribute('aria-expanded', 'true');
+    expect(textarea).toHaveAttribute('aria-controls', 'input-token-listbox');
+    expect(textarea).toHaveAttribute(
+      'aria-activedescendant',
+      'input-token-listbox-option-0',
+    );
+    expect(textarea).toHaveAttribute(
+      'aria-describedby',
+      'agent-chat-input-keyboard-hints',
+    );
+    expect(document.getElementById('agent-chat-input-keyboard-hints')).not.toBeNull();
+  });
+
+  it('announces the highlighted option and follows arrow-key navigation', () => {
+    mocks.tokenStage = { kind: 'typing-type' };
+    mocks.typeResults = [
+      { name: 'file', label: '@file' },
+      { name: 'tool', label: '@tool' },
+    ];
+
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    fireEvent.keyDown(textarea, { key: 'ArrowDown' });
+    expect(textarea).toHaveAttribute(
+      'aria-activedescendant',
+      'input-token-listbox-option-1',
+    );
+    expect(
+      document.getElementById('input-token-listbox-option-1'),
+    ).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('reports closed combobox state when the dropdown is not open', () => {
+    render(<AgentChatInput />);
+
+    const textarea = screen.getByRole('textbox');
+    expect(textarea).toHaveAttribute('aria-expanded', 'false');
+    expect(textarea).not.toHaveAttribute('aria-controls');
+    expect(textarea).not.toHaveAttribute('aria-activedescendant');
   });
 });

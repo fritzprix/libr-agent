@@ -94,6 +94,7 @@ fn docker_session(env: Vec<(&str, &str)>) -> SessionMetadata {
         docker_host_workspace_path: Some("/tmp/s1".to_string()),
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 
@@ -235,7 +236,10 @@ fn mcp_command_does_not_forward_host_env_into_the_container() {
     let (args, envs) = command_parts(&built.command);
     assert!(!args.iter().any(|arg| arg == "-e" || arg == "--env-file"));
     // The docker CLI itself still gets the isolated host env (PATH, HOME, …).
-    assert!(envs.iter().any(|(key, _)| key == "PATH"));
+    // The product code matches the PATH variable case-insensitively and keeps
+    // the host's original key casing (Windows hosts use "Path"), so the test
+    // must not assert an exact-cased "PATH" either (#3652).
+    assert!(envs.iter().any(|(key, _)| key.eq_ignore_ascii_case("PATH")));
 }
 
 #[test]

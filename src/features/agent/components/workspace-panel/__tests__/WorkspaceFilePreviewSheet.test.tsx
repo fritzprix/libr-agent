@@ -77,6 +77,14 @@ vi.mock('@/features/agent/components/AgentMessageRenderer/components/CodeBlock',
   ),
 }));
 
+const clipboardMocks = vi.hoisted(() => ({
+  writeText: vi.fn(),
+}));
+
+vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  writeText: (...args: unknown[]) => clipboardMocks.writeText(...args),
+}));
+
 describe('WorkspaceFilePreviewSheet', () => {
   const defaultFile: FileNode = {
     id: 'test.md',
@@ -89,11 +97,7 @@ describe('WorkspaceFilePreviewSheet', () => {
     vi.clearAllMocks();
     mockState.lang = 'en';
     mockUseIsDarkMode.mockReturnValue(true);
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockResolvedValue(undefined),
-      },
-    });
+    clipboardMocks.writeText.mockResolvedValue(undefined);
   });
 
   it('renders nothing when file is null or isOpen is false', () => {
@@ -296,7 +300,7 @@ describe('WorkspaceFilePreviewSheet', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Copy Content/i }));
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('');
+    expect(clipboardMocks.writeText).toHaveBeenCalledWith('');
   });
 
   it('allows copying file path', async () => {
@@ -329,7 +333,7 @@ describe('WorkspaceFilePreviewSheet', () => {
 
     const copyPathBtn = screen.getByRole('button', { name: /Copy file path/i });
     fireEvent.click(copyPathBtn);
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+    expect(clipboardMocks.writeText).toHaveBeenCalledWith(
       'src/utils/math.ts',
     );
   });
@@ -529,11 +533,7 @@ describe('WorkspaceFilePreviewSheet', () => {
       size: 12,
       mimeType: 'text/plain',
     });
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockRejectedValue(new Error('denied')),
-      },
-    });
+    clipboardMocks.writeText.mockRejectedValue(new Error('denied'));
 
     render(
       <WorkspaceFilePreviewSheet
@@ -574,11 +574,7 @@ describe('WorkspaceFilePreviewSheet', () => {
       size: 21,
       mimeType: 'text/typescript',
     });
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockRejectedValue(new Error('denied')),
-      },
-    });
+    clipboardMocks.writeText.mockRejectedValue(new Error('denied'));
 
     render(
       <WorkspaceFilePreviewSheet
@@ -611,11 +607,7 @@ describe('WorkspaceFilePreviewSheet', () => {
       size: 12,
       mimeType: 'text/plain',
     });
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockRejectedValue(new Error('denied')),
-      },
-    });
+    clipboardMocks.writeText.mockRejectedValue(new Error('denied'));
 
     render(
       <WorkspaceFilePreviewSheet
@@ -637,6 +629,101 @@ describe('WorkspaceFilePreviewSheet', () => {
       expect(mockState.toastError).toHaveBeenCalledWith(
         koCommon.agent.workspace.contentCopyFailed,
       );
+    });
+  });
+
+  // #3553: the markdown viewer must render like chat — shared components map
+  // (STATIC_MARKDOWN_COMPONENTS + CodeBlock code override) and shared plugins.
+  it('renders markdown headings, lists, tables, and math in the preview region like chat', async () => {
+    mockReadWorkspaceFileContent.mockResolvedValueOnce({
+      content: [
+        '# Section Title',
+        '',
+        '- item one',
+        '- item two',
+        '',
+        '| Column A | Column B |',
+        '| -------- | -------- |',
+        '| 1        | 2        |',
+        '',
+        'Inline math $\\alpha + \\beta$ works.',
+      ].join('\n'),
+      isBinary: false,
+      size: 120,
+      mimeType: 'text/markdown',
+    });
+
+    render(
+      <WorkspaceFilePreviewSheet
+        file={defaultFile}
+        sessionId="session-123"
+        isOpen={true}
+        onClose={vi.fn()}
+        onOpenInDefaultApp={mockOpenWorkspaceFileWithDefaultApp}
+      />,
+    );
+
+    // Scope inside the markdown preview region: the sheet title is also a heading.
+    const region = await screen.findByRole('region', {
+      name: 'Markdown preview',
+    });
+    expect(
+      within(region).getByRole('heading', { name: 'Section Title' }),
+    ).toBeInTheDocument();
+    const list = within(region).getByRole('list');
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(region).getByRole('table')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(region.querySelector('.katex')).toBeInTheDocument();
+    });
+  });
+
+  it('routes mermaid fences through the shared CodeBlock path in the markdown viewer', async () => {
+    mockReadWorkspaceFileContent.mockResolvedValueOnce({
+      content: '```mermaid\ngraph TD;\n  A-->B;\n```',
+      isBinary: false,
+      size: 40,
+      mimeType: 'text/markdown',
+    });
+
+    render(
+      <WorkspaceFilePreviewSheet
+        file={defaultFile}
+        sessionId="session-123"
+        isOpen={true}
+        onClose={vi.fn()}
+        onOpenInDefaultApp={mockOpenWorkspaceFileWithDefaultApp}
+      />,
+    );
+
+    await waitFor(() => {
+      const codeBlock = screen.getByTestId('code-block');
+      expect(codeBlock).toHaveClass('language-mermaid');
+    });
+  });
+
+  it('routes language-tagged code fences through the shared CodeBlock path', async () => {
+    mockReadWorkspaceFileContent.mockResolvedValueOnce({
+      content: '```ts\nconst x = 1;\n```',
+      isBinary: false,
+      size: 20,
+      mimeType: 'text/markdown',
+    });
+
+    render(
+      <WorkspaceFilePreviewSheet
+        file={defaultFile}
+        sessionId="session-123"
+        isOpen={true}
+        onClose={vi.fn()}
+        onOpenInDefaultApp={mockOpenWorkspaceFileWithDefaultApp}
+      />,
+    );
+
+    await waitFor(() => {
+      const codeBlock = screen.getByTestId('code-block');
+      expect(codeBlock).toHaveClass('language-ts');
+      expect(codeBlock).toHaveAttribute('data-is-dark', 'true');
     });
   });
 });

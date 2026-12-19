@@ -123,6 +123,34 @@ describe('StatusBarWorkflowBanner', () => {
     expect(banner.className).not.toContain('bg-warning');
   });
 
+  it('announces non-error status transitions through a polite live region (#3562)', () => {
+    render(
+      <StatusBarWorkflowBanner
+        {...defaultProps}
+        workflowStatus="busy"
+      />,
+    );
+    const banner = screen.getByTestId('agent-workflow-status');
+    expect(banner).toHaveAttribute('role', 'status');
+    expect(banner).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('escalates error states to an assertive alert region (#3562)', () => {
+    render(
+      <StatusBarWorkflowBanner
+        {...defaultProps}
+        error={{
+          displayMessage: 'LLM failed',
+          type: 'AI_SERVICE_ERROR',
+          recoverable: true,
+        }}
+      />,
+    );
+    const banner = screen.getByTestId('agent-workflow-status');
+    expect(banner).toHaveAttribute('role', 'alert');
+    expect(banner).toHaveAttribute('aria-live', 'assertive');
+  });
+
   it('renders the queued state neutrally while an agent slot is awaited (#3398)', () => {
     render(
       <StatusBarWorkflowBanner

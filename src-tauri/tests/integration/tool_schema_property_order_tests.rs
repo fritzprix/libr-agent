@@ -214,6 +214,7 @@ fn start_session_schema_property_order_puts_task_last() {
         &[
             "configId",
             "complexity",
+            "fork",
             "workspaceOverride",
             "waitForResult",
             "timeout",

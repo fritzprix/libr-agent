@@ -26,6 +26,17 @@ import { readCachedUiScale } from '@/lib/ui-scale';
 /** True after the first successful `e2e_ui_enabled` ping in this document. */
 let bridgeActive = false;
 
+/**
+ * Whether the debug E2E control plane is active in this document.
+ *
+ * Code outside the bridge uses this to skip debug-only IPC: the flag stays
+ * false in normal and release runs, where `e2e_ui_enabled` never answers
+ * true, so those runs pay no extra round trip (#3646 G1.1).
+ */
+export function isE2eBridgeActive(): boolean {
+  return bridgeActive;
+}
+
 /** Pending open dialog count tracked by mounted DialogContent instances. */
 let mountedDialogCount = 0;
 
@@ -212,6 +223,9 @@ export interface InputEvent {
   scrollAmount?: number | null;
   axis?: string | null;
   button?: string | null;
+  /** #3596: pseudo-states to force on the target (`hover`, `focus-visible`,
+   * or `none` to clear every forced state on the page). */
+  forceStates?: string[] | null;
 }
 
 export function resolveTarget(detail: InputEvent): Element | null {
@@ -343,6 +357,128 @@ function newPointerEvent(type: string, init: PointerEventInit): Event {
   return new MouseEvent(type, init);
 }
 
+/** #3596: pseudo-states a `forceStates` input step may force. */
+const FORCEABLE_STATES = ['hover', 'focus-visible'] as const;
+const FORCE_SHEET_ID = 'e2e-force-states';
+const FORCE_ATTR = 'data-e2e-force';
+
+function ensureForceSheet(): HTMLStyleElement {
+  let sheet = document.getElementById(
+    FORCE_SHEET_ID,
+  ) as HTMLStyleElement | null;
+  if (!sheet) {
+    sheet = document.createElement('style');
+    sheet.id = FORCE_SHEET_ID;
+    document.head.appendChild(sheet);
+  }
+  return sheet;
+}
+
+/** Read every style rule from every stylesheet this page can introspect,
+ * including rules nested inside media/supports/layer groups: Tailwind v4
+ * emits `hover:` utilities inside `@media (hover: hover)` (#3596), and a
+ * flat walk finds nothing in the built app, so every capture renders the
+ * resting state. */
+function collectStyleRules(): { selectorText: string; cssText: string }[] {
+  const out: { selectorText: string; cssText: string }[] = [];
+  const walk = (rules: CSSRuleList | null | undefined) => {
+    if (!rules) return;
+    for (const rule of Array.from(rules)) {
+      const style = rule as CSSStyleRule;
+      if (style.selectorText && style.style) {
+        out.push({
+          selectorText: style.selectorText,
+          cssText: style.style.cssText,
+        });
+        continue;
+      }
+      const group = rule as CSSGroupingRule;
+      if (group.cssRules) walk(group.cssRules);
+    }
+  };
+  for (const sheet of Array.from(document.styleSheets)) {
+    let rules: CSSRuleList | null = null;
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      continue; // cross-origin sheet: the cssRules getter throws
+    }
+    walk(rules);
+  }
+  return out;
+}
+
+/**
+ * Every comma-separated part of `selectorText` that is a single compound
+ * ending in `pseudo` (Tailwind's `hover:bg-x` compiles to exactly this
+ * shape). Descendant/compound chains are out of scope (#3596): synthetic
+ * events cannot reach them anyway.
+ */
+function strippedBases(selectorText: string, pseudo: string): string[] {
+  return selectorText
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.endsWith(pseudo))
+    .map((part) => part.slice(0, -pseudo.length).trim())
+    .filter((base) => base.length > 0);
+}
+
+function matchesSafely(el: Element, selector: string): boolean {
+  try {
+    return el.matches(selector);
+  } catch {
+    return false; // invalid derived selector: skip this rule
+  }
+}
+
+/**
+ * #3596: paint CSS pseudo-states that synthetic DOM events cannot trigger.
+ * The browser derives `:hover` from the real pointer position and
+ * `:focus-visible` from the last real interaction, so `hover:` /
+ * `focus-visible:` utilities never apply to elements in the snapshot
+ * webview no matter which events the bridge dispatches.
+ *
+ * Marking the target with `data-e2e-force` and injecting, for every forced
+ * state, the stylesheet rules whose selector is a single compound ending in
+ * that pseudo-class and matches a forced element makes the real shipped
+ * declarations apply — the capture then shows the true hover/focus-visible
+ * styling instead of an approximation. `none` clears every forced state.
+ */
+export function applyForceStates(el: Element, states: string[]): string {
+  const applied = states.filter((state) =>
+    (FORCEABLE_STATES as readonly string[]).includes(state),
+  );
+  const sheet = ensureForceSheet();
+  if (states.includes('none') || applied.length === 0) {
+    document
+      .querySelectorAll(`[${FORCE_ATTR}]`)
+      .forEach((node) => node.removeAttribute(FORCE_ATTR));
+    sheet.textContent = '';
+    return 'forceStates: none (cleared)';
+  }
+  el.setAttribute(FORCE_ATTR, applied.join(' '));
+
+  const rules: string[] = [];
+  for (const state of FORCEABLE_STATES) {
+    const forcedNodes = Array.from(
+      document.querySelectorAll(`[${FORCE_ATTR}~="${state}"]`),
+    );
+    if (forcedNodes.length === 0) continue;
+    for (const rule of collectStyleRules()) {
+      for (const base of strippedBases(rule.selectorText, `:${state}`)) {
+        if (forcedNodes.some((node) => matchesSafely(node, base))) {
+          rules.push(`[${FORCE_ATTR}~="${state}"]{${rule.cssText}}`);
+          break; // one derived rule per source rule per state
+        }
+      }
+    }
+  }
+  sheet.textContent = rules.join('\n');
+  return `forceStates: ${applied.join('+')} (${rules.length} derived rule${
+    rules.length === 1 ? '' : 's'
+  })`;
+}
+
 /**
  * Dispatch one `ui/input` action to `el` as DOM events inside this webview —
  * the default element-input path (#2902 owner ruling: OS-level input is
@@ -350,6 +486,14 @@ function newPointerEvent(type: string, init: PointerEventInit): Event {
  * dispatched.
  */
 export function dispatchDomInput(el: Element, detail: InputEvent): string {
+  const description = dispatchAction(el, detail);
+  const forced = detail.forceStates?.length
+    ? applyForceStates(el, detail.forceStates)
+    : '';
+  return forced ? `${description}; ${forced}` : description;
+}
+
+function dispatchAction(el: Element, detail: InputEvent): string {
   const action = (detail.action || '').toLowerCase();
   const target = el as HTMLElement;
 

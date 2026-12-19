@@ -23,13 +23,18 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { useAgentFileAttachment } from '../hooks/useAgentFileAttachment';
 import { useChatSubmit } from '../hooks/useChatSubmit';
+import { isDialogOpen } from '../hooks/usePanelShortcuts';
 import { useSessionPluginInstall } from '../hooks/useSessionPluginInstall';
 import { PluginUpdateNoticeDialog } from '@/features/skills/components/PluginUpdateNoticeDialog';
 import { SkillsConflictDialog } from '@/features/skills/components/SkillsConflictDialog';
 import { useInputToken } from '../hooks/useInputToken';
 import { usePluginCommands } from '../hooks/usePluginCommands';
 import { usePlaybookSearch } from '../hooks/usePlaybookSearch';
-import { InputTokenDropdown } from './InputTokenDropdown';
+import {
+  InputTokenDropdown,
+  INPUT_TOKEN_LISTBOX_ID,
+  inputTokenOptionId,
+} from './InputTokenDropdown';
 import {
   useDnDContext,
   type DragAndDropEvent,
@@ -45,6 +50,10 @@ import { LayeredPendingQueue } from './LayeredPendingQueue';
 
 const logger = getLogger('AgentChatInput');
 
+// #3573: id of the sr-only keyboard-hint element the composer textarea
+// references via aria-describedby.
+const CHAT_INPUT_KEYBOARD_HINTS_ID = 'agent-chat-input-keyboard-hints';
+
 const textareaStyle = {
   msOverflowStyle: 'none',
   scrollbarWidth: 'none',
@@ -53,6 +62,12 @@ const textareaStyle = {
 interface AgentChatInputProps {
   children?: React.ReactNode;
 }
+
+// #3586 B-9: single source of truth for the composer autosize ceiling. The
+// textarea className used to clamp with max-h-32 (128px) as a second, silent
+// cap that disagreed with the hook value; the CSS clamp is gone and this
+// constant (passed to useTextareaAutosize) is the only ceiling.
+const COMPOSER_AUTOSIZE_MAX_HEIGHT_PX = 128;
 
 export function AgentChatInput({ children }: AgentChatInputProps) {
   const { t } = useTranslation();
@@ -65,7 +80,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     pendingUserPrompt,
   } = useAgentSessionState();
   const { clearSessionHistory, applyExecutionMode } = useAgentSessionActions();
-  const { isSessionLoading, workflowStatus, pendingQueue } =
+  const { isSessionLoading, workflowStatus, pendingQueue, composerPrefill } =
     useAgentChatState();
   const { submit, cancel, resume, cancelPendingPrompt } = useAgentChatActions();
   const { isCompacting } = useLLMService();
@@ -116,6 +131,18 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     playbookQuery,
   );
 
+  // #3573: mirror the dropdown state on the textarea so screen readers get
+  // combobox semantics (expanded, controlled listbox, active option).
+  const [tokenActiveIndex, setTokenActiveIndex] = useState(0);
+  const tokenDropdownOpen =
+    stage.kind !== 'idle' &&
+    (typeResults.length > 0 ||
+      skillResults.length > 0 ||
+      toolResults.length > 0 ||
+      fileResults.length > 0 ||
+      playbookResults.length > 0 ||
+      commandResults.length > 0);
+
   const {
     pendingFiles,
     commitPendingFiles,
@@ -127,6 +154,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     processFileDrop,
     validateFiles,
     refetchSessionFiles,
+    maxAttachmentSizeMB,
   } = useAgentFileAttachment();
 
   const refreshScopedSkills = useCallback(async () => {
@@ -156,6 +184,20 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     onPluginUpdate: startPluginUpdate,
     onPluginCommandsChanged: refreshPluginCommands,
   });
+
+  // #3578: edit-and-resend from a user bubble replaces the composer text.
+  const lastComposerPrefillSeq = useRef(0);
+  useEffect(() => {
+    if (
+      !composerPrefill ||
+      composerPrefill.seq <= lastComposerPrefillSeq.current
+    ) {
+      return;
+    }
+    lastComposerPrefillSeq.current = composerPrefill.seq;
+    setInput(composerPrefill.text);
+    textareaRef.current?.focus();
+  }, [composerPrefill, setInput]);
 
   const attachedFiles = pendingFiles;
   const hasContent = input.trim().length > 0 || attachedFiles.length > 0;
@@ -221,7 +263,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   useTextareaAutosize({
     textareaRef,
     value: input,
-    maxHeight: 220,
+    maxHeight: COMPOSER_AUTOSIZE_MAX_HEIGHT_PX,
   });
 
   useEffect(() => {
@@ -365,11 +407,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
         return;
       }
 
-      if (
-        document.querySelector(
-          '[role="dialog"]:not([aria-hidden="true"]):not([data-state="closed"]), [role="alertdialog"]:not([aria-hidden="true"]):not([data-state="closed"])',
-        )
-      ) {
+      if (isDialogOpen()) {
         return;
       }
 
@@ -461,7 +499,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   );
 
   const inputClassName = cn(
-    'flex-1 resize-none transition-colors bg-transparent outline-none border-none py-3 px-2 text-sm leading-relaxed max-h-32 min-h-[44px] overflow-y-auto no-scrollbar',
+    'flex-1 resize-none transition-colors bg-transparent outline-none border-none py-3 px-2 text-sm leading-relaxed min-h-[44px] overflow-y-auto no-scrollbar',
   );
 
   const hasAttachedFiles = attachedFiles.length > 0;
@@ -478,66 +516,61 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     <div className="relative">
       {executionMode === 'yolo' && (
         <div
-          className="mb-1 ml-auto flex w-fit items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400 select-none animate-pulse"
+          className="mb-1 ml-auto flex w-fit items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400 select-none"
           data-testid="execution-mode-pill"
         >
-          ⚡ {t('agent.chat.yoloModeActive', 'YOLO Mode Active')}
+          ⚡ {t('agent.chat.yoloModeActive')}
         </div>
       )}
       {executionMode === 'unsafe' && (
         <div
-          className="mb-1 ml-auto flex w-fit items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-0.5 text-[10px] font-medium text-indigo-600 dark:text-indigo-400 select-none animate-pulse"
+          className="mb-1 ml-auto flex w-fit items-center gap-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-0.5 text-[11px] font-medium text-indigo-600 dark:text-indigo-400 select-none"
           data-testid="execution-mode-pill"
         >
-          ⚡ {t('agent.chat.fullAutoModeActive', 'Full Auto Active')}
+          ⚡ {t('agent.chat.fullAutoModeActive')}
         </div>
       )}
-      {stage.kind !== 'idle' &&
-        (typeResults.length > 0 ||
-          skillResults.length > 0 ||
-          toolResults.length > 0 ||
-          fileResults.length > 0 ||
-          playbookResults.length > 0 ||
-          commandResults.length > 0) && (
-          <InputTokenDropdown
-            mode={
-              stage.kind === 'typing-type'
-                ? { kind: 'types', items: typeResults }
-                : stage.kind === 'typing-command'
-                  ? { kind: 'commands', items: commandResults }
-                  : stage.typeName === 'tool'
-                    ? { kind: 'tools', items: toolResults }
-                    : stage.typeName === 'file'
-                      ? { kind: 'files', items: fileResults }
-                      : stage.typeName === 'playbook'
-                        ? { kind: 'playbooks', items: playbookResults }
-                        : { kind: 'skills', items: skillResults }
-            }
-            onSelectType={(typeName) => {
-              const cursorPos =
-                textareaRef.current?.selectionStart ?? input.length;
-              const newValue = onTypeSelect(typeName, input, cursorPos);
-              setInput(newValue);
-              requestAnimationFrame(() => {
-                if (textareaRef.current) {
-                  const pos = newValue.length - (input.length - cursorPos);
-                  textareaRef.current.setSelectionRange(pos, pos);
-                  textareaRef.current.focus();
-                }
-              });
-            }}
-            onSelectArg={(arg) => {
-              const cursorPos =
-                textareaRef.current?.selectionStart ?? input.length;
-              const newValue = onArgSelect(arg, input, cursorPos);
-              setInput(newValue);
-              requestAnimationFrame(() => {
-                textareaRef.current?.focus();
-              });
-            }}
-            onDismiss={onDismiss}
-          />
-        )}
+      {tokenDropdownOpen && (
+        <InputTokenDropdown
+          mode={
+            stage.kind === 'typing-type'
+              ? { kind: 'types', items: typeResults }
+              : stage.kind === 'typing-command'
+                ? { kind: 'commands', items: commandResults }
+                : stage.typeName === 'tool'
+                  ? { kind: 'tools', items: toolResults }
+                  : stage.typeName === 'file'
+                    ? { kind: 'files', items: fileResults }
+                    : stage.typeName === 'playbook'
+                      ? { kind: 'playbooks', items: playbookResults }
+                      : { kind: 'skills', items: skillResults }
+          }
+          onSelectType={(typeName) => {
+            const cursorPos =
+              textareaRef.current?.selectionStart ?? input.length;
+            const newValue = onTypeSelect(typeName, input, cursorPos);
+            setInput(newValue);
+            requestAnimationFrame(() => {
+              if (textareaRef.current) {
+                const pos = newValue.length - (input.length - cursorPos);
+                textareaRef.current.setSelectionRange(pos, pos);
+                textareaRef.current.focus();
+              }
+            });
+          }}
+          onSelectArg={(arg) => {
+            const cursorPos =
+              textareaRef.current?.selectionStart ?? input.length;
+            const newValue = onArgSelect(arg, input, cursorPos);
+            setInput(newValue);
+            requestAnimationFrame(() => {
+              textareaRef.current?.focus();
+            });
+          }}
+          onDismiss={onDismiss}
+          onActiveIndexChange={setTokenActiveIndex}
+        />
+      )}
       <LayeredPendingQueue
         items={pendingQueue}
         onCancel={cancelPendingPrompt}
@@ -547,6 +580,8 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
         ref={chatInputRef}
         onSubmit={handleSubmit}
         className={formClassName}
+        data-testid="agent-chat-input"
+        data-drag-state={dragState}
       >
         <FileAttachment
           files={fileAttachmentFiles}
@@ -554,7 +589,13 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           onAdd={handleFileAttachment}
           compact={true}
           accept={AGENT_ATTACHMENT_PICKER_ACCEPT}
+          maxFileSize={maxAttachmentSizeMB}
         />
+        {isWorkflowActive && fileAttachmentFiles.length > 0 && (
+          <span role="status" className="px-2 text-xs text-muted-foreground">
+            {t('agent.input.busyAttachHint')}
+          </span>
+        )}
         {children}
         <textarea
           ref={textareaRef}
@@ -570,49 +611,93 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           spellCheck="false"
           rows={1}
           aria-label={t('agent.input.ariaLabel')}
+          aria-expanded={tokenDropdownOpen}
+          aria-controls={tokenDropdownOpen ? INPUT_TOKEN_LISTBOX_ID : undefined}
+          aria-activedescendant={
+            tokenDropdownOpen ? inputTokenOptionId(tokenActiveIndex) : undefined
+          }
+          aria-describedby={CHAT_INPUT_KEYBOARD_HINTS_ID}
         />
+        <span id={CHAT_INPUT_KEYBOARD_HINTS_ID} className="sr-only">
+          {t('agent.input.keyboardHints')}
+        </span>
         {isBusy ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span
-                tabIndex={pendingCancel ? 0 : undefined}
-                className={cn(
-                  'inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0 h-8 w-8',
-                  pendingCancel && 'cursor-not-allowed',
-                )}
-                aria-label={
-                  pendingCancel ? t('agent.input.cancelAriaLabel') : undefined
-                }
-                aria-disabled={pendingCancel ? true : undefined}
-                role={pendingCancel ? 'button' : undefined}
-              >
-                <Button
-                  type="button"
-                  onClick={handleCancel}
-                  variant="ghost"
-                  size="icon"
+          <>
+            {/* #3560: a visible click target to queue while busy. The send
+              button is replaced by Cancel here, so mouse-only users had no
+              way to act on the "Message will be queued" promise; this
+              submits through the same form path Enter uses (busy → FIFO
+              enqueue in AgentChatContext). */}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={isSendDisabled ? 0 : undefined}
                   className={cn(
-                    'h-full w-full text-destructive hover:bg-destructive/10',
-                    pendingCancel && 'pointer-events-none',
+                    'inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0',
+                    isSendDisabled && 'cursor-not-allowed',
                   )}
-                  disabled={pendingCancel}
-                  aria-label={t('agent.input.cancelAriaLabel')}
-                  title={t('agent.input.cancelAriaLabel')}
+                  aria-label={
+                    isSendDisabled ? t('agent.input.queueAriaLabel') : undefined
+                  }
+                  aria-disabled={isSendDisabled ? true : undefined}
+                  role={isSendDisabled ? 'button' : undefined}
                 >
-                  {pendingCancel ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Square className="h-4 w-4" />
+                  <Button
+                    type="submit"
+                    disabled={isSendDisabled}
+                    size="icon"
+                    className={cn(isSendDisabled && 'pointer-events-none')}
+                    aria-label={t('agent.input.queueAriaLabel')}
+                    title={t('agent.input.queueAriaLabel')}
+                  >
+                    <Send className="h-4 w-4" />
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>{t('agent.input.queueTooltip')}</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={pendingCancel ? 0 : undefined}
+                  className={cn(
+                    'inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0 h-8 w-8',
+                    pendingCancel && 'cursor-not-allowed',
                   )}
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {pendingCancel
-                ? t('agent.input.cancellingTooltip')
-                : t('agent.input.cancelTooltip')}
-            </TooltipContent>
-          </Tooltip>
+                  aria-label={
+                    pendingCancel ? t('agent.input.cancelAriaLabel') : undefined
+                  }
+                  aria-disabled={pendingCancel ? true : undefined}
+                  role={pendingCancel ? 'button' : undefined}
+                >
+                  <Button
+                    type="button"
+                    onClick={handleCancel}
+                    variant="ghost"
+                    size="icon"
+                    className={cn(
+                      'h-full w-full text-destructive hover:bg-destructive/10',
+                      pendingCancel && 'pointer-events-none',
+                    )}
+                    disabled={pendingCancel}
+                    aria-label={t('agent.input.cancelAriaLabel')}
+                    title={t('agent.input.cancelAriaLabel')}
+                  >
+                    {pendingCancel ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Square className="h-4 w-4" />
+                    )}
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {pendingCancel
+                  ? t('agent.input.cancellingTooltip')
+                  : t('agent.input.cancelTooltip')}
+              </TooltipContent>
+            </Tooltip>
+          </>
         ) : isPaused ? (
           <Tooltip>
             <TooltipTrigger asChild>

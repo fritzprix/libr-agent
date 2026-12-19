@@ -9,6 +9,8 @@ mod pre_tool_hook_tests {
             description: "policy requires approval".to_string(),
             input_preview: "{\"cmd\":\"rm\"}".to_string(),
             masked_arguments: None,
+            enforced_in_unsafe: false,
+            timeout: None,
         }
     }
 
@@ -98,6 +100,8 @@ mod pre_tool_hook_tests {
                     description: "confirm shell command".to_string(),
                     input_preview: "{\"cmd\":\"ls\"}".to_string(),
                     masked_arguments: None,
+                    enforced_in_unsafe: false,
+                    timeout: None,
                 },
                 kind: PendingApprovalKind::Standard,
             }
@@ -227,6 +231,8 @@ mod pending_approval_tests {
             description: "run the thing".to_string(),
             input_preview: "preview".to_string(),
             masked_arguments: None,
+            enforced_in_unsafe: false,
+            timeout: None,
         };
         let raw = r#"{"command":"ls -la"}"#;
         let (tx, _rx) = oneshot::channel();
@@ -472,6 +478,8 @@ mod hook_input_rewrite_tests {
             description: "run the thing".to_string(),
             input_preview: "preview".to_string(),
             masked_arguments: None,
+            enforced_in_unsafe: false,
+            timeout: None,
         };
         let (tx, _rx) = oneshot::channel();
         let (stored, event) = build_pending_approval(

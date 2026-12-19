@@ -50,8 +50,10 @@ pub struct MCPServiceProxy {
 
     /// Session-specific builtin server instances
     /// Key: tool_id (e.g., "knowledge", "planning")
-    /// Value: Boxed trait object implementing BuiltinMCPServer
-    builtin_servers: HashMap<String, Box<dyn BuiltinMCPServer>>,
+    /// Value: shared handle to a builtin server instance. Arc-sharing lets a
+    /// builtins-only proxy recreate keep the live instances (and their
+    /// in-memory state) of the still-enabled builtins (issue #3521).
+    builtin_servers: HashMap<String, Arc<dyn BuiltinMCPServer>>,
 
     /// Cached tools from session-isolated stdio servers
     /// Key: server_name, Value: list of tools
@@ -70,9 +72,37 @@ pub struct MCPServiceProxy {
 
     /// Indicates whether this proxy was created lazily for built-in tools only.
     is_builtin_only: bool,
+
+    /// External MCP server IDs this proxy was configured with (#3520).
+    ///
+    /// Sorted and interior-mutable: the `Reuse` path of `create_proxy` keeps an
+    /// existing proxy while the session's requested IDs change — a dropped
+    /// server ID whose config failed to load leaves the live server *names*
+    /// identical, so names can never converge. The request-boundary reconcile
+    /// compares against this list instead.
+    configured_mcp_server_ids: Arc<RwLock<Vec<String>>>,
+}
+
+/// Runtime handles shared between the old and the new proxy during a
+/// builtins-only proxy recreate (issue #3521): the external session managers
+/// and the per-session tool caches stay `Arc`-identical across the swap.
+pub(crate) struct ProxyReuseHandles {
+    pub(crate) stdio_manager: Arc<SessionMCPManager>,
+    pub(crate) http_manager: Arc<HttpSessionManager>,
+    pub(crate) stdio_tool_cache: Arc<RwLock<HashMap<String, Vec<MCPTool>>>>,
+    pub(crate) http_tool_cache: Arc<RwLock<HashMap<String, Vec<MCPTool>>>>,
 }
 
 impl MCPServiceProxy {
+    /// Order- and duplicate-insensitive form of an external server ID list, so
+    /// the request-boundary reconcile compares two lists as sets (#3520).
+    fn normalize_server_ids(ids: Vec<String>) -> Vec<String> {
+        let mut normalized = ids;
+        normalized.sort();
+        normalized.dedup();
+        normalized
+    }
+
     fn tool_call_response(result: super::types::MCPResult) -> MCPResponse {
         MCPResponse {
             jsonrpc: "2.0".to_string(),
@@ -149,6 +179,7 @@ impl MCPServiceProxy {
     pub(crate) async fn create(
         session_id: String,
         tool_ids: Vec<String>,
+        mcp_server_ids: Vec<String>,
         db: Arc<DatabaseConnection>,
         session_manager: Arc<SessionManager>,
         http_manager: Arc<HttpSessionManager>,
@@ -170,7 +201,7 @@ impl MCPServiceProxy {
                 let storage_key = BuiltinServiceId::from_alias(tool_id)
                     .map(|service_id| service_id.name().to_string())
                     .unwrap_or_else(|| tool_id.to_string());
-                builtin_servers.insert(storage_key, server);
+                builtin_servers.insert(storage_key, Arc::from(server));
                 log::debug!(
                     "Initialized builtin server '{}' for session '{}'",
                     tool_id,
@@ -196,7 +227,39 @@ impl MCPServiceProxy {
             },
             tool_timeout_seconds,
             is_builtin_only,
+            configured_mcp_server_ids: Arc::new(RwLock::new(Self::normalize_server_ids(
+                mcp_server_ids,
+            ))),
         })
+    }
+
+    /// Reassemble a proxy from shared runtime handles and a resolved builtin
+    /// map (issue #3521). [`MCPServiceProxyBuilder::build_reusing`] resolves
+    /// the builtin instances: still-enabled ones are `Arc`-cloned from the
+    /// existing proxy, newly enabled ones are created fresh.
+    pub(crate) fn reconstructed(
+        session_id: String,
+        builtin_servers: HashMap<String, Arc<dyn BuiltinMCPServer>>,
+        handles: ProxyReuseHandles,
+        tool_timeout_seconds: u64,
+        is_builtin_only: bool,
+        mcp_server_ids: Vec<String>,
+    ) -> Self {
+        Self {
+            session_id,
+            builtin_servers,
+            session_stdio_tool_cache: handles.stdio_tool_cache,
+            session_http_tool_cache: handles.http_tool_cache,
+            session_managers: SessionManagers {
+                http: handles.http_manager,
+                stdio: handles.stdio_manager,
+            },
+            tool_timeout_seconds,
+            is_builtin_only,
+            configured_mcp_server_ids: Arc::new(RwLock::new(Self::normalize_server_ids(
+                mcp_server_ids,
+            ))),
+        }
     }
 
     /// Call a tool through this proxy
@@ -243,10 +306,11 @@ impl MCPServiceProxy {
                         Err(format!(
                             "Built-in server '{}' not enabled in this session.\n\n\
                                      Available servers: [{}]\n\n\
-                                     💡 To fix: Use agent__updateAgent(id=\"<id>\", \
-                                     builtinCapabilities:[..., \"{}\", ...]) to enable it for this agent, \
-                                     or delegate to an agent that already has access.",
-                            server_id, available, server_id
+                                     💡 To fix: Use tool__selectTools to turn \"{}\" on for this \
+                                     session right away, or agent__updateAgent(id=\"<id>\", \
+                                     builtinCapabilities:[..., \"{}\", ...]) to enable it for this \
+                                     agent in future sessions.",
+                            server_id, available, server_id, server_id
                         ))
                     }
                 },
@@ -303,14 +367,15 @@ impl MCPServiceProxy {
                                 .map(|k| format!("'{}'", k))
                                 .collect::<Vec<_>>()
                                 .join(", ");
-                        Err(format!(
-                            "Built-in server '{}' not enabled in this session.\n\n\
+                            Err(format!(
+                                "Built-in server '{}' not enabled in this session.\n\n\
                                      Available servers: [{}]\n\n\
-                                     💡 To fix: Use agent__updateAgent(id=\"<id>\", \
-                                     builtinCapabilities:[..., \"{}\", ...]) to enable it for this agent, \
-                                     or delegate to an agent that already has access.",
-                            server_id, available, server_id
-                        ))
+                                     💡 To fix: Use tool__selectTools to turn \"{}\" on for this \
+                                     session right away, or agent__updateAgent(id=\"<id>\", \
+                                     builtinCapabilities:[..., \"{}\", ...]) to enable it for this \
+                                     agent in future sessions.",
+                                server_id, available, server_id, server_id
+                            ))
                         }
                     }
                 }
@@ -384,9 +449,46 @@ impl MCPServiceProxy {
         names
     }
 
+    /// The external MCP server **IDs** this proxy was configured with, sorted (#3520).
+    ///
+    /// The ID-level counterpart of [`Self::configured_external_server_names`]:
+    /// a server whose config failed to load never gets a live name, so names
+    /// cannot tell "the session dropped this ID" from "this ID never loaded".
+    /// The request-boundary reconcile compares IDs for that reason.
+    pub async fn configured_mcp_server_ids(&self) -> Vec<String> {
+        self.configured_mcp_server_ids.read().await.clone()
+    }
+
+    /// Record the IDs the proxy is now configured for (#3520).
+    ///
+    /// Called on creation and on the `Reuse` path of `create_proxy`, where the
+    /// live servers stay but the session's requested IDs changed — without
+    /// this the reconcile would see the same mismatch on every turn forever.
+    pub async fn set_configured_mcp_server_ids(&self, ids: Vec<String>) {
+        *self.configured_mcp_server_ids.write().await = Self::normalize_server_ids(ids);
+    }
+
     /// Get the number of builtin servers
     pub fn builtin_server_count(&self) -> usize {
         self.builtin_servers.len()
+    }
+
+    /// Shared runtime handles for a builtins-only proxy recreate (issue #3521):
+    /// the external session managers and both per-session tool caches exactly
+    /// as stored, so a rebuilt proxy can `Arc`-share them instead of replacing
+    /// them.
+    pub(crate) fn reuse_handles(&self) -> ProxyReuseHandles {
+        ProxyReuseHandles {
+            stdio_manager: self.session_managers.stdio.clone(),
+            http_manager: self.session_managers.http.clone(),
+            stdio_tool_cache: self.session_stdio_tool_cache.clone(),
+            http_tool_cache: self.session_http_tool_cache.clone(),
+        }
+    }
+
+    /// Shared handle to one builtin server instance, for reuse and tests.
+    pub(crate) fn builtin_server_arc(&self, server_id: &str) -> Option<Arc<dyn BuiltinMCPServer>> {
+        self.builtin_servers.get(server_id).cloned()
     }
 
     /// Mark every builtin server in this proxy as force-terminated for the
@@ -776,7 +878,10 @@ impl MCPServiceProxy {
             crate::mcp::session_isolation::channel_events::create_channel_event_bus();
         Self {
             session_id: session_id.to_string(),
-            builtin_servers: builtin_servers.into_iter().collect(),
+            builtin_servers: builtin_servers
+                .into_iter()
+                .map(|(key, server)| (key, Arc::from(server)))
+                .collect(),
             session_stdio_tool_cache: Arc::new(RwLock::new(HashMap::new())),
             session_http_tool_cache: Arc::new(RwLock::new(HashMap::new())),
             session_managers: SessionManagers {
@@ -794,6 +899,7 @@ impl MCPServiceProxy {
             },
             tool_timeout_seconds: 30,
             is_builtin_only: false,
+            configured_mcp_server_ids: Arc::new(RwLock::new(Vec::new())),
         }
     }
 }

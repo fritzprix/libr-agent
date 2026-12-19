@@ -1,6 +1,7 @@
 import { Assistant } from './chat';
 import type {
   SessionAttentionReason,
+  SessionToolOverride,
   SessionWorkflowStatus,
   WorkspaceIsolationMode,
   DockerWorkspaceConfig,
@@ -41,6 +42,17 @@ export interface AgentSession {
   statusReason?: string;
   /** Forked from another session id by a headless write-back (#2860). */
   forkedFrom?: string;
+  /**
+   * Tool selection this session overrides its assistant with (#3517).
+   * Absent/`null` means the session uses the assistant's tools unchanged.
+   */
+  toolConfigOverride?: SessionToolOverride | null;
+  /**
+   * True when {@link toolConfigOverride} is set — the session's tools differ
+   * from the assistant configuration (#3522). Derived in
+   * `mapSessionMetadataToAgentSession` so the UI checks one field.
+   */
+  toolOverrideActive?: boolean;
   /**
    * Owned by another frontend process (#2759): the backend refuses entry.
    * Set only for session-list rows.

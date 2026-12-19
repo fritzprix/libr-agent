@@ -27,6 +27,9 @@ pub(super) enum ApprovalOutcome {
     Approved,
     Rejected,
     ChannelClosed,
+    /// The card waited past its `timeout` and nobody answered (#3523). The
+    /// card is already dismissed; the call must not run.
+    TimedOut,
 }
 
 /// Identifiers of the tool call awaiting approval: the session running it and the
@@ -299,16 +302,91 @@ impl ToolExecutionContext<'_> {
             }
         }
 
-        match rx.await {
-            Ok(true) => ApprovalOutcome::Approved,
-            Ok(false) => ApprovalOutcome::Rejected,
-            Err(_) => {
+        // The wait for a human does not need provider capacity (#3538): give the
+        // slot back now, so another session on this provider can run LLM work
+        // while this one is blocked. The next LLM call re-acquires it lazily.
+        crate::agent::concurrency::release_session_provider_permit_for_wait(
+            self.active_sessions,
+            self.session_id,
+        )
+        .await;
+
+        // A code-enforced card must not strand the workflow when nobody answers
+        // (#3523): wait at most its `timeout`, then dismiss it and let the agent
+        // continue with the tools it already has. A `None` timeout waits for the
+        // user, as before.
+        let received = match approval_request.timeout {
+            Some(timeout) => tokio::time::timeout(timeout, rx).await.ok(),
+            None => Some(rx.await),
+        };
+
+        match received {
+            None => {
+                self.dismiss_timed_out_approval(tool_call_id, tool_name)
+                    .await;
+                ApprovalOutcome::TimedOut
+            }
+            Some(Ok(true)) => ApprovalOutcome::Approved,
+            Some(Ok(false)) => ApprovalOutcome::Rejected,
+            Some(Err(_)) => {
                 log::warn!(
                     "Approval channel closed before receiving a response for {}",
                     tool_name
                 );
                 ApprovalOutcome::ChannelClosed
             }
+        }
+    }
+
+    /// Drop a card whose wait expired: remove it from the session, clear the
+    /// attention it raised when nothing else waits, and tell the UI to close it
+    /// (#3523). Emitting `ToolExecutionApprovalResolved` with `approved: false`
+    /// is the same dismissal every other resolution uses.
+    async fn dismiss_timed_out_approval(&self, tool_call_id: &str, tool_name: &str) {
+        let no_other_approval_waits = {
+            let active = self.active_sessions.read().await;
+            match active.get(self.session_id) {
+                Some(session) => {
+                    let mut approvals = session.pending_approvals.write().await;
+                    approvals.remove(tool_call_id);
+                    approvals.is_empty()
+                }
+                None => true,
+            }
+        };
+
+        if no_other_approval_waits {
+            if let Err(error) = self
+                .session_repo
+                .clear_attention(
+                    self.session_id,
+                    crate::repositories::session_repository::SessionAttentionReason::PendingApproval,
+                )
+                .await
+            {
+                log::error!(
+                    "Failed to clear pending-approval attention for session {}: {}",
+                    self.session_id,
+                    error
+                );
+            }
+        }
+
+        log::warn!(
+            "Approval for {} timed out in session {}; the call was not executed",
+            tool_name,
+            self.session_id
+        );
+        let event = crate::agent::events::AgentEvent::ToolExecutionApprovalResolved {
+            session_id: self.session_id.to_string(),
+            tool_call_id: tool_call_id.to_string(),
+            approved: false,
+        };
+        if let Err(error) = self.dispatcher.emit_agent_event(event) {
+            log::error!(
+                "Failed to emit ToolExecutionApprovalResolved event: {}",
+                error
+            );
         }
     }
 

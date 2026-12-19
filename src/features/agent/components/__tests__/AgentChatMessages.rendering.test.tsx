@@ -55,6 +55,13 @@ const harness: AgentChatMessagesTestHarness = {
   hasVirtuosoHandle,
 };
 
+// #3638: AgentChatMessages uses useNavigate for the fork action; the
+// bare renders in these suites have no <Router>, so stub the hook.
+const mockNavigate = vi.fn();
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mockNavigate,
+}));
+
 vi.mock('@/context/AgentChatContext', () => ({
   useAgentChat: () => ({
     messages: chatState.messages,
@@ -256,5 +263,44 @@ describe('AgentChatMessages – rendering and layout helpers', () => {
     const { container } = render(<AgentChatMessages />);
 
     expect(container.querySelector('.h-px')).toBeInTheDocument();
+  });
+
+  it('announces a finished assistant reply in the sr-only live region (#3558)', () => {
+    const streaming: Message = {
+      ...baseMessage,
+      id: 'assistant-live',
+      content: [{ type: 'text', text: 'Streaming token' }],
+      isStreaming: true,
+    };
+    chatState.messages = [streaming];
+    chatState.workflowStatus = 'busy';
+    groupedMessagesMock.splice(0, groupedMessagesMock.length, {
+      type: 'single',
+      message: streaming,
+      messages: [streaming],
+      coveredMessageIds: [streaming.id],
+    } as GroupedMessage);
+
+    const { rerender } = render(<AgentChatMessages />);
+    const announcer = screen.getByTestId('agent-chat-live-announcer');
+
+    expect(announcer).toHaveAttribute('aria-live', 'polite');
+    // While streaming, the region says nothing.
+    expect(announcer).toHaveTextContent('');
+
+    const finished: Message = { ...streaming, isStreaming: false };
+    chatState.messages = [finished];
+    chatState.workflowStatus = 'idle';
+    groupedMessagesMock.splice(0, groupedMessagesMock.length, {
+      type: 'single',
+      message: finished,
+      messages: [finished],
+      coveredMessageIds: [finished.id],
+    } as GroupedMessage);
+    rerender(<AgentChatMessages />);
+
+    expect(screen.getByTestId('agent-chat-live-announcer')).toHaveTextContent(
+      'Agent replied: Streaming token',
+    );
   });
 });

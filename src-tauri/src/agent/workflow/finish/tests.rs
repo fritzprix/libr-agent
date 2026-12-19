@@ -94,6 +94,7 @@ async fn seed_in_memory_session(
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     };
     session_repo
         .upsert_session(&metadata)
@@ -182,6 +183,25 @@ impl SessionRepository for StatusWriteFailingRepository {
 
     async fn get_last_error(&self, session_id: &str) -> Result<Option<SessionLastError>, DbError> {
         self.inner.get_last_error(session_id).await
+    }
+
+    async fn set_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+        value: Option<&crate::agent::events::PreflightTokenMetrics>,
+    ) -> Result<(), DbError> {
+        self.inner
+            .set_last_preflight_token_metrics(session_id, value)
+            .await
+    }
+
+    async fn get_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<crate::agent::events::PreflightTokenMetrics>, DbError> {
+        self.inner
+            .get_last_preflight_token_metrics(session_id)
+            .await
     }
 
     async fn update_session_config(
@@ -299,6 +319,16 @@ impl SessionRepository for StatusWriteFailingRepository {
             .await
     }
 
+    async fn update_session_tool_override(
+        &self,
+        session_id: &str,
+        override_config: Option<&crate::repositories::SessionToolOverride>,
+    ) -> Result<(), DbError> {
+        self.inner
+            .update_session_tool_override(session_id, override_config)
+            .await
+    }
+
     async fn update_org_identity(
         &self,
         session_id: &str,
@@ -330,6 +360,14 @@ impl SessionRepository for StatusWriteFailingRepository {
         self.inner
             .update_attention(session_id, last_attention_at, reason)
             .await
+    }
+
+    async fn clear_attention(
+        &self,
+        session_id: &str,
+        reason: crate::repositories::session_repository::SessionAttentionReason,
+    ) -> Result<(), DbError> {
+        self.inner.clear_attention(session_id, reason).await
     }
 }
 
@@ -477,9 +515,11 @@ fn build_session(session_id: &str) -> AgentSession {
             docker_host_workspace_path: None,
             status_reason: None,
             forked_from: None,
+            tool_config_override: None,
         },
         is_running: true,
         waiting_for_slot: false,
+        provider_llm_permit: None,
         status_transition: Arc::new(RwLock::new(None)),
         transition_lock: Arc::new(tokio::sync::Mutex::new(())),
         cancellation_token: CancellationToken::new(),

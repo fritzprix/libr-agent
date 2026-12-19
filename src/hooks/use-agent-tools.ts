@@ -5,6 +5,7 @@ import type { MCPTool } from '@/lib/mcp';
 import { getLogger } from '@/lib/logger';
 import { validateMCPTools } from '@/lib/schemas/mcp-tool';
 import { isBuiltinTool } from '@/lib/tool-call-utils';
+import type { SessionToolOverride } from '@/models/agent-ipc';
 
 const logger = getLogger('useAgentTools');
 const TOOL_NAME_SAMPLE_SIZE = 5;
@@ -23,16 +24,46 @@ type AgentToolsKey = readonly ['agent-tools', string, string];
  * Loading UI tracks per-server runtime status live, but `agent-tools` SWR can
  * finish early (e.g. 10s soft timeout) before slow stdio servers register tools.
  * Including server status + tool counts forces a refetch when discovery catches up.
+ *
+ * `toolOverrideKey` (from {@link buildToolOverrideKey}) covers the other half of
+ * #3522: a builtin-only selection does not change proxy readiness or any external
+ * server's status/tool count, so without it the revision string stays identical
+ * and SWR never refetches `agent_get_available_tools`.
  */
 export function buildMcpToolsDiscoveryRevision(
   servers: McpToolsDiscoveryServer[],
   proxyReady: boolean,
+  toolOverrideKey?: string,
 ): string {
   const serverPart = [...servers]
     .map((server) => `${server.name}:${server.status}:${server.toolCount}`)
     .sort((a, b) => a.localeCompare(b))
     .join('|');
-  return `${proxyReady ? 'ready' : 'pending'}:${serverPart}`;
+  const base = `${proxyReady ? 'ready' : 'pending'}:${serverPart}`;
+  return toolOverrideKey ? `${base}#${toolOverrideKey}` : base;
+}
+
+/**
+ * Cache-key fingerprint for a session's tool override (#3522).
+ *
+ * Content, not just presence: `tool__selectTools` can change the selection while
+ * an override stays active, and that must refetch the tool list too. `null` and
+ * `[]` are distinct on purpose — the backend uses "field absent" for "keep the
+ * assistant's value" and `[]` for "no builtin services at all" (#3519).
+ */
+export function buildToolOverrideKey(
+  override?: SessionToolOverride | null,
+): string {
+  if (!override) {
+    return 'override:none';
+  }
+  const services = override.builtinServices
+    ? [...override.builtinServices].sort().join(',')
+    : '-';
+  const servers = override.mcpServerIds
+    ? [...override.mcpServerIds].sort().join(',')
+    : '-';
+  return `override:i=${services};e=${servers}`;
 }
 
 function summarizeToolNames(tools: MCPTool[]): string {

@@ -15,6 +15,8 @@ import {
   formatExecutionTime,
   parseToolArguments,
   formatToolArgumentsSummary,
+  getToolErrorText,
+  splitToolErrorText,
 } from '@/lib/tool-call-utils';
 import { AgentToolCallDetails } from './AgentToolCallDetails';
 import { useSettings } from '@/hooks/use-settings';
@@ -64,11 +66,21 @@ export const ToolStatusIcon: React.FC<ToolStatusIconProps> = ({
 
   if (hasError) {
     return (
-      <XCircle className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+      <XCircle
+        className="w-3.5 h-3.5 text-destructive flex-shrink-0"
+        role="img"
+        aria-label={t('agent.toolFailed', 'Tool failed')}
+      />
     );
   }
 
-  return <CheckCircle className="w-3.5 h-3.5 text-success flex-shrink-0" />;
+  return (
+    <CheckCircle
+      className="w-3.5 h-3.5 text-success flex-shrink-0"
+      role="img"
+      aria-label={t('agent.toolSucceeded', 'Tool succeeded')}
+    />
+  );
 };
 
 interface CompactHeaderRowProps {
@@ -126,8 +138,10 @@ const CompactHeaderRow: React.FC<CompactHeaderRowProps> = ({
  * Compact tool call item - no individual border, tight spacing.
  *
  * Renders differently based on the `toolDetailLevel` display setting:
- * - 'simple': tool name + status icon; expandable when the tool failed so
- *             users can read the error. Params stay hidden unless forced.
+ * - 'simple': tool name + status icon; success rows show a one-line params
+ *             summary, failed rows a one-line error summary and expand so
+ *             users can read it. Full params stay in the developer mode or
+ *             the expanded details layer.
  * - 'developer': full detail view with params summary, execution time,
  *               error details, and expand/collapse.
  *
@@ -153,8 +167,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
     () => parseToolName(toolCall.function.name),
     [toolCall.function.name],
   );
-  const displayToolName =
-    toolName || t('agent.toolDetails.preparingTool', 'Preparing tool...');
+  const displayToolName = toolName || t('agent.toolDetails.preparingTool');
 
   const parsedArgs = useMemo(
     () => parseToolArguments(toolCall.function.arguments),
@@ -167,6 +180,10 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
   );
 
   const hasError = hasToolCallError(toolResult);
+  // One-line failure summary for simple mode: keeps a failed call
+  // discoverable while the row stays collapsed (#3566).
+  const errorText = hasError ? getToolErrorText(toolResult) : '';
+  const { summary: errorSummary } = splitToolErrorText(errorText);
   const uiOverride = resolveToolResultUiOverride(
     toolCall.function.name,
     toolResult,
@@ -225,7 +242,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
             aria-expanded={isExpanded}
             aria-controls={detailsId}
             aria-label={t(
-              'agentChat.toolDetails.toggleAriaLabel',
+              'agent.toolDetails.toggleAriaLabel',
               'Toggle {{toolName}} details',
               { toolName: displayToolName },
             )}
@@ -241,7 +258,19 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
               isStreaming={isStreaming}
             />
           </button>
-          {isExpanded ? details : null}
+          {isExpanded ? (
+            details
+          ) : errorSummary ? (
+            // Collapsed failed row: one-line truncated error summary so the
+            // failure is visible without expanding (#3566).
+            <p
+              className="truncate text-xs text-destructive"
+              data-testid="tool-error-summary"
+              title={errorText}
+            >
+              {errorSummary}
+            </p>
+          ) : null}
         </div>
       );
     }
@@ -309,7 +338,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
         aria-expanded={isExpanded}
         aria-controls={detailsId}
         aria-label={t(
-          'agentChat.toolDetails.toggleAriaLabel',
+          'agent.toolDetails.toggleAriaLabel',
           'Toggle {{toolName}} details',
           { toolName: displayToolName },
         )}

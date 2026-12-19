@@ -147,6 +147,16 @@ pub(super) fn cancelled_tool_result() -> ToolExecutionResult {
     result
 }
 
+/// The guided result for a call whose approval card timed out (#3523): the call
+/// did not run, and the agent must continue with the tools it already has.
+pub(super) fn timed_out_result(tool_name: &str) -> ToolExecutionResult {
+    error_result(format!(
+        "User approval for `{tool_name}` timed out, so the tool call was not executed. \
+         Continue the task with the tools you already have, and do not retry this call \
+         unless the user asks for it."
+    ))
+}
+
 pub(super) async fn session_cancel_requested(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,

@@ -113,7 +113,14 @@
     "attachFiles": "Joindre des fichiers",
     "attachedFilesLabel": "Fichiers joints :",
     "attachedFilesList": "Liste des fichiers joints",
-    "removeFile": "Supprimer {{name}}"
+    "removeFile": "Supprimer {{name}}",
+    "attachFilesTooltip": "Jusqu'à {{size}} Mo · documents, images, audio"
+  },
+  "mermaid": {
+    "rendering": "Rendu du diagramme",
+    "failed": "Échec du rendu du diagramme Mermaid",
+    "showSource": "Afficher le code",
+    "hideSource": "Masquer le code"
   },
   "common": {
     "loading": "Chargement...",
@@ -131,7 +138,8 @@
   },
   "baseBubble": {
     "copy": "Copier {{title}} dans le presse-papiers",
-    "toggle": "Basculer {{title}}"
+    "toggle": "Basculer {{title}}",
+    "yesterdayTime": "Hier {{time}}"
   },
   "error": {
     "title": "Une erreur est survenue",
@@ -491,10 +499,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1 (proxy optionnel)",
       "openaiBaseUrlHint": "Pour vLLM, LM Studio, LocalAI et d'autres serveurs compatibles OpenAI, ajoutez un fournisseur OpenAI personnalisé ci-dessous.",
-      "concurrencyLimit": "Limite de concurrence des requêtes",
-      "concurrencyLimitToggle": "Basculer la limite de concurrence",
-      "concurrencyLimitValue": "Requêtes simultanées maximales",
-      "concurrencyLimitDescription": "Requêtes LLM simultanées maximales vers ce fournisseur. Illimité lorsque la limite est désactivée.",
+      "concurrencyLimit": "Limite de concurrence des sessions",
+      "concurrencyLimitToggle": "Basculer la limite de concurrence des sessions",
+      "concurrencyLimitValue": "Sessions simultanées maximales",
+      "concurrencyLimitDescription": "Combien de sessions ce fournisseur peut servir en même temps. Une session garde sa place entre ses appels d'outils. Désactivé signifie aucune limite.",
       "unlimited": "Illimité"
     },
     "chatInterface": {
@@ -1047,8 +1055,10 @@
       "pairingTitle": "Demande d'appairage d'un agent",
       "pairingDescription": "L'agent externe « {{name}} » demande l'accès à la Session API. Saisissez le code à 6 caractères affiché sur l'écran de l'agent pour l'autoriser.",
       "pairingCodeLabel": "Code d'appairage (xxx-yyy)",
+      "pairingCodePlaceholder": "ex. abc-123",
       "pairingSuccess": "Appairage réussi avec {{name}}",
-      "pairingRejected": "Demande d'appairage refusée"
+      "pairingRejected": "Demande d'appairage refusée",
+      "pairingExpiresIn": "Expire dans {{time}}"
     }
   },
   "mcpServer": {
@@ -1314,7 +1324,13 @@
       "scrollToLoadOlder": "Charger les anciens messages",
       "scrollToLatest": "Défiler vers les derniers messages",
       "pendingApprovalsJump_one": "{{count}} outil en attente d'approbation — cliquer pour répondre",
-      "pendingApprovalsJump_other": "{{count}} outils en attente d'approbation — cliquer pour répondre"
+      "pendingApprovalsJump_other": "{{count}} outils en attente d'approbation — cliquer pour répondre",
+      "liveReply": "Réponse de l'agent : {{text}}",
+      "liveReplyEmpty": "L'agent a terminé sans texte.",
+      "liveToolResult": "L'outil {{tool}} a terminé.",
+      "liveToolResultUnnamed": "Un outil a terminé.",
+      "liveTurnComplete": "Le tour de l'agent est terminé.",
+      "liveMessagePosition": "Message {{index}} sur {{count}}"
     },
     "approval": {
       "hardTitle": "Approbation renforcée requise",
@@ -1396,7 +1412,7 @@
       "toggleWorkspaceAria": "Basculer le panneau des fichiers de l'espace de travail",
       "toggleWorkspaceTooltip": "Basculer le panneau des fichiers de l'espace de travail",
       "toggleShellAria": "Basculer les panneaux de l'agent",
-      "toggleShellTooltip": "Basculer les panneaux de l'agent",
+      "toggleShellTooltip": "Basculer les panneaux de l'agent (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "Basculer les panneaux de l'agent (mises à jour disponibles)",
       "toggleProcessesAria": "Basculer le panneau des processus en arrière-plan",
       "toggleProcessesTooltip": "Basculer le panneau des processus en arrière-plan",
@@ -1421,7 +1437,9 @@
       "integrateExternalAgentAria": "Intégrer à la session de l'agent (copier les instructions)",
       "integrateExternalAgentTooltip": "Intégrer à la session de l'agent (copier les instructions)",
       "integrationInstructionCopied": "Instructions d'intégration copiées dans le presse-papiers. Collez-les dans votre agent d'IA externe.",
-      "integrationInstructionCopyFailed": "Échec de la copie des instructions d'intégration dans le presse-papiers"
+      "integrationInstructionCopyFailed": "Échec de la copie des instructions d'intégration dans le presse-papiers",
+      "toggleShellToolOverrideAria": "Afficher ou masquer les panneaux de l’agent (outils différents de l’assistant)",
+      "bookmarkError": "Échec de la mise à jour du signet"
     },
     "sessionExport": {
       "menuAria": "Exporter la session",
@@ -1482,7 +1500,8 @@
       "uploadAria": "Télécharger des fichiers vers l'espace de travail",
       "uploading": "Téléchargement...",
       "dropFiles": "Déposez les fichiers ici ou cliquez pour télécharger",
-      "dropFolderHint": "Déposez un dossier ici pour le définir comme espace de travail",
+      "dropFolderHint": "ou déposez un dossier ici",
+      "pickLocation": "Choisir le dossier de travail…",
       "dropDirToastError": "Déposez les répertoires dans la zone centrale pour définir le remplacement de l'espace de travail.",
       "dropMixedFoldersError": "Déposez des fichiers pour les importer, ou un seul dossier pour définir le remplacement de l'espace de travail.",
       "dropFolderIntoSubfolderError": "Le dépôt de dossiers dans des sous-dossiers n'est pas pris en charge.",
@@ -1507,7 +1526,68 @@
       "openingFile": "Ouverture en cours...",
       "openFileError": "Échec de l'ouverture du fichier",
       "lineCount": "{{count}} lignes",
-      "requestedPath": "Chemin demandé : {{path}}"
+      "requestedPath": "Chemin demandé : {{path}}",
+      "acceptanceCriteria": "Critères d'acceptation",
+      "blockedTitle": "Bloqué",
+      "deliverablesCount": "Livrables ({{count}})",
+      "diffEmpty": "Aucune différence à afficher",
+      "diffTruncated": "L'aperçu des différences a été tronqué par l'outil",
+      "downloadFileError": "Échec du téléchargement du fichier",
+      "downloadSuccess": "Enregistré : {{file}}",
+      "exitCode": "code de sortie {{code}}",
+      "fileNotFound": "Introuvable",
+      "fileNotFoundHint": "Ce fichier était attendu mais reste introuvable dans l'espace de travail. L'agent a peut-être écrit ailleurs, ou l'espace de travail a changé depuis la génération du rapport.",
+      "noSessionForDownload": "Aucune session active trouvée pour le téléchargement",
+      "noShellOutput": "Aucune sortie capturée",
+      "openWithApp": "Ouvrir",
+      "partialResultTitle": "Résultat partiel",
+      "replacementCount": "{{count}} occurrence(s)",
+      "resultSummary": "Résultat",
+      "resultTitle": "Résultat final",
+      "statusBlocked": "Bloqué",
+      "statusPartial": "Partiel",
+      "statusSuccess": "Terminé",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "Remplacé",
+      "unsupportedResultLink": "Ce lien ne peut pas être ouvert depuis le panneau de résultats",
+      "verificationProof": "Preuve de vérification",
+      "agentCard": {
+        "copied": "Résultat copié",
+        "copyError": "Échec de la copie du résultat",
+        "copyResult": "Copier le résultat",
+        "deleted": "Supprimé",
+        "deletedCascade": "Supprimé avec {{count}} session(s) descendante(s).",
+        "deletedHint": "Les données de la session ont été supprimées — plus disponibles.",
+        "failed": "Attention requise",
+        "fallback": "Sous-agent",
+        "finished": "Terminé",
+        "hideResult": "Masquer le résultat",
+        "inProgress": "En cours",
+        "lastOutput": "Dernière sortie",
+        "message": "Message",
+        "messageSent": "Message envoyé",
+        "noResultYet": "Aucune réponse finale pour le moment.",
+        "openChild": "Ouvrir la session",
+        "paused": "En pause",
+        "recentActivity": "Activité récente",
+        "result": "Résultat",
+        "showLess": "Afficher moins",
+        "showMore": "Afficher plus",
+        "showResult": "Afficher le résultat",
+        "spawned": "Démarré",
+        "stopNoop": "Déjà arrêté",
+        "stopped": "Arrêté",
+        "stoppedHint": "Arrêt forcé par l'agent parent — le travail est peut-être incomplet.",
+        "task": "Tâche",
+        "terminated": "Arrêté prématurément",
+        "turns": "{{count}} tours",
+        "waitTimeout": "Toujours en cours",
+        "waitTimeoutHint": "L'agent parent a cessé d'attendre ; la session enfant travaille peut-être encore.",
+        "workspaceInherited": "Espace de travail partagé (valeur par défaut de l'organisation)",
+        "workspaceIsolated": "Espace de travail isolé (par défaut)",
+        "workspaceOverride": "Remplacement de l'espace de travail"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "Le raisonnement a duré trop longtemps. Nouvel essai avec un tour frais…",
@@ -1518,6 +1598,11 @@
       "submitSuccess": "Réponse envoyée — l'agent poursuit.",
       "submitNotReady": "La session n'était pas encore prête. Veuillez renvoyer dans un instant.",
       "duplicateSubmit": "Votre réponse est déjà en cours d'envoi."
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "Cache {{value}}",
@@ -1592,7 +1677,7 @@
       }
     },
     "attachment": {
-      "sessionError": "Impossible de joindre le fichier : session non disponible.",
+      "sessionError": "Impossible encore de joindre des fichiers — la session est en cours d'ouverture. Réessayez dans un instant.",
       "validationError": "Échec de la validation des fichiers déposés. Veuillez réessayer.",
       "processingFileError": "Erreur lors du traitement du fichier \"{{filePath}}\" : {{error}}",
       "processingBatchError": "Erreur lors du traitement des fichiers : {{error}}"
@@ -1603,7 +1688,7 @@
       "placeholderUploading": "Téléchargement...",
       "placeholderWaitingMcp": "Chargement des outils MCP… L'envoi se débloque à la fin ou au délai de découverte.",
       "placeholderBusy": "Agent occupé. Le message sera mis en file d'attente...",
-      "placeholderDefault": "Interrogez l'agent ou déposez des fichiers... (@ pour les références)",
+      "placeholderDefault": "Interrogez l'agent ou déposez des fichiers... (@ pour les références, / pour les commandes)",
       "proxyNotReadyToast": "Les outils de session se chargent encore. Attendez la fin ou l'expiration de la découverte MCP.",
       "ariaLabel": "Entrée du chat",
       "cancelAriaLabel": "Annuler la requête",
@@ -1617,7 +1702,11 @@
       "resumeAriaLabel": "Reprendre le workflow",
       "resumeTooltip": "Reprendre",
       "sendAriaLabel": "Envoyer le message",
-      "sendTooltip": "Envoyer"
+      "sendTooltip": "Envoyer",
+      "queueAriaLabel": "Mettre le message en file d'attente",
+      "queueTooltip": "Mettre le message en file d'attente",
+      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide.",
+      "busyAttachHint": "Les fichiers joints seront envoyés avec votre prochain message."
     },
     "toolGroup": {
       "header_one": "Exécutions d'outils ({{count}} appel)",
@@ -1636,17 +1725,24 @@
       "executing": "Exécution de l'outil...",
       "calling": "Appel de l'outil...",
       "moreDetails": "Détails",
-      "copyDetails": "Copier les détails"
+      "copyDetails": "Copier les détails",
+      "preparingTool": "Préparation de l'outil..."
     },
     "toolCalling": "Appel de l'outil...",
     "toolExecuting": "Exécution de l'outil...",
+    "toolFailed": "Échec de l'outil",
+    "toolSucceeded": "Outil terminé",
     "compact": {
       "failed": "Impossible de compresser la conversation",
       "succeeded": "Contexte compressé"
     },
     "compactDivider": {
       "label": "Contexte compressé ci-dessus",
-      "ariaLabel": "Contexte compressé à ce point"
+      "ariaLabel": "Contexte compressé à ce point",
+      "count": "{{count}} messages condensés",
+      "latestFallback": "Le message le plus récent a été intégré au résumé",
+      "latestIncluded": "Dernier inclus",
+      "summary": "Résumé"
     },
     "modelPicker": {
       "provider": "Fournisseur",
@@ -1654,7 +1750,18 @@
       "loading": "Chargement...",
       "refreshModels": "Actualiser les modèles",
       "refreshRequiresApiKey": "Ajoutez une clé API pour activer l’actualisation des modèles",
-      "configureRequired": "Configurer le modèle d'IA"
+      "configureRequired": "Configurer le modèle d'IA",
+      "tooltip": {
+        "maxInputContext": "La part de votre conversation que l'IA peut lire d'un coup",
+        "nativeContext": "limite propre du modèle : {{tokens}}",
+        "maxOutputTokens": "La part que l'IA peut écrire d'un coup",
+        "temperature": "À quel point les réponses sont aléatoires",
+        "temperatureDefault": "Par défaut",
+        "thinkingEffort": "À quel point l'IA réfléchit avant de répondre",
+        "contextStrategy": "Comment l'IA garde les anciens messages",
+        "contextStrategyCompact": "Résumés",
+        "contextStrategyWindow": "Conservés tels quels"
+      }
     },
     "toolsModal": {
       "title": "Outils disponibles",
@@ -1686,6 +1793,17 @@
         "error": "Impossible de charger les plugins.",
         "retry": "Réessayer"
       }
+    },
+    "toolOverride": {
+      "description": "Les outils de cette session diffèrent de la configuration de l’assistant.",
+      "reset": "Rétablir les valeurs par défaut de l’assistant",
+      "viewTools": "Voir les outils",
+      "indicatorLabel": "Modifié",
+      "indicatorTooltip": "Les outils de cette session diffèrent de la configuration de l’assistant.",
+      "resetBlockedBusy": "Attendez la fin du tour en cours avant de rétablir.",
+      "resetBlockedCompacting": "Attendez la fin de la compression du contexte avant de rétablir.",
+      "resetSuccess": "Outils rétablis sur la configuration de l’assistant.",
+      "resetError": "Impossible de rétablir les outils"
     },
     "panels": {
       "shellTitle": "Panneaux de l'agent",
@@ -1767,6 +1885,7 @@
       "queued": "En attente",
       "cancel": "Annuler",
       "cancelNamed": "Annuler le prompt en attente : {{preview}}",
+      "cancelFailed": "Impossible d'annuler le prompt en attente. Veuillez réessayer.",
       "more": "+{{count}} de plus"
     },
     "bubble": {
@@ -1780,6 +1899,8 @@
       "assistant": "ASSISTANT",
       "youQueued": "Vous (en file d’attente)",
       "you": "Vous",
+      "system": "Système",
+      "tool": "Outil",
       "filesAttached_one": "1 fichier joint",
       "filesAttached_other": "{{count}} fichiers joints",
       "attachedFilesAria": "Fichiers joints",
@@ -1816,7 +1937,12 @@
         "exportHtmlError": "Échec de l'exportation HTML",
         "regenerateAria": "Régénérer",
         "regenerateTooltip": "Régénérer la réponse",
-        "regenerateError": "Échec de la régénération de la réponse"
+        "regenerateError": "Échec de la régénération de la réponse",
+        "editAria": "Modifier",
+        "editTooltip": "Modifier le message dans la zone de saisie",
+        "forkAria": "Forker",
+        "forkTooltip": "Forker à partir d'ici",
+        "forkError": "Échec du fork de la conversation"
       }
     },
     "start": {
@@ -1857,6 +1983,7 @@
       "playbookStartedAutomatically": "Scénario démarré automatiquement",
       "failedToStartPlaybookWorkflow": "Échec du démarrage du workflow du scénario",
       "sessionContextUnavailable": "Le contexte de session est indisponible.",
+      "backToSessions": "Retour aux sessions",
       "effortFallbackNotice": "Ce serveur ne prend pas en charge {{effort}}. {{applied}} est appliqué à la place.",
       "effortOmittedNotice": "Ce serveur ne prend pas en charge {{effort}}. La valeur par défaut est appliquée.",
       "sessionNotFoundOrFailed": "Session introuvable ou chargement impossible.",
@@ -1865,7 +1992,11 @@
       "firstInputTooLarge": "La première saisie est trop volumineuse pour démarrer cette session. Divisez-la ou augmentez Max Input Context dans les paramètres.",
       "fileUploadFailed": "Échec du téléversement des fichiers. Veuillez réessayer.",
       "commandFailed": "La commande a échoué",
-      "commandExecutionFailed": "L'exécution de la commande a échoué"
+      "commandExecutionFailed": "L'exécution de la commande a échoué",
+      "retrySessionStart": "Relancer la session",
+      "retrySessionStartFailed": "Impossible de relancer la session.",
+      "preparingDocker": "Préparation de l'espace de travail Docker ({{image}})",
+      "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Échec du chargement de l'image",
@@ -1895,7 +2026,14 @@
       "cancelFailed": "Échec de l'annulation de la demande.",
       "submitFailed": "L'envoi de votre réponse a échoué.",
       "other": "Autre",
-      "otherInputLabel": "{{question}} (Autre)"
+      "otherInputLabel": "{{question}} (Autre)",
+      "cancelHint": "Si vous annulez, l’agent continue sans votre réponse.",
+      "cancelHintSecret": "Si vous annulez, l’agent continue sans cette valeur. Rien n’est enregistré.",
+      "questionsRemaining": "{{count}} questions restantes"
+    },
+    "codeBlock": {
+      "copy": "Copier le code",
+      "copied": "Copié"
     }
   },
   "scheduledTasks": {
@@ -2030,7 +2168,12 @@
     "skillSourceAssistant": "Assistant",
     "skillSourceUser": "Utilisateur",
     "skillSourceSystem": "Système",
-    "skillSourceGlobal": "Global"
+    "skillSourceGlobal": "Global",
+    "inputTokenAriaLabel": "Suggestions de jetons de saisie",
+    "tokenTypeSkillDescription": "Injecter la documentation de la compétence dans le contexte",
+    "tokenTypeFileDescription": "Référencer un fichier de l'espace de travail sans inline tout son contenu",
+    "tokenTypeToolDescription": "Ajouter un indice d'attention pour un outil spécifique",
+    "tokenTypePlaybookDescription": "Exécuter un flux de travail de playbook enregistré"
   },
   "errorBubble": {
     "title": "Erreur",
@@ -2299,6 +2442,16 @@
         "title": "Suivre la mémoire de conversation en un coup d'œil",
         "body": "La nouvelle jauge de contexte dans l'en-tête affiche l'espace utilisé, et Paramètres → Général regroupe les options de fenêtre de contexte dans une seule carte.",
         "cta": "Ouvrir les paramètres généraux"
+      },
+      "conversationFork": {
+        "title": "Brancher la conversation",
+        "body": "Ouvrez les actions d'un message et choisissez Fork pour scinder la conversation à partir de ce point dans une nouvelle session. L'original est conservé, ce qui vous permet d'essayer une autre direction.",
+        "cta": "Ouvrir le chat"
+      },
+      "editAndResend": {
+        "title": "Modifier et renvoyer un message",
+        "body": "Ouvrez les actions de votre propre message et choisissez Edit pour le replacer dans la zone de saisie, le corriger, puis le renvoyer.",
+        "cta": "Ouvrir le chat"
       }
     }
   }

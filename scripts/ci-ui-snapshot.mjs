@@ -5,6 +5,14 @@
 // #3426) runs alongside the app: screens script LLM answers with `llm:` steps
 // and trigger turns with `send:` steps, so LLM failure and tool-call UI can be
 // captured without an API key or any external network call.
+// Step vocabulary additions (#3589):
+// - `waitGone: '<selector>'` waits for a selector to have no visible element;
+//   allowed anywhere `waitFor` is and may terminate a screen, so "the thing
+//   goes away" acceptance criteria are capturable as post-action PNGs.
+// - `llm: { hold: true }` parks the scripted turn mid-stream (mock server
+//   omits the terminating chunks) so the session stays in a guarded status
+//   (Busy) deterministically on all OS runners; `release: true`-style
+//   `release` steps unpark held turns when a screen must continue past them.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +39,7 @@ const PANEL = '[role="tabpanel"][data-state="active"]';
 const STEP_KINDS = new Set([
   'goto',
   'waitFor',
+  'waitGone',
   'click',
   'reveal',
   'window',
@@ -41,6 +50,11 @@ const STEP_KINDS = new Set([
   'llm',
   'send',
   'emulate',
+  'release',
+  'drag',
+  'dragEnd',
+  'state',
+  'fail',
 ]);
 
 function parseWindowSize(value) {
@@ -122,11 +136,60 @@ function validateScreens(screens) {
           `screen "${screen.name}" emulate step supports only "coarse-pointer" (found ${JSON.stringify(value)})`,
         );
       }
+      if (kind === 'waitGone') {
+        if (typeof value !== 'string' || !value.trim()) {
+          throw new Error(
+            `screen "${screen.name}" waitGone step requires a selector`,
+          );
+        }
+      }
+      if (kind === 'drag') {
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          Array.isArray(value) ||
+          !Array.isArray(value.paths) ||
+          !value.paths.length ||
+          !value.paths.every((path) => typeof path === 'string' && path.trim())
+        ) {
+          throw new Error(
+            `screen "${screen.name}" drag step requires a non-empty paths array`,
+          );
+        }
+        const hasX = value.x !== undefined;
+        const hasY = value.y !== undefined;
+        if (
+          hasX !== hasY ||
+          (hasX && (typeof value.x !== 'number' || typeof value.y !== 'number'))
+        ) {
+          throw new Error(
+            `screen "${screen.name}" drag step x and y must be numbers provided together (omitted = element center)`,
+          );
+        }
+      }
+      if (kind === 'fail') {
+        const command = typeof value === 'string' ? value : value?.command;
+        if (typeof command !== 'string' || !command.trim()) {
+          throw new Error(
+            `screen "${screen.name}" fail step requires a command name`,
+          );
+        }
+        if (
+          value &&
+          typeof value === 'object' &&
+          value.times !== undefined &&
+          (!Number.isInteger(value.times) || value.times < 1)
+        ) {
+          throw new Error(
+            `screen "${screen.name}" fail step times must be a positive integer`,
+          );
+        }
+      }
       lastKind = kind;
     }
-    if (lastKind !== 'waitFor') {
+    if (lastKind !== 'waitFor' && lastKind !== 'waitGone') {
       throw new Error(
-        `screen "${screen.name}" must end with waitFor (found "${lastKind}")`,
+        `screen "${screen.name}" must end with waitFor or waitGone (found "${lastKind}")`,
       );
     }
   }
@@ -430,9 +493,59 @@ try {
       poll(`visible ${selector}`, WAIT_FOR_POLL_ATTEMPTS, async () =>
         (await elements(selector)).elements.some((element) => element.visible),
       ),
+    // #3589: absence assertion — the inverse of waitFor with the same poll
+    // budget, so a screen can end on "the element is gone" (post-action PNG).
+    waitGone: (selector) =>
+      poll(
+        `gone ${selector}`,
+        WAIT_FOR_POLL_ATTEMPTS,
+        async () =>
+          !(await elements(selector)).elements.some(
+            (element) => element.visible,
+          ),
+      ),
+    // #3589: unpark mock-LLM `hold: true` turns so later steps observe the
+    // released state. Screens that keep the hold for capture omit it.
+    release: () => {
+      mock.release();
+    },
+    // #3601: pin or restore the session status + runtime state through the
+    // debug e2e plane, so a screen can capture a transient lifecycle state
+    // (the blocking loader's failed state) deterministically.
+    state: async (spec, screenSessions) => {
+      const sessionId = screenSessions[screenSessions.length - 1];
+      if (!sessionId) {
+        throw new Error(
+          'state step requires a session step before it on the same screen',
+        );
+      }
+      const ref = `sessions/${encodeURIComponent(sessionId)}/state/`;
+      if (spec && spec.release) {
+        await control(`${ref}release`, {});
+        return;
+      }
+      if (!spec || !spec.hold || typeof spec.hold !== 'object') {
+        throw new Error('state step requires a hold object or release: true');
+      }
+      await control(`${ref}hold`, spec.hold);
+    },
     click: (selector) => control('ui/input', { action: 'click', selector }),
     // ui/input scrolls its target into view before dispatching the action.
     reveal: (selector) => control('ui/input', { action: 'move', selector }),
+    // #3604: arm the next N rejects of a named backend invoke so the send
+    // step's failure toast can be captured; `times` defaults to one.
+    fail: (value) => {
+      const command = typeof value === 'string' ? value : value?.command;
+      if (typeof command !== 'string' || !command.trim()) {
+        throw new Error('fail step requires a command name');
+      }
+      const times =
+        value && typeof value === 'object' ? value.times : undefined;
+      return control('fail-invoke', {
+        command: command.trim(),
+        ...(times === undefined ? {} : { times }),
+      });
+    },
     window: async (value) => {
       const { width, height } = parseWindowSize(value);
       const reply = await control('window', { width, height });
@@ -460,7 +573,9 @@ try {
             ? value.name
             : undefined;
       const wantedAssistant =
-        value && typeof value === 'object' && typeof value.assistant === 'string'
+        value &&
+        typeof value === 'object' &&
+        typeof value.assistant === 'string'
           ? value.assistant.trim()
           : '';
       if (!name || !String(name).trim()) {
@@ -603,6 +718,44 @@ try {
         `emulate: coarse-pointer active (warnings: ${reply.errors.join('; ') || 'none'})`,
       );
     },
+    // #3605: synthesize a Tauri drag into the webview. DnDContext receives
+    // drag state only from the OS via webview.onDragDropEvent, so DOM
+    // DragEvents cannot reach the composer drop hints; this step emits the
+    // matching per-kind `tauri://drag-*` runtime events through the
+    // ui/drag-drop route —
+    // `enter` registers the payload paths, `over` triggers the hover state.
+    // With x/y omitted the position is the target element center in CSS
+    // pixels, the same coordinate space DnDContext's findTarget compares
+    // against getBoundingClientRect (src/context/DnDContext.tsx:71-96).
+    drag: async (value) => {
+      let { x, y } = value;
+      if (x === undefined || y === undefined) {
+        const target =
+          typeof value.target === 'string' && value.target.trim()
+            ? value.target
+            : '[data-testid="agent-chat-input"]';
+        const reply = await elements(target);
+        const match = reply.elements.find((element) => element.visible);
+        if (!match) {
+          throw new Error(`drag: no visible element for "${target}"`);
+        }
+        x = Math.round(match.rect.x + match.rect.width / 2);
+        y = Math.round(match.rect.y + match.rect.height / 2);
+      }
+      await control('ui/drag-drop', {
+        type: 'enter',
+        paths: value.paths,
+        x,
+        y,
+      });
+      await control('ui/drag-drop', { type: 'over', x, y });
+    },
+    // #3605: clear the hover state a previous `drag:` step leaves behind
+    // (dragState persists until leave/drop). A position-less `leave`
+    // broadcasts to every registered drop zone.
+    dragEnd: async () => {
+      await control('ui/drag-drop', { type: 'leave' });
+    },
   };
 
   // Last window resize width in logical window pixels. Used to convert
@@ -688,6 +841,13 @@ try {
       // #3426: a previous screen's leftover script must not leak into this
       // one; each screen queues its own `llm:` entries.
       mock.reset();
+      // #3604: drop a reject armed by a previous screen that never reached
+      // its send step, so it cannot fail this screen's first invoke.
+      try {
+        await control('fail-invoke', undefined, 'DELETE');
+      } catch (error) {
+        summary(`${name}: fail-invoke reset failed: ${error.message}`);
+      }
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.
       // Closing the held CDP sessions reverts the overrides — Emulation.*
@@ -720,7 +880,16 @@ try {
         const [[kind, value]] = Object.entries(step);
         await runStep[kind](value, screenSessions, screenTasks);
       }
-      await settleOnScreen(lastWaitForSelector(steps));
+      // #3629: a screen ending on `waitGone` captures the frame where the
+      // target element is GONE, so the settle probe (which requires the last
+      // `waitFor` element to be visible and stable) would always time out
+      // with "no visible element" — the busy-gone screen's last `waitFor`
+      // is the very selector `waitGone` just removed. Skip settle there;
+      // the post-capture sleep below lets the frame paint.
+      const lastStepKind = Object.keys(steps[steps.length - 1] ?? {})[0];
+      await settleOnScreen(
+        lastStepKind === 'waitGone' ? null : lastWaitForSelector(steps),
+      );
       await sleep(1500);
       const {
         path: pngPath,
@@ -770,6 +939,28 @@ try {
     throw new Error(`screens not captured: ${failed.join(', ')}`);
   }
 
+  // #3525: the duplicate guard catches a capture that kept the previous
+  // screen's state, so it must not reject two screens designed to end in the
+  // same visual state. `session-reopen-error` proves the reopened session
+  // shows the same guide as the live `chat-error-bubble` (#3399), so when the
+  // captures settle identically the PNGs are byte-identical — observed on
+  // macOS and Windows at run 49401673246 (head c243ea67) after the base
+  // merges made the two states converge. Same-state pairs are logged and
+  // skipped; any other screen matching a seen hash is still flagged against
+  // the first-seen screen, so the guard keeps its full force everywhere else.
+  const SAME_STATE_PAIRS = new Set([
+    ['chat-error-bubble', 'session-reopen-error'].sort().join('=='),
+    // #3576: the portrait sheet is a radix dialog and the shortcut screen
+    // proves Ctrl+Shift+K must NOT close it, so both captures settle on the
+    // identical 500x680 sheet-open state by design (run 50184426940).
+    [
+      'chat-session-shortcut-ignored-behind-dialog',
+      'chat-session-side-panel-portrait',
+    ]
+      .sort()
+      .join('=='),
+  ]);
+
   const seenHashes = new Map();
   const duplicates = [];
   for (const { name } of SCREENS) {
@@ -780,7 +971,14 @@ try {
     summary(`${name}: sha256=${hash}`);
     const prev = seenHashes.get(hash);
     if (prev) {
-      duplicates.push(`${name} == ${prev} (${hash})`);
+      const pair = [prev, name].sort().join('==');
+      if (SAME_STATE_PAIRS.has(pair)) {
+        summary(`${name}: same state as ${prev} (intentional)`);
+      } else {
+        duplicates.push(`${name} == ${prev} (${hash})`);
+      }
+      // The first-seen screen keeps ownership of the hash so a later match
+      // reports against it.
     } else {
       seenHashes.set(hash, name);
     }

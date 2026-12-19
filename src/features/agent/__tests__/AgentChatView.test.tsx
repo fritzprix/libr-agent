@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,6 +14,9 @@ import { playbookStartToastId } from '../playbookStartFeedback';
 
 const mocks = vi.hoisted(() => ({
   agentSessionState: undefined as AgentSessionStateContextValue | undefined,
+  navigate: vi.fn(),
+  routeSessionId: 'session-2' as string | undefined,
+  hasSessionContext: true,
   isMobile: false,
   isPortrait: false,
   showSidePanel: false,
@@ -105,8 +108,9 @@ function createMockSession(): AgentSession {
 }
 
 vi.mock('react-router-dom', () => ({
-  useParams: () => ({ sessionId: 'session-2' }),
+  useParams: () => ({ sessionId: mocks.routeSessionId }),
   useSearchParams: () => [mocks.searchParams, mocks.setSearchParams],
+  useNavigate: () => mocks.navigate,
 }));
 
 vi.mock('@/context/AgentSessionContext', () => ({
@@ -114,7 +118,9 @@ vi.mock('@/context/AgentSessionContext', () => ({
     <>{props.children}</>
   ),
   useOptionalAgentSessionState: () =>
-    mocks.agentSessionState ?? createBaseSessionState(),
+    mocks.hasSessionContext
+      ? (mocks.agentSessionState ?? createBaseSessionState())
+      : undefined,
   useAgentSessionState: () => mocks.agentSessionState ?? createBaseSessionState(),
 }));
 
@@ -284,6 +290,17 @@ vi.mock('@paralleldrive/cuid2', () => ({
   createId: () => 'tool-call-id',
 }));
 
+// #3587 B-15: count how often the lazy UserPromptDialog chunk is imported.
+// The factory runs on the first dynamic import — the preload effect in
+// AgentChatView triggers it as soon as a prompt is pending.
+const dialogChunk = vi.hoisted(() => ({ loads: 0 }));
+vi.mock('../components/UserPromptDialog', () => {
+  dialogChunk.loads += 1;
+  return {
+    default: () => <div data-testid="user-prompt-dialog" />,
+  };
+});
+
 vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
@@ -306,6 +323,9 @@ vi.mock('@/lib/logger', () => ({
 describe('AgentChatView', () => {
   beforeEach(() => {
     mocks.agentSessionState = createSessionState();
+    mocks.navigate = vi.fn();
+    mocks.routeSessionId = 'session-2';
+    mocks.hasSessionContext = true;
     mocks.isMobile = false;
     mocks.isPortrait = false;
     mocks.showSidePanel = false;
@@ -343,6 +363,117 @@ describe('AgentChatView', () => {
 
     expect(screen.getAllByText('Loading session...')).not.toHaveLength(0);
     expect(screen.queryByText('mock-messages')).not.toBeInTheDocument();
+  });
+
+  // #3587 B-15: the lazy dialog chunk loads as soon as a prompt becomes
+  // pending, so the first open cannot show a frame with no dialog while the
+  // Suspense fallback (null) waits for the chunk.
+  it('preloads the lazy user-prompt dialog chunk when a prompt is pending', async () => {
+    const loadsBefore = dialogChunk.loads;
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+      pendingUserPrompt: {
+        requestId: 'req-preload',
+        kind: 'secret',
+        payload: {
+          kind: 'secret',
+          variableName: 'GITHUB_TOKEN',
+          label: 'GitHub token for this repo',
+          reuseNote: 'This value is reused for this session.',
+        },
+        createdAt: '2026-12-18T00:00:00.000Z',
+      },
+    });
+
+    render(<AgentChatView />);
+
+    await waitFor(() => {
+      expect(dialogChunk.loads).toBeGreaterThan(loadsBefore);
+    });
+  });
+
+  it('renders alert semantics and retry/back recovery actions when session start fails', async () => {
+    // #3561: the failed blocking loader is no longer a dead end — the error
+    // block announces itself (role="alert") and offers session-level retry
+    // (agent_resume_session) and back-to-sessions actions.
+    mocks.agentSessionState = createSessionState({
+      isSessionLoading: true,
+      session: createMockSession(),
+      runtimeState: {
+        ...createBaseRuntimeState(),
+        phase: 'failed',
+        initialization: {
+          result: 'failed',
+          error: 'Docker failed to start',
+        },
+      },
+    });
+
+    render(<AgentChatView />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Docker failed to start',
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Back to sessions/i }),
+    );
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Retry session start/i }),
+    );
+    // The global test setup mocks the Tauri invoke spy on window.
+    const tauriInvoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: ReturnType<typeof vi.fn> };
+      }
+    ).__TAURI_INTERNALS__.invoke;
+    await waitFor(() => {
+      // The @tauri-apps invoke wrapper passes a trailing undefined options
+      // argument through to the internals spy.
+      expect(tauriInvoke).toHaveBeenCalledWith(
+        'agent_resume_session',
+        { sessionId: 'session-1' },
+        undefined,
+      );
+    });
+  });
+
+  it('keeps the retry action when the session row never hydrated', async () => {
+    // #3561: the blocking loader also shows when `session` is null (the row
+    // has not loaded yet). Retry needs an id to resume, so it falls back to
+    // the route param — otherwise the button vanishes exactly when the
+    // session failed to come up.
+    mocks.agentSessionState = createSessionState({
+      isSessionLoading: true,
+      session: null,
+      runtimeState: {
+        ...createBaseRuntimeState(),
+        phase: 'failed',
+        initialization: { result: 'failed' },
+      },
+    });
+
+    render(<AgentChatView />);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Loading session...');
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Retry session start/i }),
+    );
+    const tauriInvoke = (
+      window as unknown as {
+        __TAURI_INTERNALS__: { invoke: ReturnType<typeof vi.fn> };
+      }
+    ).__TAURI_INTERNALS__.invoke;
+    await waitFor(() => {
+      expect(tauriInvoke).toHaveBeenCalledWith(
+        'agent_resume_session',
+        { sessionId: 'session-2' },
+        undefined,
+      );
+    });
   });
 
   it('keeps the current chat mounted while the next session is hydrating', () => {
@@ -547,6 +678,29 @@ describe('AgentChatView', () => {
     expect(screen.queryByTestId('sheet-content-right')).not.toBeInTheDocument();
   });
 
+  it('anchors the resize handle inside the panel rail (#3556)', () => {
+    mocks.agentSessionState = createSessionState({
+      session: createMockSession(),
+    });
+    mocks.showSidePanel = true;
+
+    render(<AgentChatView />);
+
+    const rail = screen.getByTestId('desktop-panel-rail');
+    const handle = screen.getByTestId('panel-resize-handle');
+    // The handle's absolute positioning must resolve against the rail (the
+    // chat/rail boundary), not the chat-body container: the rail is the
+    // nearest positioned ancestor.
+    expect(rail).toContainElement(handle);
+    expect(rail).toHaveClass('relative');
+    // The handle sits inside the rail's left edge (no -translate-x-1/2) so
+    // the rail's overflow-hidden cannot clip it, and its focus ring is inset
+    // so the rail cannot clip that either.
+    expect(handle).toHaveClass('left-0');
+    expect(handle).not.toHaveClass('-translate-x-1/2');
+    expect(handle).toHaveClass('focus-visible:ring-inset');
+  });
+
   it('overlays messages and composer with the sheet in portrait', () => {
     mocks.agentSessionState = createSessionState({
       session: createMockSession(),
@@ -673,5 +827,63 @@ describe('AgentChatView', () => {
     });
     expect(mocks.appendToolMessages).toHaveBeenCalled();
     expect(mocks.injectMessages).not.toHaveBeenCalled();
+  });
+
+  // #3563: the two dead-end failure views are centered empty-states with
+  // visible escape actions (icon + cause + Back/Retry) instead of bare text.
+  // jsdom's location.reload is non-configurable, so the whole location
+  // object is swapped for a prototype-chained stub and restored after.
+  function stubLocationReload() {
+    const reload = vi.fn();
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'location');
+    const stub = Object.create(window.location);
+    // defineProperty shadows the inherited non-writable reload; Object.assign
+    // would walk the prototype chain and throw in strict mode.
+    Object.defineProperty(stub, 'reload', {
+      value: reload,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      writable: true,
+      value: stub,
+    });
+    return {
+      reload,
+      restore: () => Object.defineProperty(window, 'location', descriptor!),
+    };
+  }
+
+  it('renders the session-not-found empty-state with working back and retry', () => {
+    mocks.agentSessionState = createSessionState({ session: null });
+
+    render(<AgentChatView />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Session not found or failed to load.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sessions' }));
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent');
+    const { reload, restore } = stubLocationReload();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    restore();
+  });
+
+  it('renders the context-unavailable empty-state with working back and retry', () => {
+    mocks.hasSessionContext = false;
+    mocks.routeSessionId = undefined;
+
+    render(<AgentChatView />);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Session context is unavailable.');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to sessions' }));
+    expect(mocks.navigate).toHaveBeenCalledWith('/agent');
+    const { reload, restore } = stubLocationReload();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+    restore();
   });
 });

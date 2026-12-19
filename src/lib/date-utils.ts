@@ -3,6 +3,8 @@
  * Provides consistent date/time formatting across the application
  */
 
+import i18n from './i18n';
+
 // Cache formatter instances to prevent expensive re-instantiations during render loops
 const relativeTimeFormatters = new Map<string, Intl.RelativeTimeFormat>();
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -229,9 +231,12 @@ export function formatMessageTime(
     return timeStr;
   }
   if (diffDays === 1) {
-    const isKorean =
-      locale && (Array.isArray(locale) ? locale[0] : locale).startsWith('ko');
-    return isKorean ? `어제 ${timeStr}` : `Yesterday ${timeStr}`;
+    // #3569: localize "Yesterday" via i18n instead of a hard-coded ko/en branch.
+    const requested = Array.isArray(locale) ? locale[0] : locale;
+    return i18n.t('baseBubble.yesterdayTime', {
+      time: timeStr,
+      lng: requested || i18n.language,
+    });
   }
   if (diffDays < 7) {
     const dayName = getDayNameFormatter(locale).format(date);

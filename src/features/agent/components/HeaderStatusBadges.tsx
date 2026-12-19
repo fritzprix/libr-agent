@@ -104,7 +104,7 @@ export function HeaderStatusBadges() {
                 aria-label={ariaLabel}
                 aria-controls="agent-side-panel-shell"
                 aria-expanded={expanded}
-                className="h-6 gap-1.5 border-primary/30 px-2 text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="h-7 gap-1.5 border-primary/30 px-2 text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span className="text-xs font-medium">{label}</span>

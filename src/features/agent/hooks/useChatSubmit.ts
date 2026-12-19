@@ -225,9 +225,13 @@ export function useChatSubmit({
         await onSubmitted?.();
         sent = true;
       } catch (err) {
-        // Restore input on error
+        // #3565: restore the input and say so locally. The error bubble is
+        // rendered in the message list, which can be scrolled out of view, so
+        // the restored text looked like the message simply vanished. Same
+        // local-feedback rule as the slash-command path below.
         setInput(currentInput);
         logger.error('Failed to submit message:', err);
+        toast.error(t('agent.chat.sendFailed'));
       } finally {
         isSubmittingRef.current = false;
         setIsSubmitting(false);
@@ -353,8 +357,7 @@ export function useChatSubmit({
             toast.success(result.message);
           } else {
             toast.error(
-              result.message ||
-                t('agent.chat.commandFailed', 'Command failed'),
+              result.message || t('agent.chat.commandFailed', 'Command failed'),
             );
             setInput(currentInput); // Restore input on error
           }

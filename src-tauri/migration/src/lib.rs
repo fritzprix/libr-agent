@@ -59,6 +59,8 @@ mod m20261117_000053_add_version_to_sessions;
 mod m20261205_000054_strip_scheduled_session_name_prefix;
 mod m20261206_000055_deduplicate_playbooks;
 mod m20261211_000056_add_last_error_to_sessions;
+mod m20261214_000057_add_last_preflight_token_metrics_to_sessions;
+mod m20261216_000058_add_tool_config_override_to_sessions;
 
 pub struct Migrator;
 
@@ -122,6 +124,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261205_000054_strip_scheduled_session_name_prefix::Migration),
             Box::new(m20261206_000055_deduplicate_playbooks::Migration),
             Box::new(m20261211_000056_add_last_error_to_sessions::Migration),
+            Box::new(m20261214_000057_add_last_preflight_token_metrics_to_sessions::Migration),
+            Box::new(m20261216_000058_add_tool_config_override_to_sessions::Migration),
         ]
     }
 }

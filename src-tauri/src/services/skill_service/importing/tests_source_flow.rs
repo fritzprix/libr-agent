@@ -60,6 +60,9 @@ fn init_plugin_repo(path: &Path, feature_skill: Option<&str>) {
     for args in [
         ["config", "user.email", "t@t"].as_slice(),
         ["config", "user.name", "t"].as_slice(),
+        // #3594: pin signing off in the test repo so a developer's global
+        // commit.gpgsign=true cannot block the commit behind pinentry.
+        ["config", "commit.gpgsign", "false"].as_slice(),
         ["add", "-A"].as_slice(),
         ["commit", "-m", "init"].as_slice(),
     ] {

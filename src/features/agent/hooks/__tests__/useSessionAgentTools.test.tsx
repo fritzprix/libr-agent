@@ -1,7 +1,10 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SessionRuntimeServerState } from '@/models/agent-ipc';
+import type {
+  SessionRuntimeServerState,
+  SessionToolOverride,
+} from '@/models/agent-ipc';
 
 const mocks = vi.hoisted(() => ({
   useAgentTools: vi.fn(() => ({
@@ -10,17 +13,23 @@ const mocks = vi.hoisted(() => ({
     error: null,
   })),
   buildMcpToolsDiscoveryRevision: vi.fn(
-    (_servers: SessionRuntimeServerState[], ready: boolean) =>
-      ready ? 'ready:1' : 'pending:0',
+    (servers: SessionRuntimeServerState[], ready: boolean, key?: string) =>
+      `${ready ? 'ready' : 'pending'}:${servers.length}:${key ?? ''}`,
+  ),
+  buildToolOverrideKey: vi.fn((override?: SessionToolOverride | null) =>
+    override ? `override:${JSON.stringify(override)}` : 'override:none',
   ),
   sessionId: 'session-1' as string | undefined,
   isProxyReady: false,
   servers: [] as SessionRuntimeServerState[],
+  toolConfigOverride: null as SessionToolOverride | null,
 }));
 
 vi.mock('@/context/AgentSessionContext', () => ({
   useAgentSessionState: () => ({
-    session: mocks.sessionId ? { id: mocks.sessionId } : null,
+    session: mocks.sessionId
+      ? { id: mocks.sessionId, toolConfigOverride: mocks.toolConfigOverride }
+      : null,
     isProxyReady: mocks.isProxyReady,
     runtimeState: { servers: mocks.servers },
   }),
@@ -28,6 +37,7 @@ vi.mock('@/context/AgentSessionContext', () => ({
 
 vi.mock('@/hooks/use-agent-tools', () => ({
   buildMcpToolsDiscoveryRevision: mocks.buildMcpToolsDiscoveryRevision,
+  buildToolOverrideKey: mocks.buildToolOverrideKey,
   useAgentTools: mocks.useAgentTools,
 }));
 
@@ -38,6 +48,7 @@ describe('useSessionAgentTools', () => {
     vi.clearAllMocks();
     mocks.sessionId = 'session-1';
     mocks.isProxyReady = false;
+    mocks.toolConfigOverride = null;
     mocks.servers = [
       {
         name: 'stdio-slow',
@@ -60,9 +71,10 @@ describe('useSessionAgentTools', () => {
         },
       ],
       false,
+      'override:none',
     );
     expect(mocks.useAgentTools).toHaveBeenCalledWith('session-1', {
-      discoveryRevision: 'pending:0',
+      discoveryRevision: 'pending:1:override:none',
     });
   });
 
@@ -80,7 +92,32 @@ describe('useSessionAgentTools', () => {
     renderHook(() => useSessionAgentTools());
 
     expect(mocks.useAgentTools).toHaveBeenCalledWith('session-1', {
-      discoveryRevision: 'ready:1',
+      discoveryRevision: 'ready:1:override:none',
+    });
+  });
+
+  it('#3522: keys the revision on the session tool override', () => {
+    mocks.isProxyReady = true;
+    mocks.toolConfigOverride = { builtinServices: ['planning'] };
+
+    renderHook(() => useSessionAgentTools());
+
+    expect(mocks.buildToolOverrideKey).toHaveBeenCalledWith({
+      builtinServices: ['planning'],
+    });
+    expect(mocks.buildMcpToolsDiscoveryRevision).toHaveBeenCalledWith(
+      [
+        {
+          name: 'stdio-slow',
+          status: 'connecting',
+          toolCount: 0,
+        },
+      ],
+      true,
+      'override:{"builtinServices":["planning"]}',
+    );
+    expect(mocks.useAgentTools).toHaveBeenCalledWith('session-1', {
+      discoveryRevision: 'ready:1:override:{"builtinServices":["planning"]}',
     });
   });
 });

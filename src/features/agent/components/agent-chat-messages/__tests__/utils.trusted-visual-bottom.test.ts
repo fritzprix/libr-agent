@@ -45,4 +45,27 @@ describe('isTrustedVisualBottom', () => {
       }),
     ).toBe(false);
   });
+
+  it('tolerates sub-pixel rounding noise inside the default pin threshold', () => {
+    // The default VISUAL_BOTTOM_THRESHOLD (16px) must keep the pin stable
+    // through ~one line of rounding/zoom noise instead of flapping at 4px.
+    expect(
+      isTrustedVisualBottom(10, 400, {
+        scrollHeight: 2_000,
+        clientHeight: 400,
+      }),
+    ).toBe(true);
+    expect(
+      isTrustedVisualBottom(16, 400, {
+        scrollHeight: 2_000,
+        clientHeight: 400,
+      }),
+    ).toBe(true);
+    expect(
+      isTrustedVisualBottom(17, 400, {
+        scrollHeight: 2_000,
+        clientHeight: 400,
+      }),
+    ).toBe(false);
+  });
 });

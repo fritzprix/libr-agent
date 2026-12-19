@@ -141,6 +141,13 @@ export interface AgentChatMessagesTestHarness {
  * The mock renders list items through the component's own itemContent and
  * Virtuoso component slots so that test assertions can inspect real DOM output.
  */
+/**
+ * #3622 G1.1: Virtuoso mounts a *slice* of the conversation, so tests need
+ * to shift the mock's itemContent index to reproduce a mounted window that
+ * starts above group 0. Reset to 0 by `resetAgentChatMessagesHarness`.
+ */
+export const virtuosoIndexOffset = { current: 0 };
+
 export function applyVirtuosoMockImpl(virtuosoMock: {
   mockImplementation: (
     fn: (props: VirtuosoMockProps) => React.ReactElement,
@@ -162,7 +169,9 @@ export function applyVirtuosoMockImpl(virtuosoMock: {
         <>
           {components?.Header ? <components.Header context={context} /> : null}
           {data.map((item, index) => (
-            <div key={item.message.id}>{itemContent(index, item)}</div>
+            <div key={item.message.id}>
+              {itemContent(index + virtuosoIndexOffset.current, item)}
+            </div>
           ))}
           {components?.Footer ? <components.Footer context={context} /> : null}
         </>
@@ -327,6 +336,7 @@ export function resetAgentChatMessagesHarness(args: {
   harness.scrollToIndexMock.mockClear();
   resizeObserverCallbacks.current = [];
   harness.hasVirtuosoHandle.current = true;
+  virtuosoIndexOffset.current = 0;
   harness.sessionState.session = {
     id: 'session-1',
     assistant: { name: 'Agent' },
@@ -399,6 +409,37 @@ export function dispatchExplicitUpwardScroll(
   scroller.dispatchEvent(
     new WheelEvent('wheel', { deltaY: -12, bubbles: true }),
   );
+  scroller.scrollTop = nextScrollTop;
+  scroller.dispatchEvent(new Event('scroll'));
+}
+
+/**
+ * Keyboard-driven upward scroll: a key press on the focused scroller, then the
+ * scroll event the browser fires for it. No wheel or touch event is involved,
+ * which is what the keyboard and screen-reader paths look like.
+ */
+export function dispatchKeyboardUpwardScroll(
+  scroller: HTMLDivElement,
+  nextScrollTop: number,
+  key: string,
+): void {
+  scroller.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+  );
+  scroller.scrollTop = nextScrollTop;
+  scroller.dispatchEvent(new Event('scroll'));
+}
+
+/**
+ * Scrollbar drag: the press lands on the scroller box itself (not a bubble),
+ * then the scroll event follows. jsdom has no PointerEvent, so a plain Event
+ * of that type is enough to reach the listener.
+ */
+export function dispatchScrollbarDragScroll(
+  scroller: HTMLDivElement,
+  nextScrollTop: number,
+): void {
+  scroller.dispatchEvent(new Event('pointerdown', { bubbles: true }));
   scroller.scrollTop = nextScrollTop;
   scroller.dispatchEvent(new Event('scroll'));
 }

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import unittest
 
-from comment_markers import GATEKEEPER_VERDICTS, WORKER_KINDS, owner_answer, owner_comments, parse_markers
+from comment_markers import (GATEKEEPER_VERDICTS, WORKER_KINDS, is_owner_author, owner_answer,
+                             owner_comments, parse_markers)
 
 
 def comment(body: str, login: str = "me", created: str = "t1", assoc: str = "NONE") -> dict:
@@ -41,6 +42,22 @@ class MarkerTests(unittest.TestCase):
         self.assertEqual((verdicts[0]["verdict"], verdicts[0]["head"], verdicts[0]["round"]),
                          ("changes-requested", "sha1", "2"))
         self.assertEqual((worker[0]["kind"], worker[0]["createdAt"]), ("response", "t2"))
+
+
+class OwnerAuthorTests(unittest.TestCase):
+    def test_is_owner_author_matches_me_or_owner_association(self):
+        self.assertTrue(is_owner_author("me", "NONE", "me"))
+        self.assertTrue(is_owner_author("x", "OWNER", "me"))
+        self.assertTrue(is_owner_author("x", "MEMBER", "me"))
+        self.assertTrue(is_owner_author("x", "COLLABORATOR", "me"))
+
+    def test_is_owner_author_rejects_external_authors(self):
+        self.assertFalse(is_owner_author("x", "NONE", "me"))
+        self.assertFalse(is_owner_author("x", "CONTRIBUTOR", "me"))
+        self.assertFalse(is_owner_author("x", "FIRST_TIME_CONTRIBUTOR", "me"))
+        self.assertFalse(is_owner_author("x", "FIRST_TIMER", "me"))
+        self.assertFalse(is_owner_author("x", None, "me"))
+        self.assertFalse(is_owner_author("", None, "me"))
 
 
 class OwnerCommentTests(unittest.TestCase):

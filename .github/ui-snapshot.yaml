@@ -28,6 +28,10 @@
 #                        chunk. The app has no API key configured and makes no external calls.
 #   send: <text>         post a user message to the screen's last session and start the agent
 #                        turn (needs a session: step before it; e.g. send: hello)
+#   fail: <command>      make the next Tauri invoke of <command> reject so the
+#                        resulting failure toast can be captured (object form
+#                        {command, times} arms several rejects; the runner
+#                        clears armed rejects at every screen start)
 #   emulate: coarse-pointer
 #                        force coarse-pointer media evaluation for the rest of this screen,
 #                        so UI gated on (@media(hover:hover)_and_(pointer:fine)) renders its
@@ -43,6 +47,19 @@
 #                        keeps the fine-pointer capture (scripts/cdp-media-emulation.mjs).
 #                        The state is cleared at the start of every screen that does not
 #                        declare it.
+#   drag: {paths: [...], x?, y?, target?}
+#                        synthesize Tauri drag-and-drop events (#3605): emits
+#                        `enter` (carrying the paths) + `over` through the
+#                        ui/drag-drop control route, which re-emits the
+#                        matching `tauri://drag-*` runtime events DnDContext
+#                        listens for —
+#                        DOM DragEvents never populate payload.paths. The
+#                        position defaults to the center of the `target`
+#                        element (default [data-testid="agent-chat-input"]);
+#                        explicit x/y are CSS pixels.
+#   dragEnd: true         clear the drag hover state left by a previous
+#                        `drag:` step (emits `leave` to every drop zone);
+#                        dragState persists until leave/drop.
 #
 # The extension is never connected on CI, so the install steps list
 # ('... ol') appears once the Agent browser section has loaded its status.
@@ -137,6 +154,40 @@ screens:
       # (round-1 G1.1: a 500x680 window is portrait on all 3 OSes).
       - click: 'button[aria-controls="agent-side-panel-shell"]'
       - waitFor: '[data-testid="desktop-panel-rail"][data-open="true"]'
+  # #3596: the panel resize handle is transparent at rest; its only resting
+  # affordance is `hover:bg-primary/20` (PanelResizeHandle.tsx), and synthetic
+  # DOM events cannot trigger CSS :hover. `forceStates` marks the element and
+  # injects the shipped hover declarations, so the capture shows them.
+  - name: chat-session-side-panel-resize-handle-hover
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-testid="desktop-panel-rail"][data-open="true"]'
+      - input:
+          {
+            action: hover,
+            selector: '[data-testid="panel-resize-handle"]',
+            forceStates: [hover],
+          }
+      - waitFor: '[data-testid="panel-resize-handle"][data-e2e-force~="hover"]'
+  # #3596: the same handle's focus-visible affordance (bg-primary/30 + inset
+  # ring, PanelResizeHandle.tsx). `key` cannot carry a target (ui_plan.rs
+  # NO_TARGET_ACTIONS) while forceStates requires one, so the hover action
+  # supplies the target and the forced state stays focus-visible.
+  - name: chat-session-side-panel-resize-handle-focus-visible
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-testid="desktop-panel-rail"][data-open="true"]'
+      - input:
+          {
+            action: hover,
+            selector: '[data-testid="panel-resize-handle"]',
+            forceStates: [focus-visible],
+          }
+      - waitFor: '[data-testid="panel-resize-handle"][data-e2e-force~="focus-visible"]'
   # #3486 round-1 (G1.1): portrait overlay — 500x680 has height > width on
   # all 3 OSes (macOS clamps height around 684px), so `useIsPortrait` is true
   # and the side panel opens as an overlay sheet covering both the messages
@@ -148,6 +199,22 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"]'
       - click: 'button[aria-controls="agent-side-panel-shell"]'
       - waitFor: '[role="dialog"]'
+  # #3576: panel shortcuts must be ignored while a modal dialog is open. The
+  # portrait sheet is a radix dialog ([role="dialog"]); with it open, the
+  # Cmd/Ctrl+Shift+K shell toggle must not fire. If the dialog guard in
+  # usePanelShortcuts regressed, toggleShell would close the sheet and the
+  # final data-state="open" gate below would fail. The final frame is
+  # intentionally identical to `chat-session-side-panel-portrait` (same
+  # visual state; whitelisted in the runner's SAME_STATE_PAIRS).
+  - name: chat-session-shortcut-ignored-behind-dialog
+    steps:
+      - window: 500x680
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-slot="sheet-content"][data-state="open"]'
+      - input: { action: key, selector: body, key: k, modifiers: [Ctrl, Shift] }
+      - waitFor: '[data-slot="sheet-content"][data-state="open"]'
   - name: chat-session-mcp-tools
     steps:
       # Distinct from `session: demo` (Master Mind / assistants[0]): bind the
@@ -168,6 +235,20 @@ screens:
       # header (#3407). Capture it and its tooltip, which opens on click.
       - waitFor: '[data-testid="context-gauge-bar"]'
       - click: '[data-testid="metrics-badge"]'
+      - waitFor: '[data-slot="tooltip-content"]'
+  # #3576: the header panel-toggle tooltip now surfaces the keyboard binding
+  # "Toggle agent panels (⌘K / Ctrl+Shift+K)". Hover opens the radix tooltip
+  # without opening the panel; a click would open the side panel and move
+  # focus off the trigger, which closes the tooltip before the capture.
+  - name: chat-session-shell-toggle-tooltip
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input:
+          {
+            action: hover,
+            selector: 'button[aria-controls="agent-side-panel-shell"]',
+          }
       - waitFor: '[data-slot="tooltip-content"]'
   # #3463: a completed assistant turn in the default document layout. On
   # fine-pointer devices the footer (actions + timestamp) reveals together
@@ -247,6 +328,18 @@ screens:
       - waitFor: '[aria-label="Regenerate"]'
       - emulate: coarse-pointer
       - waitFor: '[data-testid="message-action-bar"]'
+  # #3638: the Fork button in the assistant action bar creates a new session
+  # and opens it. The forked session's sidebar entry carries the "Forked from
+  # session" badge; combining it with the active sidebar button proves the
+  # app navigated to the new session after the fork.
+  - name: chat-session-fork-navigation
+    steps:
+      - session: fork-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - send: Reply with one short sentence.
+      - waitFor: '[data-testid="message-footer"]'
+      - click: '[data-testid="message-footer"] button[aria-label="Fork"]'
+      - waitFor: '[data-slot="sidebar-menu-button"][data-active="true"] [title^="Forked from session"]'
   - name: planning-panel
     steps:
       - session: demo
@@ -295,13 +388,17 @@ screens:
   # The macOS runner clamps the window to 1000x684, which leaves the message
   # column too short to fit the bubble without scrolling, so reveal the bubble
   # header first: the title and body then stay in the capture on every OS.
+  # #3650: the send goes through the `send:` step, like every other error
+  # screen (chat-session-llm-error-503 and friends). Typing into the composer
+  # and clicking submit raced it: in run 50260210448 the Windows app log shows
+  # no message injection at all between 09:09:40 and 09:11:57, so the scripted
+  # 401 was never requested and the guide button never appeared.
   - name: chat-error-bubble
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { status: 401 }
-      - input: { action: type, selector: 'form textarea', text: 'hello' }
-      - click: 'form button[type="submit"]'
+      - send: Show the API key problem guide.
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
@@ -342,6 +439,73 @@ screens:
       # with the same waitFor-first / waitFor-last sandwich as above.
       - reveal: '[data-testid="tool-call-error"]'
       - waitFor: '[data-testid="tool-call-error"]'
+  # #3571: the user-prompt dialog states what Cancel does. A scripted
+  # `ui__askUser` tool call opens the shared prompt dialog (#2543) and blocks
+  # the tool call until the user answers, so the dialog stays on screen for
+  # the capture. `ui` is a core builtin service (`service_id.rs` `optional:
+  # false`, `factory.rs:112`), so every session can call it. The hint line
+  # carries `user-prompt-cancel-hint`; the question kind renders
+  # `cancelHint` ("Cancel and the agent continues without your answer.").
+  - name: chat-session-user-prompt-cancel-hint
+    steps:
+      - session: prompt-hint-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm:
+          toolCall:
+            name: ui__askUser
+            arguments:
+              questions:
+                - id: release
+                  question: Release name?
+      - send: Ask the user for the release name.
+      - waitFor: '[data-testid="user-prompt-cancel-hint"]'
+      - reveal: '[data-testid="user-prompt-cancel-hint"]'
+      - waitFor: '[data-testid="user-prompt-cancel-hint"]'
+  # #3587: a failed submit attempt (dialog opened, nothing answered, Submit
+  # pressed) marks the unanswered question legends with `text-destructive`
+  # and swaps the disabled-Submit silence for the `user-prompt-remaining-hint`
+  # alert. The scripted empty submit below drives exactly that state; the
+  # dialog stays open (the tool call is still blocked), so the capture shows
+  # the alert next to the destructive legends.
+  - name: chat-session-user-prompt-remaining-hint
+    steps:
+      - session: prompt-remaining-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm:
+          toolCall:
+            name: ui__askUser
+            arguments:
+              questions:
+                - id: release
+                  question: Release name?
+      - send: Ask the user for the release name.
+      - waitFor: '[data-testid="user-prompt-cancel-hint"]'
+      - click: '[role="dialog"] button[type="submit"]'
+      - waitFor: '[data-testid="user-prompt-remaining-hint"]'
+      - reveal: '[data-testid="user-prompt-remaining-hint"]'
+      - waitFor: '[data-testid="user-prompt-remaining-hint"]'
+  # #3570: the approval card must lead with a humanized one-line argument
+  # summary (terminal icon + command preview for shell tools) above the raw
+  # JSON, which now sits behind the expandable "Arguments" details layer and
+  # is collapsed by default. The mock LLM issues a workspace__runShell tool
+  # call; the bundled sensitive-tools list (sensitive_tools.json) gates it
+  # behind a pending approval, so the card renders un-answered and the
+  # summary row is the capture target. The card anchors above the composer
+  # and stays inside the macOS 684 px clamp, so no reveal step is needed.
+  - name: chat-session-approval-card
+    steps:
+      - session: approval-card-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm:
+          {
+            toolCall:
+              {
+                name: workspace__runShell,
+                arguments: { command: 'echo snapshot' },
+              },
+          }
+      - send: Show the approval card.
+      - waitFor: '[data-testid="approval-args-summary"]'
   # #3398 G1.1: the busy banner is the neutral "Processing your request..."
   # line — #3398 made busy and queued neutral instead of warning orange. The
   # mock holds the answer (delayMs pauses before each streamed chunk), so the
@@ -362,6 +526,43 @@ screens:
       - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
       - send: Tell me something slowly.
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3589: absence assertion — the busy banner must disappear once the turn
+  # completes. The screen ends on waitGone, so the captured PNG is the
+  # post-action frame showing the banner gone (the "indicator disappears"
+  # shape that previously fell back to `not producible`).
+  - name: chat-session-busy-gone
+    steps:
+      - session: busy-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      # The turn must stay Busy long enough for the busy-status waitFor to
+      # poll it before completing; 400ms finished inside the poll interval on
+      # ubuntu/windows (run 50200069112: screens not captured).
+      - llm: { text: 'Quick answer.', delayMs: 3000 }
+      - send: Say something quickly.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - waitGone: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3589: deterministic guarded state — the mock LLM parks the turn
+  # (`hold: true`) so the session stays Busy and the guarded controls stay
+  # disabled through capture, on all three OS runners. No `release` step:
+  # the held stream stays open until the runner kills the process tree.
+  - name: chat-session-held-busy-disabled
+    steps:
+      - session: busy-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3601: the blocking loader's failed state. Production keeps it for one
+  # round trip: the provisioning failure flips the session status to Error
+  # right after the failed runtime state lands, swapping the loader out.
+  # The runner pins the session instead: `state: hold` keeps status
+  # provisioning with a failed runtime state until the capture completes.
+  - name: chat-session-init-failed-loader
+    steps:
+      - session: loader-demo
+      - state:
+          hold: { error: 'Mock provisioning failure for the loader snapshot.' }
+      - waitFor: '[data-testid="session-loading-failure"]'
   # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
   # stack (AgentChatInput.tsx), directly under ComposerBusyTipStrip
   # (AgentChatView.tsx:197-199 render order). This screen clicks YOLO in the
@@ -417,7 +618,12 @@ screens:
     steps:
       - session: thinking-demo
       - waitFor: '[data-testid="agent-chat-body"]'
-      - llm: { reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.', text: 'Hello! How can I help you today?', delayMs: 20000 }
+      - llm:
+          {
+            reasoning: 'The user wants a greeting. I should answer briefly and warmly, and check whether they need anything specific before adding more.',
+            text: 'Hello! How can I help you today?',
+            delayMs: 20000,
+          }
       - send: Show the thinking bubble.
       - waitFor: '[data-testid="thinking-bubble"]'
   # #3399: the same scripted 401 failing send as chat-error-bubble (the mock
@@ -431,7 +637,11 @@ screens:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
       - llm: { status: 401 }
-      - input: {action: type, selector: 'form textarea', text: 'hello'}
+      # #3648: same disabled-composer race as chat-error-bubble — wait
+      # for the composer to be ready before typing and before clicking.
+      - waitFor: 'form textarea:not([disabled])'
+      - input: { action: type, selector: 'form textarea', text: 'hello' }
+      - waitFor: 'form button[type="submit"]:not([disabled])'
       - click: 'form button[type="submit"]'
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - goto: /history
@@ -440,6 +650,187 @@ screens:
       - waitFor: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - reveal: '[data-testid="agent-chat-body"] button[aria-label="API key problem"]'
       - waitFor: '[data-testid="agent-chat-body"] details'
+  # #3563: the session-not-found dead end is now a centered empty-state
+  # (icon + one-line cause + Back to sessions / Retry, AgentChatView.tsx
+  # SessionFailureEmptyState). A route session id the backend does not know
+  # fails openAgentSession and renders the view; the not_found session-gone
+  # reason deliberately keeps it (AgentSessionKeepAliveHost.tsx).
+  - name: chat-session-not-found
+    steps:
+      - goto: /agent/session-not-found-ci
+      - waitFor: 'div[role="alert"]'
+      - reveal: 'div[role="alert"]'
+      - waitFor: 'div[role="alert"] button'
+  # #3525/#3543: the status bar picker truncates `Provider · Model`
+  # (sm:w-[11.5rem]) and shows the active model settings in a hover tooltip
+  # (AgentModelPicker.tsx) — but only while the picker is disabled, i.e. the
+  # workflow is busy (#3543). The screen therefore starts a slow mock turn
+  # (the same `llm:` delayMs pattern as chat-session-busy-banner), waits for
+  # the busy state, then hovers the disabled trigger. The PNG shows the full
+  # provider/model identity plus Max Input Context, Max Output Tokens,
+  # Temperature, Thinking Effort, and Context Strategy. The hover step is the
+  # same one the tools-count tooltip uses (#3468).
+  # These screens run after session-reopen-error. An earlier attempt to dodge
+  # the `duplicate screenshots:` guard by order alone did not work: the pair
+  # chat-error-bubble == session-reopen-error is an intentional same-state
+  # pair (#3399), and the runner now recognizes it via SAME_STATE_PAIRS in
+  # scripts/ci-ui-snapshot.mjs (run 49401673246, head c243ea67).
+  - name: chat-session-model-picker-tooltip
+    steps:
+      - session: model-picker-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
+      - send: Tell me something slowly.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - input:
+          {
+            action: hover,
+            selector: '[data-testid="agent-model-picker-trigger"]',
+          }
+      - waitFor: '[data-slot="tooltip-content"]'
+  # #3543: the enabled picker renders no model-config tooltip at all (the
+  # tooltip exists only on the disabled trigger). The runner can only wait
+  # for presence, so this screen hovers the enabled trigger and captures;
+  # the evidence is the absent tooltip card over the status bar in the
+  # artifact PNG (verified after the run).
+  - name: chat-session-model-picker-enabled-no-tooltip
+    steps:
+      - session: model-picker-enabled-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input:
+          {
+            action: hover,
+            selector: '[data-testid="agent-model-picker-trigger"]',
+          }
+      - waitFor: '[data-testid="agent-model-picker-trigger"]'
+  # #3525 acceptance 2 / #3543: the enabled picker renders no tooltip, so
+  # this capture shows the dropdown list open with no tooltip over the
+  # trigger.
+  - name: chat-session-model-picker-open
+    steps:
+      - session: model-picker-open-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: '[data-testid="agent-model-picker-trigger"]'
+      - waitFor: '[data-slot="select-content"]'
+  # #3549: an ErrorBubble must never sit next to the busy indicator. This
+  # screen fails a send with a 503 (the same scripted mock failure as
+  # chat-session-llm-error-503), reopens the session from History so the
+  # warm-switch cache holds the `{ status: 'error', lastError }` snapshot,
+  # starts a slow second turn, and reopens the session once more. The capture
+  # must show the busy status with no error bubble beside it: the footer
+  # gates both session-level bubbles on the workflow status
+  # (VirtuosoListComponents.tsx, AgentChatMessagesFooter), and a non-merged
+  # open of a session that is not in `error` clears the stored error
+  # (useAgentSessionEvents.ts, applyOpenSessionPayload).
+  #
+  # Placement is load-bearing, not cosmetic. The gauge-warning screen right
+  # below SAVES the 8K window chip and cannot put it back without changing
+  # its own capture, so every screen after it inherits 8K: both turns here
+  # would then die at the preflight gate (INVALID_CONTEXT_STATE,
+  # token_limit.rs:229) in about 4 ms instead of reaching the mock, and the
+  # busy waitFor would time out. Run 49956390344 (head 976e31287) placed
+  # this screen after that save and failed on all three OSes; its app.log
+  # shows the first turn's scripted "503" arriving as "This session needs a
+  # larger context limit". Before the save the screen runs on the 48K that
+  # default_context_management_settings starts from (context.rs:37), which
+  # is what makes both the failure and the 20 s delay real.
+  #
+  # The 503 is queued once, not three times: the mock consumes one queued
+  # entry per chat/completions call and an entry with `times` repeats that
+  # many times (scripts/ci-mock-llm-server.mjs:9-14), so `times: 3` would
+  # have left two 503s in front of the slow answer and the second turn
+  # would have consumed a third 503 instead of the 20 s text.
+  - name: chat-stale-error-while-busy
+    steps:
+      - session: stale-error-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { status: 503 }
+      - send: Show the server-fault error bubble.
+      - waitFor: '[data-testid="error-bubble"]'
+      - goto: /history
+      - waitFor: '[aria-label="Bookmark session"]'
+      - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
+      - waitFor: '[data-testid="error-bubble"]'
+      - llm: { text: 'The slowest answer in the west.', delayMs: 20000 }
+      - send: Now take your time.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - goto: /history
+      - waitFor: '[aria-label="Bookmark session"]'
+      - click: 'button[aria-label="View session stale-error-demo"], button[aria-label="Continue session stale-error-demo"], button[aria-label="Resume session stale-error-demo"]'
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3522: a session tool override surfaces in three places at once — the
+  # right drawer notice with its Reset action, the status bar pill, and the
+  # session list entry. The journey is the real one: the mock LLM calls
+  # tool__selectTools, the approval card (always required for that tool,
+  # agent/tool_approvals/mod.rs:119) is approved, and the badge must appear
+  # live with no reload. The drawer is opened last so one capture shows both
+  # the notice and the status bar pill.
+  - name: session-tool-override-active
+    steps:
+      - session: override-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm:
+          {
+            toolCall:
+              {
+                name: tool__selectTools,
+                arguments: { builtinServices: [browser] },
+              },
+          }
+      - send: Use only the browser service for this session.
+      - waitFor: '[data-testid="tool-approval-approve"]'
+      - click: '[data-testid="tool-approval-approve"]'
+      - waitFor: '[data-testid="status-bar-tool-override-indicator"]'
+      - click: 'button[aria-controls="agent-side-panel-shell"]'
+      - waitFor: '[data-testid="tool-override-reset"]'
+  # #3553: the workspace file preview renders Markdown through the same shared
+  # buildMarkdownComponents + remarkGfm/remarkMath + rehypeKatex path as chat
+  # (headings, lists, tables, Prism code, mermaid SVG, KaTeX). The snapshot
+  # workspace starts empty, so a scripted workspace__writeFile tool call
+  # creates the file during the turn; the workspace panel refreshes on message
+  # events (useWorkspaceFiles.ts:226-237), and the file-row wait doubles as the
+  # turn-completion gate. The final wait gates on the rendered mermaid SVG
+  # (MermaidBlock renders data-testid="mermaid-diagram" only when the SVG is
+  # ready), proving the same CodeBlock/MermaidBlock path as chat. The unique
+  # file name avoids collisions with pre-existing workspace files.
+  # ORDERING: this screen sends a turn, so it must run before
+  # `chat-session-context-gauge-warning`, which saves Max Input Context 8K.
+  # Run 50102235545 placed this screen after it: the tool-heavy system prompt
+  # (29,810 conservative tokens) exceeded the 8,192 window, preflight blocked
+  # the LLM request ("Rust preflight blocked LLM request ...
+  # conservative_prompt_tokens=29810" in the run's app.log), the tool call
+  # never dispatched, and the file-row wait timed out. This screen saves no
+  # settings, so moving it earlier is safe.
+  - name: workspace-file-preview-markdown
+    steps:
+      - session: preview-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      # workspace__writeFile is in the default requires_approval list
+      # (src-tauri/src/mcp/builtin/workspace/sensitive_tools.json), so in
+      # Normal mode the tool call opens an approval card that no runner step
+      # answers and the file is never written (run 50096147993: the file-row
+      # wait timed out). YOLO auto-approves it — the same mode switch the
+      # chat-session-yolo-pill screen uses.
+      - click: '[data-testid="execution-mode-control"] button:nth-of-type(2)'
+      - waitFor: '[data-testid="execution-mode-pill"]'
+      - llm:
+          {
+            toolCall:
+              {
+                name: workspace__writeFile,
+                arguments:
+                  {
+                    path: 'ui-snapshot-preview-3553.md',
+                    content: "# Snapshot Preview\n\nThe workspace file preview renders Markdown like chat.\n\n- Heading, list, table below\n- Prism code fence\n- Mermaid diagram\n- Inline KaTeX math\n\n## Table\n\n| Feature | Renders |\n| --- | --- |\n| Table | Yes |\n\n## Code\n\n```ts\nconst greeting = 'hello';\n```\n\n## Mermaid\n\n```mermaid\ngraph TD;\n  A[Start] --> B[Rendered];\n```\n\nInline math: $\\alpha + \\beta$ renders via KaTeX.\n",
+                  },
+              },
+          }
+      - send: Write the preview file, then finish.
+      - panel: workspace
+      - waitFor: 'span[title="ui-snapshot-preview-3553.md"]'
+      - click: 'span[title="ui-snapshot-preview-3553.md"]'
+      - waitFor: '[role="region"][aria-label="Markdown preview"]'
+      - waitFor: '[role="region"][aria-label="Markdown preview"] [data-testid="mermaid-diagram"]'
   # #3433 round 2 (G2.2): the header gauge reads PreflightTokenMetrics
   # (calculateContextGauge in token-metrics.ts), which the backend computes
   # locally and emits before the request (token_limit.rs:53-70), so the
@@ -471,9 +862,9 @@ screens:
   - name: settings-ai-models-concurrency-default-off
     steps:
       - goto: /settings?tab=ai-models
-      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
-      - reveal: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
-      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"][aria-checked="false"]'
+      - reveal: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"][aria-checked="false"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"][aria-checked="false"]'
   # Per-provider request concurrency control in Settings → AI Models (#3482;
   # gatekeeper #3484 G1.4): every provider card carries the Switch + number
   # input; the first card's control is revealed here. Since #3496 the limit is
@@ -488,11 +879,11 @@ screens:
   - name: settings-ai-models-concurrency
     steps:
       - goto: /settings?tab=ai-models
-      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"][aria-checked="false"]'
-      - click: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle concurrency limit"]'
-      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"]'
-      - reveal: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"] + p'
-      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent requests"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"][aria-checked="false"]'
+      - click: '[role="tabpanel"][data-state="active"] button[aria-label="Toggle session concurrency limit"]'
+      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent sessions"]'
+      - reveal: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent sessions"] + p'
+      - waitFor: '[role="tabpanel"][data-state="active"] input[aria-label="Max concurrent sessions"]'
   # Settings → Advanced "Performance & Concurrency" after the session caps
   # were removed (#3482; gatekeeper #3484 G1.4): the section shows only the
   # shell/process limits. Reveal a process field (not the heading) so the
@@ -504,6 +895,52 @@ screens:
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"]'
       - reveal: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 20"] + p'
       - waitFor: '[role="tabpanel"][data-state="active"] input[placeholder="e.g., 10"]'
+  # #3573: the composer textarea carries combobox semantics toward the
+  # @/ suggestion listbox. The wiring itself is semantic (aria-expanded /
+  # aria-controls / aria-activedescendant + an sr-only hint), so this screen
+  # evidences the visible half: typing "@" opens the listbox the textarea
+  # now references. The sr-only hint string is announced, not painted, so no
+  # capture can show it (the runner screenshots pixels; see
+  # scripts/ci-ui-snapshot.mjs capture step).
+  - name: chat-session-composer-suggestions
+    steps:
+      - session: composer-suggestions-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - input: { action: type, selector: 'textarea', text: '@' }
+      - waitFor: '#input-token-listbox'
+  # #3605: composer drop hints. DnDContext only receives drag state from the
+  # OS via webview.onDragDropEvent, so the runner synthesizes the same
+  # per-kind `tauri://drag-*` runtime events through the ui/drag-drop route.
+  # The drop hint
+  # validates file types by extension only (attachment-picker.ts), so the
+  # paths never need to exist on disk. dragState persists until leave/drop:
+  # the second screen starts with dragEnd to clear the first screen's hover,
+  # and both run after the other composer screens so the leak stays local.
+  - name: chat-session-drop-hint-invalid
+    steps:
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - drag: { paths: [/tmp/snapshot-drop-invalid.zip] }
+      - waitFor: '[data-testid="agent-chat-input"][data-drag-state="invalid"]'
+  - name: chat-session-drop-hint-valid
+    steps:
+      - dragEnd: true
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - drag: { paths: [/tmp/snapshot-drop-valid.png] }
+      - waitFor: '[data-testid="agent-chat-input"][data-drag-state="valid"]'
+  # #3604: the send-failure toast only fires from a rejected Tauri invoke, so
+  # no screen could capture it before: the fail: step arms one reject of
+  # agent_inject_messages (the composer's first-send invoke), the submit
+  # consumes it, and the toast is the captured evidence.
+  - name: chat-send-failure-toast
+    steps:
+      - session: fail-toast-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - fail: agent_inject_messages
+      - input: { action: type, selector: 'form textarea', text: 'hello' }
+      - click: 'form button[type="submit"]'
+      - waitFor: '[data-sonner-toast]'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays
@@ -524,3 +961,12 @@ screens:
       - waitFor: '[data-testid="context-window-card"]'
       - reveal: '[aria-label="Context Management Strategy"]'
       - waitFor: '[data-testid="context-window-card"]'
+  # #3619: the work-location pick button and dashed drop zone live on the
+  # draft chat view, one assistant click past where the `home` screen stops
+  # (assistant selection). The card button carries a stable aria-label; the
+  # pick button gets a testid so the capture can wait on it directly.
+  - name: home-work-location
+    steps:
+      - waitFor: 'button[aria-label^="Start session with"]'
+      - click: 'button[aria-label^="Start session with"]'
+      - waitFor: '[data-testid="workspace-pick-button"]'

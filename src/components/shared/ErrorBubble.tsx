@@ -19,6 +19,7 @@ import {
   ArrowLeftRight,
 } from 'lucide-react';
 import { getLogger } from '@/lib/logger';
+import { useClipboard } from '@/hooks/useClipboard';
 import { toast } from 'sonner';
 import { ReasoningStopGuide, isReasoningStopCode } from './ReasoningStopGuide';
 import {
@@ -146,10 +147,11 @@ export const ErrorBubble: React.FC<ErrorBubbleProps> = memo(
     const showDetails =
       !reasoningStopCode && !isInvalidContextState && detailsLines.length > 0;
 
+    const { copyToClipboard } = useClipboard();
     const [copiedDetails, setCopiedDetails] = useState(false);
     const handleCopyDetails = async () => {
       try {
-        await navigator.clipboard.writeText(detailsText);
+        await copyToClipboard(detailsText);
         setCopiedDetails(true);
         setTimeout(() => setCopiedDetails(false), 2000);
       } catch (err) {

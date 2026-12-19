@@ -5,11 +5,41 @@ import { describe, expect, it, vi } from 'vitest';
 import { PendingApprovalWidget } from '../PendingApprovalWidget';
 import type { PendingApproval } from '@/context/AgentSessionContext';
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, defaultValue?: string) => defaultValue ?? key,
-  }),
-}));
+vi.mock('react-i18next', async () => {
+  const { default: en } = await import('@/locales/en/common.json');
+  return {
+    useTranslation: () => ({
+      // Resolves keys against the real locale file (#3404, #3568) so tests
+      // assert the text users actually see.
+      t: (
+        key: string,
+        fallbackOrOptions?: string | { defaultValue?: string; count?: number },
+      ) => {
+        const value = key
+          .split('.')
+          .reduce<unknown>(
+            (acc, part) =>
+              acc && typeof acc === 'object'
+                ? (acc as Record<string, unknown>)[part]
+                : undefined,
+            en,
+          );
+        if (typeof value !== 'string') {
+          return typeof fallbackOrOptions === 'string'
+            ? fallbackOrOptions
+            : (fallbackOrOptions?.defaultValue ?? key);
+        }
+        const count =
+          typeof fallbackOrOptions === 'object'
+            ? fallbackOrOptions?.count
+            : undefined;
+        return count === undefined
+          ? value
+          : value.replace('{{count}}', String(count));
+      },
+    }),
+  };
+});
 
 const standardApproval: PendingApproval = {
   toolCallId: 'call-standard',
@@ -149,6 +179,57 @@ describe('PendingApprovalWidget', () => {
     fireEvent.keyDown(input, { key: 'Enter', metaKey: true });
 
     expect(onRespond).not.toHaveBeenCalled();
+  });
+
+  // #3570: the approval card must lead with a readable one-line summary
+  // instead of forcing laymen to parse raw JSON before deciding.
+  it('leads shell approvals with a one-line command summary and collapses JSON (#3570)', () => {
+    render(
+      <PendingApprovalWidget
+        approvals={[hardApproval]}
+        executionMode="normal"
+        onRespond={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(screen.getByTestId('approval-args-summary')).toHaveTextContent(
+      'rm -rf /important',
+    );
+    const toggle = screen.getByRole('button', { name: /arguments/i });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/"command"/)).not.toBeInTheDocument();
+  });
+
+  it('reveals the raw JSON arguments through the details toggle (#3570)', () => {
+    render(
+      <PendingApprovalWidget
+        approvals={[hardApproval]}
+        executionMode="normal"
+        onRespond={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /arguments/i }));
+
+    expect(screen.getByRole('button', { name: /arguments/i })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByText(/"command"/)).toBeInTheDocument();
+  });
+
+  it('leads file-tool approvals with a path summary (#3570)', () => {
+    render(
+      <PendingApprovalWidget
+        approvals={[standardApproval]}
+        executionMode="normal"
+        onRespond={vi.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+    expect(screen.getByTestId('approval-args-summary')).toHaveTextContent(
+      'README.md',
+    );
   });
 
   // #2968: the backend masks secret values in the arguments it sends for MCP

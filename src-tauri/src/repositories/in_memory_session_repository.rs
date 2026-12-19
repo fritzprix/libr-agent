@@ -1,8 +1,9 @@
 use super::error::DbError;
 use super::session_repository::{
     SessionAttentionReason, SessionListCursor, SessionListPage, SessionMetadata, SessionRepository,
-    SessionStatus,
+    SessionStatus, SessionToolOverride,
 };
+use crate::agent::events::PreflightTokenMetrics;
 use crate::agent::llm::types::SessionLastError;
 use crate::execution_mode::ExecutionMode;
 use async_trait::async_trait;
@@ -33,6 +34,9 @@ pub struct InMemorySessionRepository {
     /// `SessionMetadata` so `upsert_session` cannot write the column back
     /// from a stale copy.
     last_errors: Arc<RwLock<HashMap<String, String>>>,
+    /// Serialized `PreflightTokenMetrics` per session (#3526), kept out of
+    /// `SessionMetadata` for the same reason as `last_errors`.
+    last_preflight_token_metrics: Arc<RwLock<HashMap<String, String>>>,
 }
 
 impl InMemorySessionRepository {
@@ -47,6 +51,7 @@ impl InMemorySessionRepository {
         Self {
             sessions: Arc::new(RwLock::new(HashMap::new())),
             last_errors: Arc::new(RwLock::new(HashMap::new())),
+            last_preflight_token_metrics: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -113,7 +118,15 @@ impl SessionRepository for InMemorySessionRepository {
     /// This operation is instant (no DB I/O) and idempotent.
     async fn upsert_session(&self, session: &SessionMetadata) -> Result<(), DbError> {
         let mut sessions = self.sessions.write().await;
-        sessions.insert(session.id.clone(), session.clone());
+        let mut stored = session.clone();
+        // `ToolConfigOverrideJson` is out of `SESSION_UPSERT_COLUMNS` (#3517), so
+        // an upsert never writes the column. Mirror that here: keep the stored
+        // override when the session already exists, or a stale metadata copy
+        // would wipe the value `update_session_tool_override` wrote.
+        if let Some(existing) = sessions.get(&session.id) {
+            stored.tool_config_override = existing.tool_config_override.clone();
+        }
+        sessions.insert(session.id.clone(), stored);
         log::debug!(
             "InMemory: Upserted session {} (name: {:?})",
             session.id,
@@ -194,6 +207,38 @@ impl SessionRepository for InMemorySessionRepository {
         Ok(last_errors
             .get(session_id)
             .and_then(|text| serde_json::from_str::<SessionLastError>(text).ok()))
+    }
+
+    /// Store the newest preflight token metrics for the session (#3526)
+    async fn set_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+        value: Option<&PreflightTokenMetrics>,
+    ) -> Result<(), DbError> {
+        let mut metrics = self.last_preflight_token_metrics.write().await;
+        match value {
+            Some(entry) => {
+                let stored = serde_json::to_string(entry)
+                    .map_err(|e| DbError::SerializationError(e.to_string()))?;
+                metrics.insert(session_id.to_string(), stored);
+            }
+            None => {
+                metrics.remove(session_id);
+            }
+        }
+        Ok(())
+    }
+
+    /// Read the stored preflight token metrics; `None` when absent or not
+    /// valid JSON
+    async fn get_last_preflight_token_metrics(
+        &self,
+        session_id: &str,
+    ) -> Result<Option<PreflightTokenMetrics>, DbError> {
+        let metrics = self.last_preflight_token_metrics.read().await;
+        Ok(metrics
+            .get(session_id)
+            .and_then(|text| serde_json::from_str::<PreflightTokenMetrics>(text).ok()))
     }
 
     /// Update agent configuration
@@ -478,6 +523,18 @@ impl SessionRepository for InMemorySessionRepository {
         Ok(())
     }
 
+    async fn update_session_tool_override(
+        &self,
+        session_id: &str,
+        override_config: Option<&SessionToolOverride>,
+    ) -> Result<(), DbError> {
+        let mut sessions = self.sessions.write().await;
+        if let Some(session) = sessions.get_mut(session_id) {
+            session.tool_config_override = override_config.cloned();
+        }
+        Ok(())
+    }
+
     async fn update_org_identity(
         &self,
         session_id: &str,
@@ -524,6 +581,21 @@ impl SessionRepository for InMemorySessionRepository {
         if let Some(session) = sessions.get_mut(session_id) {
             session.last_attention_at = Some(last_attention_at);
             session.last_attention_reason = Some(reason);
+        }
+        Ok(())
+    }
+
+    async fn clear_attention(
+        &self,
+        session_id: &str,
+        reason: SessionAttentionReason,
+    ) -> Result<(), DbError> {
+        let mut sessions = self.sessions.write().await;
+        if let Some(session) = sessions.get_mut(session_id) {
+            if session.last_attention_reason == Some(reason) {
+                session.last_attention_at = None;
+                session.last_attention_reason = None;
+            }
         }
         Ok(())
     }
@@ -687,5 +759,57 @@ mod tests {
         }
 
         assert_eq!(repo.count().await, 10);
+    }
+
+    /// #3517: the in-memory store round-trips the session tool override and
+    /// clears it on an explicit `None`.
+    #[tokio::test]
+    async fn test_session_tool_override_round_trip_and_clear() {
+        use crate::repositories::session_repository::SessionToolOverride;
+
+        let repo = InMemorySessionRepository::new();
+        let session = SessionMetadata::test_fixture("tool-override");
+        repo.upsert_session(&session).await.unwrap();
+
+        let override_config = SessionToolOverride {
+            builtin_services: Some(vec!["planning".to_string()]),
+            mcp_server_ids: Some(vec!["github".to_string()]),
+        };
+        repo.update_session_tool_override("tool-override", Some(&override_config))
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.get_session("tool-override")
+                .await
+                .unwrap()
+                .unwrap()
+                .tool_config_override,
+            Some(override_config.clone())
+        );
+
+        // A stale metadata upsert (carrying `None`) must not wipe the stored
+        // override — the same guarantee `SqliteSessionRepository` gets by
+        // leaving the column out of `SESSION_UPSERT_COLUMNS` (#3517).
+        repo.upsert_session(&session).await.unwrap();
+        assert_eq!(
+            repo.get_session("tool-override")
+                .await
+                .unwrap()
+                .unwrap()
+                .tool_config_override,
+            Some(override_config),
+            "upsert_session must preserve a stored tool override"
+        );
+
+        repo.update_session_tool_override("tool-override", None)
+            .await
+            .unwrap();
+        assert!(repo
+            .get_session("tool-override")
+            .await
+            .unwrap()
+            .unwrap()
+            .tool_config_override
+            .is_none());
     }
 }

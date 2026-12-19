@@ -1,6 +1,9 @@
 import React, { memo } from 'react';
 import { Highlight, themes } from 'prism-react-renderer';
+import { Check, Copy } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { useClipboard } from '@/hooks/useClipboard';
 import { MermaidBlock } from './MermaidBlock';
 
 // Extract CodeBlock component to allow injecting isDark prop
@@ -20,6 +23,12 @@ export const CodeBlock = memo(
   }) => {
     void _inline;
     void _node;
+
+    // #3567: copying code is the core post-answer action, so every fenced
+    // block gets a hover/focus-visible copy button (same pattern as
+    // MessageActionBar) with success feedback.
+    const { t } = useTranslation();
+    const { copied, copyToClipboard } = useClipboard();
 
     // Distinguish inline code vs block code
     // ReactMarkdown passes className="language-xxx" for code blocks
@@ -50,40 +59,64 @@ export const CodeBlock = memo(
     }
 
     return (
-      <Highlight
-        theme={isDark ? themes.oneDark : themes.oneLight}
-        code={code}
-        language={language}
-      >
-        {({
-          className: highlightClassName,
-          style,
-          tokens,
-          getLineProps,
-          getTokenProps,
-        }) => (
-          <code
-            className={cn(
-              highlightClassName,
-              'block font-mono text-sm whitespace-pre [tab-size:2]',
-              className,
-            )}
-            style={style}
-          >
-            {tokens.map((line, i) => (
-              <div key={i} {...getLineProps({ line })}>
-                {line.length === 1 && line[0].content === '' ? (
-                  <span>&#8203;</span>
-                ) : (
-                  line.map((token, key) => (
-                    <span key={key} {...getTokenProps({ token })} />
-                  ))
-                )}
-              </div>
-            ))}
-          </code>
-        )}
-      </Highlight>
+      <div className="group/code relative">
+        <button
+          type="button"
+          onClick={() => {
+            void copyToClipboard(code);
+          }}
+          aria-label={
+            copied
+              ? t('agent.codeBlock.copied', 'Copied')
+              : t('agent.codeBlock.copy', 'Copy code')
+          }
+          className={cn(
+            'absolute right-2 top-2 z-10 rounded-md border border-border bg-muted/90 p-1.5 text-muted-foreground opacity-0 transition-opacity hover:text-foreground',
+            'group-hover/code:opacity-100 focus-visible:opacity-100',
+            copied && 'opacity-100',
+          )}
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+        </button>
+        <Highlight
+          theme={isDark ? themes.oneDark : themes.oneLight}
+          code={code}
+          language={language}
+        >
+          {({
+            className: highlightClassName,
+            style,
+            tokens,
+            getLineProps,
+            getTokenProps,
+          }) => (
+            <code
+              className={cn(
+                highlightClassName,
+                'block font-mono text-sm whitespace-pre [tab-size:2]',
+                className,
+              )}
+              style={style}
+            >
+              {tokens.map((line, i) => (
+                <div key={i} {...getLineProps({ line })}>
+                  {line.length === 1 && line[0].content === '' ? (
+                    <span>&#8203;</span>
+                  ) : (
+                    line.map((token, key) => (
+                      <span key={key} {...getTokenProps({ token })} />
+                    ))
+                  )}
+                </div>
+              ))}
+            </code>
+          )}
+        </Highlight>
+      </div>
     );
   },
   (prevProps, nextProps) => {

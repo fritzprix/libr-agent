@@ -565,3 +565,98 @@ async fn streamed_completion_records_usage_timing_details_on_saved_message() {
         "expected non-negative timeToFirstToken, got {details}"
     );
 }
+
+/// #3538 G1.3: a dispatch for a session cancelled while queued for the
+/// provider slot ends the turn quietly — no `llm_error` is delivered, because
+/// the cancel path owns the settlement.
+#[tokio::test]
+async fn a_cancelled_dispatch_ends_quietly_without_llm_error() {
+    use std::collections::HashMap;
+    use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
+    use tauri_mcp_agent_lib::agent::state::AgentSession;
+    use tauri_mcp_agent_lib::repositories::{SessionMetadata, SessionStatus};
+    use tauri_mcp_agent_lib::{init_active_sessions, try_get_active_sessions};
+    use tokio::sync::RwLock;
+
+    let _guard = TEST_GUARD.lock().await;
+    let session_id = "rust-executor-quiet-cancel";
+
+    // Global active map (init-once per binary, like circuit_breaker_short_circuit_tests).
+    let sessions = if let Some(existing) = try_get_active_sessions() {
+        existing.clone()
+    } else {
+        let sessions = Arc::new(RwLock::new(HashMap::new()));
+        init_active_sessions(sessions.clone());
+        sessions
+    };
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let metadata = SessionMetadata {
+        id: session_id.to_string(),
+        name: Some(format!("session-{session_id}")),
+        status: SessionStatus::Busy,
+        model: "mock-model".to_string(),
+        provider: PROVIDER.to_string(),
+        assistant_id: None,
+        parent_session_id: None,
+        lineage_id: None,
+        depth: None,
+        max_depth: None,
+        max_fanout: None,
+        org_id: None,
+        org_name: None,
+        org_root_session_id: None,
+        created_at: now,
+        updated_at: now,
+        last_viewed_at: None,
+        last_message_at: None,
+        last_attention_at: None,
+        last_attention_reason: None,
+        is_bookmarked: false,
+        execution_mode: tauri_mcp_agent_lib::agent::ExecutionMode::Normal,
+        workspace_override: None,
+        workspace_isolation:
+            tauri_mcp_agent_lib::models::workspace_isolation::WorkspaceIsolationMode::Host,
+        docker_config: None,
+        docker_container_name: None,
+        docker_host_workspace_path: None,
+        status_reason: None,
+        forked_from: None,
+        tool_config_override: None,
+    };
+    let mut session = AgentSession::new(metadata, Arc::new(ContextRegistry::new()), None);
+    session.cancellation_token.cancel();
+    sessions
+        .write()
+        .await
+        .insert(session_id.to_string(), session);
+
+    let provider = mock_provider(vec![text_reply("never reached")]).await;
+    let sink = Arc::new(RecordingSink::default());
+    let _config = configure(config(provider.endpoint.clone()));
+    let user = message(session_id, "u1", "user", "hello", 1_000);
+
+    dispatch_completion(
+        &request(session_id, "resp-qc", PROVIDER, vec![user]),
+        deliver_to(&sink),
+    )
+    .await
+    .unwrap();
+
+    // The spawned task must fail at the slot seam (already cancelled, so the
+    // acquire is rejected before it can take a permit) and return quietly. A
+    // regression would deliver within milliseconds, so a short settle window
+    // reliably catches it.
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        sink.responses.lock().unwrap().is_empty(),
+        "a quiet abort must not deliver a response"
+    );
+    let events = sink.events.lock().unwrap().clone();
+    assert!(
+        events.is_empty(),
+        "a quiet abort must not emit delivery events, got: {events:?}"
+    );
+
+    sessions.write().await.remove(session_id);
+}

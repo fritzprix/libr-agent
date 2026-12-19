@@ -23,6 +23,8 @@ use std::time::Duration;
 /// (`cleanup_headless_run`) with the test path; the turn itself is just the
 /// driver injected into that shared run. Returns the process exit code.
 pub fn run_headless_turn(args: HeadlessArgs) -> i32 {
+    // Headless by definition, however this entry point was reached (#3519 G1.1).
+    crate::headless::mark_headless();
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

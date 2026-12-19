@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { AlertCircle, Check, RotateCcw } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, RotateCcw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import LoadingSpinner from '@/components/ui/LoadingSpinner';
+import { Button } from '@/components/ui';
 import { isMcpServerTimeoutError } from '@/context/agent-session/mcpServerFailureFeedback';
 import { safeInvoke } from '@/lib/backend/core';
 import type {
@@ -19,6 +20,10 @@ interface SessionLoadingOverlayProps {
   variant: 'blocking' | 'overlay';
   servers?: SessionRuntimeServerState[];
   initResult?: SessionRuntimeInitResult;
+  /** #3561: failed-state recovery actions. Without them the failed state
+   * stays a dead end; the actions row only renders for the failed state. */
+  onRetry?: () => void;
+  onBack?: () => void;
 }
 
 function serverStatusLabel(
@@ -115,8 +120,8 @@ function McpServerStatusList({
           >
             <ServerStatusIcon server={server} />
             <span className="font-medium truncate">{server.name}</span>
-            <span className="opacity-70 shrink-0">{server.transport}</span>
-            <span className="opacity-80 truncate">
+            <span className="opacity-90 shrink-0">{server.transport}</span>
+            <span className="opacity-90 truncate">
               {serverStatusLabel(server, t)}
             </span>
             {server.status === 'failed' && sessionId ? (
@@ -148,7 +153,10 @@ export function SessionLoadingOverlay({
   variant,
   servers = [],
   initResult,
+  onRetry,
+  onBack,
 }: SessionLoadingOverlayProps) {
+  const { t } = useTranslation();
   const isFailed = Boolean(initializationError) || initResult === 'failed';
 
   const content = (
@@ -158,36 +166,81 @@ export function SessionLoadingOverlay({
       ) : null}
 
       <div className="flex flex-col items-center gap-1">
-        <div
-          className={
-            isFailed
-              ? 'text-destructive font-medium'
-              : variant === 'blocking'
-                ? 'text-muted-foreground font-medium animate-pulse'
-                : 'text-muted-foreground font-medium'
-          }
-          aria-hidden="true"
-        >
-          {label}
-        </div>
-
-        <div
-          className={
-            isFailed
-              ? 'text-xs text-destructive/80 max-w-sm text-center'
-              : 'text-xs text-muted-foreground/70'
-          }
-        >
-          {isFailed && initializationError ? (
-            <span>{initializationError}</span>
-          ) : initializationStep ? (
-            <span className="animate-in fade-in slide-in-from-bottom-1 duration-300">
-              {initializationStep}
-            </span>
-          ) : null}
-        </div>
+        {isFailed ? (
+          // #3561: the whole failed state is one alert region — heading plus
+          // detail. `initResult === 'failed'` can arrive with no
+          // `initializationError` string, and an empty alert with an
+          // aria-hidden heading would leave screen readers with silence.
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-1"
+            data-testid="session-loading-failure"
+          >
+            <div className="text-destructive font-medium">{label}</div>
+            {initializationError ? (
+              <div className="text-xs text-destructive/80 max-w-sm text-center">
+                <span>{initializationError}</span>
+              </div>
+            ) : initializationStep ? (
+              <div className="text-xs text-destructive/80 max-w-sm text-center">
+                <span>{initializationStep}</span>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <>
+            <div
+              className={
+                variant === 'blocking'
+                  ? 'text-muted-foreground font-medium animate-pulse motion-reduce:animate-none'
+                  : 'text-muted-foreground font-medium'
+              }
+              aria-hidden="true"
+            >
+              {label}
+            </div>
+            <div className="text-xs text-muted-foreground/90">
+              {initializationStep ? (
+                <span className="animate-in fade-in slide-in-from-bottom-1 duration-300">
+                  {initializationStep}
+                </span>
+              ) : null}
+            </div>
+          </>
+        )}
 
         <McpServerStatusList servers={servers} sessionId={sessionId} />
+
+        {/* #3561: in-view recovery actions for the failed state — the only
+          recovery before this was a per-MCP-server retry, which does not
+          exist when init fails for a non-MCP reason. */}
+        {isFailed && (onRetry || onBack) ? (
+          <div className="flex items-center gap-2 mt-2">
+            {onRetry && sessionId ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onRetry}
+                className="gap-1.5"
+              >
+                <RotateCcw className="size-3.5" />
+                {t('agent.chat.retrySessionStart')}
+              </Button>
+            ) : null}
+            {onBack ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={onBack}
+                className="gap-1.5"
+              >
+                <ArrowLeft className="size-3.5" />
+                {t('agent.chat.backToSessions')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </>
   );

@@ -113,7 +113,14 @@
     "attachFiles": "ファイルを添付",
     "attachedFilesLabel": "添付ファイル:",
     "attachedFilesList": "添付ファイルリスト",
-    "removeFile": "{{name}} を削除"
+    "removeFile": "{{name}} を削除",
+    "attachFilesTooltip": "最大 {{size}} MB · ドキュメント、画像、音声"
+  },
+  "mermaid": {
+    "rendering": "図を描画中",
+    "failed": "Mermaid 図の描画に失敗しました",
+    "showSource": "ソースを表示",
+    "hideSource": "ソースを隠す"
   },
   "common": {
     "loading": "読み込み中...",
@@ -131,7 +138,8 @@
   },
   "baseBubble": {
     "copy": "{{title}} をクリップボードにコピー",
-    "toggle": "{{title}} を切り替え"
+    "toggle": "{{title}} を切り替え",
+    "yesterdayTime": "昨日 {{time}}"
   },
   "error": {
     "title": "問題が発生しました",
@@ -491,10 +499,10 @@
       "baseUrlPlaceholder": "http://localhost:11434",
       "openaiBaseUrlPlaceholder": "https://api.openai.com/v1（オプションのプロキシ）",
       "openaiBaseUrlHint": "vLLM、LM Studio、LocalAI、その他のOpenAI互換サーバーの場合は、以下にカスタムOpenAIプロバイダーを追加してください。",
-      "concurrencyLimit": "リクエスト同時実行制限",
-      "concurrencyLimitToggle": "同時実行制限の切り替え",
-      "concurrencyLimitValue": "最大同時リクエスト数",
-      "concurrencyLimitDescription": "このプロバイダーへの最大同時LLMリクエスト数。オフのときは無制限です。",
+      "concurrencyLimit": "セッション同時実行制限",
+      "concurrencyLimitToggle": "セッション同時実行制限の切り替え",
+      "concurrencyLimitValue": "最大同時セッション数",
+      "concurrencyLimitDescription": "このプロバイダーが同時に扱えるセッション数です。セッションはツール呼び出しの間も枠を保持します。オフのときは制限ありません。",
       "unlimited": "無制限"
     },
     "chatInterface": {
@@ -1047,8 +1055,10 @@
       "pairingTitle": "エージェントのペアリング要求",
       "pairingDescription": "外部エージェント「{{name}}」が Session API へのアクセスを要求しています。許可するには、エージェントの画面に表示された 6 文字のコードを入力してください。",
       "pairingCodeLabel": "ペアリングコード (xxx-yyy)",
+      "pairingCodePlaceholder": "例：abc-123",
       "pairingSuccess": "{{name}} とのペアリングに成功しました",
-      "pairingRejected": "ペアリング要求を拒否しました"
+      "pairingRejected": "ペアリング要求を拒否しました",
+      "pairingExpiresIn": "残り時間 {{time}}"
     }
   },
   "mcpServer": {
@@ -1314,7 +1324,13 @@
       "scrollToLoadOlder": "過去のメッセージを読み込む",
       "scrollToLatest": "最新メッセージへスクロール",
       "pendingApprovalsJump_one": "承認待ちのツールが {{count}} 件あります — 移動して確認",
-      "pendingApprovalsJump_other": "承認待ちのツールが {{count}} 件あります — 移動して確認"
+      "pendingApprovalsJump_other": "承認待ちのツールが {{count}} 件あります — 移動して確認",
+      "liveReply": "エージェントの返答: {{text}}",
+      "liveReplyEmpty": "エージェントはテキストなしで終了しました。",
+      "liveToolResult": "ツール {{tool}} が終了しました。",
+      "liveToolResultUnnamed": "ツールが終了しました。",
+      "liveTurnComplete": "エージェントのターンが完了しました。",
+      "liveMessagePosition": "メッセージ {{index}}/{{count}}"
     },
     "approval": {
       "hardTitle": "強力な承認が必要です",
@@ -1396,7 +1412,7 @@
       "toggleWorkspaceAria": "ワークスペースファイルパネルを切り替え",
       "toggleWorkspaceTooltip": "ワークスペースファイルパネルを切り替え",
       "toggleShellAria": "エージェントパネルの切り替え",
-      "toggleShellTooltip": "エージェントパネルの切り替え",
+      "toggleShellTooltip": "エージェントパネルの切り替え (⌘⇧K / Ctrl+Shift+K)",
       "toggleShellHasUpdatesAria": "エージェントパネルの切り替え（更新あり）",
       "toggleProcessesAria": "バックグラウンドプロセスの切り替え",
       "toggleProcessesTooltip": "バックグラウンドプロセスの切り替え",
@@ -1421,7 +1437,9 @@
       "integrateExternalAgentAria": "エージェントセッションに統合（手順をコピー）",
       "integrateExternalAgentTooltip": "エージェントセッションに統合（手順をコピー）",
       "integrationInstructionCopied": "統合手順をクリップボードにコピーしました。外部 AI エージェントに貼り付けてください。",
-      "integrationInstructionCopyFailed": "統合手順をクリップボードにコピーできませんでした"
+      "integrationInstructionCopyFailed": "統合手順をクリップボードにコピーできませんでした",
+      "toggleShellToolOverrideAria": "エージェントパネルの表示切り替え（ツールがアシスタントと異なる）",
+      "bookmarkError": "ブックマークの更新に失敗しました"
     },
     "sessionExport": {
       "menuAria": "セッションをエクスポート",
@@ -1482,7 +1500,8 @@
       "uploadAria": "ワークスペースにファイルをアップロード",
       "uploading": "アップロード中...",
       "dropFiles": "ここにファイルをドロップするか、クリックしてアップロード",
-      "dropFolderHint": "ここにフォルダをドロップしてワークスペースとして設定",
+      "dropFolderHint": "またはフォルダをここにドロップ",
+      "pickLocation": "作業の場所を選択…",
       "dropDirToastError": "ワークスペースの上書きを設定するには、中央のエリアにディレクトリをドロップしてください。",
       "dropMixedFoldersError": "ファイルはインポート用にドロップし、ワークスペースの上書きには単一のフォルダーをドロップしてください。",
       "dropFolderIntoSubfolderError": "サブフォルダーへのフォルダーのドロップはサポートされていません。",
@@ -1507,7 +1526,68 @@
       "openingFile": "開いています...",
       "openFileError": "ファイルを開けませんでした",
       "lineCount": "{{count}} 行",
-      "requestedPath": "要求パス: {{path}}"
+      "requestedPath": "要求パス: {{path}}",
+      "acceptanceCriteria": "受け入れ基準",
+      "blockedTitle": "ブロックされました",
+      "deliverablesCount": "成果物 ({{count}})",
+      "diffEmpty": "表示する差分がありません",
+      "diffTruncated": "差分プレビューはツールによって切り捨てられました",
+      "downloadFileError": "ファイルのダウンロードに失敗しました",
+      "downloadSuccess": "保存しました: {{file}}",
+      "exitCode": "終了コード {{code}}",
+      "fileNotFound": "見つかりません",
+      "fileNotFoundHint": "このファイルは想定されていましたが、ワークスペース内で見つかりませんでした。エージェントが別の場所に書き込んだか、レポート作成後にワークスペースが変更された可能性があります。",
+      "noSessionForDownload": "ダウンロードできる有効なセッションが見つかりません",
+      "noShellOutput": "出力が取得されませんでした",
+      "openWithApp": "開く",
+      "partialResultTitle": "部分的な結果",
+      "replacementCount": "{{count}} 件",
+      "resultSummary": "結果の概要",
+      "resultTitle": "最終結果",
+      "statusBlocked": "ブロック",
+      "statusPartial": "一部完了",
+      "statusSuccess": "完了",
+      "stderr": "stderr",
+      "stdout": "stdout",
+      "strReplace": "置換済み",
+      "unsupportedResultLink": "このリンクは結果パネルから開けません",
+      "verificationProof": "検証の根拠",
+      "agentCard": {
+        "copied": "結果をコピーしました",
+        "copyError": "結果のコピーに失敗しました",
+        "copyResult": "結果をコピー",
+        "deleted": "削除されました",
+        "deletedCascade": "{{count}} 件の子セッションとともに削除されました。",
+        "deletedHint": "セッションデータが削除されたため、利用できません。",
+        "failed": "確認が必要です",
+        "fallback": "サブエージェント",
+        "finished": "完了",
+        "hideResult": "結果を隠す",
+        "inProgress": "作業中",
+        "lastOutput": "最後の出力",
+        "message": "メッセージ",
+        "messageSent": "メッセージを送信しました",
+        "noResultYet": "まだ最終的な回答がありません。",
+        "openChild": "セッションを開く",
+        "paused": "一時停止中",
+        "recentActivity": "最近のアクティビティ",
+        "result": "結果",
+        "showLess": "折りたたむ",
+        "showMore": "もっと見る",
+        "showResult": "結果を表示",
+        "spawned": "開始しました",
+        "stopNoop": "すでに停止しています",
+        "stopped": "停止しました",
+        "stoppedHint": "親エージェントが強制停止しました。作業が完了していない可能性があります。",
+        "task": "タスク",
+        "terminated": "途中で停止しました",
+        "turns": "{{count}} ターン",
+        "waitTimeout": "まだ作業中",
+        "waitTimeoutHint": "親エージェントは待機をやめましたが、子セッションはまだ作業中の可能性があります。",
+        "workspaceInherited": "共有ワークスペース（組織の既定）",
+        "workspaceIsolated": "分離されたワークスペース（既定）",
+        "workspaceOverride": "ワークスペースの指定"
+      }
     },
     "recovery": {
       "reasoningBudgetRetry": "推論が長すぎました。新しいターンで再試行します…",
@@ -1518,6 +1598,11 @@
       "submitSuccess": "回答を送信しました。エージェントが処理を続けています。",
       "submitNotReady": "セッションの準備がまだできていませんでした。少し待ってからもう一度送信してください。",
       "duplicateSubmit": "回答はすでに送信中です。"
+    },
+    "tokenMetrics": {
+      "prefillTps": "Prefill: {{value}} tok/s",
+      "prefillMs": "Prefill: {{value}}ms",
+      "ttftMs": "TTFT: {{value}}ms"
     },
     "contextGauge": {
       "cache": "キャッシュ {{value}}",
@@ -1592,7 +1677,7 @@
       }
     },
     "attachment": {
-      "sessionError": "ファイルを添付できません：セッションが利用不可です。",
+      "sessionError": "ファイルを添付できません — セッションを開いています。少し待ってから再試行してください。",
       "validationError": "ドロップされたファイルの検証に失敗しました。もう一度お試しください。",
       "processingFileError": "ファイル \"{{filePath}}\" の処理中にエラーが発生しました: {{error}}",
       "processingBatchError": "ファイルの処理中にエラーが発生しました: {{error}}"
@@ -1603,7 +1688,7 @@
       "placeholderUploading": "アップロード中...",
       "placeholderWaitingMcp": "MCPツールを読み込み中… 検出完了またはタイムアウトで送信できます。",
       "placeholderBusy": "エージェントが忙しいです。メッセージはキューに入れられます...",
-      "placeholderDefault": "エージェントに質問するか、ファイルをドロップ... (@ で参照)",
+      "placeholderDefault": "エージェントに質問、またはファイルをドロップ...（@ で参照、/ でコマンド）",
       "proxyNotReadyToast": "セッションのツールをまだ読み込み中です。MCP検出が完了するかタイムアウトするまでお待ちください。",
       "ariaLabel": "チャット入力",
       "cancelAriaLabel": "リクエストをキャンセル",
@@ -1617,7 +1702,11 @@
       "resumeAriaLabel": "ワークフローを再開",
       "resumeTooltip": "再開",
       "sendAriaLabel": "メッセージを送信",
-      "sendTooltip": "送信"
+      "sendTooltip": "送信",
+      "queueAriaLabel": "メッセージをキューに追加",
+      "queueTooltip": "メッセージをキューに追加",
+      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。",
+      "busyAttachHint": "添付ファイルは次のメッセージで送信されます。"
     },
     "toolGroup": {
       "header_one": "ツール実行 ({{count}} 回呼び出し)",
@@ -1636,17 +1725,24 @@
       "executing": "ツールを実行中...",
       "calling": "ツールを呼び出しています...",
       "moreDetails": "詳細",
-      "copyDetails": "詳細をコピー"
+      "copyDetails": "詳細をコピー",
+      "preparingTool": "ツールを準備中..."
     },
     "toolCalling": "ツールを呼び出しています...",
     "toolExecuting": "ツールを実行しています...",
+    "toolFailed": "ツールの呼び出しに失敗",
+    "toolSucceeded": "ツールの呼び出しに成功",
     "compact": {
       "failed": "会話のコンテキストを圧縮できませんでした",
       "succeeded": "会話のコンテキストを圧縮しました"
     },
     "compactDivider": {
       "label": "コンテキストは上記で圧縮されました",
-      "ariaLabel": "コンテキストはこの時点で圧縮されました"
+      "ariaLabel": "コンテキストはこの時点で圧縮されました",
+      "count": "{{count}} 件のメッセージを圧縮しました",
+      "latestFallback": "最新のメッセージが要約にまとめられました",
+      "latestIncluded": "含まれた最新メッセージ",
+      "summary": "要約"
     },
     "modelPicker": {
       "provider": "プロバイダー",
@@ -1654,7 +1750,18 @@
       "loading": "読み込み中...",
       "refreshModels": "モデルを更新",
       "refreshRequiresApiKey": "モデルの更新を有効にするには API キーを追加してください",
-      "configureRequired": "AI モデルを設定"
+      "configureRequired": "AI モデルを設定",
+      "tooltip": {
+        "maxInputContext": "AIが一度に読める会話の量",
+        "nativeContext": "モデル自身の上限: {{tokens}}",
+        "maxOutputTokens": "AIが一度に書き出せる量",
+        "temperature": "回答のランダムさ",
+        "temperatureDefault": "デフォルト",
+        "thinkingEffort": "AIが回答前にどれだけ考えるか",
+        "contextStrategy": "古いメッセージの残し方",
+        "contextStrategyCompact": "要約して残す",
+        "contextStrategyWindow": "そのまま残す"
+      }
     },
     "toolsModal": {
       "title": "利用可能なツール",
@@ -1686,6 +1793,17 @@
         "error": "プラグインを読み込めませんでした。",
         "retry": "再試行"
       }
+    },
+    "toolOverride": {
+      "description": "このセッションのツールはアシスタントの設定と異なります。",
+      "reset": "アシスタントの既定に戻す",
+      "viewTools": "ツールを表示",
+      "indicatorLabel": "変更あり",
+      "indicatorTooltip": "このセッションのツールはアシスタントの設定と異なります。",
+      "resetBlockedBusy": "現在の処理が終わってから元に戻せます。",
+      "resetBlockedCompacting": "会話の要約が終わってから元に戻せます。",
+      "resetSuccess": "ツールをアシスタントの設定に戻しました。",
+      "resetError": "ツールを元に戻せませんでした"
     },
     "panels": {
       "shellTitle": "エージェントパネル",
@@ -1767,6 +1885,7 @@
       "queued": "待機中",
       "cancel": "キャンセル",
       "cancelNamed": "待機中のプロンプトをキャンセル: {{preview}}",
+      "cancelFailed": "待機中のプロンプトをキャンセルできませんでした。もう一度お試しください。",
       "more": "他 {{count}} 件"
     },
     "bubble": {
@@ -1780,6 +1899,8 @@
       "assistant": "アシスタント",
       "youQueued": "あなた（待機中）",
       "you": "あなた",
+      "system": "システム",
+      "tool": "ツール",
       "filesAttached_one": "1 件のファイルを添付",
       "filesAttached_other": "{{count}} 件のファイルを添付",
       "attachedFilesAria": "添付ファイル",
@@ -1816,7 +1937,12 @@
         "exportHtmlError": "HTML のエクスポートに失敗しました",
         "regenerateAria": "再生成",
         "regenerateTooltip": "応答を再生成",
-        "regenerateError": "応答の再生成に失敗しました"
+        "regenerateError": "応答の再生成に失敗しました",
+        "editAria": "編集",
+        "editTooltip": "入力欄でメッセージを編集",
+        "forkAria": "フォーク",
+        "forkTooltip": "ここからフォーク",
+        "forkError": "フォークに失敗しました"
       }
     },
     "start": {
@@ -1857,6 +1983,7 @@
       "playbookStartedAutomatically": "プレイブックが自動的に開始されました",
       "failedToStartPlaybookWorkflow": "プレイブックワークフローの開始に失敗しました",
       "sessionContextUnavailable": "セッションコンテキストを利用できません。",
+      "backToSessions": "セッション一覧へ戻る",
       "effortFallbackNotice": "このサーバーは {{effort}} をサポートしていません。代わりに {{applied}}が適用されます。",
       "effortOmittedNotice": "このサーバーは {{effort}} をサポートしていません。デフォルトが適用されます。",
       "sessionNotFoundOrFailed": "セッションが見つからないか、読み込みに失敗しました。",
@@ -1865,7 +1992,11 @@
       "firstInputTooLarge": "最初の入力が大きすぎて、このセッションを開始できません。分割するか、設定でMax Input Contextを大きくしてください。",
       "fileUploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。",
       "commandFailed": "コマンドが失敗しました",
-      "commandExecutionFailed": "コマンドの実行に失敗しました"
+      "commandExecutionFailed": "コマンドの実行に失敗しました",
+      "retrySessionStart": "セッションを再開始",
+      "retrySessionStartFailed": "セッションを再開始できませんでした。",
+      "preparingDocker": "Docker ワークスペースを準備中 ({{image}})",
+      "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",
@@ -1895,7 +2026,14 @@
       "cancelFailed": "プロンプトのキャンセルに失敗しました。",
       "submitFailed": "回答の送信に失敗しました。",
       "other": "その他",
-      "otherInputLabel": "{{question}} (その他)"
+      "otherInputLabel": "{{question}} (その他)",
+      "cancelHint": "キャンセルすると、回答なしでエージェントが続行します。",
+      "cancelHintSecret": "キャンセルすると、この値なしでエージェントが続行します。何も保存されません。",
+      "questionsRemaining": "残り {{count}} 件の質問があります"
+    },
+    "codeBlock": {
+      "copy": "コードをコピー",
+      "copied": "コピーしました"
     }
   },
   "scheduledTasks": {
@@ -2030,7 +2168,12 @@
     "skillSourceAssistant": "アシスタント",
     "skillSourceUser": "ユーザー",
     "skillSourceSystem": "システム",
-    "skillSourceGlobal": "グローバル"
+    "skillSourceGlobal": "グローバル",
+    "inputTokenAriaLabel": "入力トークンの候補",
+    "tokenTypeSkillDescription": "スキルドキュメントをコンテキストに注入します",
+    "tokenTypeFileDescription": "ワークスペースファイルを全文を埋め込まずに参照します",
+    "tokenTypeToolDescription": "特定のツールの注力ヒントを追加します",
+    "tokenTypePlaybookDescription": "保存されたプレイブックワークフローを実行します"
   },
   "errorBubble": {
     "title": "エラー",
@@ -2299,6 +2442,16 @@
         "title": "会話の残り容量を一目で確認",
         "body": "チャット上部の新しいコンテキストゲージで使用状況を確認でき、設定 → 一般の統合されたコンテキストウィンドウカードからまとめて調整できます。",
         "cta": "一般設定を開く"
+      },
+      "conversationFork": {
+        "title": "会話をフォーク",
+        "body": "メッセージの操作から Fork を選ぶと、その時点から新しいセッションとして会話を分岐できます。元の会話はそのまま残るので、別の方向性を試すことができます。",
+        "cta": "チャットを開く"
+      },
+      "editAndResend": {
+        "title": "メッセージを編集して再送信",
+        "body": "自分のメッセージの操作から Edit を選ぶと、入力欄に読み込まれるので、修正してから再度送信できます。",
+        "cta": "チャットを開く"
       }
     }
   }

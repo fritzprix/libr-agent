@@ -29,7 +29,7 @@ pub async fn update_session_status_with_reason_and_dispatcher(
 
 /// Sets `Error` with `reason` for a session that may not be loaded in memory (for example when
 /// loading it failed). Loaded sessions take the normal status transition. A `Busy` session is
-/// not changed: its running workflow owns the status and the active agent permit.
+/// not changed: its running workflow owns the status.
 pub async fn record_session_error_with_dispatcher(
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
@@ -108,7 +108,7 @@ pub async fn update_session_status_with_dispatcher(
     .map(|_| ())
 }
 
-/// Moves a `Queued` session to `Busy` for the task that holds its active agent permit. Returns
+/// Moves a `Queued` session to `Busy` for the task that owns the session. Returns
 /// `Ok(false)` and drops that permit when the session is no longer `Queued` (for example a failed
 /// resume set `Error` meanwhile); its status and reason stay, and the work must not start.
 pub async fn promote_queued_session_to_busy_with_dispatcher(
@@ -151,9 +151,10 @@ async fn apply_session_status(
     reason: Option<&str>,
     guard: TransitionGuard,
 ) -> Result<bool, String> {
-    // Per-provider LLM request permits are acquired in the rust_executor
-    // immediately before each HTTP call (#3482). No session-level permit
-    // acquisition is needed here.
+    // Per-provider LLM slots are acquired lazily by the rust_executor before
+    // each HTTP call and held by the `Busy` session across its tool ↔ LLM turns
+    // (#3538). This function owns their release: anything that is not `Busy`
+    // (Idle / Error / Paused) gives the slot back below.
 
     let (initial_status, transition_lock, transition_handle) = {
         let active = active_sessions.read().await;
@@ -214,6 +215,13 @@ async fn apply_session_status(
         // SP3: Update is_running based on status.
         // Busy means the workflow is active/running.
         session.is_running = status == SessionStatus::Busy;
+        if status != SessionStatus::Busy {
+            // The workflow is over, paused, or failed: give the provider slot
+            // back now (#3538). The set of statuses that free it is exactly
+            // "not Busy", so no future terminal status can leak a permit.
+            session.provider_llm_permit = None;
+            session.waiting_for_slot = false;
+        }
     }
     *transition_handle.write().await = None;
     drop(active); // Release write lock before waking waiters.
@@ -547,5 +555,51 @@ mod tests {
                 ..
             }]
         ));
+    }
+
+    /// Leaving `Busy` gives the provider slot back (#3538): the session must not
+    /// keep holding a slot that no workflow is left to release.
+    #[tokio::test]
+    async fn leaving_busy_releases_the_provider_slot() {
+        let (repo, active_sessions) = running_session("slot-session").await;
+        let dispatcher = RecordingDispatcher::default();
+        let gate = crate::agent::concurrency::ConcurrencyGate::new(1, 1);
+        let permit = gate
+            .acquire_llm_request("slot-provider")
+            .await
+            .expect("provider slot");
+        active_sessions
+            .write()
+            .await
+            .get_mut("slot-session")
+            .expect("loaded session")
+            .provider_llm_permit = Some(permit);
+        active_sessions
+            .write()
+            .await
+            .get_mut("slot-session")
+            .expect("loaded session")
+            .waiting_for_slot = true;
+
+        update_session_status_with_dispatcher(
+            &repo,
+            &active_sessions,
+            &dispatcher,
+            "slot-session",
+            SessionStatus::Idle,
+        )
+        .await
+        .expect("status update");
+
+        let active = active_sessions.read().await;
+        let loaded = active.get("slot-session").expect("loaded session");
+        assert!(
+            loaded.provider_llm_permit.is_none(),
+            "an Idle session must not keep a provider slot"
+        );
+        assert!(
+            !loaded.waiting_for_slot,
+            "an Idle session must not keep the queued display flag"
+        );
     }
 }

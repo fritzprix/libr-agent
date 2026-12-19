@@ -33,7 +33,7 @@ import {
   type SessionSortDirection,
 } from './session-history-utils';
 import { computeSessionTree, type SessionHistoryRow } from './session-tree';
-import { useInfiniteScroll } from './use-session-scroll';
+import { useInfiniteScroll } from './use-list-infinite-scroll';
 import { useKnownDirectChildCounts } from './use-known-direct-child-counts';
 import { BookmarkedSessionsSection } from './session-history-panel/BookmarkedSessionsSection';
 import { SessionHistoryControls } from './session-history-panel/SessionHistoryControls';

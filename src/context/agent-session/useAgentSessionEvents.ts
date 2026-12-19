@@ -25,6 +25,7 @@ import { buildFallbackNoticeMessage } from './fallback-notice';
 import type { useAgentSessionState } from './useAgentSessionState';
 import type {
   AgentOpenSessionResponse,
+  PreflightTokenMetrics,
   SessionRuntimeState,
 } from '@/models/agent-ipc';
 import { hookStoppedTurnNotice } from './workflowStopNotice';
@@ -33,6 +34,7 @@ import {
   invalidateOpenSessionView,
   isWarmOpenSessionView,
   putOpenSessionView,
+  syncOpenSessionViewStatus,
 } from './openSessionViewCache';
 import {
   mergeOpenSessionMessages,
@@ -136,6 +138,26 @@ function applyOpenSessionPayload(
     if (storedError) {
       setters.setError(storedError);
     }
+  } else if (!options.mergeWithLiveState) {
+    // The session is running or settled again, so it has no error guide. A
+    // warm-cache paint may have restored a stale one a moment ago (#3549):
+    // leaving it mounted would show the previous ErrorBubble next to the busy
+    // indicator until the next statusChanged event arrives.
+    setters.setError(null);
+    setters.setLlmError(null);
+  }
+
+  // The context gauge is restored from the stored preflight numbers (#3526), so
+  // a switch or restart shows the last usage instead of `—`. A merged open keeps
+  // a live `preflightTokenMetricsUpdated` that arrived while open() was in
+  // flight: that event is newer than the stored snapshot.
+  const restoredPreflight = response.preflightTokenMetrics ?? null;
+  if (options.mergeWithLiveState) {
+    setters.setPreflightTokenMetrics(
+      (current: PreflightTokenMetrics | null) => current ?? restoredPreflight,
+    );
+  } else {
+    setters.setPreflightTokenMetrics(restoredPreflight);
   }
 
   if (isInactiveWorkflowStatus(sessionData.status)) {
@@ -235,13 +257,28 @@ export function useAgentSessionEvents(
               }
 
               case 'preflightTokenMetricsUpdated': {
+                // A live preflight outranks the stored snapshot an in-flight
+                // open() would apply (#3526).
+                liveMutationEpoch += 1;
                 setters.setPreflightTokenMetrics(payload.metrics);
+                // Keep the warm-switch cache in step, so leaving and returning
+                // paints this usage without a backend round trip.
+                const cachedView = getOpenSessionView(sessionId);
+                if (cachedView) {
+                  putOpenSessionView(sessionId, {
+                    ...cachedView,
+                    preflightTokenMetrics: payload.metrics,
+                  });
+                }
                 break;
               }
 
               case 'workflowStarted': {
                 setters.setError(null);
                 setters.setLlmError(null);
+                // Keep the warm-switch cache off the stale `error` snapshot
+                // (#3549): switching back must not repaint the old error.
+                syncOpenSessionViewStatus(sessionId, 'busy');
                 logger.info('Workflow started');
                 break;
               }
@@ -249,6 +286,7 @@ export function useAgentSessionEvents(
               case 'statusChanged': {
                 const newStatus = payload.status;
                 setters.setWorkflowStatus(newStatus);
+                syncOpenSessionViewStatus(sessionId, newStatus);
                 // The turn moved on: the reconnecting line clears (#3398).
                 setters.setLlmRetry(null);
                 const statusReason = payload.statusReason ?? undefined;
@@ -408,11 +446,14 @@ export function useAgentSessionEvents(
                       }),
                   { id: `effort-omitted:${sessionId}` },
                 );
-                logger.info('Completion fell back from a rejected reasoning effort', {
-                  sessionId,
-                  effort: payload.effort,
-                  applied: payload.applied,
-                });
+                logger.info(
+                  'Completion fell back from a rejected reasoning effort',
+                  {
+                    sessionId,
+                    effort: payload.effort,
+                    applied: payload.applied,
+                  },
+                );
                 break;
               }
 
@@ -548,6 +589,7 @@ export function useAgentSessionEvents(
                 const nextStatus =
                   payload.reason === 'cancelled' ? 'paused' : 'idle';
                 setters.setWorkflowStatus(nextStatus);
+                syncOpenSessionViewStatus(sessionId, nextStatus);
                 // The turn ended: the reconnecting line clears (#3398).
                 setters.setLlmRetry(null);
                 setters.setSession((prev) =>

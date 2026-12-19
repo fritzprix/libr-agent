@@ -55,7 +55,7 @@ export function normalizeLlmSpec(spec) {
       'llm step requires text, reasoning, or both (or status / toolCall)',
     );
   }
-  const entry = { times: 1, delayMs: 0 };
+  const entry = { times: 1, delayMs: 0, hold: false };
   if (spec.status !== undefined) {
     if (
       !Number.isInteger(spec.status) ||
@@ -120,6 +120,14 @@ export function normalizeLlmSpec(spec) {
       throw new Error(`llm step delayMs must be an integer 0-${MAX_DELAY_MS}`);
     }
     entry.delayMs = spec.delayMs;
+  }
+  if (spec.hold !== undefined) {
+    if (typeof spec.hold !== 'boolean') {
+      throw new Error('llm step hold must be a boolean');
+    }
+    // #3589: park the turn mid-stream so the app stays in a guarded status
+    // (Busy/Queued) until `release()` — deterministic on every OS runner.
+    entry.hold = spec.hold;
   }
   entry.remaining = entry.times;
   return entry;
@@ -206,17 +214,40 @@ export function createMockLlmServer() {
     return entry;
   }
 
+  // Streams parked mid-turn by `hold: true` entries; `release()` unparks them.
+  const heldStreams = new Set();
+
   async function stream(res, entry) {
     res.writeHead(200, {
       'content-type': 'text/event-stream',
       'cache-control': 'no-cache',
       connection: 'keep-alive',
     });
+    const chunks = sseChunks(entry);
+    // A held entry omits the terminating stop+usage chunks until released;
+    // the app keeps the workflow Busy while the stream is open.
+    const held = entry.hold;
+    const head = held ? chunks.slice(0, -2) : chunks;
+    const tail = held ? chunks.slice(-2) : [];
     try {
-      for (const chunk of sseChunks(entry)) {
+      for (const chunk of head) {
         if (entry.delayMs) await sleep(entry.delayMs);
         if (res.destroyed || res.writableEnded) return;
         res.write(`data: ${chunk}\n\n`);
+      }
+      if (held) {
+        await new Promise((resolve) => {
+          const wake = () => {
+            heldStreams.delete(wake);
+            resolve();
+          };
+          heldStreams.add(wake);
+          res.once('close', wake);
+        });
+        if (res.destroyed || res.writableEnded) return;
+        for (const chunk of tail) {
+          res.write(`data: ${chunk}\n\n`);
+        }
       }
       res.end('data: [DONE]\n\n');
     } catch {
@@ -291,6 +322,12 @@ export function createMockLlmServer() {
     reset() {
       script.length = 0;
       calls.length = 0;
+    },
+    release() {
+      const pending = [...heldStreams];
+      heldStreams.clear();
+      for (const wake of pending) wake();
+      return pending.length;
     },
     close() {
       return new Promise((resolve) => {

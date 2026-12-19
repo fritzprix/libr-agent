@@ -4,8 +4,12 @@
  *   Cmd/Ctrl + Shift + J → Processes
  *   Cmd/Ctrl + Shift + P → Planning
  *   Cmd/Ctrl + Shift + U → Workspace
+ *   Cmd/Ctrl + Shift + K → Toggle the panel shell (open/close)
  *
  * Workspace uses U (not W) to avoid browser "close window" (Ctrl/Cmd+Shift+W).
+ *
+ * Shortcuts are ignored while a modal dialog ([role="dialog"]) is open, so
+ * panel state never changes behind a modal (#3576).
  */
 
 import { useCallback, useEffect } from 'react';
@@ -25,6 +29,26 @@ export const PANEL_SHORTCUT_MAP: Record<string, AgentPanelId> = {
   u: 'workspace',
 };
 
+/** Key that toggles the whole panel shell open/closed. */
+export const SHELL_TOGGLE_KEY = 'k';
+
+/**
+ * Open-modal selector shared with AgentChatInput. Radix Dialog/Sheet content
+ * carries role="dialog"; aria-hidden and data-state="closed" mark nodes that
+ * are mounted but not actually open (close animations, hidden layers).
+ */
+const OPEN_DIALOG_SELECTOR =
+  '[role="dialog"]:not([aria-hidden="true"]):not([data-state="closed"]), [role="alertdialog"]:not([aria-hidden="true"]):not([data-state="closed"])';
+
+/** True when a modal dialog is currently open in the document. */
+export function isDialogOpen(): boolean {
+  if (typeof document === 'undefined') {
+    return false;
+  }
+
+  return document.querySelector(OPEN_DIALOG_SELECTOR) !== null;
+}
+
 /** True when the event target is a text field or other editable surface. */
 export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -43,14 +67,19 @@ export function isEditableKeyboardTarget(target: EventTarget | null): boolean {
   return target.closest('[contenteditable="true"]') !== null;
 }
 
+/** True when the event carries the Cmd/Ctrl+Shift modifier combo without Alt. */
+function hasShortcutModifiers(event: KeyboardEvent): boolean {
+  const modifier = event.metaKey || event.ctrlKey;
+  return Boolean(modifier) && event.shiftKey && !event.altKey;
+}
+
 /**
  * Resolve a panel id from a keyboard event, or null if it is not a panel shortcut.
  */
 export function resolvePanelShortcut(
   event: KeyboardEvent,
 ): AgentPanelId | null {
-  const modifier = event.metaKey || event.ctrlKey;
-  if (!modifier || !event.shiftKey || event.altKey) {
+  if (!hasShortcutModifiers(event)) {
     return null;
   }
 
@@ -61,11 +90,45 @@ export function resolvePanelShortcut(
   return PANEL_SHORTCUT_MAP[event.key.toLowerCase()] ?? null;
 }
 
+/**
+ * True when the event is the shell toggle shortcut (Cmd/Ctrl+Shift+K).
+ */
+export function resolveShellToggleShortcut(event: KeyboardEvent): boolean {
+  if (!hasShortcutModifiers(event)) {
+    return false;
+  }
+
+  if (isEditableKeyboardTarget(event.target)) {
+    return false;
+  }
+
+  return event.key.toLowerCase() === SHELL_TOGGLE_KEY;
+}
+
 export function usePanelShortcuts(): void {
-  const { openPanel } = useAgentPanels();
+  const { openPanel, toggleShell } = useAgentPanels();
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
+      // A modal dialog owns the keyboard while it is open; panels must not
+      // change state behind it (#3576).
+      if (isDialogOpen()) {
+        return;
+      }
+
+      if (resolveShellToggleShortcut(event)) {
+        event.preventDefault();
+        const shortcut = 'Cmd+Shift+K';
+        logger.info('Panel shortcut activated', {
+          panel: 'shell-toggle',
+          shortcut,
+        });
+
+        toggleShell();
+        trackShortcutUsed('shell', shortcut);
+        return;
+      }
+
       const panelId = resolvePanelShortcut(event);
       if (!panelId) {
         return;
@@ -78,7 +141,7 @@ export function usePanelShortcuts(): void {
       openPanel(panelId);
       trackShortcutUsed(panelId, shortcut);
     },
-    [openPanel],
+    [openPanel, toggleShell],
   );
 
   useEffect(() => {

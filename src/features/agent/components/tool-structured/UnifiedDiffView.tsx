@@ -41,7 +41,7 @@ export const UnifiedDiffView: React.FC<UnifiedDiffViewProps> = ({
   if (!diff.trim()) {
     return (
       <p className="text-xs text-muted-foreground">
-        {t('agent.toolStructured.diffEmpty', 'No diff to display')}
+        {t('agent.toolStructured.diffEmpty')}
       </p>
     );
   }
@@ -50,10 +50,7 @@ export const UnifiedDiffView: React.FC<UnifiedDiffViewProps> = ({
     <div className={cn('space-y-1', className)}>
       {wasTruncated ? (
         <p className="text-xs text-muted-foreground">
-          {t(
-            'agent.toolStructured.diffTruncated',
-            'Diff preview was truncated by the tool',
-          )}
+          {t('agent.toolStructured.diffTruncated')}
         </p>
       ) : null}
       <div className="max-h-80 overflow-auto agent-chat-scrollbar rounded border bg-muted/30">

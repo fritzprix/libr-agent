@@ -191,6 +191,12 @@ impl SessionCleanupService {
 
     /// Delete only this session data, leaving children as orphaned top-level sessions.
     pub async fn delete_session_data_only(session_id: &str) -> Result<Vec<String>, String> {
+        // #3636: children survive this delete, so hand the shared default
+        // workspace directory to every surviving sharer before it is removed.
+        if let Ok(manager) = crate::session::get_session_manager() {
+            manager.transfer_shared_workspace(session_id, &[]).await;
+        }
+
         Self::delete_session_workspace(session_id).await?;
 
         if let Err(e) = delete_index(session_id) {

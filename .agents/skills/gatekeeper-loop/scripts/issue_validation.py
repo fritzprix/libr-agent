@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Validate producer-loop issues for gatekeeper-loop.
+"""Validate open issues for gatekeeper-loop.
 
 Usage:
   issue_validation.py next
-      -> JSON of the oldest open `auto:producer` issue without `validated` or `rejected`,
-         or `NONE` (exit 1).
+      -> JSON of the oldest open issue without `validated`, `rejected`, or
+         `approved` (with or without `auto:producer`) whose author is the owner
+         or a collaborator, or `NONE` (exit 1).
   issue_validation.py judge N --verdict validated|rejected --reason-file F
       -> add the verdict label and append the reason and evidence to the issue body.
 
 The gatekeeper only judges validity. This script never adds `approved`, closes issues,
 comments, or changes any label other than `validated` / `rejected`.
+
+Only issues opened by the owner or a collaborator are validated: `next` skips an
+eligible issue from any other author, and `judge` refuses it without changing it.
 """
 from __future__ import annotations
 
@@ -19,8 +23,16 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "loop-shared" / "scripts"))
+
+from comment_markers import is_owner_author  # noqa: E402
+
 PRODUCER_LABEL = "auto:producer"
+APPROVED_LABEL = "approved"
 VERDICTS = ("validated", "rejected")
+# Labels meaning the issue was already dealt with: the two verdicts plus
+# `approved` (#3616). An issue is eligible while it carries none of them.
+JUDGED_LABELS = (*VERDICTS, APPROVED_LABEL)
 TASK_LABEL_PREFIX = "auto:"
 SECTION_MARKER = "<!-- gatekeeper-loop: issue-validation verdict={verdict} -->"
 
@@ -36,6 +48,18 @@ def gh(*args: str, stdin: str | None = None) -> str:
     return result.stdout
 
 
+def owner_login() -> str:
+    """The login of the current GitHub account (`me`)."""
+    return gh("api", "user", "--jq", ".login").strip()
+
+
+def author_is_owner(number: int, me: str) -> bool:
+    """True when the author of issue `number` is `me` or an owner association."""
+    issue = json.loads(gh("api", f"repos/{{owner}}/{{repo}}/issues/{number}") or "{}")
+    login = ((issue.get("user") or {}).get("login")) or ""
+    return is_owner_author(login, issue.get("author_association"), me)
+
+
 def label_names(issue: dict) -> list[str]:
     return [label.get("name", "") for label in issue.get("labels") or []]
 
@@ -46,8 +70,13 @@ def producer_task(labels: list[str]) -> str:
     return tasks[0] if tasks else "unknown"
 
 
-def is_unjudged_producer_issue(labels: list[str]) -> bool:
-    return PRODUCER_LABEL in labels and not any(verdict in labels for verdict in VERDICTS)
+def is_unjudged_issue(labels: list[str]) -> bool:
+    """Eligible when none of `validated`, `rejected`, or `approved` is present.
+
+    The `auto:producer` label no longer gates eligibility (#3616): every open
+    issue is validated, regardless of how it was filed.
+    """
+    return not any(label in labels for label in JUDGED_LABELS)
 
 
 def format_issue_comments(raw_comments: list[dict]) -> list[dict]:
@@ -63,13 +92,17 @@ def format_issue_comments(raw_comments: list[dict]) -> list[dict]:
 
 
 def next_issue() -> dict | None:
-    out = gh("issue", "list", "--state", "open", "--label", PRODUCER_LABEL,
+    out = gh("issue", "list", "--state", "open",
              "--json", "number,title,labels,createdAt,comments", "--limit", "100")
     candidates = [issue for issue in json.loads(out or "[]")
-                  if is_unjudged_producer_issue(label_names(issue))]
+                  if is_unjudged_issue(label_names(issue))]
     if not candidates:
         return None
-    oldest = min(candidates, key=lambda issue: (issue.get("createdAt") or "", issue["number"]))
+    candidates.sort(key=lambda issue: (issue.get("createdAt") or "", issue["number"]))
+    me = owner_login()
+    oldest = next((issue for issue in candidates if author_is_owner(issue["number"], me)), None)
+    if oldest is None:
+        return None
     labels = label_names(oldest)
     return {
         "number": oldest["number"],
@@ -89,8 +122,15 @@ def judge(number: int, verdict: str, reason: str) -> dict:
     labels = label_names(issue)
     if issue.get("state") != "OPEN":
         raise ValueError(f"issue #{number} is not open")
-    if not is_unjudged_producer_issue(labels):
-        raise ValueError(f"issue #{number} is not an unjudged {PRODUCER_LABEL} issue")
+    if not is_unjudged_issue(labels):
+        raise ValueError(
+            f"issue #{number} already has a verdict or `{APPROVED_LABEL}` "
+            f"(labels: {', '.join(labels) or 'none'})"
+        )
+    if not author_is_owner(number, owner_login()):
+        raise ValueError(
+            f"issue #{number} is from an author who is not the owner or a collaborator"
+        )
 
     body = (issue.get("body") or "").rstrip()
     section = (f"{SECTION_MARKER.format(verdict=verdict)}\n"

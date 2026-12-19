@@ -86,6 +86,16 @@ impl AgentSessionManager {
             request_id
         );
 
+        // Waiting for a human answer holds no provider capacity (#3538): release
+        // the slot first, so a session blocked on `askUser` / a secret prompt
+        // never starves other sessions of the same provider. The next LLM call
+        // re-acquires it lazily.
+        crate::agent::concurrency::release_session_provider_permit_for_wait(
+            self.active_sessions(),
+            session_id,
+        )
+        .await;
+
         let outcome = wait_for_user_prompt(&slot, &request_id, receiver).await;
         waiting_record.close().await;
 
@@ -143,5 +153,111 @@ impl AgentSessionManager {
     ) -> Result<bool, String> {
         self.answer_user_prompt(session_id, request_id, UserPromptAnswer::Cancelled)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::concurrency::ConcurrencyGate;
+    use crate::agent::events::{AgentEvent, AgentEventDispatcher};
+    use crate::agent::llm::types::{CompactStateEvent, CompletionCancelRequest};
+    use crate::agent::repositories::AgentRepositories;
+    use crate::agent::state::build_test_session;
+    use crate::mcp::service_proxy_manager::MCPServiceProxyManager;
+    use crate::repositories::{SessionRepository, SessionStatus, SqliteSessionRepository};
+    use crate::session::SessionManager;
+    use sea_orm::{ConnectOptions, Database};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use tokio::sync::RwLock;
+
+    struct NoopDispatcher;
+
+    impl AgentEventDispatcher for NoopDispatcher {
+        fn emit_agent_event(&self, _event: AgentEvent) -> Result<(), String> {
+            Ok(())
+        }
+        fn emit_compact_state(&self, _event: CompactStateEvent) -> Result<(), String> {
+            Ok(())
+        }
+        fn emit_completion_cancel(&self, _request: CompletionCancelRequest) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// The user-prompt wait blocks on a human: the seam must release the
+    /// session's provider slot before waiting, so another session on the same
+    /// provider can run LLM work while this one waits (#3538 G1.3).
+    #[tokio::test]
+    async fn request_user_prompt_releases_the_session_provider_slot() {
+        let db = Database::connect(ConnectOptions::new("sqlite::memory:".to_string()))
+            .await
+            .expect("in-memory database");
+        let session_repo: Arc<dyn SessionRepository> =
+            Arc::new(SqliteSessionRepository::new(db.clone()));
+        let proxy_manager = Arc::new(MCPServiceProxyManager::new(
+            Arc::new(db),
+            Arc::new(SessionManager::new().expect("session manager")),
+        ));
+
+        let sessions: Arc<RwLock<HashMap<String, crate::agent::state::AgentSession>>> =
+            Arc::new(RwLock::new(HashMap::new()));
+        let manager = AgentSessionManager::new_with_repositories(
+            Arc::new(NoopDispatcher),
+            proxy_manager,
+            AgentRepositories::new(session_repo),
+            sessions.clone(),
+        );
+        // The host check (#3346) only requires a registered dispatch agent;
+        // set-once, so a previous registration also satisfies it.
+        crate::state::init_channel_dispatch_agent(manager.clone());
+
+        let mut session = build_test_session("s-prompt");
+        session.metadata.status = SessionStatus::Busy;
+        let gate = ConcurrencyGate::new(2, 4);
+        session.provider_llm_permit = Some(gate.acquire_llm_request("p1").await.expect("slot"));
+        sessions
+            .write()
+            .await
+            .insert("s-prompt".to_string(), session);
+
+        let payload = UserPromptPayload::Secret {
+            variable_name: "API_TOKEN".to_string(),
+            label: "API token".to_string(),
+            reuse_note: None,
+        };
+        let waiting = manager.request_user_prompt("s-prompt", payload);
+        let driver = async {
+            for _ in 0..300 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                if let Some(summary) = pending_user_prompt_in(&manager, "s-prompt").await {
+                    let _ = manager
+                        .answer_user_prompt(
+                            "s-prompt",
+                            &summary.request_id,
+                            UserPromptAnswer::Secret("value".to_string()),
+                        )
+                        .await;
+                    return;
+                }
+            }
+            panic!("the user prompt never appeared");
+        };
+        let (outcome, ()) = tokio::join!(waiting, driver);
+
+        assert!(
+            outcome.is_ok(),
+            "the answered prompt must succeed: {outcome:?}"
+        );
+        let holder = sessions.read().await;
+        assert!(
+            holder
+                .get("s-prompt")
+                .expect("session")
+                .provider_llm_permit
+                .is_none(),
+            "request_user_prompt must release the provider slot before waiting (#3538)"
+        );
     }
 }

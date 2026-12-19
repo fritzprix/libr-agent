@@ -114,6 +114,7 @@ fn sample_session_metadata(id: &str, workspace_override: Option<String>) -> Sess
         docker_host_workspace_path: None,
         status_reason: None,
         forked_from: None,
+        tool_config_override: None,
     }
 }
 

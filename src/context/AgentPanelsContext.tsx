@@ -35,7 +35,7 @@ const INITIAL_STATE: PanelsState = {
   },
 };
 
-interface AgentPanelsContextValue {
+export interface AgentPanelsContextValue {
   isShellOpen: () => boolean;
   openShell: (tab?: AgentPanelId) => void;
   closeShell: () => void;
