@@ -7,160 +7,64 @@
 // a child highlights its parent folder.
 //
 // Test bodies and the beforeEach logic moved verbatim; the mock preamble
-// is repeated per file because cross-file vi.mock does not apply in this
-// vitest setup (#3685, #3682 precedents). The DnD handler capture is
-// pruned to the handlers this suite reads (eslint no-unused-vars).
+// now lives once in agentWorkspacePanelTestKit (#3689 G1.1) and each module
+// keeps a one-line vi.mock registration below. The DnD handler capture is
+// a superset in the kit; this suite resets and reads what it asserts on.
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ReactElement } from 'react';
-import { AgentWorkspacePanel } from '../AgentWorkspacePanel';
-import { AgentFilePreviewHost } from '../AgentFilePreviewHost';
-import { AgentFilePreviewProvider } from '@/context/AgentFilePreviewContext';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
-import type {
-  DragAndDropEvent,
-  DragAndDropPayload,
-} from '@/context/DnDContext';
 import * as backend from '@/lib/backend';
 import { toast } from 'sonner';
 import * as pathApi from '@tauri-apps/api/path';
 import { clearWorkspaceExpandedPathsCache } from '../workspace-panel/useWorkspaceFiles';
+// Evaluate the component graph under the mocks registered below before the
+// first render: the kit's renderWorkspacePanel imports them lazily, and a
+// lazily-imported graph would otherwise bypass the vi.mock registrations.
+import '@/context/AgentFilePreviewContext';
+import '../AgentFilePreviewHost';
+import '../AgentWorkspacePanel';
+import {
+  mockRustBackend,
+  mocks,
+  renderWorkspacePanel,
+} from './agentWorkspacePanelTestKit';
 
-let folderNodeHandler:
-  | ((event: DragAndDropEvent, payload: DragAndDropPayload) => void)
-  | undefined;
-let fileNodeHandler:
-  | ((event: DragAndDropEvent, payload: DragAndDropPayload) => void)
-  | undefined;
-const mocks = vi.hoisted(() => ({
-  sessionState: {
-    session: { id: 'session-123' } as {
-      id: string;
-      workspaceIsolation?: string;
-    },
-  },
-  subscribe: vi.fn(
-    (
-      _ref: unknown,
-      handler: (event: DragAndDropEvent, payload: DragAndDropPayload) => void,
-      options?: { priority?: number },
-    ) => {
-      if (options?.priority === 10) {
-        folderNodeHandler = handler;
-      } else if (options?.priority === 8) {
-        fileNodeHandler = handler;
-      }
-      return vi.fn();
-    },
-  ),
-}));
-const mockRustBackend = {
-  listWorkspaceFiles: vi.fn().mockResolvedValue([]),
-  openWorkspaceFileWithDefaultApp: vi.fn(),
-  readWorkspaceFileContent: vi.fn().mockResolvedValue({
-    content: 'test content',
-    isBinary: false,
-    size: 12,
-    mimeType: 'text/markdown',
-  }),
-  agentCallBuiltinTool: vi.fn(),
-  getWorkspaceOverride: vi.fn().mockResolvedValue(''),
-  setWorkspaceOverride: vi.fn(),
-  cancelWorkspaceOverride: vi.fn(),
-  openWorkspaceInExplorer: vi.fn(),
-  openWorkspaceInTerminal: vi.fn(),
-};
-const mockChatActions = {
-  submit: vi.fn(),
-  injectMessages: vi.fn(),
-  appendToolMessages: vi.fn(),
-};
-
-// Mock dependencies
-vi.mock('@/hooks/use-rust-backend', () => {
-  return {
-    useRustBackend: () => mockRustBackend,
-  };
-});
-
-vi.mock('@/lib/backend', () => ({
-  openWorkspaceInExplorer: vi.fn(),
-  openWorkspaceInTerminal: vi.fn(),
-  getWorkspaceOverride: vi.fn().mockResolvedValue(''),
-  setWorkspaceOverride: vi.fn(),
-  cancelWorkspaceOverride: vi.fn(),
-  checkDroppedPathType: vi.fn(),
-  registerDroppedFiles: vi.fn(),
-}));
-
-vi.mock('@/context/AgentSessionContext', () => {
-  return {
-    useAgentSessionState: () => mocks.sessionState,
-  };
-});
-
-vi.mock('@/context/AgentChatContext', () => {
-  return {
-    useAgentChatActions: () => mockChatActions,
-    useAgentChatState: () => ({}),
-    useAgentChatMessages: () => ({ messages: [] }),
-    useAgentChatMessageTail: () => ({ lastMessage: undefined }),
-  };
-});
-
-vi.mock('@/context/DnDContext', () => {
-  const mockDnD = {
-    subscribe: mocks.subscribe,
-  };
-  return {
-    useDnDContext: () => mockDnD,
-    useOptionalDnDContext: () => mockDnD,
-  };
-});
-
-vi.mock('@/lib/backend/dialog', () => ({
-  openDialog: vi.fn(),
-}));
-
-vi.mock('@tauri-apps/api/path', () => ({
-  join: vi.fn(),
-}));
-
-// Mock sonner toast
-vi.mock('sonner', () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-  },
-}));
-
-// Mock logger
-vi.mock('@/lib/logger', () => ({
-  getLogger: () => ({
-    info: vi.fn(),
-    error: vi.fn(),
-    warn: vi.fn(),
-    debug: vi.fn(),
-  }),
-}));
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
-
-function renderWorkspacePanel(
-  ui: ReactElement = <AgentWorkspacePanel />,
-) {
-  return render(
-    <AgentFilePreviewProvider>
-      {ui}
-      <AgentFilePreviewHost />
-    </AgentFilePreviewProvider>,
-  );
-}
+// ---------------------------------------------------------------------------
+// Module mocks are registered against the shared test kit
+// (agentWorkspacePanelTestKit): the hoisted session/DnD state, the backend
+// and chat-action mocks, and renderWorkspacePanel live there (#3689 G1.1).
+// ---------------------------------------------------------------------------
+vi.mock('@/hooks/use-rust-backend', async () =>
+  (await import('./agentWorkspacePanelTestKit')).rustBackendHookMock(),
+);
+vi.mock('@/lib/backend', async () =>
+  (await import('./agentWorkspacePanelTestKit')).backendModuleMock(),
+);
+vi.mock('@/context/AgentSessionContext', async () =>
+  (await import('./agentWorkspacePanelTestKit')).sessionContextMock(),
+);
+vi.mock('@/context/AgentChatContext', async () =>
+  (await import('./agentWorkspacePanelTestKit')).chatContextMock(),
+);
+vi.mock('@/context/DnDContext', async () =>
+  (await import('./agentWorkspacePanelTestKit')).dndContextMock(),
+);
+vi.mock('@/lib/backend/dialog', async () =>
+  (await import('./agentWorkspacePanelTestKit')).dialogModuleMock(),
+);
+vi.mock('@tauri-apps/api/path', async () =>
+  (await import('./agentWorkspacePanelTestKit')).pathModuleMock(),
+);
+vi.mock('sonner', async () =>
+  (await import('./agentWorkspacePanelTestKit')).sonnerMock(),
+);
+vi.mock('@/lib/logger', async () =>
+  (await import('./agentWorkspacePanelTestKit')).loggerMock(),
+);
+vi.mock('react-i18next', async () =>
+  (await import('./agentWorkspacePanelTestKit')).i18nMock(),
+);
 
 describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
   beforeEach(() => {
@@ -168,8 +72,8 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
     mocks.sessionState.session = { id: 'session-123' };
     vi.mocked(backend.getWorkspaceOverride).mockResolvedValue('');
     clearWorkspaceExpandedPathsCache();
-    folderNodeHandler = undefined;
-    fileNodeHandler = undefined;
+    mocks.dndHandlers.folderNode = undefined;
+    mocks.dndHandlers.fileNode = undefined;
     mockRustBackend.agentCallBuiltinTool.mockResolvedValue({
       content: [{ type: 'text', text: 'Imported files successfully' }],
       isError: false,
@@ -191,7 +95,7 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
       { name: 'src', isDirectory: true },
     ]);
 
-    renderWorkspacePanel();
+    await renderWorkspacePanel();
 
     await waitFor(() => {
       expect(screen.getByText('src')).toBeInTheDocument();
@@ -199,7 +103,7 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
 
     // In FileTreeNode, the directory node registers with priority: 10
     await act(async () => {
-      folderNodeHandler?.('drop', {
+      mocks.dndHandlers.folderNode?.('drop', {
         paths: ['/home/user/test.ts'],
       });
     });
@@ -227,14 +131,14 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
       { name: 'src', isDirectory: true },
     ]);
 
-    renderWorkspacePanel();
+    await renderWorkspacePanel();
 
     await waitFor(() => {
       expect(screen.getByText('src')).toBeInTheDocument();
     });
 
     await act(async () => {
-      folderNodeHandler?.('drop', {
+      mocks.dndHandlers.folderNode?.('drop', {
         paths: ['/home/user/nested-dir'],
       });
     });
@@ -262,7 +166,7 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
       },
     );
 
-    renderWorkspacePanel();
+    await renderWorkspacePanel();
 
     await waitFor(() => {
       expect(screen.getByText('src')).toBeInTheDocument();
@@ -279,7 +183,7 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
 
     // Drop onto child file index.ts (registered with priority: 8)
     await act(async () => {
-      fileNodeHandler?.('drop', {
+      mocks.dndHandlers.fileNode?.('drop', {
         paths: ['/home/user/new-file.ts'],
       });
     });
@@ -313,7 +217,7 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
       },
     );
 
-    renderWorkspacePanel();
+    await renderWorkspacePanel();
 
     await waitFor(() => {
       expect(screen.getByText('src')).toBeInTheDocument();
@@ -331,7 +235,7 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
 
     // Drag over child file -> parent folder is highlighted
     await act(async () => {
-      fileNodeHandler?.('drag-over', {
+      mocks.dndHandlers.fileNode?.('drag-over', {
         paths: ['/home/user/new-file.ts'],
       });
     });
@@ -340,7 +244,7 @@ describe('AgentWorkspacePanel – file tree drop targets (#3689)', () => {
 
     // Leave child file -> parent folder highlight is removed
     await act(async () => {
-      fileNodeHandler?.('leave', {});
+      mocks.dndHandlers.fileNode?.('leave', {});
     });
 
     expect(srcFolderContainer).not.toHaveClass('ring-primary');
