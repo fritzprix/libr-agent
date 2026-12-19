@@ -5,7 +5,7 @@
 // Test bodies moved verbatim from the former monolith (#3441);
 // split into focused parts of `search_core` (#3687).
 
-use super::harness::*;
+use super::super::harness::*;
 
 #[tokio::test]
 async fn search_respects_gitignore_rules_during_recursive_content_search() {

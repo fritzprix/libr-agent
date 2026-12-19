@@ -6,7 +6,7 @@
 // Test bodies moved verbatim from the former monolith (#3441);
 // split into focused parts of `search_core` (#3687).
 
-use super::harness::*;
+use super::super::harness::*;
 
 #[tokio::test]
 async fn search_rejects_direct_internal_artifact_file_paths() {

@@ -11,6 +11,6 @@
 // - glob_grep — glob_files / grep_files tools and related search paths
 
 mod glob_grep;
-pub mod harness;
+mod harness;
 mod search_core;
 mod write_file;

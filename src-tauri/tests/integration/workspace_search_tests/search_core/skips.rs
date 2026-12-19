@@ -6,7 +6,7 @@
 // Test bodies moved verbatim from the former monolith (#3441);
 // split into focused parts of `search_core` (#3687).
 
-use super::harness::*;
+use super::super::harness::*;
 
 #[tokio::test]
 async fn file_name_search_uses_snake_case_skip_keys() {

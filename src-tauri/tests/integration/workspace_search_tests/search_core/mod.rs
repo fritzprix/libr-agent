@@ -12,11 +12,9 @@
 //! - `pagination` — match-based limit/offset pagination across files.
 //! - `gitignore` — top-level, nested, and `*`-only gitignore rules.
 //!
-//! The facade re-exports the directory's shared harness
-//! (`pub use super::harness;`), so every part keeps the sibling-identical
-//! `use super::harness::*;` import and no importer path changes.
-
-pub use super::harness;
+//! Each part imports the directory's shared harness directly
+//! (`use super::super::harness::*;`), so `workspace_search_tests/mod.rs`
+//! keeps `mod harness;` private and the facade needs no re-export.
 
 mod gitignore;
 mod multiline_regex;
