@@ -106,6 +106,14 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: pnpm skills:mirror:check
 
+      - name: Check i18n key parity
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm i18n:audit
+
+      - name: Check i18n language standards
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm i18n:standards
+
       - name: Install Tauri dependencies (Ubuntu)
         if: matrix.os == 'ubuntu-latest'
         run: |
@@ -175,6 +183,13 @@ jobs:
           else
             exit "$status"
           fi
+
+      # #3702: compile the GUI app with the release profile on PRs. The Build
+      # job's release compile runs only on push, so release-only errors (e.g.
+      # code under #[cfg(not(debug_assertions))]) would otherwise merge unseen.
+      - name: Check Rust GUI release profile (PR)
+        if: github.event_name == 'pull_request'
+        run: pnpm rust:check --release
 
       - name: Fix macOS SDKROOT for Rust linker
         if: runner.os == 'macOS'
