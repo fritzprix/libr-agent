@@ -331,13 +331,18 @@ screens:
       - waitFor: '[data-testid="message-action-bar"]'
   # #3740: the edit-and-resend (Pencil) button on a standard user message in
   # the default document layout. The user turn's footer carries the
-  # `message-footer-user` testid; coarse-pointer emulation keeps the
-  # reveal-gated footer visible for the capture (same rule as
-  # chat-session-touch-pointer). The final reveal keeps the user footer in
-  # view while the assistant turn streams below it.
+  # `message-footer-user` testid. The `session:` step's navigation is
+  # fire-and-forget, and the previous screen's message list (with its own
+  # action bars) can still be mounted when `send` runs, so first wait for
+  # those bars to unmount: every later selector can then only match this
+  # session's DOM. Coarse-pointer emulation keeps the reveal-gated footer
+  # visible for the capture (same rule as chat-session-touch-pointer); the
+  # reveal keeps the user footer in view while the assistant turn streams
+  # below it.
   - name: chat-session-document-user-edit
     steps:
       - session: edit-demo
+      - waitGone: '[data-testid="message-action-bar"]'
       - waitFor: '[data-testid="agent-chat-body"]'
       - emulate: coarse-pointer
       - send: Show the edit button on my message.
