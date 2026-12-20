@@ -92,6 +92,13 @@ jobs:
       - name: Lint check
         run: pnpm lint
 
+      - name: Check source formatting (whole tree)
+        # Prettier gate over the full src tree, not just branch-changed files
+        # (worker-preflight only checks the diff), so drift cannot accumulate
+        # silently on the base branch (#3726).
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm format:check
+
       - name: Check Cargo.lock version sync
         run: pnpm rust:lock:check
 

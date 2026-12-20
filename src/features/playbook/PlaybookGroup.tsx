@@ -10,7 +10,11 @@ interface PlaybookGroupProps {
   title: string;
   playbooks: PlaybookWithMeta[];
   assistantMap: Record<string, { name: string }>;
-  onBookmarkToggle: (id: string, isBookmarked: boolean, agentId: string) => void;
+  onBookmarkToggle: (
+    id: string,
+    isBookmarked: boolean,
+    agentId: string,
+  ) => void;
   onDelete: (id: string, agentId: string) => void;
   defaultCollapsed?: boolean;
 }
