@@ -26,21 +26,25 @@ i18n.use(initReactI18next).init({
   initImmediate: false,
 });
 
-// Mock Tauri APIs for testing environment
-Object.defineProperty(window, '__TAURI_INTERNALS__', {
-  value: {
-    invoke: vi.fn().mockResolvedValue(undefined),
-    // Mock transformCallback for event listeners
-    transformCallback: vi.fn((callback?: unknown) => callback),
-  },
-});
+// Mock Tauri APIs for testing environment. Guarded so non-DOM test files
+// (e.g. `@vitest-environment node` specs such as the CDP helper test) can
+// load this setup without a `window` (#3727).
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, '__TAURI_INTERNALS__', {
+    value: {
+      invoke: vi.fn().mockResolvedValue(undefined),
+      // Mock transformCallback for event listeners
+      transformCallback: vi.fn((callback?: unknown) => callback),
+    },
+  });
 
-// Mock Tauri event plugin internals
-Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', {
-  value: {
-    unregisterListener: vi.fn(),
-  },
-});
+  // Mock Tauri event plugin internals
+  Object.defineProperty(window, '__TAURI_EVENT_PLUGIN_INTERNALS__', {
+    value: {
+      unregisterListener: vi.fn(),
+    },
+  });
+}
 
 // Mock CSS.escape if not available
 if (typeof CSS === 'undefined' || !CSS.escape) {
@@ -91,7 +95,8 @@ function hasWorkingStorage(storage: unknown): storage is Storage {
 // Node 25 exposes an inert global localStorage when --localstorage-file is not
 // configured, shadowing jsdom's Storage in Vitest. Install an in-memory shim
 // when window.localStorage lacks the standard Storage methods (#3192).
-if (!hasWorkingStorage(window.localStorage)) {
+// Skipped outside DOM environments (#3727).
+if (typeof window !== 'undefined' && !hasWorkingStorage(window.localStorage)) {
   const storage = createMemoryStorage();
   Object.defineProperty(window, 'localStorage', {
     value: storage,

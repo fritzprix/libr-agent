@@ -250,6 +250,36 @@ jobs:
         run: cd src-tauri && cargo audit
         continue-on-error: true
 
+  frontend-tests-node24:
+    name: Frontend tests (Node 24)
+    # Same gate as the Test job: on PRs, run only for the
+    # gatekeeper:review-clean labeled event (see header comment). Covers a
+    # Node version above the '20' pin of the Test job, so regressions like
+    # the jsdom/undici AbortSignal realm mismatch of #3727 cannot hide
+    # behind a single tested Node version.
+    if: >
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend tests
+        run: pnpm test:run
+
   libragent-cli-headless:
     name: libragent-cli headless (no GUI)
     # Same gate as the Test job: on PRs, run only for the
