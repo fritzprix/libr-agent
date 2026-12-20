@@ -1127,6 +1127,8 @@
       "customVarsLabel": "사용자 지정 변수",
       "envVarKeyPlaceholder": "키 (예: API_KEY)",
       "envVarValuePlaceholder": "값",
+      "envVarKeyAriaLabel": "환경 변수 키",
+      "envVarValueAriaLabel": "환경 변수 값",
       "envVarDesc": "프로세스에 전달할 환경 변수입니다(예: API 키).",
       "urlLabel": "URL",
       "urlPlaceholder": "https://api.example.com/mcp",
@@ -1145,6 +1147,8 @@
       "noCustomHeaders": "사용자 지정 헤더가 없습니다.",
       "headerKeyPlaceholder": "키 (예: User-Agent)",
       "headerValuePlaceholder": "값",
+      "headerKeyAriaLabel": "사용자 지정 헤더 키",
+      "headerValueAriaLabel": "사용자 지정 헤더 값",
       "removeHeader": "헤더 {{key}} 제거",
       "removeUnnamedHeader": "이름 없는 헤더 제거",
       "removeEnvVar": "환경 변수 {{key}} 제거",
@@ -1306,13 +1310,7 @@
           "잠재된 생각을",
           "설익은 아이디어를"
         ],
-        "flavors": [
-          "...",
-          " 🌪️",
-          " 🥐",
-          " 🐾",
-          " ✨"
-        ]
+        "flavors": ["...", " 🌪️", " 🥐", " 🐾", " ✨"]
       }
     },
     "messages": {
