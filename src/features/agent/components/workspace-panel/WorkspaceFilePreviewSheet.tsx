@@ -271,7 +271,7 @@ export const WorkspaceFilePreviewSheet = ({
             {activeFile.path && (
               <div className="flex items-center gap-1 mt-0.5 text-[11px] text-muted-foreground font-mono min-w-0">
                 <nav
-                  aria-label="Breadcrumb"
+                  aria-label={t('agent.workspace.breadcrumb', 'Breadcrumb')}
                   data-testid="path-breadcrumb"
                   className="flex items-center gap-1 truncate text-[11px] text-muted-foreground font-mono min-w-0"
                   title={activeFile.path}

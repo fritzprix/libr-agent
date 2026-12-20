@@ -1515,6 +1515,7 @@
       "previewTitle": "Dateivorschau",
       "previewMode": "Vorschau",
       "sourceMode": "Quelle",
+      "breadcrumb": "Brotkrümelnavigation",
       "openInDefaultApp": "In Standard-App öffnen",
       "copyContent": "Inhalt kopieren",
       "contentCopied": "Inhalt in die Zwischenablage kopiert",

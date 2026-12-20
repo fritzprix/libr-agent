@@ -1515,6 +1515,7 @@
       "previewTitle": "ファイルプレビュー",
       "previewMode": "プレビュー",
       "sourceMode": "ソース",
+      "breadcrumb": "パンくずリスト",
       "openInDefaultApp": "既定のアプリで開く",
       "copyContent": "内容をコピー",
       "contentCopied": "内容をクリップボードにコピーしました",

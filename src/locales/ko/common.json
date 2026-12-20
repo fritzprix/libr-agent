@@ -1505,6 +1505,7 @@
       "previewTitle": "파일 미리보기",
       "previewMode": "미리보기",
       "sourceMode": "소스 코드",
+      "breadcrumb": "파일 경로",
       "openInDefaultApp": "기본 앱으로 열기",
       "copyContent": "내용 복사",
       "contentCopied": "내용이 클립보드에 복사되었습니다",

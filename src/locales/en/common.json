@@ -1515,6 +1515,7 @@
       "previewTitle": "File Preview",
       "previewMode": "Preview",
       "sourceMode": "Source",
+      "breadcrumb": "Breadcrumb",
       "openInDefaultApp": "Open in Default App",
       "copyContent": "Copy Content",
       "contentCopied": "Content copied to clipboard",
