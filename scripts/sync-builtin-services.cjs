@@ -56,17 +56,19 @@ function sync() {
   const armsMatch = content.match(
     /match alias\.trim\(\)\.to_lowercase\(\)\.as_str\(\) \{([\s\S]*?)_ => None/,
   );
-  if (armsMatch) {
-    const armsText = armsMatch[1];
-    // An arm pattern is one or more quoted strings joined by `|`, then `=>`.
-    const armPatternRegex = /((?:"[^"]+"\s*\|\s*)*"[^"]+")\s*=>/g;
-    const quotedRegex = /"([^"]+)"/g;
-    let armMatch;
-    while ((armMatch = armPatternRegex.exec(armsText)) !== null) {
-      let quotedMatch;
-      while ((quotedMatch = quotedRegex.exec(armMatch[1])) !== null) {
-        allAliases.add(quotedMatch[1]);
-      }
+  if (!armsMatch) {
+    console.error('❌ Could not find the from_alias match block in Rust file');
+    process.exit(1);
+  }
+  const armsText = armsMatch[1];
+  // An arm pattern is one or more quoted strings joined by `|`, then `=>`.
+  const armPatternRegex = /((?:"[^"]+"\s*\|\s*)*"[^"]+")\s*=>/g;
+  const quotedRegex = /"([^"]+)"/g;
+  let armMatch;
+  while ((armMatch = armPatternRegex.exec(armsText)) !== null) {
+    let quotedMatch;
+    while ((quotedMatch = quotedRegex.exec(armMatch[1])) !== null) {
+      allAliases.add(quotedMatch[1]);
     }
   }
 
