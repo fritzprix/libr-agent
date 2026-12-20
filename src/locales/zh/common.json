@@ -1508,6 +1508,7 @@
       "previewTitle": "文件预览",
       "previewMode": "预览",
       "sourceMode": "源码",
+      "breadcrumb": "面包屑导航",
       "openInDefaultApp": "在默认应用中打开",
       "copyContent": "复制内容",
       "contentCopied": "内容已复制到剪贴板",

@@ -519,11 +519,52 @@ describe('WorkspaceFilePreviewSheet', () => {
       const breadcrumb = screen.getByTestId('path-breadcrumb');
       expect(breadcrumb).toBeInTheDocument();
       expect(breadcrumb).toHaveAttribute('title', 'src/components/ui/button.tsx');
+      expect(breadcrumb).toHaveAttribute(
+        'aria-label',
+        enCommon.agent.workspace.breadcrumb,
+      );
       expect(within(breadcrumb).getByText('src')).toBeInTheDocument();
       expect(within(breadcrumb).getByText('components')).toBeInTheDocument();
       expect(within(breadcrumb).getByText('ui')).toBeInTheDocument();
       expect(within(breadcrumb).getByText('button.tsx')).toBeInTheDocument();
     });
+  });
+
+  // #3725: the breadcrumb landmark name must follow the active UI language,
+  // not stay hardcoded English like the rest of the panel's accessible names.
+  it('names the breadcrumb landmark in the active UI language (#3725)', async () => {
+    const nestedFile: FileNode = {
+      id: 'src/utils/math.ts',
+      name: 'math.ts',
+      path: 'src/utils/math.ts',
+      isDirectory: false,
+    };
+
+    mockReadWorkspaceFileContent.mockResolvedValueOnce({
+      content: 'export const add = 1;',
+      isBinary: false,
+      size: 21,
+      mimeType: 'text/typescript',
+    });
+
+    mockState.lang = 'ko';
+
+    render(
+      <WorkspaceFilePreviewSheet
+        file={nestedFile}
+        isOpen={true}
+        onClose={vi.fn()}
+        onOpenInDefaultApp={mockOpenWorkspaceFileWithDefaultApp}
+      />,
+    );
+
+    const breadcrumb = await screen.findByTestId('path-breadcrumb');
+    expect(breadcrumb).toHaveAttribute(
+      'aria-label',
+      koCommon.agent.workspace.breadcrumb,
+    );
+    // Guard: the ko landmark name is really localized, not the old English string.
+    expect(breadcrumb.getAttribute('aria-label')).not.toBe('Breadcrumb');
   });
 
   it('toasts the localized content copy failure when the clipboard rejects (#3404)', async () => {

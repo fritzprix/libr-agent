@@ -1508,6 +1508,7 @@
       "previewTitle": "Aperçu du fichier",
       "previewMode": "Aperçu",
       "sourceMode": "Source",
+      "breadcrumb": "Fil d'Ariane",
       "openInDefaultApp": "Ouvrir dans l'application par défaut",
       "copyContent": "Copier le contenu",
       "contentCopied": "Contenu copié dans le presse-papiers",

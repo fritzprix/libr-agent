@@ -1508,6 +1508,7 @@
       "previewTitle": "Pré-visualização do arquivo",
       "previewMode": "Visualização",
       "sourceMode": "Código fonte",
+      "breadcrumb": "Trilha de navegação",
       "openInDefaultApp": "Abrir no aplicativo padrão",
       "copyContent": "Copiar conteúdo",
       "contentCopied": "Conteúdo copiado para a área de transferência",
