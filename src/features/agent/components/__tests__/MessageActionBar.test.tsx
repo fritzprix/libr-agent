@@ -185,6 +185,24 @@ describe('MessageActionBar', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('hides edit-and-resend for a user-tone message without canEdit (#3578)', () => {
+    render(
+      <MessageActionBar
+        message={createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'fix the bug' }],
+        })}
+        tone="user"
+      />,
+    );
+
+    expect(
+      screen.queryByRole('button', {
+        name: 'agent.bubble.actionBar.editAria',
+      }),
+    ).not.toBeInTheDocument();
+  });
+
   it('copies plain text for a normal message (not thinking/tools dump)', async () => {
     render(<MessageActionBar message={createMessage()} />);
 
