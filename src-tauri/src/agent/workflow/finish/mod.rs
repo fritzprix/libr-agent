@@ -16,7 +16,15 @@ pub use pending::{continue_workflow_if_pending_events, session_has_pending_event
 pub use persist::{persist_terminal_assistant_sync, settle_before_terminal_transition};
 
 #[cfg(test)]
-mod tests;
+mod tests_error_settlement;
+#[cfg(test)]
+mod tests_fixtures;
+#[cfg(test)]
+mod tests_persist_failures;
+#[cfg(test)]
+mod tests_session_state;
+#[cfg(test)]
+mod tests_stop_hook;
 #[cfg(test)]
 mod tests_subagent_matcher;
 
