@@ -1,9 +1,19 @@
 name: UI snapshot
 
 on:
+  # Push runs catch snapshot regressions on the base branch itself, so a
+  # regression (including a Windows-only one) shows once on that branch
+  # instead of as a failure on unrelated PRs (#3695).
+  push:
+    branches: [main, 'dev/*']
+    paths:
+      - 'src/**'
+      - '.github/ui-snapshot.yaml'
+      - '.github/workflows/ui-snapshot.yml'
+      - 'scripts/ci-ui-snapshot.mjs'
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: [dev/0.9.x]
+    branches: [main, 'dev/*']
     paths:
       - '.github/ui-snapshot.yaml'
       - '.github/workflows/ui-snapshot.yml'
@@ -14,8 +24,22 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  # Push to main: one group per SHA, so a later push never cancels a pending
+  # run. Push to dev/*: one group per branch with cancel-in-progress, so a
+  # later push cancels the older run on that branch. pull_request and
+  # workflow_dispatch keep the previous per-PR / per-run group (#3695).
+  group: >-
+    ${{
+      github.event_name == 'push'
+      && (
+        github.ref == 'refs/heads/main'
+        && format('{0}-{1}-{2}', github.workflow, github.ref, github.sha)
+        || format('{0}-{1}', github.workflow, github.ref)
+      )
+      || format('{0}-{1}', github.workflow, github.event.pull_request.number || github.run_id)
+    }}
+  # Keep on one line: a multiline `${{ ... }}` scalar breaks YAML parsing.
+  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
 
 jobs:
   snapshot:
