@@ -20,12 +20,21 @@ vi.mock('../AgentMessageRenderer', () => ({
 vi.mock('../MessageActionBar', () => ({
   MessageActionBar: ({
     forkPointMessageId,
+    tone,
+    canEdit,
+    canRegenerate,
   }: {
     forkPointMessageId?: string;
+    tone?: 'user' | 'assistant';
+    canEdit?: boolean;
+    canRegenerate?: boolean;
   }) => (
     <div
       data-testid="message-action-bar"
       data-fork-point={forkPointMessageId}
+      data-tone={tone}
+      data-can-edit={canEdit ? 'true' : 'false'}
+      data-can-regenerate={canRegenerate ? 'true' : 'false'}
     />
   ),
 }));
@@ -473,6 +482,112 @@ describe('AgentMessageBubble - fork point (#3638)', () => {
     expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
       'data-fork-point',
       'err-2',
+    );
+  });
+});
+
+// #3740: standard user messages get the edit-and-resend capability in both
+// layouts (the document layout styles them with tone="assistant"); assistant
+// and channel messages never do. Regenerate stays off for user messages in
+// the document layout as well.
+describe('AgentMessageBubble - edit-and-resend capability (#3740)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  const userMessage = () =>
+    createMessage({ role: 'user', content: [{ type: 'text', text: 'hi' }] });
+
+  it.each(['document', 'bubble'] as const)(
+    'passes canEdit for a standard user message in the %s layout',
+    (messageLayout) => {
+      render(
+        <AgentMessageBubble
+          message={userMessage()}
+          messageLayout={messageLayout}
+          toolDetailLevel="simple"
+        />,
+      );
+
+      expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
+        'data-can-edit',
+        'true',
+      );
+    },
+  );
+
+  it('does not pass canEdit for an assistant message', () => {
+    render(
+      <AgentMessageBubble
+        message={createMessage({
+          role: 'assistant',
+          content: [{ type: 'text', text: 'hi' }],
+        })}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
+      'data-can-edit',
+      'false',
+    );
+  });
+
+  it('does not pass canEdit for a channel message', () => {
+    render(
+      <AgentMessageBubble
+        message={createMessage({
+          role: 'user',
+          source: 'channel',
+          content: [{ type: 'text', text: 'hi' }],
+        })}
+        messageLayout="document"
+        toolDetailLevel="simple"
+      />,
+    );
+
+    expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
+      'data-can-edit',
+      'false',
+    );
+  });
+
+  it('suppresses regenerate on user messages in the document layout', () => {
+    render(
+      <AgentMessageBubble
+        message={userMessage()}
+        messageLayout="document"
+        toolDetailLevel="simple"
+        canRegenerate
+        onRegenerate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
+      'data-can-regenerate',
+      'false',
+    );
+  });
+
+  it('keeps regenerate on assistant messages in the document layout', () => {
+    render(
+      <AgentMessageBubble
+        message={createMessage({
+          role: 'assistant',
+          content: [{ type: 'text', text: 'hi' }],
+        })}
+        messageLayout="document"
+        toolDetailLevel="simple"
+        canRegenerate
+        onRegenerate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('message-action-bar')).toHaveAttribute(
+      'data-can-regenerate',
+      'true',
     );
   });
 });
