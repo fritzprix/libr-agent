@@ -355,8 +355,10 @@ export function HttpForm({
                 placeholder="https://mcp.example.com/.well-known/oauth-authorization-server"
               />
               <p className="text-xs text-muted-foreground">
-                RFC 8414 OAuth Authorization Server metadata endpoint (takes
-                precedence).
+                {t(
+                  'mcpServer.dialog.discoveryUrlDesc',
+                  'RFC 8414 OAuth Authorization Server metadata endpoint (takes precedence).',
+                )}
               </p>
             </div>
 
