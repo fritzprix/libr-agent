@@ -391,7 +391,8 @@ function AgentMessageBubbleImpl({
                   displayContent={displayContent}
                   toolResultsMap={toolResultsMap}
                   tone="assistant"
-                  canRegenerate={canRegenerate}
+                  canEdit={isStandardUserMessage}
+                  canRegenerate={canRegenerate && !isStandardUserMessage}
                   onRegenerate={onRegenerate}
                   forkPointMessageId={resolvedForkPointMessageId}
                   onFork={onFork}
@@ -428,6 +429,7 @@ function AgentMessageBubbleImpl({
                   displayContent={displayContent}
                   toolResultsMap={toolResultsMap}
                   tone={isStandardUserMessage ? 'user' : 'assistant'}
+                  canEdit={isStandardUserMessage}
                   canRegenerate={canRegenerate && !isStandardUserMessage}
                   onRegenerate={onRegenerate}
                   forkPointMessageId={resolvedForkPointMessageId}

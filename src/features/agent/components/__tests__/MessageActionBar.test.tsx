@@ -137,15 +137,15 @@ describe('MessageActionBar', () => {
     });
   });
 
-  // #3578: user bubbles offer edit-and-resend; assistant bubbles do not.
-  it('offers edit-and-resend on user messages and prefills the composer (#3578)', () => {
+  // #3578/#3740: edit-and-resend is gated by `canEdit`, not by `tone`.
+  it('offers edit-and-resend when canEdit is set and prefills the composer (#3578)', () => {
     render(
       <MessageActionBar
         message={createMessage({
           role: 'user',
           content: [{ type: 'text', text: 'fix the bug' }],
         })}
-        tone="user"
+        canEdit
       />,
     );
 
@@ -156,8 +156,45 @@ describe('MessageActionBar', () => {
     expect(mockPrefillComposer).toHaveBeenCalledWith('fix the bug');
   });
 
-  it('hides edit-and-resend on assistant messages (#3578)', () => {
+  it('shows edit-and-resend with assistant tone for the document layout (#3740)', () => {
+    render(
+      <MessageActionBar
+        message={createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'fix the bug' }],
+        })}
+        tone="assistant"
+        canEdit
+      />,
+    );
+
+    const edit = screen.getByRole('button', {
+      name: 'agent.bubble.actionBar.editAria',
+    });
+    fireEvent.click(edit);
+    expect(mockPrefillComposer).toHaveBeenCalledWith('fix the bug');
+  });
+
+  it('hides edit-and-resend when canEdit is not set (#3578)', () => {
     render(<MessageActionBar message={createMessage()} />);
+
+    expect(
+      screen.queryByRole('button', {
+        name: 'agent.bubble.actionBar.editAria',
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides edit-and-resend for a user-tone message without canEdit (#3578)', () => {
+    render(
+      <MessageActionBar
+        message={createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'fix the bug' }],
+        })}
+        tone="user"
+      />,
+    );
 
     expect(
       screen.queryByRole('button', {

@@ -65,6 +65,12 @@ export interface MessageActionBarProps {
   toolResultsMap?: Map<string, Message>;
   /** Visual tone for user (primary) vs assistant/secondary bubbles */
   tone?: 'user' | 'assistant';
+  /**
+   * Show the edit-and-resend control (#3578). Separate from `tone` so the
+   * document layout, which styles user messages with `tone="assistant"` for
+   * contrast, can still offer it on user messages (#3740).
+   */
+  canEdit?: boolean;
   /** Show regenerate control for the latest completed assistant turn. */
   canRegenerate?: boolean;
   onRegenerate?: () => void | Promise<void>;
@@ -156,6 +162,7 @@ function MessageActionBarImpl({
   displayContent,
   toolResultsMap,
   tone = 'assistant',
+  canEdit = false,
   canRegenerate = false,
   onRegenerate,
   forkPointMessageId,
@@ -411,9 +418,10 @@ function MessageActionBarImpl({
         </IconActionButton>
       ) : null}
 
-      {isUserTone ? (
+      {canEdit ? (
         // #3578: edit-and-resend — put the original prompt back into the
-        // composer instead of retyping it.
+        // composer instead of retyping it. #3740: gated by `canEdit` rather
+        // than `tone`, so document-layout user messages also get it.
         <IconActionButton
           label={t('agent.bubble.actionBar.editAria')}
           tooltip={t('agent.bubble.actionBar.editTooltip')}

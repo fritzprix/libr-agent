@@ -329,6 +329,31 @@ screens:
       - waitFor: '[aria-label="Regenerate"]'
       - emulate: coarse-pointer
       - waitFor: '[data-testid="message-action-bar"]'
+  # #3740: the edit-and-resend (Pencil) button on a standard user message in
+  # the default document layout. The user turn's footer carries the
+  # `message-footer-user` testid. The `session:` step's navigation is
+  # fire-and-forget, and the previous screen's message list (with its own
+  # action bars) can still be mounted when `send` runs, so first wait for
+  # those bars to unmount: every later selector can then only match this
+  # session's DOM. Coarse-pointer emulation helps where WebView2 CDP is
+  # available (windows); linux/macos have no media-emulation channel, so the
+  # reveal follows the chat-session-document-footer-focus pattern instead:
+  # wait for the assistant turn to complete (optimistic -> persisted user
+  # message reconciliation finished), click the tabIndex={-1} footer to focus
+  # it (the focus-within half of the reveal rule shows it on every OS), then
+  # reveal to scroll it into view (macos-15's 684px window). The trailing
+  # `waitFor` gates the capture on the Edit button.
+  - name: chat-session-document-user-edit
+    steps:
+      - session: edit-demo
+      - waitGone: '[data-testid="message-action-bar"]'
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - emulate: coarse-pointer
+      - send: Show the edit button on my message.
+      - waitFor: '[aria-label="Regenerate"]'
+      - click: '[data-testid="message-footer-user"]'
+      - reveal: '[data-testid="message-footer-user"]'
+      - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
   # #3638: the Fork button in the assistant action bar creates a new session
   # and opens it. The forked session's sidebar entry carries the "Forked from
   # session" badge; combining it with the active sidebar button proves the
