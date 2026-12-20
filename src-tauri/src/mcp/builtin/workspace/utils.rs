@@ -202,8 +202,9 @@ pub fn set_session_temp_env(env_vars: &mut std::collections::HashMap<String, Str
 /// Host sessions get the real path (`{data_dir}/workspaces/<session_id>/.libragent/tmp`).
 /// Docker sessions get `/tmp`, which the runtime binds to the same scratch
 /// directory, so a container path never leaks to the host and both scopes see
-/// the same files. A session without a workspace directory still runs; it just
-/// keeps the OS default.
+/// the same files. The scratch directory is created when missing (#3728); a
+/// session whose directory cannot be created still runs and keeps the OS
+/// default.
 pub fn add_session_temp_env(
     session_id: &str,
     is_docker: bool,
@@ -214,17 +215,39 @@ pub fn add_session_temp_env(
         return;
     }
     match crate::session::get_session_manager() {
-        Ok(manager) => {
-            let dir = manager
-                .get_session_scratch_dir_unverified(session_id)
-                .display()
-                .to_string();
-            set_session_temp_env(env_vars, &dir);
-        }
+        Ok(manager) => set_host_session_temp_env(manager, session_id, env_vars),
         Err(error) => log::warn!(
             "No session scratch directory for {session_id} ({error}); shell keeps the OS temp directory"
         ),
     }
+}
+
+/// Host temp env core (#3728): the directory must exist before a shell gets
+/// it. A session created before #2946 — or one whose scratch directory was
+/// removed outside LibrAgent — has none, and handing the shell that dead path
+/// fails its first temp-file write. Create the missing directory; when
+/// creation fails, keep the OS default instead.
+pub(crate) fn set_host_session_temp_env(
+    manager: &crate::session::SessionManager,
+    session_id: &str,
+    env_vars: &mut std::collections::HashMap<String, String>,
+) {
+    let dir = manager.get_session_scratch_dir_unverified(session_id);
+    let dir = if dir.is_dir() {
+        dir
+    } else {
+        match std::fs::create_dir_all(&dir) {
+            Ok(()) => dir,
+            Err(error) => {
+                log::warn!(
+                    "Failed to create session scratch directory {} for {session_id} ({error}); shell keeps the OS temp directory",
+                    dir.display()
+                );
+                std::env::temp_dir()
+            }
+        }
+    };
+    set_session_temp_env(env_vars, &dir.display().to_string());
 }
 
 /// Adds this session's wake URL to a shell environment.
@@ -556,6 +579,61 @@ mod tests {
             explicit.get("TMP").map(String::as_str),
             Some("/workspace/.cache")
         );
+    }
+
+    // #3728: the scratch dir is created when missing, so a resumed session's
+    // shell never gets a dead TMPDIR.
+    #[test]
+    fn session_temp_env_creates_a_missing_scratch_dir() {
+        let temp = tempdir().expect("tempdir");
+        let manager = crate::session::SessionManager::new_with_base_dir(temp.path().to_path_buf())
+            .expect("session manager");
+        let session_id = "missing-scratch-session";
+        let scratch = manager.get_session_scratch_dir_unverified(session_id);
+        assert!(!scratch.exists(), "precondition: no scratch dir yet");
+
+        let mut env = std::collections::HashMap::new();
+        set_host_session_temp_env(&manager, session_id, &mut env);
+
+        assert!(
+            scratch.is_dir(),
+            "the missing scratch dir must be created before the shell gets it"
+        );
+        for key in SESSION_TEMP_ENV_KEYS {
+            assert_eq!(
+                env.get(key).map(String::as_str),
+                Some(scratch.display().to_string().as_str()),
+                "{key} must point at the created scratch directory"
+            );
+        }
+    }
+
+    // #3728: when the scratch dir cannot be created, the shell keeps the OS
+    // temp directory instead of a dead path.
+    #[test]
+    fn session_temp_env_falls_back_to_os_temp_when_scratch_cannot_be_created() {
+        let temp = tempdir().expect("tempdir");
+        let manager = crate::session::SessionManager::new_with_base_dir(temp.path().to_path_buf())
+            .expect("session manager");
+        let session_id = "blocked-scratch-session";
+        // A regular file where the session directory must go makes
+        // create_dir_all fail (ENOTDIR on POSIX, ERROR_ALREADY_EXISTS-ish on
+        // Windows) — the same shape as an externally damaged session tree.
+        let blocker = temp.path().join("workspaces").join(session_id);
+        std::fs::create_dir_all(blocker.parent().expect("parent")).expect("workspaces dir");
+        std::fs::write(&blocker, b"x").expect("blocker file");
+
+        let mut env = std::collections::HashMap::new();
+        set_host_session_temp_env(&manager, session_id, &mut env);
+
+        let os_temp = std::env::temp_dir().display().to_string();
+        for key in SESSION_TEMP_ENV_KEYS {
+            assert_eq!(
+                env.get(key).map(String::as_str),
+                Some(os_temp.as_str()),
+                "{key} must fall back to the OS temp directory"
+            );
+        }
     }
 
     #[test]

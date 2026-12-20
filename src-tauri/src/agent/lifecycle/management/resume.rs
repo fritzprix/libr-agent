@@ -128,6 +128,23 @@ fn cold_load_status(stored: SessionStatus, repair_allowed: bool) -> SessionStatu
     }
 }
 
+/// #3728: ensure the default session workspace + scratch directories exist on
+/// resume, the same way session creation does (`AgentSessionManager::
+/// ensure_default_session_workspace_dir`). Takes the directory service
+/// directly so the behavior is testable without the global session manager.
+/// Lenient: a creation failure is logged; the shell temp-env injection still
+/// falls back to the OS temp directory (#3728, workspace utils).
+fn ensure_default_dirs_on_resume(
+    directory_service: &crate::services::session_directory_service::SessionDirectoryService,
+    session_id: &str,
+) {
+    if let Err(error) = directory_service.ensure_workspace_dir(session_id) {
+        log::warn!(
+            "Failed to ensure default session directories for resumed session {session_id}: {error}"
+        );
+    }
+}
+
 /// Resume an existing session by loading it into active sessions
 #[allow(dead_code)]
 pub async fn resume_session(
@@ -139,6 +156,16 @@ pub async fn resume_session(
     session_id: &str,
 ) -> Result<SessionMetadata, String> {
     let session = load_session_for_resume(session_repo, session_id).await?;
+
+    // #3728: a resumed session must have its default workspace + scratch
+    // directories in place before any shell starts: the temp-env injection
+    // reads the scratch path, and sessions created before #2946 (or whose
+    // scratch dir was removed outside LibrAgent) have none. Lenient by
+    // design — the temp-env injection still falls back to the OS temp
+    // directory when creation fails (workspace utils, #3728).
+    if let Ok(session_manager) = crate::session::get_session_manager() {
+        ensure_default_dirs_on_resume(session_manager.get_directory_service(), session_id);
+    }
 
     match prepare_workspace_override(session.workspace_override.as_deref()) {
         WorkspaceOverridePrep::Register(path) => {
@@ -458,5 +485,42 @@ mod tests {
             cold_load_status(SessionStatus::Paused, false),
             SessionStatus::Paused
         );
+    }
+
+    // #3728: resuming a session whose scratch dir was removed must recreate
+    // it, and the shell's first $TMPDIR write must succeed — the exact
+    // failure observed on sessions created before #2946.
+    #[test]
+    fn resumed_session_with_removed_scratch_dir_gets_a_writable_tmpdir() {
+        let temp = TempDir::new().expect("tempdir");
+        let manager = crate::session::SessionManager::new_with_base_dir(temp.path().to_path_buf())
+            .expect("session manager");
+        let session_id = "pre-2946-session";
+        let service = manager.get_directory_service();
+        service
+            .ensure_workspace_dir(session_id)
+            .expect("session creation ensures the dirs");
+        let scratch = service.get_scratch_dir_unverified(session_id);
+        std::fs::remove_dir_all(&scratch).expect("remove scratch dir");
+        assert!(!scratch.exists(), "precondition: scratch dir removed");
+
+        // The two resume-side pieces, in resume order: ensure the default
+        // dirs, then inject the shell temp env.
+        ensure_default_dirs_on_resume(service, session_id);
+        let mut env = std::collections::HashMap::new();
+        crate::mcp::builtin::workspace::utils::set_host_session_temp_env(
+            &manager, session_id, &mut env,
+        );
+
+        let tmpdir = env.get("TMPDIR").expect("TMPDIR injected");
+        assert_eq!(
+            std::path::Path::new(tmpdir),
+            scratch.as_path(),
+            "TMPDIR must point at the recreated scratch directory"
+        );
+        let first_write = std::path::Path::new(tmpdir).join("regression-rust.log");
+        std::fs::write(&first_write, b"first write after resume")
+            .expect("first $TMPDIR write succeeds");
+        assert!(first_write.is_file());
     }
 }
