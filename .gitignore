@@ -96,6 +96,13 @@ test_results_*.txt
 # LibrAgent workspace-generated artifacts
 /.libragent/
 .teamwork/
+/@teamwork/
+/attachments/
+
+# Teamwork scaffold noise — must never land in repo root (canonical: app-local teamwork artifacts)
+/MISSION.md
+/ROLES.md
+/teamwork.json
 
 # Harbor / Terminal-Bench local run outputs (never commit)
 /jobs/
