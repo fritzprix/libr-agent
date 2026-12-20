@@ -197,25 +197,30 @@ impl WorkspaceServer {
 
         // #3742: LF-only `old_string` against a CRLF file. The file is read
         // with on-disk line endings preserved, so an LF needle never matches
-        // CRLF content. Retry with the needle's `\n` converted to `\r\n` and
-        // normalize the replacement's line endings (never `\r\r\n`) so the
-        // file keeps CRLF on disk. The error path below keeps using the
-        // user's `old_string`: the whitespace-normalized matcher already
-        // tolerates line-ending differences.
+        // CRLF content. Retry — only when the exact match returned 0 — with
+        // the needle's `\n` converted to `\r\n` and the replacement's line
+        // endings normalized (never `\r\r\n`), so the file keeps CRLF on
+        // disk. Exact LF matches must keep matching verbatim (mixed-ending
+        // files), so the converted needles are built solely as a fallback.
+        // The error path below keeps using the user's `old_string`: the
+        // whitespace-normalized matcher already tolerates line-ending
+        // differences.
+        let mut occurrences = count_occurrences(&original_content, old_string);
         let effective_old_string;
         let effective_new_string;
-        let (old_match, new_match): (&str, &str) = if original_content.contains("\r\n")
+        let (old_match, new_match): (&str, &str) = if occurrences == 0
+            && original_content.contains("\r\n")
             && old_string.contains('\n')
             && !old_string.contains("\r\n")
         {
             effective_old_string = old_string.replace('\n', "\r\n");
             effective_new_string = new_string.replace("\r\n", "\n").replace('\n', "\r\n");
+            occurrences = count_occurrences(&original_content, &effective_old_string);
             (&effective_old_string, &effective_new_string)
         } else {
             (old_string, new_string)
         };
 
-        let occurrences = count_occurrences(&original_content, old_match);
         if occurrences == 0 {
             let closest_match = find_whitespace_normalized_match(&original_content, old_string);
             // The similar-block scan is CPU-bound; keep it off the async

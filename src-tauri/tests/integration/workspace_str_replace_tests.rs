@@ -695,3 +695,41 @@ async fn str_replace_normalizes_crlf_new_string_without_doubling_cr() {
     assert_eq!(updated, "head\r\nALPHA\r\nBETA\r\ntail\r\n");
     assert!(!updated.contains("\r\r\n"), "no doubled CR: {updated:?}");
 }
+#[tokio::test]
+async fn str_replace_exact_lf_old_string_still_matches_in_mixed_ending_file() {
+    let temp_dir = tempdir().expect("temp dir");
+    let session_id = "str-replace-mixed-endings";
+    let server = build_workspace_server(temp_dir.path(), session_id);
+
+    let workspace_dir = server.get_workspace_dir(session_id);
+    let file_path = workspace_dir.join("mixed.txt");
+    // Mixed endings: the LF block must match verbatim even though \r\n exists
+    // elsewhere in the file; the CRLF retry is a fallback, not an override.
+    std::fs::write(&file_path, "head\r\nalpha\nbeta\ntail\r\n").expect("seed file");
+
+    let result = server
+        .call_tool(
+            "strReplace",
+            json!({
+                "path": "mixed.txt",
+                "old_string": "alpha\nbeta",
+                "new_string": "ALPHA\nBETA"
+            }),
+            Some(session_id.to_string()),
+        )
+        .await
+        .expect("strReplace should return");
+
+    assert!(
+        !result.is_error.unwrap_or(true),
+        "expected success: {result:?}"
+    );
+    let structured = result
+        .structured_content
+        .as_ref()
+        .expect("structured_content");
+    assert_eq!(structured["replacements"], 1);
+
+    let updated = std::fs::read_to_string(&file_path).expect("read updated file");
+    assert_eq!(updated, "head\r\nALPHA\nBETA\ntail\r\n");
+}
