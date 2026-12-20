@@ -329,6 +329,21 @@ screens:
       - waitFor: '[aria-label="Regenerate"]'
       - emulate: coarse-pointer
       - waitFor: '[data-testid="message-action-bar"]'
+  # #3740: the edit-and-resend (Pencil) button on a standard user message in
+  # the default document layout. The user turn's footer carries the
+  # `message-footer-user` testid; coarse-pointer emulation keeps the
+  # reveal-gated footer visible for the capture (same rule as
+  # chat-session-touch-pointer). The final reveal keeps the user footer in
+  # view while the assistant turn streams below it.
+  - name: chat-session-document-user-edit
+    steps:
+      - session: edit-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - emulate: coarse-pointer
+      - send: Show the edit button on my message.
+      - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
+      - reveal: '[data-testid="message-footer-user"]'
+      - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
   # #3638: the Fork button in the assistant action bar creates a new session
   # and opens it. The forked session's sidebar entry carries the "Forked from
   # session" badge; combining it with the active sidebar button proves the
