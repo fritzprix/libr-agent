@@ -554,3 +554,144 @@ async fn str_replace_compact_body_on_long_single_line_file() {
         "structured diff must contain original full line content"
     );
 }
+// #3742: LF old_string/new_string against CRLF files must match and keep
+// CRLF endings on disk.
+
+#[tokio::test]
+async fn str_replace_matches_lf_old_string_against_crlf_file_and_preserves_crlf() {
+    let temp_dir = tempdir().expect("temp dir");
+    let session_id = "str-replace-crlf-single";
+    let server = build_workspace_server(temp_dir.path(), session_id);
+
+    let workspace_dir = server.get_workspace_dir(session_id);
+    let file_path = workspace_dir.join("crlf.txt");
+    std::fs::write(&file_path, "alpha\r\nbeta\r\ngamma\r\n").expect("seed file");
+
+    let result = server
+        .call_tool(
+            "strReplace",
+            json!({
+                "path": "crlf.txt",
+                "old_string": "alpha\nbeta",
+                "new_string": "one\ntwo"
+            }),
+            Some(session_id.to_string()),
+        )
+        .await
+        .expect("strReplace should return");
+
+    assert!(
+        !result.is_error.unwrap_or(true),
+        "expected success: {result:?}"
+    );
+    let text = extract_text_content(&result);
+    assert!(
+        text.contains("Replaced 1 occurrence(s) on lines 1-2"),
+        "{text}"
+    );
+
+    let updated = std::fs::read_to_string(&file_path).expect("read updated file");
+    assert_eq!(updated, "one\r\ntwo\r\ngamma\r\n");
+}
+
+#[tokio::test]
+async fn str_replace_replace_all_matches_lf_old_string_against_crlf_file() {
+    let temp_dir = tempdir().expect("temp dir");
+    let session_id = "str-replace-crlf-all";
+    let server = build_workspace_server(temp_dir.path(), session_id);
+
+    let workspace_dir = server.get_workspace_dir(session_id);
+    let file_path = workspace_dir.join("crlf-all.txt");
+    std::fs::write(&file_path, "x\r\ny\r\nx\r\ny\r\n").expect("seed file");
+
+    let result = server
+        .call_tool(
+            "strReplace",
+            json!({
+                "path": "crlf-all.txt",
+                "old_string": "x\ny",
+                "new_string": "p\nq",
+                "replace_all": true
+            }),
+            Some(session_id.to_string()),
+        )
+        .await
+        .expect("strReplace should return");
+
+    assert!(
+        !result.is_error.unwrap_or(true),
+        "expected success: {result:?}"
+    );
+    let structured = result
+        .structured_content
+        .as_ref()
+        .expect("structured_content");
+    assert_eq!(structured["replacements"], 2);
+
+    let updated = std::fs::read_to_string(&file_path).expect("read updated file");
+    assert_eq!(updated, "p\r\nq\r\np\r\nq\r\n");
+}
+
+#[tokio::test]
+async fn str_replace_rejects_ambiguous_lf_old_string_on_crlf_file_without_replace_all() {
+    let temp_dir = tempdir().expect("temp dir");
+    let session_id = "str-replace-crlf-ambiguous";
+    let server = build_workspace_server(temp_dir.path(), session_id);
+
+    let workspace_dir = server.get_workspace_dir(session_id);
+    let file_path = workspace_dir.join("crlf-amb.txt");
+    std::fs::write(&file_path, "a\r\nb\r\na\r\nb\r\n").expect("seed file");
+
+    let result = server
+        .call_tool(
+            "strReplace",
+            json!({
+                "path": "crlf-amb.txt",
+                "old_string": "a\nb",
+                "new_string": "c"
+            }),
+            Some(session_id.to_string()),
+        )
+        .await
+        .expect("strReplace should return");
+
+    assert_eq!(result.is_error, Some(true));
+    let text = extract_text_content(&result);
+    assert!(text.contains("matched 2 times"), "{text}");
+
+    let updated = std::fs::read_to_string(&file_path).expect("read unchanged file");
+    assert_eq!(updated, "a\r\nb\r\na\r\nb\r\n");
+}
+
+#[tokio::test]
+async fn str_replace_normalizes_crlf_new_string_without_doubling_cr() {
+    let temp_dir = tempdir().expect("temp dir");
+    let session_id = "str-replace-crlf-normalize";
+    let server = build_workspace_server(temp_dir.path(), session_id);
+
+    let workspace_dir = server.get_workspace_dir(session_id);
+    let file_path = workspace_dir.join("crlf-norm.txt");
+    std::fs::write(&file_path, "head\r\nalpha\r\nbeta\r\ntail\r\n").expect("seed file");
+
+    let result = server
+        .call_tool(
+            "strReplace",
+            json!({
+                "path": "crlf-norm.txt",
+                "old_string": "alpha\nbeta",
+                "new_string": "ALPHA\r\nBETA"
+            }),
+            Some(session_id.to_string()),
+        )
+        .await
+        .expect("strReplace should return");
+
+    assert!(
+        !result.is_error.unwrap_or(true),
+        "expected success: {result:?}"
+    );
+
+    let updated = std::fs::read_to_string(&file_path).expect("read updated file");
+    assert_eq!(updated, "head\r\nALPHA\r\nBETA\r\ntail\r\n");
+    assert!(!updated.contains("\r\r\n"), "no doubled CR: {updated:?}");
+}
