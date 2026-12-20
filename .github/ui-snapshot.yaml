@@ -336,15 +336,20 @@ screens:
   # action bars) can still be mounted when `send` runs, so first wait for
   # those bars to unmount: every later selector can then only match this
   # session's DOM. Coarse-pointer emulation keeps the reveal-gated footer
-  # visible for the capture (same rule as chat-session-touch-pointer); the
-  # reveal keeps the user footer in view while the assistant turn streams
-  # below it.
+  # visible for the capture (same rule as chat-session-touch-pointer). The
+  # assistant turn is parked with `hold: true` and never released (same as
+  # chat-session-held-busy-disabled) so the message list stays still across
+  # the `waitFor` -> `reveal` gap: a streaming turn re-renders the list and
+  # can transiently unmount the user footer, which made the `reveal` ui/input
+  # return 404 on the slower WebKitGTK runner (#3741 fix-ci). The reveal
+  # keeps the user footer in view for the capture.
   - name: chat-session-document-user-edit
     steps:
       - session: edit-demo
       - waitGone: '[data-testid="message-action-bar"]'
       - waitFor: '[data-testid="agent-chat-body"]'
       - emulate: coarse-pointer
+      - llm: { text: 'Held until released.', hold: true }
       - send: Show the edit button on my message.
       - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
       - reveal: '[data-testid="message-footer-user"]'
