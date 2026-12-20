@@ -1140,6 +1140,9 @@
       "required": "필수",
       "noUserConfigNeeded": "추가 설정이 필요하지 않습니다. 설치를 누르면 확장 기능이 추가됩니다.",
       "oauthAdvancedHint": "엔드포인트, 스코프, PKCE는 고급 설정에서 확인할 수 있습니다.",
+      "clientIdPlaceholder": "예: slack-mcp-client-id",
+      "clientSecretPlaceholder": "기밀 클라이언트를 사용하는 경우 클라이언트 시크릿을 입력하세요",
+      "scopesPlaceholder": "예: search:read.public, chat:write",
       "customHeadersLabel": "사용자 지정 헤더",
       "addHeader": "헤더 추가",
       "noCustomHeaders": "사용자 지정 헤더가 없습니다.",
@@ -1306,13 +1309,7 @@
           "잠재된 생각을",
           "설익은 아이디어를"
         ],
-        "flavors": [
-          "...",
-          " 🌪️",
-          " 🥐",
-          " 🐾",
-          " ✨"
-        ]
+        "flavors": ["...", " 🌪️", " 🥐", " 🐾", " ✨"]
       }
     },
     "messages": {
