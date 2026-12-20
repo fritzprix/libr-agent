@@ -131,10 +131,7 @@ export function SkillsManagementPanelContent({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <h4 className="font-medium text-foreground">
-            {t(
-              'settings.skills.managerTitle',
-              'Installed plugins and skills',
-            )}
+            {t('settings.skills.managerTitle', 'Installed plugins and skills')}
           </h4>
           <p className="text-sm text-muted-foreground max-w-2xl">
             {t(

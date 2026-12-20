@@ -85,9 +85,7 @@ export function usePlaybooks(
           return {
             ...prevData,
             playbooks: prevData.playbooks.map((p) =>
-              p.id === id && p.agentId === agentId
-                ? { ...p, isBookmarked }
-                : p,
+              p.id === id && p.agentId === agentId ? { ...p, isBookmarked } : p,
             ),
           };
         },

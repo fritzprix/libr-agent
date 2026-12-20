@@ -61,7 +61,8 @@ export function PluginSourcesList({
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // #3279: removal is confirmed first; the dialog names every part the
   // removal deletes so the user knows what leaves the machine.
-  const [removingSource, setRemovingSource] = useState<PluginSourceOverview | null>(null);
+  const [removingSource, setRemovingSource] =
+    useState<PluginSourceOverview | null>(null);
 
   if (sources.length === 0 && standaloneSkills.length === 0) {
     return (
@@ -89,7 +90,8 @@ export function PluginSourcesList({
           <div className="space-y-2">
             {sources.map((source) => {
               const expanded = expandedId === source.id;
-              const canUpdate = source.sourceUrl.startsWith('https://github.com');
+              const canUpdate =
+                source.sourceUrl.startsWith('https://github.com');
               // #3279: every part the plugin ships, counted on the row.
               const partCounts = [
                 t('settings.skills.partCountSkills', {
@@ -135,7 +137,10 @@ export function PluginSourcesList({
                         ) : null}
                         {source.enabled ? null : (
                           <span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                            {t('settings.skills.pluginDisabledBadge', 'disabled')}
+                            {t(
+                              'settings.skills.pluginDisabledBadge',
+                              'disabled',
+                            )}
                           </span>
                         )}
                         {updatesAvailable[source.id] ? (
@@ -210,8 +215,14 @@ export function PluginSourcesList({
                             <ToggleLeft className="w-4 h-4" />
                           )}
                           {source.enabled
-                            ? t('settings.skills.pluginToggleEnabled', 'Enabled')
-                            : t('settings.skills.pluginToggleDisabled', 'Disabled')}
+                            ? t(
+                                'settings.skills.pluginToggleEnabled',
+                                'Enabled',
+                              )
+                            : t(
+                                'settings.skills.pluginToggleDisabled',
+                                'Disabled',
+                              )}
                         </Button>
                         {/* #3279: the toggle takes effect when a session starts. */}
                         <span className="text-[11px] text-muted-foreground">
@@ -227,9 +238,14 @@ export function PluginSourcesList({
                         size="sm"
                         disabled={isBusy}
                         aria-expanded={expanded}
-                        aria-label={t('settings.skills.pluginDetails', 'Details')}
+                        aria-label={t(
+                          'settings.skills.pluginDetails',
+                          'Details',
+                        )}
                         title={t('settings.skills.pluginDetails', 'Details')}
-                        onClick={() => setExpandedId(expanded ? null : source.id)}
+                        onClick={() =>
+                          setExpandedId(expanded ? null : source.id)
+                        }
                       >
                         <ChevronDown
                           className={cn(
@@ -266,7 +282,10 @@ export function PluginSourcesList({
                           'settings.skills.removePlugin',
                           'Remove plugin',
                         )}
-                        title={t('settings.skills.removePlugin', 'Remove plugin')}
+                        title={t(
+                          'settings.skills.removePlugin',
+                          'Remove plugin',
+                        )}
                         onClick={() => setRemovingSource(source)}
                       >
                         {removingId === source.id ? (
@@ -308,8 +327,7 @@ export function PluginSourcesList({
                                     : t(
                                         'settings.skills.hookStatusStubbed',
                                         'Not supported',
-                                      )
-                                  }
+                                      )}
                                   )
                                 </span>
                               </li>
@@ -352,7 +370,10 @@ export function PluginSourcesList({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t('settings.skills.removePluginDialogTitle', 'Remove this plugin?')}
+              {t(
+                'settings.skills.removePluginDialogTitle',
+                'Remove this plugin?',
+              )}
             </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2">
