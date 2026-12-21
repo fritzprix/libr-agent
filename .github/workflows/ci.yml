@@ -342,7 +342,7 @@ jobs:
       - name: Upload libragent-cli binary
         # #3349: the container job runs this exact binary with no display
         # and no network.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: libragent-cli-binary
           path: src-tauri/target/release/libragent-cli
@@ -394,7 +394,7 @@ jobs:
 
       - name: Upload libragent-cli stderr on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: libragent-cli-container-stderr
           path: libragent-cli-container-out
