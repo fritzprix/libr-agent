@@ -65,7 +65,7 @@ The **Fork** action on a message branches the conversation from that point into 
 
 ### Edit and resend a message
 
-The **Edit** action on your own message loads it back into the composer. Use it to fix a typo or rephrase and send it again.
+The **Edit** action (pencil button) on your own message loads it back into the composer with an edit banner. Sending the edited message removes that message and everything after it, then runs the agent again from that point — use it to fix a typo, rephrase, or change direction without starting a new session. **Cancel** or **Escape** restores your original text, and the action stays disabled while the session is busy.
 
 ---
 

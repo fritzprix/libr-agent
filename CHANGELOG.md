@@ -1,3 +1,14 @@
+## [0.9.40] - 2026-12-21
+
+### 🚀 Features & Capabilities
+
+- **Edit a user message and rerun from that point** (#3753, #3754). The **Edit** action on your own message now reruns the conversation from there: an edit banner shows in the composer while you edit, and sending the edited message removes that message and every later message, then starts the agent again from that point. **Cancel** or **Escape** restores your original text, attachments and non-text content are kept, and the action stays disabled while the agent is busy.
+
+### 🔧 Dependencies & Internal
+
+- **Rust dependencies**: tokio 1.54.2 (#3750), walkdir 3.1.1 (#3749), markdown2pdf 1.6.4 (#3748), indexmap 2.15.0 (#3747), windows-sys 0.101.0 (#3746).
+- **CI**: actions/upload-artifact v7 (#3745), actions/download-artifact v8 (#3744).
+
 ## [0.9.39] - 2026-12-21
 
 ### 🐛 Fixes & Hardening

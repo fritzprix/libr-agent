@@ -17,7 +17,7 @@ export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
   },
   {
     id: 'edit-and-resend',
-    sinceVersion: '0.9.38',
+    sinceVersion: '0.9.40',
     titleKey: 'spotlight.items.editAndResend.title',
     bodyKey: 'spotlight.items.editAndResend.body',
     ctaLabelKey: 'spotlight.items.editAndResend.cta',
