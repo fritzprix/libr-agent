@@ -37,6 +37,7 @@ pub mod compaction_summary_validation_tests;
 pub mod concurrency_gate_guards_tests;
 pub mod database_quarantine_recovery_tests;
 pub mod docker_workspace_isolation_smoke_tests;
+pub mod edit_user_message_tests;
 pub mod env_leakage_test;
 pub mod env_var_guard;
 pub mod error_contract_guards;

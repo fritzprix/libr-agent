@@ -81,8 +81,14 @@ interface AgentChatStateContextValue {
   /**
    * Incremented by `prefillComposer` from the actions context (#3578). The
    * composer replaces its text and focuses when `seq` advances.
+   * `editingMessageId` (#3753) names the user message being edited and rerun;
+   * `null` means no message is being edited.
    */
-  composerPrefill: { seq: number; text: string } | null;
+  composerPrefill: {
+    seq: number;
+    text: string;
+    editingMessageId: string | null;
+  } | null;
 }
 
 const AgentChatStateContext = createContext<
@@ -177,9 +183,23 @@ interface AgentChatActionsContextValue {
 
   /**
    * Put `text` into the composer for edit-and-resend (#3578). Each call
-   * increments `composerPrefill` in the state context.
+   * increments `composerPrefill` in the state context. `editingMessageId`
+   * (#3753) starts a full edit-and-rerun of that user message instead of a
+   * plain prefill.
    */
-  prefillComposer: (text: string) => void;
+  prefillComposer: (text: string, editingMessageId?: string | null) => void;
+
+  /**
+   * #3753: leave message edit mode without sending (Cancel button / Escape).
+   */
+  exitMessageEdit: () => void;
+
+  /**
+   * #3753: edit a user message — the backend removes the edited message and
+   * every later message, then reruns the agent from the edited message.
+   * Idle only; throws on failure.
+   */
+  editUserMessage: (messageId: string, message: Message) => Promise<void>;
 }
 
 const AgentChatActionsContext = createContext<
@@ -213,7 +233,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     llmRetry,
   } = useAgentSessionState();
 
-  const { setError, resumeSession, regenerateLastTurn } =
+  const { setError, resumeSession, regenerateLastTurn, editUserMessage } =
     useAgentSessionActions();
 
   const { clearStreamingMessage } = useLLMService();
@@ -227,6 +247,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
   const [composerPrefill, setComposerPrefill] = useState<{
     seq: number;
     text: string;
+    editingMessageId: string | null;
   } | null>(null);
   const [prevSessionId, setPrevSessionId] = useState<string | null>(
     session?.id ?? null,
@@ -239,6 +260,8 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     setPrevSessionId(nextSessionId);
     setPendingQueue([]);
     setServiceContexts({});
+    // #3753: edit state belongs to one session; never leak it across.
+    setComposerPrefill(null);
     activeSessionIdRef.current = nextSessionId;
   }
 
@@ -635,12 +658,61 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
   }, []);
 
   // #3578: edit-and-resend — the composer listens on the seq counter.
-  const prefillComposer = useCallback((text: string) => {
-    setComposerPrefill((previous) => ({
-      seq: (previous?.seq ?? 0) + 1,
-      text,
-    }));
+  // #3753: `editingMessageId` turns the prefill into a full edit-and-rerun.
+  const prefillComposer = useCallback(
+    (text: string, editingMessageId: string | null = null) => {
+      setComposerPrefill((previous) => ({
+        seq: (previous?.seq ?? 0) + 1,
+        text,
+        editingMessageId,
+      }));
+    },
+    [],
+  );
+
+  // #3753: leave edit mode without sending. The seq stays, so the composer
+  // effect does not re-apply the prefill text; the composer restores its own
+  // pre-edit text (AgentChatInput).
+  const exitMessageEdit = useCallback(() => {
+    setComposerPrefill((previous) =>
+      previous ? { ...previous, editingMessageId: null } : previous,
+    );
   }, []);
+
+  // #3753: same guard shape as `regenerateLastTurnAction`; unlike regenerate
+  // this throws when the session is not idle, because the caller (the submit
+  // path) must keep the edited text instead of reporting success.
+  const editUserMessageAction = useCallback(
+    async (messageId: string, message: Message) => {
+      if (!session?.id) {
+        logger.error('Cannot edit message: no active session');
+        throw new Error('No active session');
+      }
+
+      if (workflowStatus !== 'idle') {
+        logger.error('Cannot edit message: session is not idle', {
+          sessionId: session.id,
+          workflowStatus,
+        });
+        throw new Error(`Cannot edit while the session is ${workflowStatus}`);
+      }
+
+      logger.info('Editing user message and rerunning', {
+        sessionId: session.id,
+        messageId,
+      });
+
+      try {
+        await editUserMessage(messageId, message);
+      } catch (err) {
+        logger.error('Failed to edit user message', err);
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        setError(errorMessage);
+        throw err;
+      }
+    },
+    [editUserMessage, session?.id, setError, workflowStatus],
+  );
 
   const stateValue: AgentChatStateContextValue = useMemo(
     () => ({
@@ -697,12 +769,14 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       cancelPendingPrompt,
       retryMessage,
       regenerateLastTurn: regenerateLastTurnAction,
+      editUserMessage: editUserMessageAction,
       updateServiceContexts,
       injectMessages,
       appendToolMessages,
       resume: resumeSession,
       requestOpenModelPicker,
       prefillComposer,
+      exitMessageEdit,
     }),
     [
       submit,
@@ -710,12 +784,14 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       cancelPendingPrompt,
       retryMessage,
       regenerateLastTurnAction,
+      editUserMessageAction,
       updateServiceContexts,
       injectMessages,
       appendToolMessages,
       resumeSession,
       requestOpenModelPicker,
       prefillComposer,
+      exitMessageEdit,
     ],
   );
 

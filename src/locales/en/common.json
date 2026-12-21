@@ -1735,7 +1735,9 @@
       "queueAriaLabel": "Queue message",
       "queueTooltip": "Queue message",
       "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose.",
-      "busyAttachHint": "Attached files will be sent with your next message."
+      "busyAttachHint": "Attached files will be sent with your next message.",
+      "editingBanner": "Editing this message. Sending removes it and everything after it, and runs the agent again from here.",
+      "editingCancel": "Cancel"
     },
     "toolGroup": {
       "header_one": "Tool Executions ({{count}} call)",
@@ -1968,7 +1970,7 @@
         "regenerateTooltip": "Regenerate response",
         "regenerateError": "Failed to regenerate response",
         "editAria": "Edit",
-        "editTooltip": "Edit and resend in composer",
+        "editTooltip": "Edit this message and run the agent again from it",
         "forkAria": "Fork",
         "forkTooltip": "Fork from here",
         "forkError": "Failed to fork the conversation"
@@ -2025,7 +2027,8 @@
       "retrySessionStart": "Retry session start",
       "retrySessionStartFailed": "Could not retry the session start.",
       "preparingDocker": "Preparing Docker workspace ({{image}})",
-      "sendFailed": "Message not sent. Please try again."
+      "sendFailed": "Message not sent. Please try again.",
+      "editFailed": "Message not edited. Please try again."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",
@@ -2479,7 +2482,7 @@
       },
       "editAndResend": {
         "title": "Edit and resend a message",
-        "body": "Open the actions on your own message and choose Edit to put it back in the composer, fix it, and send it again.",
+        "body": "Open the actions on your own message and choose Edit. Sending the edit removes that message and everything after it, and runs the agent again from there.",
         "cta": "Open chat"
       }
     }

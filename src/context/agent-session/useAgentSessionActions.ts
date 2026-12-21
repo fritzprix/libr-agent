@@ -4,6 +4,7 @@ import { resetSessionToolOverride as resetSessionToolOverrideCommand } from '@/l
 import { getMessagesBeforeCursor } from '@/lib/backend/messages';
 import { isSessionNotFoundError } from '@/lib/backend/session-errors';
 import { getLogger } from '@/lib/logger';
+import { toRustMessage } from '@/lib/message-utils';
 import type { Message, RustMessage } from '@/models/chat';
 import type { AgentResponse, SendUserMessageRequest } from '@/models/agent-ipc';
 import type { useAgentSessionState } from './useAgentSessionState';
@@ -199,6 +200,42 @@ export function useAgentSessionActionsLogic(
     }
   }, [externalActions, setters, state.session]);
 
+  /**
+   * Edit a user message (#3753): the backend removes the edited message and
+   * every later message, then re-runs the agent from the edited message. The
+   * returned `deletedMessageIds` are dropped from the local list right away,
+   * like `regenerateLastTurn` does.
+   */
+  const editUserMessage = useCallback(
+    async (messageId: string, message: Message) => {
+      if (!state.session) {
+        throw new Error('No active session initialized');
+      }
+      try {
+        const response = await safeInvoke<AgentResponse>(
+          'agent_edit_user_message',
+          {
+            sessionId: state.session.id,
+            messageId,
+            message: toRustMessage(message),
+          },
+        );
+
+        const deletedIds = extractDeletedMessageIds(response);
+        if (deletedIds.length > 0) {
+          const deletedSet = new Set(deletedIds);
+          setters.setMessages((prev) =>
+            prev.filter((message) => !deletedSet.has(message.id)),
+          );
+        }
+      } catch (err) {
+        logger.error('Failed to edit user message', err);
+        throw err;
+      }
+    },
+    [setters, state.session],
+  );
+
   const respondToToolApproval = useCallback(
     async (toolCallId: string, approved: boolean) => {
       if (!state.session) return;
@@ -351,6 +388,7 @@ export function useAgentSessionActionsLogic(
     loadOlderMessages,
     resumeSession,
     regenerateLastTurn,
+    editUserMessage,
     respondToToolApproval,
     setExecutionMode,
     updateSessionConfig,

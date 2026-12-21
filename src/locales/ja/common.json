@@ -1735,7 +1735,9 @@
       "queueAriaLabel": "メッセージをキューに追加",
       "queueTooltip": "メッセージをキューに追加",
       "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。",
-      "busyAttachHint": "添付ファイルは次のメッセージで送信されます。"
+      "busyAttachHint": "添付ファイルは次のメッセージで送信されます。",
+      "editingBanner": "このメッセージを編集しています。送信すると、このメッセージと以降のメッセージが削除され、エージェントがここから再実行されます。",
+      "editingCancel": "キャンセル"
     },
     "toolGroup": {
       "header_one": "ツール実行 ({{count}} 回呼び出し)",
@@ -1968,7 +1970,7 @@
         "regenerateTooltip": "応答を再生成",
         "regenerateError": "応答の再生成に失敗しました",
         "editAria": "編集",
-        "editTooltip": "入力欄でメッセージを編集",
+        "editTooltip": "このメッセージを編集してエージェントを再実行",
         "forkAria": "フォーク",
         "forkTooltip": "ここからフォーク",
         "forkError": "フォークに失敗しました"
@@ -2025,7 +2027,8 @@
       "retrySessionStart": "セッションを再開始",
       "retrySessionStartFailed": "セッションを再開始できませんでした。",
       "preparingDocker": "Docker ワークスペースを準備中 ({{image}})",
-      "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。"
+      "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。",
+      "editFailed": "メッセージを編集できませんでした。もう一度お試しください。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",
@@ -2479,7 +2482,7 @@
       },
       "editAndResend": {
         "title": "メッセージを編集して再送信",
-        "body": "自分のメッセージの操作から Edit を選ぶと、入力欄に読み込まれるので、修正してから再度送信できます。",
+        "body": "自分のメッセージのアクションを開いて「編集」を選択します。編集を送信すると、そのメッセージと以降のメッセージが削除され、エージェントがそこから再実行されます。",
         "cta": "チャットを開く"
       }
     }

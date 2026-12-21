@@ -1735,7 +1735,9 @@
       "queueAriaLabel": "Nachricht in Warteschlange stellen",
       "queueTooltip": "Nachricht in Warteschlange stellen",
       "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie.",
-      "busyAttachHint": "Angehängte Dateien werden mit deiner nächsten Nachricht gesendet."
+      "busyAttachHint": "Angehängte Dateien werden mit deiner nächsten Nachricht gesendet.",
+      "editingBanner": "Diese Nachricht wird bearbeitet. Das Senden entfernt sie und alle folgenden Nachrichten und führt den Agenten erneut davon aus.",
+      "editingCancel": "Abbrechen"
     },
     "toolGroup": {
       "header_one": "Werkzeugausführungen ({{count}} Aufruf)",
@@ -1968,7 +1970,7 @@
         "regenerateTooltip": "Antwort neu generieren",
         "regenerateError": "Antwort konnte nicht neu generiert werden",
         "editAria": "Bearbeiten",
-        "editTooltip": "Nachricht im Eingabefeld bearbeiten",
+        "editTooltip": "Diese Nachricht bearbeiten und den Agenten davon neu ausführen",
         "forkAria": "Abspalten",
         "forkTooltip": "Von hier abspalten",
         "forkError": "Konnte die Unterhaltung nicht abspalten"
@@ -2025,7 +2027,8 @@
       "retrySessionStart": "Sessionstart wiederholen",
       "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
       "preparingDocker": "Docker-Arbeitsbereich wird vorbereitet ({{image}})",
-      "sendFailed": "Nachricht wurde nicht gesendet. Bitte versuche es erneut."
+      "sendFailed": "Nachricht wurde nicht gesendet. Bitte versuche es erneut.",
+      "editFailed": "Nachricht wurde nicht bearbeitet. Bitte versuche es erneut."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Bild konnte nicht geladen werden",
@@ -2479,7 +2482,7 @@
       },
       "editAndResend": {
         "title": "Nachricht bearbeiten und erneut senden",
-        "body": "Öffnen Sie die Aktionen Ihrer eigenen Nachricht und wählen Sie Edit, um sie zurück in den Composer zu laden, zu korrigieren und erneut zu senden.",
+        "body": "Öffnen Sie die Aktionen Ihrer eigenen Nachricht und wählen Sie Edit. Das Senden der Änderung entfernt diese Nachricht und alles Danach und führt den Agenten erneut davon aus.",
         "cta": "Chat öffnen"
       }
     }
