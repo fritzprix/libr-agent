@@ -4828,7 +4828,7 @@ dependencies = [
  "webkit2gtk",
  "webview2-com",
  "windows 0.62.2",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
  "winreg 0.56.0",
  "xcap",
  "zip 0.6.6",
@@ -8059,7 +8059,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
