@@ -373,6 +373,25 @@ screens:
       - reveal: '[data-testid="message-footer-user"]'
       - click: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
       - waitFor: '[data-testid="message-edit-banner"]'
+  # #3753/#3754 G1.3: requirement 4 — the Pencil button is disabled while the
+  # workflow runs (the backend only edits an idle session). The held turn
+  # (`llm: { hold: true }`, the chat-session-held-busy-disabled pattern) keeps
+  # the session Busy through capture on all three OS runners; the user footer
+  # renders at send time, and the footer focus + reveal shows the action bar
+  # on every OS (fine-pointer runners have no media-emulation channel). The
+  # trailing waitFor gates the capture on the disabled Edit attribute.
+  - name: chat-session-edit-disabled-while-busy
+    steps:
+      - session: edit-busy-demo
+      - waitGone: '[data-testid="message-action-bar"]'
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - emulate: coarse-pointer
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Show the disabled edit button while the turn runs.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - click: '[data-testid="message-footer-user"]'
+      - reveal: '[data-testid="message-footer-user"]'
+      - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"][disabled]'
   # #3638: the Fork button in the assistant action bar creates a new session
   # and opens it. The forked session's sidebar entry carries the "Forked from
   # session" badge; combining it with the active sidebar button proves the
