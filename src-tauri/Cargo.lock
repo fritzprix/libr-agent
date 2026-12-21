@@ -5115,9 +5115,9 @@ checksum = "670fdfda89751bc4a84ac13eaa63e205cf0fd22b4c9a5fbfa085b63c1f1d3a30"
 
 [[package]]
 name = "markdown2pdf"
-version = "1.6.3"
+version = "1.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "affdb386cff417c4a8ade40ec8897844f08ad56ae1c73d1c53caf6b1eb35b0bd"
+checksum = "c7ee0ae4bfcb2d0fe92c01be0aaa040e88d97fa9b043495f334e4f040dfc07bc"
 dependencies = [
  "clap",
  "hyphenation",
