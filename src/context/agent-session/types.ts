@@ -260,6 +260,8 @@ export interface AgentSessionActionsContextValue {
   loadOlderMessages: () => Promise<void>;
   resumeSession: () => Promise<void>;
   regenerateLastTurn: () => Promise<void>;
+  /** #3753: edit a user message and rerun the agent from that point. */
+  editUserMessage: (messageId: string, message: Message) => Promise<void>;
   respondToToolApproval: (
     toolCallId: string,
     approved: boolean,

@@ -82,7 +82,14 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   const { clearSessionHistory, applyExecutionMode } = useAgentSessionActions();
   const { isSessionLoading, workflowStatus, pendingQueue, composerPrefill } =
     useAgentChatState();
-  const { submit, cancel, resume, cancelPendingPrompt } = useAgentChatActions();
+  const {
+    submit,
+    cancel,
+    resume,
+    cancelPendingPrompt,
+    editUserMessage,
+    exitMessageEdit,
+  } = useAgentChatActions();
   const { isCompacting } = useLLMService();
   const [pendingCancel, setPendingCancel] = useState(false);
   const pendingCancelRef = useRef(false);
@@ -168,6 +175,17 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     updateNoticeProps: pluginUpdateNoticeProps,
   } = useSessionPluginInstall(session?.id);
 
+  // #3753: the message being edited and rerun, when the composer is in edit
+  // mode (`composerPrefill.editingMessageId`).
+  const isEditingMessage = composerPrefill?.editingMessageId != null;
+  const editingMessage = useMemo(() => {
+    const editingId = composerPrefill?.editingMessageId;
+    if (!editingId) {
+      return null;
+    }
+    return messages.find((message) => message.id === editingId) ?? null;
+  }, [composerPrefill?.editingMessageId, messages]);
+
   const { input, setInput, handleSubmit } = useChatSubmit({
     session,
     submit,
@@ -177,6 +195,12 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     refetchSessionFiles,
     hasPersistedMessages: messages.length > 0,
     isProxyReady,
+    editingMessage,
+    editUserMessage,
+    // Leave edit mode after a successful edit send; the input was already
+    // cleared by the submit path. Cancel/Escape use handleExitMessageEdit,
+    // which restores the pre-edit text.
+    onEditSent: exitMessageEdit,
     onSubmitted: refreshScopedSkills,
     onClearSession: clearSessionHistory,
     onExecutionModeChange: applyExecutionMode,
@@ -186,18 +210,42 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   });
 
   // #3578: edit-and-resend from a user bubble replaces the composer text.
+  // #3753: when the prefill carries an `editingMessageId`, the composer is in
+  // edit mode; the pre-edit text is kept so Cancel/Escape can restore it.
   const lastComposerPrefillSeq = useRef(0);
+  const preEditInputRef = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      !composerPrefill ||
-      composerPrefill.seq <= lastComposerPrefillSeq.current
-    ) {
+    if (!composerPrefill) {
+      lastComposerPrefillSeq.current = 0;
+      return;
+    }
+    if (composerPrefill.seq <= lastComposerPrefillSeq.current) {
       return;
     }
     lastComposerPrefillSeq.current = composerPrefill.seq;
+    if (composerPrefill.editingMessageId && preEditInputRef.current === null) {
+      preEditInputRef.current = textareaRef.current?.value ?? '';
+    }
     setInput(composerPrefill.text);
     textareaRef.current?.focus();
   }, [composerPrefill, setInput]);
+
+  // #3753: forget the pre-edit text once edit mode ends (cancel, successful
+  // send, or session switch) so the next edit captures a fresh baseline.
+  useEffect(() => {
+    if (!isEditingMessage) {
+      preEditInputRef.current = null;
+    }
+  }, [isEditingMessage]);
+
+  const handleExitMessageEdit = useCallback(() => {
+    if (preEditInputRef.current !== null) {
+      setInput(preEditInputRef.current);
+    }
+    preEditInputRef.current = null;
+    exitMessageEdit();
+    textareaRef.current?.focus();
+  }, [exitMessageEdit, setInput]);
 
   const attachedFiles = pendingFiles;
   const hasContent = input.trim().length > 0 || attachedFiles.length > 0;
@@ -387,11 +435,21 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        pendingCancelRef.current ||
-        !isWorkflowActive ||
-        isCompactionOnly ||
-        pendingApprovals.length > 0 ||
-        Boolean(pendingUserPrompt)
+        pendingCancelRef.current
+      ) {
+        return;
+      }
+
+      // #3753: while editing a message and the workflow is idle, Escape
+      // leaves edit mode like the banner's Cancel button. While a workflow
+      // is active, Escape keeps its existing meaning (cancel the turn).
+      const exitEditOnEscape = isEditingMessage && !isWorkflowActive;
+      if (
+        !exitEditOnEscape &&
+        (!isWorkflowActive ||
+          isCompactionOnly ||
+          pendingApprovals.length > 0 ||
+          Boolean(pendingUserPrompt))
       ) {
         return;
       }
@@ -412,14 +470,20 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
       }
 
       event.preventDefault();
-      void handleCancel();
+      if (exitEditOnEscape) {
+        handleExitMessageEdit();
+      } else {
+        void handleCancel();
+      }
     };
 
     window.addEventListener('keydown', handleWindowKeyDown);
     return () => window.removeEventListener('keydown', handleWindowKeyDown);
   }, [
     handleCancel,
+    handleExitMessageEdit,
     isCompactionOnly,
+    isEditingMessage,
     isWorkflowActive,
     pendingApprovals.length,
     pendingUserPrompt,
@@ -576,6 +640,28 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
         onCancel={cancelPendingPrompt}
         disabled={isSessionLoading || !isProxyReady}
       />
+      {isEditingMessage && (
+        // #3753: edit-and-rerun banner. Sending replaces the edited message
+        // and every later one and runs the agent again from there; Cancel
+        // (or Escape) restores the composer text from before the edit.
+        <div
+          className="mb-1 flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-1.5 text-xs text-foreground select-none"
+          data-testid="message-edit-banner"
+          role="status"
+        >
+          <span className="truncate">{t('agent.input.editingBanner')}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 shrink-0 px-2 text-xs"
+            onClick={handleExitMessageEdit}
+            data-testid="message-edit-cancel"
+          >
+            {t('agent.input.editingCancel')}
+          </Button>
+        </div>
+      )}
       <form
         ref={chatInputRef}
         onSubmit={handleSubmit}

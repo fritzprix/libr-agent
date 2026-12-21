@@ -1735,7 +1735,9 @@
       "queueAriaLabel": "Poner mensaje en cola",
       "queueTooltip": "Poner mensaje en cola",
       "keyboardHints": "Enter envía el mensaje. Shift+Enter añade una línea nueva. Con la lista abierta, las flechas mueven la opción y Enter la elige.",
-      "busyAttachHint": "Los archivos adjuntos se enviarán con tu próximo mensaje."
+      "busyAttachHint": "Los archivos adjuntos se enviarán con tu próximo mensaje.",
+      "editingBanner": "Estás editando este mensaje. Al enviarlo, se elimina junto con todos los mensajes posteriores y el agente se vuelve a ejecutar desde aquí.",
+      "editingCancel": "Cancelar"
     },
     "toolGroup": {
       "header_one": "Ejecuciones de herramientas ({{count}} llamada)",
@@ -1968,7 +1970,7 @@
         "regenerateTooltip": "Regenerar respuesta",
         "regenerateError": "No se pudo regenerar la respuesta",
         "editAria": "Editar",
-        "editTooltip": "Editar el mensaje para reenviarlo",
+        "editTooltip": "Edita este mensaje y vuelve a ejecutar el agente desde él",
         "forkAria": "Bifurcar",
         "forkTooltip": "Bifurcar desde aquí",
         "forkError": "Error al bifurcar la conversación"
@@ -2025,7 +2027,8 @@
       "retrySessionStart": "Reintentar el inicio de la sesión",
       "retrySessionStartFailed": "No se pudo reintentar el inicio de la sesión.",
       "preparingDocker": "Preparando el espacio de trabajo Docker ({{image}})",
-      "sendFailed": "El mensaje no se ha enviado. Inténtalo de nuevo."
+      "sendFailed": "El mensaje no se ha enviado. Inténtalo de nuevo.",
+      "editFailed": "No se editó el mensaje. Inténtalo de nuevo."
     },
     "mediaRenderer": {
       "failedToLoadImage": "No se pudo cargar la imagen",
@@ -2479,7 +2482,7 @@
       },
       "editAndResend": {
         "title": "Editar y reenviar un mensaje",
-        "body": "Abra las acciones de su propio mensaje y elija Edit para volver a colocarlo en el compositor, corregirlo y enviarlo de nuevo.",
+        "body": "Abra las acciones de su propio mensaje y elija Edit. Al enviar la edición, se elimina ese mensaje y todo lo posterior, y el agente se vuelve a ejecutar desde ahí.",
         "cta": "Abrir chat"
       }
     }

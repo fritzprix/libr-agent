@@ -1735,7 +1735,9 @@
       "queueAriaLabel": "Mettre le message en file d'attente",
       "queueTooltip": "Mettre le message en file d'attente",
       "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide.",
-      "busyAttachHint": "Les fichiers joints seront envoyés avec votre prochain message."
+      "busyAttachHint": "Les fichiers joints seront envoyés avec votre prochain message.",
+      "editingBanner": "Modification de ce message. L'envoi le supprime, ainsi que tous les messages suivants, et relance l'agent à partir de ici.",
+      "editingCancel": "Annuler"
     },
     "toolGroup": {
       "header_one": "Exécutions d'outils ({{count}} appel)",
@@ -1968,7 +1970,7 @@
         "regenerateTooltip": "Régénérer la réponse",
         "regenerateError": "Échec de la régénération de la réponse",
         "editAria": "Modifier",
-        "editTooltip": "Modifier le message dans la zone de saisie",
+        "editTooltip": "Modifiez ce message et relancez l'agent à partir de celui-ci",
         "forkAria": "Forker",
         "forkTooltip": "Forker à partir d'ici",
         "forkError": "Échec du fork de la conversation"
@@ -2025,7 +2027,8 @@
       "retrySessionStart": "Relancer la session",
       "retrySessionStartFailed": "Impossible de relancer la session.",
       "preparingDocker": "Préparation de l'espace de travail Docker ({{image}})",
-      "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer."
+      "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer.",
+      "editFailed": "Message non modifié. Veuillez réessayer."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Échec du chargement de l'image",
@@ -2479,7 +2482,7 @@
       },
       "editAndResend": {
         "title": "Modifier et renvoyer un message",
-        "body": "Ouvrez les actions de votre propre message et choisissez Edit pour le replacer dans la zone de saisie, le corriger, puis le renvoyer.",
+        "body": "Ouvrez les actions de votre propre message et choisissez Modifier. L'envoi de la modification supprime ce message et tout ce qui vient après, puis relance l'agent à partir de là.",
         "cta": "Ouvrir le chat"
       }
     }

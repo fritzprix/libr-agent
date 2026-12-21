@@ -1725,7 +1725,9 @@
       "queueAriaLabel": "메시지 대기열에 추가",
       "queueTooltip": "메시지 대기열에 추가",
       "keyboardHints": "Enter는 메시지를 보냅니다. Shift+Enter는 줄바꿈입니다. 추천 목록이 열려 있으면 방향키로 이동하고 Enter로 선택합니다.",
-      "busyAttachHint": "첨부한 파일은 다음 메시지와 함께 전송됩니다."
+      "busyAttachHint": "첨부한 파일은 다음 메시지와 함께 전송됩니다.",
+      "editingBanner": "이 메시지를 수정하고 있어요. 보내면 이 메시지와 이후의 메시지들이 삭제되고 에이전트가 이 지점부터 다시 실행돼요.",
+      "editingCancel": "취소"
     },
     "toolGroup": {
       "header_one": "도구 실행 ({{count}}회 호출)",
@@ -1958,7 +1960,7 @@
         "regenerateTooltip": "응답 다시 생성",
         "regenerateError": "응답을 다시 생성하지 못했습니다",
         "editAria": "메시지 편집",
-        "editTooltip": "메시지를 입력창으로 보내 수정",
+        "editTooltip": "이 메시지를 수정하고 에이전트를 다시 실행해요",
         "forkAria": "포크",
         "forkTooltip": "여기서 포크",
         "forkError": "대화 포크에 실패했습니다"
@@ -2015,7 +2017,8 @@
       "retrySessionStart": "세션 다시 시작",
       "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
       "preparingDocker": "Docker 작업 공간을 준비하는 중 ({{image}})",
-      "sendFailed": "메시지를 보내지 못했습니다. 다시 시도해 주세요."
+      "sendFailed": "메시지를 보내지 못했습니다. 다시 시도해 주세요.",
+      "editFailed": "메시지를 수정하지 못했습니다. 다시 시도해 주세요."
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",
@@ -2469,7 +2472,7 @@
       },
       "editAndResend": {
         "title": "내 메시지를 수정해서 다시 보내요",
-        "body": "내 메시지 액션에서 Edit를 선택하면 입력창으로 다시 불러올 수 있어요. 수정한 뒤 다시 보내면 됩니다.",
+        "body": "내 메시지 액션에서 Edit를 선택해요. 수정한 메시지를 보내면 해당 메시지와 이후의 메시지들이 삭제되고 에이전트가 그 지점부터 다시 실행돼요.",
         "cta": "채팅 열기"
       }
     }

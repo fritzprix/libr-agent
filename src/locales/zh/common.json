@@ -1735,7 +1735,9 @@
       "queueAriaLabel": "将消息加入队列",
       "queueTooltip": "将消息加入队列",
       "keyboardHints": "Enter发送消息，Shift+Enter换行。候选列表打开时，用方向键移动、Enter选择。",
-      "busyAttachHint": "附件将随你的下一条消息发送。"
+      "busyAttachHint": "附件将随你的下一条消息发送。",
+      "editingBanner": "正在编辑这条消息。发送后将删除该消息及其后的所有消息，并让智能体从这里重新运行。",
+      "editingCancel": "取消"
     },
     "toolGroup": {
       "header_one": "工具执行 ({{count}} 次调用)",
@@ -1968,7 +1970,7 @@
         "regenerateTooltip": "重新生成回复",
         "regenerateError": "重新生成回复失败",
         "editAria": "编辑",
-        "editTooltip": "在输入框中编辑消息",
+        "editTooltip": "编辑这条消息并让智能体从这重新运行",
         "forkAria": "派生",
         "forkTooltip": "从此处派生新对话",
         "forkError": "派生对话失败"
@@ -2025,7 +2027,8 @@
       "retrySessionStart": "重新启动会话",
       "retrySessionStartFailed": "无法重新启动会话。",
       "preparingDocker": "正在准备 Docker 工作区 ({{image}})",
-      "sendFailed": "消息未发送。请重试。"
+      "sendFailed": "消息未发送。请重试。",
+      "editFailed": "消息未编辑。请重试。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "无法加载图像",
@@ -2479,7 +2482,7 @@
       },
       "editAndResend": {
         "title": "编辑并重新发送消息",
-        "body": "打开你自己消息的操作并选择 Edit，即可将其放回输入框，修改后再次发送。",
+        "body": "打开你自己消息的操作并选择编辑。发送编辑后的消息会删除该消息及其后的所有内容，并让智能体从那里重新运行。",
         "cta": "打开聊天"
       }
     }
