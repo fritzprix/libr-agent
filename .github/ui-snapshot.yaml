@@ -354,6 +354,25 @@ screens:
       - click: '[data-testid="message-footer-user"]'
       - reveal: '[data-testid="message-footer-user"]'
       - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
+  # #3753/#3754 G1.3: the composer edit banner. Clicking the Pencil button on
+  # a user message puts the composer into edit-and-rerun mode: the
+  # "Editing this message" banner with its Cancel button renders above the
+  # composer (AgentChatInput.tsx, data-testid message-edit-banner). Follows
+  # the chat-session-document-user-edit pattern — coarse-pointer where the
+  # media-emulation channel exists, footer focus + reveal on every OS — and
+  # the banner testid gates the capture.
+  - name: chat-session-message-edit-banner
+    steps:
+      - session: edit-banner-demo
+      - waitGone: '[data-testid="message-action-bar"]'
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - emulate: coarse-pointer
+      - send: Show the edit banner on my message.
+      - waitFor: '[aria-label="Regenerate"]'
+      - click: '[data-testid="message-footer-user"]'
+      - reveal: '[data-testid="message-footer-user"]'
+      - click: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
+      - waitFor: '[data-testid="message-edit-banner"]'
   # #3638: the Fork button in the assistant action bar creates a new session
   # and opens it. The forked session's sidebar entry carries the "Forked from
   # session" badge; combining it with the active sidebar button proves the

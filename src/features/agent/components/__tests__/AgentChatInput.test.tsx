@@ -58,6 +58,9 @@ const mocks = vi.hoisted(() => ({
     text: string;
     editingMessageId?: string | null;
   },
+  // #3754 S1.1: the session message list; edit-mode tests seed the edited
+  // message so `editingMessage` resolves.
+  messages: [] as Array<{ id: string }>,
   editUserMessage: vi.fn(),
   exitMessageEdit: vi.fn(),
 }));
@@ -82,7 +85,7 @@ vi.mock('@/context/AgentSessionContext', () => ({
         id: 'assistant-1',
       },
     },
-    messages: [],
+    messages: mocks.messages,
     executionMode: mocks.executionMode,
     isProxyReady: mocks.isProxyReady,
     pendingApprovals: mocks.pendingApprovals,
@@ -238,6 +241,7 @@ describe('AgentChatInput', () => {
     mocks.pendingUserPrompt = null;
     mocks.pendingFiles = [];
     mocks.composerPrefill = null;
+    mocks.messages = [];
     mocks.tokenStage = { kind: 'idle' };
     mocks.typeResults = [];
     mocks.isCompacting.mockReturnValue(false);
@@ -695,6 +699,7 @@ describe('AgentChatInput', () => {
         text: 'rewritten prompt',
         editingMessageId: 'msg-1',
       };
+      mocks.messages = [{ id: 'msg-1' }];
 
       render(<AgentChatInput />);
 
@@ -725,12 +730,31 @@ describe('AgentChatInput', () => {
       expect(mocks.setInput).toHaveBeenCalledWith('draft text');
     });
 
+    it('hides the banner when the edited message is no longer in the list', () => {
+      // #3754 S1.1: the banner gates on the resolved message, so a stale
+      // editingMessageId never claims edit mode while the submit target
+      // falls back to appending a new message.
+      mocks.composerPrefill = {
+        seq: 1,
+        text: 'rewritten prompt',
+        editingMessageId: 'msg-gone',
+      };
+      mocks.messages = [];
+
+      render(<AgentChatInput />);
+
+      expect(
+        screen.queryByTestId('message-edit-banner'),
+      ).not.toBeInTheDocument();
+    });
+
     it('exits edit mode from the Cancel button without cancelling a workflow', () => {
       mocks.composerPrefill = {
         seq: 1,
         text: 'rewritten prompt',
         editingMessageId: 'msg-1',
       };
+      mocks.messages = [{ id: 'msg-1' }];
 
       render(<AgentChatInput />);
 
@@ -748,6 +772,7 @@ describe('AgentChatInput', () => {
         text: 'rewritten prompt',
         editingMessageId: 'msg-1',
       };
+      mocks.messages = [{ id: 'msg-1' }];
       mocks.workflowStatus = 'idle';
 
       render(<AgentChatInput />);
@@ -767,6 +792,7 @@ describe('AgentChatInput', () => {
         text: 'rewritten prompt',
         editingMessageId: 'msg-1',
       };
+      mocks.messages = [{ id: 'msg-1' }];
       mocks.workflowStatus = 'busy';
 
       render(<AgentChatInput />);

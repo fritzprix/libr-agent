@@ -1,5 +1,5 @@
 use crate::agent::events::AgentEventDispatcher;
-use crate::agent::state::AgentSession;
+use crate::agent::state::{AgentSession, MAX_CACHED_MESSAGES};
 use crate::models::chat::Message;
 use crate::repositories::compact_context_repository::CompactContextRepository as _;
 use crate::repositories::message_repository::MessageRepository as _;
@@ -148,7 +148,19 @@ pub async fn edit_user_message(
             .iter()
             .map(String::as_str)
             .collect();
-        messages.retain(|message| !delete_set.contains(message.id.as_str()));
+        // Rebuild the cache from the database transcript (the source of
+        // truth) instead of only `retain`-ing it: when the edited message is
+        // older than the cache window, `retain` drops every cached message
+        // and the rerun would lose the surviving earlier context (#3754
+        // G1.2). Keep the trailing MAX_CACHED_MESSAGES of the surviving
+        // prefix — the same slice `ensure_cache_initialized` would load.
+        let surviving: Vec<Message> = transcript
+            .iter()
+            .filter(|message| !delete_set.contains(message.id.as_str()))
+            .cloned()
+            .collect();
+        let cache_start = surviving.len().saturating_sub(MAX_CACHED_MESSAGES);
+        *messages = surviving[cache_start..].to_vec();
     }
 
     for deleted_id in &plan.deleted_message_ids {

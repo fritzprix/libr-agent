@@ -177,7 +177,6 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
 
   // #3753: the message being edited and rerun, when the composer is in edit
   // mode (`composerPrefill.editingMessageId`).
-  const isEditingMessage = composerPrefill?.editingMessageId != null;
   const editingMessage = useMemo(() => {
     const editingId = composerPrefill?.editingMessageId;
     if (!editingId) {
@@ -185,6 +184,11 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     }
     return messages.find((message) => message.id === editingId) ?? null;
   }, [composerPrefill?.editingMessageId, messages]);
+  // #3754 S1.1: derive the edit state from the resolved message so the
+  // banner and the submit target stay aligned — when the edited message is
+  // no longer in `messages`, `useChatSubmit` falls back to appending a new
+  // message, and the banner must not claim edit mode in that state.
+  const isEditingMessage = editingMessage !== null;
 
   const { input, setInput, handleSubmit } = useChatSubmit({
     session,

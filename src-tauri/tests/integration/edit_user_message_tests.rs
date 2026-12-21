@@ -162,7 +162,11 @@ impl Harness {
         ));
 
         let dispatcher_recorder = Arc::new(RecordingDispatcher::default());
-        let dispatcher: Arc<dyn AgentEventDispatcher> = Arc::clone(&dispatcher_recorder);
+        // `.clone()` on the recorder (not `Arc::clone(&recorder)`) so the
+        // unsize coercion to the trait object applies: with an expected
+        // `Arc<dyn AgentEventDispatcher>`, `Arc::clone` infers the wrong
+        // `Self` and fails with E0308 (#3754 G1.1).
+        let dispatcher: Arc<dyn AgentEventDispatcher> = dispatcher_recorder.clone();
         let manager = AgentSessionManager::new_with_repositories(
             dispatcher,
             proxy_manager,
@@ -210,13 +214,17 @@ impl Harness {
     async fn in_memory_message_ids(&self) -> Vec<String> {
         let sessions = self.active_sessions.read().await;
         let session = sessions.get(&self.session_id).expect("session in memory");
-        session
+        // Bind the collected ids to a local before returning: with the
+        // `collect()` as the tail expression the borrow of `sessions` does
+        // not live long enough (E0597, #3754 G1.1).
+        let ids: Vec<String> = session
             .messages
             .read()
             .await
             .iter()
             .map(|message| message.id.clone())
-            .collect()
+            .collect();
+        ids
     }
 
     /// Read the full database transcript oldest-first, paging exactly like
@@ -595,6 +603,18 @@ async fn edit_finds_messages_older_than_the_in_memory_cache_window() {
     assert_eq!(db_ids[0], "m-0000");
     assert_eq!(db_ids[99], "m-0099");
     assert_eq!(db_ids[100], "m-0100-new");
+    // #3754 G1.2: the in-memory cache is repopulated from the surviving
+    // prefix of the transcript, so the rerun keeps the earlier context
+    // instead of starting from an emptied cache.
+    let expected_cache_ids: Vec<String> = (0..100)
+        .map(|index| format!("m-{index:04}"))
+        .chain(std::iter::once("m-0100-new".to_string()))
+        .collect();
+    assert_eq!(
+        harness.in_memory_message_ids().await,
+        expected_cache_ids,
+        "the rerun cache must hold the surviving prefix plus the edited message"
+    );
     assert_eq!(
         harness.in_memory_status().await,
         SessionStatus::Queued,
