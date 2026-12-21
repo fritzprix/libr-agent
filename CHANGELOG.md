@@ -1,3 +1,20 @@
+## [0.9.39] - 2026-12-21
+
+### 🐛 Fixes & Hardening
+
+- **Edit and resend reaches document-layout messages** (#3740). The **Edit** action on the message action bar now also appears on your own messages rendered in the document layout, so long messages can be fixed and resent without retyping.
+- **Status bar tool tooltips stay out of the way** (#3738). The tool count, tool override, and failed-MCP-retry tooltips open below the status bar and align to its end, instead of floating up over the session header's action icons.
+- **File edits on CRLF files** (#3742, #3743). `strReplace` now matches LF-only `old_string` needles against CRLF files — the needle is converted, the replacement's line endings are normalized, and the file keeps CRLF on disk — retrying the converted needle only when the exact match finds nothing.
+- **Session resume no longer fails on the first temp write** (#3728). Resuming an older session, or one whose scratch directory was removed outside LibrAgent, handed the shell a `TMPDIR` pointing at a missing directory and the first temp-file write failed with exit 1. Resume now ensures the workspace and scratch directories, and the shell temp environment creates the scratch directory when missing, falling back to the OS temp directory.
+- **i18n**: added missing OAuth dialog labels and localized the RFC 8414 description, localized MCP server OAuth placeholders and the env/header input accessible names, and localized the file-preview breadcrumb landmark name.
+- **Built-in service aliases** (#3663). The generated alias list is now derived only from real service match-arm patterns, so phantom cfg-gated entries can no longer appear; a CI drift gate and tests keep it in sync.
+
+### 🔧 Performance & Internal
+
+- **Module & test splits**: compaction (preparation, persistence, flow, manager), the session manager, media hydration, shell handlers, the service-proxy facade, `select_tools`, and the in-memory session repository were split into focused modules, and around 15 large Rust/TS test suites were split into focused suites with shared mock kits.
+- **CI**: GUI release-profile compile check and i18n checks on PR CI (#3702), UI snapshots on pushes to `main`/`dev/*` (#3695) including the user-message edit screen (#3740, #3741), CDP emulation tests in the Node environment with Node 24 coverage, and a `format:check` gate after reformatting drifted files.
+- **Hygiene**: removed leaked teamwork scaffold files from the repo root, worker branches rebase only on merge conflict (#3696), and locale formatting normalized.
+
 ## [0.9.38] - 2026-12-19
 
 ### 🚀 Features & Capabilities
