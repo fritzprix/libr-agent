@@ -26,6 +26,8 @@ For demo filming, prefer **demo profile** (clean DB under
 libragent --demo --mcp --app-control
 ```
 
+Release binaries read `.env.demo`/`.env` only from the executable's own directory (#3755) — a bare `libragent --demo` no longer picks up `.env.demo` from the working directory. Prefer `./scripts/run-demo.sh` (it exports `.env.demo` before launching) or export the environment variables yourself. Debug builds keep the working-directory lookup.
+
 Desktop UI must be open (AppHandle emits `libragent:app-control` to the React bridge).
 
 Endpoint: `http://127.0.0.1:<http_port>/mcp/control`  
