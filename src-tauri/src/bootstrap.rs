@@ -151,6 +151,29 @@ mod tests {
 
         std::fs::remove_dir_all(&root).ok();
     }
+
+    #[test]
+    fn release_candidates_live_only_beside_the_executable() {
+        // #3755: release builds resolve dotenv candidates from the executable
+        // directory only — a `.env` in the working-directory tree must never
+        // be selected. The helper only joins onto `exe_dir`, so every
+        // candidate is absolute and directly inside it.
+        let exe_dir = std::env::temp_dir().join("libragent-3755-exe");
+
+        let plain = release_env_candidates(&exe_dir, false);
+        assert_eq!(plain, vec![exe_dir.join(".env")]);
+
+        let demo = release_env_candidates(&exe_dir, true);
+        assert_eq!(demo, vec![exe_dir.join(".env.demo"), exe_dir.join(".env")]);
+
+        for candidate in plain.into_iter().chain(demo) {
+            assert!(
+                candidate.is_absolute(),
+                "candidate must not be CWD-relative: {candidate:?}"
+            );
+            assert_eq!(candidate.parent(), Some(exe_dir.as_path()));
+        }
+    }
 }
 
 /// True when the arguments or environment ask for the `demo` profile.
@@ -186,21 +209,58 @@ fn try_load_dotenv(path: &std::path::Path) -> bool {
     }
 }
 
+/// Release-build dotenv candidates: files directly inside the executable's
+/// own directory (#3755). Release builds never search the working directory
+/// or its parents — an untrusted repository's `.env` must not reach the
+/// process environment. `demo` also checks `.env.demo` ahead of `.env`.
+///
+/// Compiled for release builds and for `cargo test` (the unit tests exercise
+/// it); a debug development build neither uses nor tests it.
+#[cfg(any(not(debug_assertions), test))]
+fn release_env_candidates(exe_dir: &Path, demo: bool) -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if demo {
+        candidates.push(exe_dir.join(".env.demo"));
+    }
+    candidates.push(exe_dir.join(".env"));
+    candidates
+}
+
 /// Load dotenv files. Demo prefers `.env.demo`; debug prefers `.env.dev`.
+/// Release builds only ever load files from the executable's own directory
+/// (#3755); the working-directory tree is a debug-build convenience.
 pub fn load_dotenv_files() {
     if wants_demo_profile() {
-        let candidates = [
-            std::path::PathBuf::from(".env.demo"),
-            std::path::PathBuf::from("../.env.demo"),
-        ];
-        for path in &candidates {
-            if try_load_dotenv(path) {
-                return;
+        #[cfg(debug_assertions)]
+        {
+            let candidates = [
+                std::path::PathBuf::from(".env.demo"),
+                std::path::PathBuf::from("../.env.demo"),
+            ];
+            for path in &candidates {
+                if try_load_dotenv(path) {
+                    return;
+                }
             }
+            println!("ℹ️  No .env.demo found (using system environment variables)");
+            let _ = dotenvy::dotenv();
+            return;
         }
-        println!("ℹ️  No .env.demo found (using system environment variables)");
-        let _ = dotenvy::dotenv();
-        return;
+
+        #[cfg(not(debug_assertions))]
+        {
+            if let Ok(exe_path) = std::env::current_exe() {
+                if let Some(exe_dir) = exe_path.parent() {
+                    for path in release_env_candidates(exe_dir, true) {
+                        if try_load_dotenv(&path) {
+                            return;
+                        }
+                    }
+                }
+            }
+            println!("ℹ️  No .env.demo found (using system environment variables)");
+            return;
+        }
     }
 
     #[cfg(debug_assertions)]
@@ -223,34 +283,20 @@ pub fn load_dotenv_files() {
 
     #[cfg(not(debug_assertions))]
     {
-        let loaded = match dotenvy::dotenv() {
-            Ok(path) => {
-                println!("✅ Loaded .env file from: {}", path.display());
-                true
-            }
-            Err(dotenvy::Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {
-                if let Ok(exe_path) = std::env::current_exe() {
-                    if let Some(exe_dir) = exe_path.parent() {
-                        let env_path = exe_dir.join(".env");
-                        match dotenvy::from_path(&env_path) {
-                            Ok(_) => {
-                                println!("✅ Loaded .env file from: {}", env_path.display());
-                                true
-                            }
-                            Err(_) => false,
-                        }
-                    } else {
-                        false
+        // #3755: release builds load only the `.env` next to the executable.
+        // The working directory and its parents are never searched, so an
+        // untrusted repository's `.env` cannot reach the process environment.
+        let mut loaded = false;
+        if let Ok(exe_path) = std::env::current_exe() {
+            if let Some(exe_dir) = exe_path.parent() {
+                for path in release_env_candidates(exe_dir, false) {
+                    if try_load_dotenv(&path) {
+                        loaded = true;
+                        break;
                     }
-                } else {
-                    false
                 }
             }
-            Err(e) => {
-                eprintln!("⚠️  Warning: Failed to load .env file: {e}");
-                false
-            }
-        };
+        }
 
         if !loaded {
             println!("ℹ️  No .env file found (using system environment variables and defaults)");
