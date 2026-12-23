@@ -15,6 +15,7 @@ import {
   parsePluginInstallCommand,
   parsePluginUpdateCommand,
 } from '../lib/plugin-command';
+import { buildInlineContentParts } from '../lib/attachment-inline-content';
 
 const logger = getLogger('useChatSubmit');
 const OBVIOUS_OVERSIZE_CHAR_MULTIPLIER = 2;
@@ -169,30 +170,17 @@ export function useChatSubmit({
         }
       }
 
-      // Split attachments: inline (image/audio) go straight into message.content;
-      // all others stay as attachments for the text-hint preprocessor.
+      // Split attachments: inline (image/audio/video) go straight into
+      // message.content; all others stay as attachments for the text-hint
+      // preprocessor.
       const inlineRefs = attachedFileRefs.filter((r) => r.status === 'inline');
       const textRefs = attachedFileRefs.filter((r) => r.status !== 'inline');
 
-      // Build multimodal content for inline attachments
-      const inlineContent: MCPContent[] = inlineRefs
-        .filter((r) => !!r.inlineContent)
-        .map((r) => {
-          if (r.inlineContent!.type === 'image') {
-            return {
-              type: 'image' as const,
-              data: r.inlineContent!.data,
-              uri: r.inlineContent!.uri,
-              mimeType: r.inlineContent!.mimeType,
-            };
-          }
-          return {
-            type: 'audio' as const,
-            data: r.inlineContent!.data,
-            uri: r.inlineContent!.uri,
-            mimeType: r.inlineContent!.mimeType,
-          };
-        });
+      // Build multimodal content for inline attachments. #3759: videos are
+      // URI-only parts, shared with the draft-chat send path.
+      const inlineContent: MCPContent[] = buildInlineContentParts(
+        inlineRefs.filter((r) => !!r.inlineContent),
+      );
 
       const userMessage: Message = {
         id: createId(),

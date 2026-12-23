@@ -30,6 +30,7 @@ import {
   addAgentAttachment,
   toWorkspaceOnlyAttachment,
 } from '../lib/resource-attachment-operations';
+import { buildInlineContentParts } from '../lib/attachment-inline-content';
 import {
   classifyDockerAvailabilityError,
   getDockerNotAvailableMessage,
@@ -525,34 +526,29 @@ export function useAgentDraftChat() {
           (a): a is AttachmentReference => a !== null,
         );
 
-        // Filter out valid inline attachments that successfully materialized base64 data to be sent inside message.content
-        const validInlineRefs = attachments.filter(
-          (r) =>
-            r.status === 'inline' && r.inlineContent && r.inlineContent.data,
-        );
-        // All other attachments (text, workspace-only, or inline attachments that failed inline data generation)
-        // should be placed in the message.attachments array.
-        const nonInlineRefs = attachments.filter(
-          (r) =>
-            r.status !== 'inline' || !r.inlineContent || !r.inlineContent.data,
-        );
-
-        const inlineContent = validInlineRefs.map((r) => {
-          if (r.inlineContent!.type === 'image') {
-            return {
-              type: 'image' as const,
-              data: r.inlineContent!.data,
-              uri: r.inlineContent!.uri,
-              mimeType: r.inlineContent!.mimeType,
-            };
+        // #3759: an inline attachment is sendable when it materialized base64
+        // data, or when it is a video carrying only its stable file:// URI
+        // (the backend hydrates the workspace path, so no data is needed).
+        const isSendableInline = (r: AttachmentReference): boolean => {
+          if (r.status !== 'inline' || !r.inlineContent) {
+            return false;
           }
-          return {
-            type: 'audio' as const,
-            data: r.inlineContent!.data,
-            uri: r.inlineContent!.uri,
-            mimeType: r.inlineContent!.mimeType,
-          };
-        });
+          if (r.inlineContent.data) {
+            return true;
+          }
+          return (
+            r.inlineContent.type === 'video' &&
+            !!r.inlineContent.uri?.startsWith('file://')
+          );
+        };
+        // Send these inline attachments inside message.content
+        const validInlineRefs = attachments.filter(isSendableInline);
+        // All other attachments (text, workspace-only, or inline attachments
+        // that cannot be sent inline) should be placed in the
+        // message.attachments array.
+        const nonInlineRefs = attachments.filter((r) => !isSendableInline(r));
+
+        const inlineContent = buildInlineContentParts(validInlineRefs);
 
         const initialMessage: Message = {
           id: createId(),

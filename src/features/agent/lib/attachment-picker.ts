@@ -23,20 +23,26 @@ const AGENT_ATTACHMENT_PICKER_EXTENSION_ACCEPT = [
   '.pdf',
   '.docx',
   '.xlsx',
+  '.mp4',
+  '.mov',
+  '.m4v',
+  '.mkv',
 ];
 
 export const AGENT_ATTACHMENT_PICKER_ACCEPT = [
   ...AGENT_ATTACHMENT_PICKER_EXTENSION_ACCEPT,
   'image/*',
   'audio/*',
+  'video/*',
 ].join(',');
 
 /** #3564: single source of truth for what the attachment surface accepts —
- * the picker's `accept` list (the extension whitelist plus the image/* and
- * audio/* MIME wildcards). Drop validation runs every path through this so
- * the red "Unsupported file type!" drop state matches what the picker would
- * let through. Backend path policy (hidden files, symlinks) stays in
- * DroppedFileService: it rejects at registration time, not by file type. */
+ * the picker's `accept` list (the extension whitelist plus the image/*,
+ * audio/*, and video/* MIME wildcards). Drop validation runs every path
+ * through this so the red "Unsupported file type!" drop state matches what
+ * the picker would let through. Backend path policy (hidden files, symlinks)
+ * stays in DroppedFileService: it rejects at registration time, not by file
+ * type. */
 export function isAttachmentAcceptablePath(path: string): boolean {
   const filename = extractFilenameFromPath(path).toLowerCase();
   const dot = filename.lastIndexOf('.');
@@ -45,5 +51,9 @@ export function isAttachmentAcceptablePath(path: string): boolean {
     return true;
   }
   const mimeType = getMimeTypeFromFilename(filename);
-  return mimeType.startsWith('image/') || mimeType.startsWith('audio/');
+  return (
+    mimeType.startsWith('image/') ||
+    mimeType.startsWith('audio/') ||
+    mimeType.startsWith('video/')
+  );
 }

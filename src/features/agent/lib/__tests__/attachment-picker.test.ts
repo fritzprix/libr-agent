@@ -22,16 +22,25 @@ describe('isAttachmentAcceptablePath', () => {
     }
   });
 
-  it('accepts image and audio files through the MIME wildcards', () => {
+  it('accepts image, audio, and video files through the MIME wildcards', () => {
     expect(isAttachmentAcceptablePath('/tmp/photo.png')).toBe(true);
     expect(isAttachmentAcceptablePath('/tmp/PHOTO.JPG')).toBe(true);
     expect(isAttachmentAcceptablePath('/tmp/song.mp3')).toBe(true);
     expect(isAttachmentAcceptablePath('/tmp/song.flac')).toBe(true);
+    // #3759: video files pass the extension list and the MIME wildcard.
+    expect(isAttachmentAcceptablePath('/tmp/clip.mp4')).toBe(true);
+    expect(isAttachmentAcceptablePath('/tmp/clip.mov')).toBe(true);
+    expect(isAttachmentAcceptablePath('/tmp/clip.m4v')).toBe(true);
+    expect(isAttachmentAcceptablePath('/tmp/clip.mkv')).toBe(true);
+    expect(isAttachmentAcceptablePath('/tmp/CLIP.MP4')).toBe(true);
+  });
+
+  it('includes the video MIME wildcard in the picker accept list', () => {
+    expect(AGENT_ATTACHMENT_PICKER_ACCEPT).toContain('video/*');
   });
 
   it('rejects unsupported types and extension-less paths', () => {
     expect(isAttachmentAcceptablePath('/tmp/archive.zip')).toBe(false);
-    expect(isAttachmentAcceptablePath('/tmp/video.mp4')).toBe(false);
     expect(isAttachmentAcceptablePath('/tmp/noextension')).toBe(false);
     expect(isAttachmentAcceptablePath('C:\\Users\\me\\setup.exe')).toBe(false);
   });
