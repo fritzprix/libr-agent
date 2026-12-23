@@ -98,7 +98,10 @@ pub fn clear_strip_route_memory() {
 }
 
 pub fn is_multimodal_part(part: &MCPContent) -> bool {
-    matches!(part, MCPContent::Image { .. } | MCPContent::Audio { .. })
+    matches!(
+        part,
+        MCPContent::Image { .. } | MCPContent::Audio { .. } | MCPContent::Video { .. }
+    )
 }
 
 pub fn messages_have_multimodal_parts(messages: &[Message]) -> bool {
