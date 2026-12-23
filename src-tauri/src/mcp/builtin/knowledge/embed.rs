@@ -3,6 +3,12 @@ use fastembed::{EmbeddingModel, InitOptions, TextEmbedding};
 use once_cell::sync::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::Duration;
+
+const INIT_ATTEMPTS: u32 = 3;
+const INIT_RETRY_DELAY: Duration = Duration::from_millis(400);
+const EMBED_INTRA_THREADS: usize = 2;
 
 static EMBEDDING_MODEL: OnceCell<Mutex<TextEmbedding>> = OnceCell::new();
 static EMBEDDING_RUNTIME: OnceLock<EmbeddingRuntime> = OnceLock::new();
@@ -20,9 +26,9 @@ pub fn runtime_details() -> &'static EmbeddingRuntime {
         model_name: "AllMiniLML6V2",
         cache_dir: default_cache_dir(),
         provider_strategy: if cfg!(target_os = "windows") {
-            "ONNX Runtime default provider selection (DirectML is not forced in the current build)"
+            "ONNX Runtime default provider selection (DirectML is not forced; intra_threads=2)"
         } else {
-            "ONNX Runtime default provider selection"
+            "ONNX Runtime default provider selection (intra_threads=2)"
         },
         show_download_progress: true,
     })
@@ -52,13 +58,40 @@ pub fn get_embedding_model() -> Result<&'static Mutex<TextEmbedding>> {
             runtime.cache_dir.display(),
             runtime.provider_strategy
         );
-        let model = TextEmbedding::try_new(
+        let model = init_text_embedding(runtime)?;
+        Ok(Mutex::new(model))
+    })
+}
+
+fn retry_init<T, F>(attempts: u32, delay: Duration, mut init_fn: F) -> Result<T>
+where
+    F: FnMut() -> Result<T>,
+{
+    let mut last_error: Option<anyhow::Error> = None;
+    for attempt in 1..=attempts {
+        match init_fn() {
+            Ok(value) => return Ok(value),
+            Err(error) => {
+                log::warn!("fastembed init attempt {attempt}/{attempts} failed: {error}");
+                last_error = Some(error);
+                if attempt < attempts {
+                    thread::sleep(delay);
+                }
+            }
+        }
+    }
+    Err(last_error.unwrap_or_else(|| anyhow!("fastembed init failed")))
+}
+
+fn init_text_embedding(runtime: &EmbeddingRuntime) -> Result<TextEmbedding> {
+    retry_init(INIT_ATTEMPTS, INIT_RETRY_DELAY, || {
+        TextEmbedding::try_new(
             InitOptions::new(EmbeddingModel::AllMiniLML6V2)
                 .with_cache_dir(runtime.cache_dir.clone())
-                .with_show_download_progress(runtime.show_download_progress),
-        )?;
-
-        Ok(Mutex::new(model))
+                .with_show_download_progress(runtime.show_download_progress)
+                .with_intra_threads(EMBED_INTRA_THREADS),
+        )
+        .map_err(|error| anyhow!("{error}"))
     })
 }
 
@@ -104,4 +137,53 @@ fn ensure_cache_dir(path: &Path) -> Result<()> {
             error
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{retry_init, runtime_details, INIT_ATTEMPTS};
+    use anyhow::anyhow;
+    use std::time::Duration;
+
+    #[test]
+    fn init_caps_onnx_threads() {
+        assert!(INIT_ATTEMPTS >= 2);
+        let runtime = runtime_details();
+        assert!(
+            runtime.provider_strategy.contains("intra_threads=2"),
+            "{}",
+            runtime.provider_strategy
+        );
+    }
+
+    #[test]
+    fn retry_init_succeeds_after_transient_failure() {
+        let mut calls = 0u32;
+        let result = retry_init(3, Duration::ZERO, || {
+            calls += 1;
+            if calls < 2 {
+                Err(anyhow!("transient"))
+            } else {
+                Ok(calls)
+            }
+        });
+        assert_eq!(result.expect("retry should succeed"), 2);
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn retry_init_returns_last_error_when_attempts_exhausted() {
+        let mut calls = 0u32;
+        let result: Result<(), _> = retry_init(3, Duration::ZERO, || {
+            calls += 1;
+            Err(anyhow!("fail-{calls}"))
+        });
+        assert_eq!(calls, 3);
+        assert_eq!(
+            result
+                .expect_err("exhausted retries should return last error")
+                .to_string(),
+            "fail-3"
+        );
+    }
 }
