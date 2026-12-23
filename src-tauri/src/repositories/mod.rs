@@ -5,6 +5,7 @@ pub mod error;
 pub mod in_memory_session_repository;
 pub mod knowledge_repository;
 pub mod knowledge_v2_repository;
+pub mod known_peers_repository;
 pub mod mcp_server_repository;
 pub mod message_repository;
 pub mod pending_queue_repository;
@@ -31,6 +32,7 @@ pub use knowledge_v2_repository::{
     KnowledgeGraphRelationship, KnowledgeListCursor, KnowledgeV2Repository,
     SqliteKnowledgeV2Repository,
 };
+pub use known_peers_repository::{KnownPeersRepository, SqliteKnownPeersRepository};
 pub use mcp_server_repository::{MCPServerRepository, SqliteMCPServerRepository};
 pub use message_repository::{
     MessageForwardPage, MessageIndexDocument, MessageRepository, SqliteMessageRepository,
