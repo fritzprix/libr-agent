@@ -176,12 +176,60 @@
     "history": "Histórico",
     "bookmarked": "Favoritas",
     "scheduledTasks": "Tarefas Agendadas",
+    "devices": "Dispositivos",
     "session": "Sessão",
     "knowledge": "Conhecimento",
     "org": "Organização",
     "expandSession": "Expandir sessões filhas",
     "collapseSession": "Recolher sessões filhas",
     "loadingSessionChildren": "Carregando sessões filhas"
+  },
+  "devices": {
+    "title": "Dispositivos",
+    "description": "Vincule este dispositivo a outros e controle o que eles podem fazer remotamente.",
+    "pair": {
+      "title": "Vincular um dispositivo",
+      "description": "Compartilhe um ticket de vinculação com outro dispositivo ou insira um ticket que ele mostrar.",
+      "generate": "Gerar ticket de vinculação",
+      "copy": "Copiar ticket",
+      "copyFailed": "Não foi possível copiar o ticket",
+      "copied": "Ticket copiado",
+      "expires": "Expira às {{time}}",
+      "paired": "{{name}} agora está vinculado",
+      "redeemLabel": "Ticket de outro dispositivo",
+      "redeemPlaceholder": "Cole o ticket de vinculação",
+      "redeem": "Vincular"
+    },
+    "relay": {
+      "title": "URL de relay personalizada",
+      "description": "Opcionalmente roteie conexões pelo seu próprio servidor relay.",
+      "placeholder": "https://relay.example:443",
+      "save": "Salvar",
+      "saved": "URL de relay salva",
+      "cleared": "URL de relay apagada",
+      "restartHint": "A conexão em andamento mantém seu relay atual até você reiniciar o aplicativo."
+    },
+    "list": {
+      "title": "Dispositivos vinculados",
+      "loading": "Carregando dispositivos…",
+      "empty": "Nenhum dispositivo vinculado ainda. Gere um ticket aqui ou insira o de outro dispositivo.",
+      "online": "Online",
+      "offline": "Offline"
+    },
+    "device": {
+      "delegation": "Permitir controle remoto",
+      "maxMode": "Modo de execução máximo",
+      "workspaceRoot": "Caminho de trabalho (opcional)",
+      "workspaceRootPlaceholder": "/caminho/do/espaco/permitido",
+      "revoke": "Desvincular",
+      "revoked": "{{name}} foi removido",
+      "permissionsSaved": "Permissões salvas"
+    },
+    "mode": {
+      "normal": "Normal",
+      "yolo": "YOLO",
+      "unsafe": "Auto completo"
+    }
   },
   "history": {
     "refresh": "Atualizar"

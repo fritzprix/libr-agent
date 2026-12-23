@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockSafeInvoke = vi.hoisted(() => vi.fn());
+
+vi.mock('./core', () => ({
+  safeInvoke: (...args: unknown[]) => mockSafeInvoke(...args),
+}));
+
+import {
+  generatePairingTicket,
+  getCustomRelayUrl,
+  listDevices,
+  redeemPairingTicket,
+  revokeDevice,
+  setCustomRelayUrl,
+  updateDevicePermissions,
+} from './devices';
+
+describe('devices backend bridge (#3660)', () => {
+  beforeEach(() => {
+    mockSafeInvoke.mockReset();
+  });
+
+  it('generatePairingTicket invokes generate_pairing_ticket', async () => {
+    mockSafeInvoke.mockResolvedValue({ ticket: 'TK-1', expiresAt: 42 });
+
+    await expect(generatePairingTicket()).resolves.toEqual({
+      ticket: 'TK-1',
+      expiresAt: 42,
+    });
+    expect(mockSafeInvoke).toHaveBeenCalledWith('generate_pairing_ticket');
+  });
+
+  it('redeemPairingTicket passes the ticket through', async () => {
+    mockSafeInvoke.mockResolvedValue({ nodeId: 'node-1' });
+
+    await redeemPairingTicket('TK-1');
+
+    expect(mockSafeInvoke).toHaveBeenCalledWith('redeem_pairing_ticket', {
+      ticket: 'TK-1',
+    });
+  });
+
+  it('listDevices invokes list_devices', async () => {
+    mockSafeInvoke.mockResolvedValue([{ nodeId: 'node-1' }]);
+
+    await expect(listDevices()).resolves.toEqual([{ nodeId: 'node-1' }]);
+    expect(mockSafeInvoke).toHaveBeenCalledWith('list_devices');
+  });
+
+  it('updateDevicePermissions sends camelCase args with a nullable workspace root', async () => {
+    mockSafeInvoke.mockResolvedValue(undefined);
+
+    await updateDevicePermissions('node-1', true, 'yolo');
+
+    expect(mockSafeInvoke).toHaveBeenCalledWith('update_device_permissions', {
+      nodeId: 'node-1',
+      allowRemoteDelegation: true,
+      maxExecutionMode: 'yolo',
+      workspaceRoot: null,
+    });
+  });
+
+  it('updateDevicePermissions keeps an explicit workspace root', async () => {
+    mockSafeInvoke.mockResolvedValue(undefined);
+
+    await updateDevicePermissions('node-1', false, 'normal', '/work');
+
+    expect(mockSafeInvoke).toHaveBeenCalledWith('update_device_permissions', {
+      nodeId: 'node-1',
+      allowRemoteDelegation: false,
+      maxExecutionMode: 'normal',
+      workspaceRoot: '/work',
+    });
+  });
+
+  it('revokeDevice invokes revoke_device with the node id', async () => {
+    mockSafeInvoke.mockResolvedValue(undefined);
+
+    await revokeDevice('node-1');
+
+    expect(mockSafeInvoke).toHaveBeenCalledWith('revoke_device', {
+      nodeId: 'node-1',
+    });
+  });
+
+  it('getCustomRelayUrl invokes get_custom_relay_url', async () => {
+    mockSafeInvoke.mockResolvedValue('https://relay.example:443');
+
+    await expect(getCustomRelayUrl()).resolves.toBe('https://relay.example:443');
+    expect(mockSafeInvoke).toHaveBeenCalledWith('get_custom_relay_url');
+  });
+
+  it('setCustomRelayUrl passes null through to clear the relay', async () => {
+    mockSafeInvoke.mockResolvedValue(undefined);
+
+    await setCustomRelayUrl(null);
+
+    expect(mockSafeInvoke).toHaveBeenCalledWith('set_custom_relay_url', {
+      url: null,
+    });
+  });
+});

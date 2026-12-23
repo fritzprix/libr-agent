@@ -11,6 +11,7 @@ import {
   Blocks,
   Clock,
   Database,
+  Smartphone,
   ChevronDown,
   ChevronRight,
   Loader2,
@@ -337,6 +338,21 @@ export default function AppSidebar() {
                   >
                     <Clock className="shrink-0" />
                     <span>{t('sidebar.scheduledTasks')}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  asChild
+                  isActive={location.pathname === '/devices'}
+                  tooltip={t('sidebar.devices')}
+                >
+                  <Link
+                    to="/devices"
+                    className="flex w-full items-center gap-2"
+                  >
+                    <Smartphone className="shrink-0" />
+                    <span>{t('sidebar.devices')}</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>

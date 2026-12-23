@@ -176,12 +176,60 @@
     "history": "Historique",
     "bookmarked": "Favoris",
     "scheduledTasks": "Tâches planifiées",
+    "devices": "Appareils",
     "session": "Session",
     "knowledge": "Connaissance",
     "org": "Organisation",
     "expandSession": "Développer les sessions enfants",
     "collapseSession": "Réduire les sessions enfants",
     "loadingSessionChildren": "Chargement des sessions enfants"
+  },
+  "devices": {
+    "title": "Appareils",
+    "description": "Associez cet appareil à d'autres et gérez ce qu'ils peuvent faire à distance.",
+    "pair": {
+      "title": "Associer un appareil",
+      "description": "Partagez un ticket d'association avec un autre appareil, ou saisissez un ticket qu'il vous montre.",
+      "generate": "Générer un ticket d'association",
+      "copy": "Copier le ticket",
+      "copyFailed": "Impossible de copier le ticket",
+      "copied": "Ticket copié",
+      "expires": "Expire à {{time}}",
+      "paired": "{{name}} est désormais associé",
+      "redeemLabel": "Ticket d'un autre appareil",
+      "redeemPlaceholder": "Collez le ticket d'association",
+      "redeem": "Associer"
+    },
+    "relay": {
+      "title": "URL de relais personnalisée",
+      "description": "Acheminez optionnellement les connexions via votre propre serveur relais.",
+      "placeholder": "https://relay.example:443",
+      "save": "Enregistrer",
+      "saved": "URL de relais enregistrée",
+      "cleared": "URL de relais effacée",
+      "restartHint": "La connexion en cours conserve son relais actuel jusqu'au redémarrage de l'application."
+    },
+    "list": {
+      "title": "Appareils associés",
+      "loading": "Chargement des appareils…",
+      "empty": "Aucun appareil associé pour l'instant. Génère un ticket ici ou saisis celui d'un autre appareil.",
+      "online": "En ligne",
+      "offline": "Hors ligne"
+    },
+    "device": {
+      "delegation": "Autoriser le contrôle à distance",
+      "maxMode": "Mode d'exécution maximal",
+      "workspaceRoot": "Chemin de travail (facultatif)",
+      "workspaceRootPlaceholder": "/chemin/vers/l'espace autorisé",
+      "revoke": "Dissocier",
+      "revoked": "{{name}} a été retiré",
+      "permissionsSaved": "Autorisations enregistrées"
+    },
+    "mode": {
+      "normal": "Normal",
+      "yolo": "YOLO",
+      "unsafe": "Auto complet"
+    }
   },
   "history": {
     "refresh": "Actualiser"

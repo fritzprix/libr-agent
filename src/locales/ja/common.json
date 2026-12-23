@@ -176,12 +176,60 @@
     "history": "履歴",
     "bookmarked": "ブックマーク",
     "scheduledTasks": "スケジュール済みタスク",
+    "devices": "デバイス",
     "session": "セッション",
     "knowledge": "知識",
     "org": "組織",
     "expandSession": "子セッションを展開",
     "collapseSession": "子セッションを折りたたむ",
     "loadingSessionChildren": "子セッションを読み込み中"
+  },
+  "devices": {
+    "title": "デバイス",
+    "description": "このデバイスを他のデバイスとペアリングし、リモートでできることを管理します。",
+    "pair": {
+      "title": "デバイスのペアリング",
+      "description": "ペアリングチケットを他のデバイスと共有するか、相手が表示したチケットを入力してください。",
+      "generate": "ペアリングチケットを作成",
+      "copy": "チケットをコピー",
+      "copyFailed": "チケットをコピーできませんでした",
+      "copied": "チケットをコピーしました",
+      "expires": "有効期限: {{time}}",
+      "paired": "{{name}} をペアリングしました",
+      "redeemLabel": "相手のデバイスのチケット",
+      "redeemPlaceholder": "ペアリングチケットを貼り付け",
+      "redeem": "ペアリング"
+    },
+    "relay": {
+      "title": "カスタムリレーURL",
+      "description": "必要に応じて自分で運営するリレーサーバー経由で接続します。",
+      "placeholder": "https://relay.example:443",
+      "save": "保存",
+      "saved": "リレーURLを保存しました",
+      "cleared": "リレーURLを消去しました",
+      "restartHint": "実行中の接続は、アプリの再起動まで現在のリレーを使用します。"
+    },
+    "list": {
+      "title": "ペアリング済みのデバイス",
+      "loading": "デバイスを読み込み中…",
+      "empty": "ペアリング済みのデバイスがありません。このデバイスでチケットを作成するか、相手のチケットを入力してください。",
+      "online": "オンライン",
+      "offline": "オフライン"
+    },
+    "device": {
+      "delegation": "リモート操作を許可",
+      "maxMode": "最大実行モード",
+      "workspaceRoot": "ワークスペースパス (任意)",
+      "workspaceRootPlaceholder": "/許可するワークスペース/パス",
+      "revoke": "取り消す",
+      "revoked": "{{name}} を削除しました",
+      "permissionsSaved": "権限を保存しました"
+    },
+    "mode": {
+      "normal": "標準",
+      "yolo": "YOLO",
+      "unsafe": "フルオート"
+    }
   },
   "history": {
     "refresh": "更新"

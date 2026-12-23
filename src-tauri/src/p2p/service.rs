@@ -158,18 +158,38 @@ impl P2pService {
     /// The relay mode from the `p2p.customRelayUrl` setting: public relays are
     /// disabled unless a custom relay URL is set (#3658).
     async fn relay_mode(settings: &SqliteSettingsRepository) -> Result<RelayMode> {
-        let value = match settings.get(CUSTOM_RELAY_SETTING_KEY).await? {
+        let stored = match settings.get(CUSTOM_RELAY_SETTING_KEY).await? {
             Some(model) => model.value,
             None => return Ok(RelayMode::Disabled),
         };
-        let url = value.trim();
-        if url.is_empty() {
+        let Some(url) = Self::relay_url_from_stored(&stored) else {
             return Ok(RelayMode::Disabled);
-        }
+        };
         let relay: RelayUrl = url
             .parse()
             .with_context(|| format!("p2p.customRelayUrl is not a valid relay URL: {url}"))?;
         Ok(RelayMode::custom([relay]))
+    }
+
+    /// Extracts the relay URL from the stored `p2p.customRelayUrl` setting
+    /// text. The settings table stores JSON-encoded values
+    /// (`repositories/settings_repository.rs` serializes `Value::to_string()`),
+    /// so a URL written through the app arrives quoted; unwrap it before
+    /// trimming. `None` when unset or empty (#3660).
+    pub(crate) fn relay_url_from_stored(stored: &str) -> Option<String> {
+        let value = serde_json::from_str::<serde_json::Value>(stored)
+            .ok()
+            .map(|parsed| match parsed {
+                serde_json::Value::String(text) => text,
+                other => other.to_string(),
+            })
+            .unwrap_or_else(|| stored.to_string());
+        let url = value.trim();
+        if url.is_empty() {
+            None
+        } else {
+            Some(url.to_string())
+        }
     }
 
     /// Generates a one-time pairing ticket carrying this device's node ID,
@@ -821,5 +841,22 @@ mod tests {
         assert!(a.peers.get(b.node_id()).await.unwrap().is_none());
 
         cleanup(&dir);
+    }
+
+    #[test]
+    fn relay_url_unwraps_the_json_encoded_setting_text() {
+        // A URL written through the settings repository arrives JSON-quoted
+        // (`Value::to_string()`); relay_mode must still parse it (#3660).
+        assert_eq!(
+            P2pService::relay_url_from_stored("\"https://relay.example:443\"").as_deref(),
+            Some("https://relay.example:443")
+        );
+        // A raw, never JSON-encoded value still parses.
+        assert_eq!(
+            P2pService::relay_url_from_stored("https://relay.example:443").as_deref(),
+            Some("https://relay.example:443")
+        );
+        assert_eq!(P2pService::relay_url_from_stored("  ").as_deref(), None);
+        assert_eq!(P2pService::relay_url_from_stored("").as_deref(), None);
     }
 }

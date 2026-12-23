@@ -176,12 +176,60 @@
     "history": "Verlauf",
     "bookmarked": "Lesezeichen",
     "scheduledTasks": "Geplante Aufgaben",
+    "devices": "Geräte",
     "session": "Sitzung",
     "knowledge": "Wissen",
     "org": "Organisation",
     "expandSession": "Untersitzungen erweitern",
     "collapseSession": "Untersitzungen einklappen",
     "loadingSessionChildren": "Untersitzungen werden geladen"
+  },
+  "devices": {
+    "title": "Geräte",
+    "description": "Verbinde dieses Gerät mit anderen Geräten und lege fest, was sie aus der Ferne tun dürfen.",
+    "pair": {
+      "title": "Gerät verbinden",
+      "description": "Teile ein Pairing-Ticket mit einem anderen Gerät oder gib ein Ticket ein, das es dir anzeigt.",
+      "generate": "Pairing-Ticket erstellen",
+      "copy": "Ticket kopieren",
+      "copyFailed": "Ticket konnte nicht kopiert werden",
+      "copied": "Ticket kopiert",
+      "expires": "Läuft ab um {{time}}",
+      "paired": "{{name}} ist jetzt verbunden",
+      "redeemLabel": "Ticket eines anderen Geräts",
+      "redeemPlaceholder": "Pairing-Ticket einfügen",
+      "redeem": "Verbinden"
+    },
+    "relay": {
+      "title": "Eigene Relay-URL",
+      "description": "Verbindungen optional über einen eigenen Relay-Server leiten.",
+      "placeholder": "https://relay.example:443",
+      "save": "Speichern",
+      "saved": "Relay-URL gespeichert",
+      "cleared": "Relay-URL gelöscht",
+      "restartHint": "Die laufende Verbindung behält ihr aktuelles Relay, bis du die App neu startest."
+    },
+    "list": {
+      "title": "Verbundene Geräte",
+      "loading": "Geräte werden geladen…",
+      "empty": "Noch keine verbundenen Geräte. Erstelle hier ein Ticket oder gib ein Ticket eines anderen Geräts ein.",
+      "online": "Online",
+      "offline": "Offline"
+    },
+    "device": {
+      "delegation": "Fernsteuerung erlauben",
+      "maxMode": "Maximaler Ausführungsmodus",
+      "workspaceRoot": "Arbeitspfad (optional)",
+      "workspaceRootPlaceholder": "/pfad/zum/erlaubten/arbeitsbereich",
+      "revoke": "Trennen",
+      "revoked": "{{name}} wurde entfernt",
+      "permissionsSaved": "Berechtigungen gespeichert"
+    },
+    "mode": {
+      "normal": "Normal",
+      "yolo": "YOLO",
+      "unsafe": "Vollautomatik"
+    }
   },
   "history": {
     "refresh": "Aktualisieren"

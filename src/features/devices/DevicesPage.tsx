@@ -1,0 +1,380 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { toast } from 'sonner';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import {
+  generatePairingTicket,
+  getCustomRelayUrl,
+  listDevices,
+  redeemPairingTicket,
+  revokeDevice,
+  setCustomRelayUrl,
+  updateDevicePermissions,
+  type DeviceInfo,
+} from '@/lib/backend/devices';
+
+/** The execution mode ceilings a peer may be limited to (#3659). */
+const EXECUTION_MODES = ['normal', 'yolo', 'unsafe'] as const;
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/** The Devices tab (#3660): pairing, relay URL, and per-device management. */
+export function DevicesPage() {
+  const { t } = useTranslation();
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [ticketExpiresAt, setTicketExpiresAt] = useState<number | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const [redeemInput, setRedeemInput] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [relayUrl, setRelayUrl] = useState('');
+  const [relaySaving, setRelaySaving] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      setDevices(await listDevices());
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    getCustomRelayUrl()
+      .then((url) => setRelayUrl(url ?? ''))
+      .catch(() => {
+        // The relay field stays empty; saving still works.
+      });
+  }, [refresh]);
+
+  const handleGenerate = async () => {
+    setGenerating(true);
+    try {
+      const info = await generatePairingTicket();
+      setTicket(info.ticket);
+      setTicketExpiresAt(info.expiresAt);
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    if (!ticket) return;
+    try {
+      await navigator.clipboard.writeText(ticket);
+      toast.success(t('devices.pair.copied'));
+    } catch {
+      toast.error(t('devices.pair.copyFailed'));
+    }
+  };
+
+  const handleRedeem = async () => {
+    const text = redeemInput.trim();
+    if (!text) return;
+    setRedeeming(true);
+    try {
+      const device = await redeemPairingTicket(text);
+      toast.success(t('devices.pair.paired', { name: device.name }));
+      setRedeemInput('');
+      await refresh();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
+  const handleRelaySave = async () => {
+    const value = relayUrl.trim();
+    setRelaySaving(true);
+    try {
+      await setCustomRelayUrl(value === '' ? null : value);
+      toast.success(
+        value === '' ? t('devices.relay.cleared') : t('devices.relay.saved'),
+      );
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setRelaySaving(false);
+    }
+  };
+
+  const handlePermissions = async (
+    device: DeviceInfo,
+    patch: {
+      allowRemoteDelegation?: boolean;
+      maxExecutionMode?: string;
+      workspaceRoot?: string | null;
+    },
+  ) => {
+    try {
+      await updateDevicePermissions(
+        device.nodeId,
+        patch.allowRemoteDelegation ?? device.allowRemoteDelegation,
+        patch.maxExecutionMode ?? device.maxExecutionMode,
+        (patch.workspaceRoot ?? device.workspaceRoot) || null,
+      );
+      toast.success(t('devices.device.permissionsSaved'));
+      await refresh();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const handleRevoke = async (device: DeviceInfo) => {
+    try {
+      await revokeDevice(device.nodeId);
+      toast.success(t('devices.device.revoked', { name: device.name }));
+      await refresh();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  return (
+    <div
+      className="container mx-auto max-w-3xl space-y-6 p-6"
+      data-testid="devices-page"
+    >
+      <div>
+        <h1 className="text-2xl font-semibold">{t('devices.title')}</h1>
+        <p className="text-muted-foreground text-sm">
+          {t('devices.description')}
+        </p>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('devices.pair.title')}</CardTitle>
+          <CardDescription>{t('devices.pair.description')}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Button
+              onClick={() => void handleGenerate()}
+              disabled={generating}
+              data-testid="generate-ticket-button"
+            >
+              {t('devices.pair.generate')}
+            </Button>
+            {ticket && (
+              <Button
+                variant="outline"
+                onClick={() => void handleCopy()}
+                data-testid="copy-ticket-button"
+              >
+                {t('devices.pair.copy')}
+              </Button>
+            )}
+          </div>
+          {ticket && (
+            <div className="space-y-1" data-testid="ticket-display">
+              <textarea
+                readOnly
+                value={ticket}
+                rows={3}
+                className="border-input bg-background w-full rounded-md border p-2 font-mono text-xs"
+                aria-label={t('devices.pair.title')}
+              />
+              <p className="text-muted-foreground text-xs">
+                {t('devices.pair.expires', {
+                  time: new Date(ticketExpiresAt ?? 0).toLocaleTimeString(),
+                })}
+              </p>
+            </div>
+          )}
+          <div className="space-y-2">
+            <Label htmlFor="redeem-ticket-input">
+              {t('devices.pair.redeemLabel')}
+            </Label>
+            <div className="flex gap-2">
+              <Input
+                id="redeem-ticket-input"
+                value={redeemInput}
+                onChange={(event) => setRedeemInput(event.target.value)}
+                placeholder={t('devices.pair.redeemPlaceholder')}
+                data-testid="redeem-input"
+              />
+              <Button
+                onClick={() => void handleRedeem()}
+                disabled={redeeming || redeemInput.trim() === ''}
+                data-testid="redeem-button"
+              >
+                {t('devices.pair.redeem')}
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('devices.relay.title')}</CardTitle>
+          <CardDescription>{t('devices.relay.description')}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <div className="flex gap-2">
+            <Input
+              value={relayUrl}
+              onChange={(event) => setRelayUrl(event.target.value)}
+              placeholder={t('devices.relay.placeholder')}
+              data-testid="relay-input"
+            />
+            <Button
+              onClick={() => void handleRelaySave()}
+              disabled={relaySaving}
+              data-testid="relay-save-button"
+            >
+              {t('devices.relay.save')}
+            </Button>
+          </div>
+          <p className="text-muted-foreground text-xs">
+            {t('devices.relay.restartHint')}
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t('devices.list.title')}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {loading && (
+            <p
+              className="text-muted-foreground text-sm"
+              data-testid="devices-loading"
+            >
+              {t('devices.list.loading')}
+            </p>
+          )}
+          {!loading && devices.length === 0 && (
+            <p
+              className="text-muted-foreground text-sm"
+              data-testid="devices-empty"
+            >
+              {t('devices.list.empty')}
+            </p>
+          )}
+          {devices.map((device) => (
+            <div
+              key={device.nodeId}
+              className="space-y-3 rounded-lg border p-4"
+              data-testid={`device-row-${device.nodeId}`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="truncate font-medium">{device.name}</span>
+                  <span className="text-muted-foreground ml-2 text-xs">
+                    {device.platform}
+                  </span>
+                </div>
+                <Badge
+                  variant={device.online ? 'default' : 'secondary'}
+                  data-testid={`device-status-${device.nodeId}`}
+                >
+                  {device.online
+                    ? t('devices.list.online')
+                    : t('devices.list.offline')}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id={`delegation-${device.nodeId}`}
+                  checked={device.allowRemoteDelegation}
+                  onCheckedChange={(checked) =>
+                    void handlePermissions(device, {
+                      allowRemoteDelegation: checked,
+                    })
+                  }
+                  data-testid={`device-delegation-${device.nodeId}`}
+                />
+                <Label htmlFor={`delegation-${device.nodeId}`}>
+                  {t('devices.device.delegation')}
+                </Label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor={`mode-${device.nodeId}`}>
+                    {t('devices.device.maxMode')}
+                  </Label>
+                  <Select
+                    value={device.maxExecutionMode}
+                    onValueChange={(mode) =>
+                      void handlePermissions(device, { maxExecutionMode: mode })
+                    }
+                  >
+                    <SelectTrigger
+                      id={`mode-${device.nodeId}`}
+                      data-testid={`device-mode-${device.nodeId}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EXECUTION_MODES.map((mode) => (
+                        <SelectItem key={mode} value={mode}>
+                          {t(`devices.mode.${mode}`)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor={`workspace-${device.nodeId}`}>
+                    {t('devices.device.workspaceRoot')}
+                  </Label>
+                  <Input
+                    id={`workspace-${device.nodeId}`}
+                    defaultValue={device.workspaceRoot ?? ''}
+                    placeholder={t('devices.device.workspaceRootPlaceholder')}
+                    onBlur={(event) => {
+                      const next = event.target.value;
+                      if (next !== (device.workspaceRoot ?? '')) {
+                        void handlePermissions(device, { workspaceRoot: next });
+                      }
+                    }}
+                    data-testid={`device-workspace-${device.nodeId}`}
+                  />
+                </div>
+              </div>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => void handleRevoke(device)}
+                data-testid={`device-revoke-${device.nodeId}`}
+              >
+                {t('devices.device.revoke')}
+              </Button>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+export default DevicesPage;

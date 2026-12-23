@@ -48,6 +48,7 @@ const KnowledgePage = lazy(() => import('@/features/knowledge/KnowledgePage'));
 const ScheduledTasksPage = lazy(
   () => import('@/features/scheduled-tasks/ScheduledTasksRoute'),
 );
+const DevicesPage = lazy(() => import('@/features/devices/DevicesPage'));
 const SessionApiPairingDialog = lazy(() =>
   import('@/features/agent/components/SessionApiPairingDialog').then((mod) => ({
     default: mod.SessionApiPairingDialog,
@@ -289,6 +290,14 @@ function App() {
                                     element={
                                       <StartupRouteMountMarker routeName="scheduled-tasks">
                                         <ScheduledTasksPage />
+                                      </StartupRouteMountMarker>
+                                    }
+                                  />
+                                  <Route
+                                    path="/devices"
+                                    element={
+                                      <StartupRouteMountMarker routeName="devices">
+                                        <DevicesPage />
                                       </StartupRouteMountMarker>
                                     }
                                   />

@@ -176,12 +176,60 @@
     "history": "历史记录",
     "bookmarked": "已收藏",
     "scheduledTasks": "计划任务",
+    "devices": "设备",
     "session": "会话",
     "knowledge": "知识",
     "org": "组织",
     "expandSession": "展开子会话",
     "collapseSession": "折叠子会话",
     "loadingSessionChildren": "正在加载子会话"
+  },
+  "devices": {
+    "title": "设备",
+    "description": "将此设备与其他设备配对，并管理它们可以在远程执行的操作。",
+    "pair": {
+      "title": "配对新设备",
+      "description": "与其他设备共享配对票，或输入对方显示的票。",
+      "generate": "生成配对票",
+      "copy": "复制票",
+      "copyFailed": "无法复制票",
+      "copied": "票已复制",
+      "expires": "{{time}} 过期",
+      "paired": "{{name}} 已配对",
+      "redeemLabel": "其他设备的票",
+      "redeemPlaceholder": "粘贴配对票",
+      "redeem": "配对"
+    },
+    "relay": {
+      "title": "自定义中继 URL",
+      "description": "可选择通过你自己运行的中继服务器进行连接。",
+      "placeholder": "https://relay.example:443",
+      "save": "保存",
+      "saved": "中继 URL 已保存",
+      "cleared": "中继 URL 已清除",
+      "restartHint": "正在运行的连接将保留当前中继，直到你重启应用。"
+    },
+    "list": {
+      "title": "已配对设备",
+      "loading": "正在加载设备…",
+      "empty": "还没有已配对的设备。请在此生成票，或输入其他设备的票进行配对。",
+      "online": "在线",
+      "offline": "离线"
+    },
+    "device": {
+      "delegation": "允许远程控制",
+      "maxMode": "最高执行模式",
+      "workspaceRoot": "工作区路径（可选）",
+      "workspaceRootPlaceholder": "/允许的工作区/路径",
+      "revoke": "移除",
+      "revoked": "已移除 {{name}}",
+      "permissionsSaved": "权限已保存"
+    },
+    "mode": {
+      "normal": "标准",
+      "yolo": "YOLO",
+      "unsafe": "完全自动"
+    }
   },
   "history": {
     "refresh": "刷新"

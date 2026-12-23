@@ -395,13 +395,15 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
                     );
                     // Start the embedded P2P endpoint after the Session API
                     // server is up (#3658). A P2P failure must not stop the
-                    // app: the task only logs, and the service's background
-                    // tasks hold the endpoint clones, so dropping the handle
-                    // is safe.
+                    // app: the task only logs. On success the handle is kept
+                    // in the global state for the Devices tab commands
+                    // (#3660); the background tasks hold the endpoint clones
+                    // either way.
                     tokio::spawn(async {
                         match crate::p2p::P2pService::start().await {
                             Ok(service) => {
-                                info!("✅ P2P device endpoint started ({})", service.node_id())
+                                info!("✅ P2P device endpoint started ({})", service.node_id());
+                                crate::state::set_p2p_service(std::sync::Arc::new(service));
                             }
                             Err(e) => log::error!("P2P endpoint failed to start: {e:#}"),
                         }
