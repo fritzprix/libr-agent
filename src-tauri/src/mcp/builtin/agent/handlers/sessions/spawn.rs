@@ -19,6 +19,7 @@ use crate::services::agent_service::{
 
 use super::super::super::AgentServer;
 use super::super::check_session::check_session;
+use super::super::devices::remote_spawn;
 use super::super::enrichment::format_workspace_status_note;
 use super::super::shared::caller_session_not_found_result;
 use super::workspace::{
@@ -41,7 +42,19 @@ async fn spawn_session_impl(
         Err(result) => return Ok(result),
     };
 
-    let result = if fork.value {
+    let device = args
+        .get("device")
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let result = if let Some(device) = device {
+        if fork.value {
+            return Ok(invalid_input_error(
+                "fork is not supported for a remote device session; drop fork:true or omit the device argument.",
+                ToolGroup::Agent,
+            ));
+        }
+        remote_spawn(server, args, caller_session_id, tool_name, &device).await?
+    } else if fork.value {
         spawn_fork_inner(
             server,
             args,

@@ -152,6 +152,7 @@ impl BuiltinMCPServer for AgentServer {
             }
             "stopSession" => handlers::stop_session(self, args, &session_id).await,
             "deleteSession" => handlers::delete_session(self, args, &session_id).await,
+            "listDevices" => handlers::list_devices(self, args).await,
             _ => Err(format!("Unknown tool: {}", tool_name)),
         };
 

@@ -16,6 +16,9 @@ use super::check_session_results::{
     build_wait_check_session_result,
 };
 use super::delegation::load_accessible_delegated_session;
+use super::devices::{
+    malformed_session_ref_error, remote_check_session, route_session_ref, SessionRefRoute,
+};
 use super::enrichment::{
     append_check_session_context_to_message, apply_check_session_enrichment,
     resolve_check_session_enrichment,
@@ -46,6 +49,22 @@ async fn check_session_inner(
         Ok(value) => value,
         Err(result) => return Ok(result),
     };
+    match route_session_ref(&session_ref) {
+        SessionRefRoute::Remote(node_id, remote_id) => {
+            let timeout_secs = args.get("timeout").and_then(|v| v.as_u64()).unwrap_or(3600);
+            return remote_check_session(
+                server,
+                node_id,
+                remote_id,
+                &session_ref,
+                wait,
+                timeout_secs,
+            )
+            .await;
+        }
+        SessionRefRoute::Malformed => return Ok(malformed_session_ref_error(&session_ref)),
+        SessionRefRoute::Local => {}
+    }
     let manager = server
         .get_manager()
         .ok_or("AgentSessionManager not available")?;
