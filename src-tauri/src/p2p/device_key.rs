@@ -39,6 +39,7 @@ pub fn load_or_create_device_key_at(path: &Path) -> anyhow::Result<SecretKey> {
         fs::write(path, key.to_bytes())?;
         #[cfg(unix)]
         {
+            use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
         }
         Ok(key)
