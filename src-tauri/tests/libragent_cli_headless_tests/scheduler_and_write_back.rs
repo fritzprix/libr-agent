@@ -434,3 +434,50 @@ async fn write_back_merges_despite_a_stale_ownership_row() {
 
     drop(runtime);
 }
+
+// ── #3769 item 4: the Docker write-back fork ─────────────────────────────
+
+#[tokio::test]
+async fn write_back_docker_fork_gets_its_own_container_name() {
+    // A fork of a Docker session must not inherit the source container
+    // name: the GUI fork gives `libragent-session-<new_id>`, and the
+    // write-back fork must do the same. The source container belongs to
+    // the original session and keeps its name.
+    let src_dir = TempDir::new().unwrap();
+    let workspace = TempDir::new().unwrap();
+    let src = src_dir.path().join("profile.db");
+    seed_docker_continuable_session(&src, workspace.path()).await;
+
+    let mut args = default_headless_args("continue", workspace.path());
+    args.session = Some("s-docker".to_string());
+    let runtime = EphemeralHeadlessRuntime::bootstrap(Some(&src), &args)
+        .await
+        .expect("bootstrap --session");
+
+    // The GUI appended its own message after the snapshot was taken, so
+    // the run must fork.
+    insert_session_messages(&src, "s-docker", &[("m-9", 800)]);
+    insert_session_messages(&runtime.env.db_path, "s-docker", &[("m-3", 900)]);
+
+    let outcome = write_back_run(&runtime).unwrap();
+    assert_eq!(outcome.forked_from.as_deref(), Some("s-docker"));
+    let fork_id = outcome.session_id;
+    assert_ne!(fork_id, "s-docker");
+
+    assert_eq!(
+        query_strings(
+            &src,
+            &format!("SELECT docker_container_name FROM sessions WHERE id = '{fork_id}'")
+        ),
+        vec![format!("libragent-session-{fork_id}")]
+    );
+    assert_eq!(
+        query_strings(
+            &src,
+            "SELECT docker_container_name FROM sessions WHERE id = 's-docker'"
+        ),
+        vec!["libragent-session-s-docker".to_string()]
+    );
+
+    drop(runtime);
+}

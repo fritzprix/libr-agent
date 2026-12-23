@@ -19,7 +19,9 @@ pub use tauri_mcp_agent_lib::headless::writeback::write_back_run;
 pub use tauri_mcp_agent_lib::headless::{init_ephemeral_database, EphemeralHeadlessRuntime};
 pub use tauri_mcp_agent_lib::mcp::types::MCPContent;
 pub use tauri_mcp_agent_lib::models::chat::Message;
-pub use tauri_mcp_agent_lib::models::workspace_isolation::WorkspaceIsolationMode;
+pub use tauri_mcp_agent_lib::models::workspace_isolation::{
+    DockerWorkspaceConfig, WorkspaceIsolationMode,
+};
 pub use tauri_mcp_agent_lib::repositories::scheduled_task_repository::{
     CreateScheduledTaskParams, ScheduledTaskRepository, SqliteScheduledTaskRepository,
 };
@@ -40,6 +42,7 @@ pub fn default_headless_args(prompt: &str, workspace: &std::path::Path) -> Headl
         model: None,
         provider: None,
         isolation: WorkspaceIsolationMode::Host,
+        isolation_given: false,
         execution_mode: None,
         output_format: OutputFormat::Text,
         timeout_secs: Some(10),
@@ -161,6 +164,54 @@ pub async fn seed_continuable_session(db_path: &std::path::Path, workspace: &std
     insert_session_messages(db_path, "s-other", &[("m-other", 700)]);
     seed_per_session_state(db_path, "s-cont", "m-1", 1);
     seed_per_session_state(db_path, "s-other", "m-other", 2);
+}
+
+/// A persisted Docker session with its own workspace and managed container
+/// name, used by the #3769 write-back fork test.
+pub async fn seed_docker_continuable_session(
+    db_path: &std::path::Path,
+    workspace: &std::path::Path,
+) {
+    let db = init_ephemeral_database(db_path).await.unwrap();
+    let repo = SqliteSessionRepository::new(db.clone());
+    repo.upsert_session(&SessionMetadata {
+        id: "s-docker".to_string(),
+        name: Some("Docker".to_string()),
+        status: SessionStatus::Idle,
+        model: "gpt-4o".to_string(),
+        provider: "openai".to_string(),
+        assistant_id: None,
+        parent_session_id: None,
+        lineage_id: Some("s-docker".to_string()),
+        depth: Some(0),
+        max_depth: None,
+        max_fanout: None,
+        org_id: None,
+        org_name: None,
+        org_root_session_id: None,
+        created_at: 100,
+        updated_at: 100,
+        last_viewed_at: None,
+        last_attention_at: None,
+        last_attention_reason: None,
+        last_message_at: None,
+        is_bookmarked: false,
+        execution_mode: ExecutionMode::Normal,
+        workspace_override: Some(workspace.to_string_lossy().to_string()),
+        workspace_isolation: WorkspaceIsolationMode::Docker,
+        docker_config: Some(DockerWorkspaceConfig::default().with_default_image()),
+        docker_container_name: Some("libragent-session-s-docker".to_string()),
+        docker_host_workspace_path: None,
+        status_reason: None,
+        forked_from: None,
+        tool_config_override: None,
+    })
+    .await
+    .unwrap();
+    drop(db);
+
+    insert_session_messages(db_path, "s-docker", &[("m-1", 500), ("m-2", 600)]);
+    seed_per_session_state(db_path, "s-docker", "m-1", 1);
 }
 
 /// One row per session-owned state table for one session, so the snapshot

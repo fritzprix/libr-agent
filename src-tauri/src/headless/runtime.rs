@@ -14,10 +14,12 @@ use crate::headless::output::{write_final_output, HeadlessResultPayload};
 use crate::headless::runner::{monitor_headless_session, HeadlessMonitorParams, InterruptSignal};
 use crate::headless::writeback;
 use crate::models::chat::{Message, MessageSource};
+use crate::models::workspace_isolation::{DockerWorkspaceConfig, WorkspaceIsolationMode};
 use crate::repositories::{
     SessionMetadata, SessionRepository, SessionStatus, SqliteAssistantRepository,
     SqliteSessionRepository, SqliteSettingsRepository,
 };
+use crate::services::WorkspaceRuntimeManager;
 use sea_orm::DatabaseConnection;
 use std::collections::HashMap;
 use std::io::Write;
@@ -151,18 +153,37 @@ impl EphemeralHeadlessRuntime {
         let workspace_str = resolved.workspace_path.to_string_lossy().to_string();
 
         let metadata = match existing_session.as_ref() {
-            Some(existing) => SessionMetadata {
-                status: SessionStatus::Idle,
-                status_reason: None,
-                model: resolved.model.clone(),
-                provider: resolved.provider.clone(),
-                assistant_id: resolved.assistant_id.clone(),
-                execution_mode: resolved.execution_mode,
-                workspace_override: Some(workspace_str),
-                workspace_isolation: args.isolation,
-                updated_at: now,
-                ..(*existing).clone()
-            },
+            Some(existing) => {
+                // #3769 (item 2): without an explicit `--isolation`, the
+                // continued session keeps its stored isolation; the flag
+                // wins when it is given. Item 3: a Docker session whose
+                // stored config is missing (created by an older CLI) gets
+                // the default managed config so its container can start.
+                let isolation = if args.isolation_given {
+                    args.isolation
+                } else {
+                    existing.workspace_isolation
+                };
+                let docker_config = match (isolation, existing.docker_config.clone()) {
+                    (WorkspaceIsolationMode::Docker, None) => {
+                        Some(DockerWorkspaceConfig::default().with_default_image())
+                    }
+                    (_, stored) => stored,
+                };
+                SessionMetadata {
+                    status: SessionStatus::Idle,
+                    status_reason: None,
+                    model: resolved.model.clone(),
+                    provider: resolved.provider.clone(),
+                    assistant_id: resolved.assistant_id.clone(),
+                    execution_mode: resolved.execution_mode,
+                    workspace_override: Some(workspace_str),
+                    workspace_isolation: isolation,
+                    docker_config,
+                    updated_at: now,
+                    ..(*existing).clone()
+                }
+            }
             None => SessionMetadata {
                 id: session_id.clone(),
                 name: None,
@@ -188,7 +209,11 @@ impl EphemeralHeadlessRuntime {
                 execution_mode: resolved.execution_mode,
                 workspace_override: Some(workspace_str),
                 workspace_isolation: args.isolation,
-                docker_config: None,
+                // #3769 (item 1): a new Docker session stores the default
+                // managed config; `None` would fail with `MissingDockerConfig`
+                // when the runtime manager creates the container.
+                docker_config: (args.isolation == WorkspaceIsolationMode::Docker)
+                    .then(|| DockerWorkspaceConfig::default().with_default_image()),
                 docker_container_name: None,
                 docker_host_workspace_path: None,
                 status_reason: None,
@@ -360,6 +385,7 @@ impl EphemeralHeadlessRuntime {
             &self.active_sessions,
             &self.db,
             &self.env.temp_dir,
+            self.env.profile_db_path.as_deref(),
         )
         .await;
 
@@ -442,15 +468,22 @@ pub(super) async fn remove_temp_dir_with_retry_async(path: &Path) {
 }
 
 /// Shared teardown for every headless run path (production binary and tests):
-/// drop the active session entry, delete the ephemeral session record, close
-/// the database connection, and remove the ephemeral `TempDir`.
+/// remove an unowned run container, drop the active session entry, delete the
+/// ephemeral session record, close the database connection, and remove the
+/// ephemeral `TempDir`.
 pub async fn cleanup_headless_run(
     session_id: &str,
     session_repo: &Arc<dyn SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     db: &DatabaseConnection,
     temp_dir: &TempDir,
+    profile_db_path: Option<&Path>,
 ) {
+    // #3769 (item 5): the run's managed container is removed only when no
+    // persisted session owns it. The ephemeral metadata must be read before
+    // the row is deleted below.
+    remove_unowned_run_container(session_repo, profile_db_path, session_id).await;
+
     // Dropping the in-memory entry cannot fail. The other two can, and a failed
     // delete leaves an orphan session row, so say so on stderr.
     active_sessions.write().await.remove(session_id);
@@ -467,6 +500,61 @@ pub async fn cleanup_headless_run(
     // SQLite driver tasks can actually finish releasing their handles
     // (#2919).
     remove_temp_dir_with_retry_async(temp_dir.path()).await;
+}
+
+/// #3769 (item 5): ownership of a run's session id by the profile database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ProfileOwnership {
+    /// The profile database has a row for the run's session id.
+    RowPresent,
+    /// There is no profile database, or one without such a row.
+    RowAbsent,
+    /// The profile database could not be read; ownership is unknown.
+    Unreadable,
+}
+
+/// Whether a run's managed container must be removed: only a Docker run whose
+/// session row is absent from the profile database owns no container. A fresh
+/// or merged run keeps its container for later `--session <id>` reuse; a fork
+/// keeps the source container, which belongs to the original session. An
+/// unreadable profile database keeps the container (conservative).
+pub(super) fn should_remove_run_container(
+    isolation: WorkspaceIsolationMode,
+    ownership: ProfileOwnership,
+) -> bool {
+    isolation == WorkspaceIsolationMode::Docker && ownership == ProfileOwnership::RowAbsent
+}
+
+/// Read the run's session metadata and remove its managed container when no
+/// profile session row owns it. Removal errors go to stderr; the exit code is
+/// unchanged.
+pub(super) async fn remove_unowned_run_container(
+    session_repo: &Arc<dyn SessionRepository>,
+    profile_db_path: Option<&Path>,
+    session_id: &str,
+) {
+    let metadata = match session_repo.get_session(session_id).await {
+        Ok(Some(metadata)) => metadata,
+        Ok(None) => return,
+        Err(err) => {
+            eprintln!(
+                "warning: headless container cleanup skipped: cannot read session {session_id}: {err}"
+            );
+            return;
+        }
+    };
+    if metadata.workspace_isolation != WorkspaceIsolationMode::Docker {
+        return;
+    }
+    let ownership = writeback::profile_session_row_ownership(profile_db_path, session_id);
+    if !should_remove_run_container(metadata.workspace_isolation, ownership) {
+        return;
+    }
+    if let Err(err) = WorkspaceRuntimeManager::remove_runtime_for_session(&metadata).await {
+        eprintln!(
+            "warning: failed to remove the container of unowned headless session {session_id}: {err}"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -570,6 +658,7 @@ mod tests {
             &active_sessions,
             &db,
             &temp_dir,
+            None,
         )
         .await;
 
@@ -604,5 +693,341 @@ mod tests {
             !dir_path.exists(),
             "async retry must yield so the concurrent releaser can run (#2919)"
         );
+    }
+
+    // ── #3769: Docker isolation metadata and container ownership ──────────
+
+    use crate::execution_mode::ExecutionMode;
+    use crate::headless::cli::{parse_cli, CliCommand, TtyState};
+    use crate::models::workspace_isolation::DEFAULT_SESSION_IMAGE;
+
+    fn headless_args(argv: &[&str]) -> HeadlessArgs {
+        let tty = TtyState {
+            stdin_is_tty: true,
+            stdout_is_tty: true,
+        };
+        let args: Vec<String> = argv.iter().map(|s| (*s).to_string()).collect();
+        match parse_cli(&args, tty, None).expect("parse headless args") {
+            CliCommand::Headless(args) => args,
+            other => panic!("expected Headless, got {other:?}"),
+        }
+    }
+
+    /// Seed one session row into a profile database.
+    async fn seed_profile_session(
+        profile: &Path,
+        id: &str,
+        workspace: &Path,
+        isolation: WorkspaceIsolationMode,
+        docker_config: Option<DockerWorkspaceConfig>,
+    ) {
+        let db = init_ephemeral_database(profile).await.unwrap();
+        let repo = SqliteSessionRepository::new(db.clone());
+        let now = chrono::Utc::now().timestamp_millis();
+        repo.upsert_session(&SessionMetadata {
+            id: id.to_string(),
+            name: None,
+            status: SessionStatus::Idle,
+            status_reason: None,
+            model: "gpt-4o".to_string(),
+            provider: "openai".to_string(),
+            assistant_id: None,
+            parent_session_id: None,
+            lineage_id: Some(id.to_string()),
+            depth: Some(0),
+            max_depth: None,
+            max_fanout: None,
+            org_id: None,
+            org_name: None,
+            org_root_session_id: None,
+            created_at: now,
+            updated_at: now,
+            last_viewed_at: None,
+            last_message_at: None,
+            last_attention_at: None,
+            last_attention_reason: None,
+            is_bookmarked: false,
+            execution_mode: ExecutionMode::Normal,
+            workspace_override: Some(workspace.to_string_lossy().to_string()),
+            workspace_isolation: isolation,
+            docker_config,
+            docker_container_name: None,
+            docker_host_workspace_path: None,
+            forked_from: None,
+            tool_config_override: None,
+        })
+        .await
+        .unwrap();
+        drop(db);
+    }
+
+    /// #3769 item 1: a fresh `--isolation docker` run stores the default
+    /// managed config; `None` would fail with `MissingDockerConfig`.
+    #[tokio::test]
+    async fn fresh_docker_run_stores_the_default_managed_config() {
+        let args = headless_args(&["-p", "hi", "--isolation", "docker"]);
+        let runtime = EphemeralHeadlessRuntime::bootstrap(None, &args)
+            .await
+            .expect("bootstrap fresh docker runtime");
+        let metadata = runtime
+            .session_repo
+            .get_session(&runtime.session_id)
+            .await
+            .unwrap()
+            .expect("session row");
+        assert_eq!(metadata.workspace_isolation, WorkspaceIsolationMode::Docker);
+        let config = metadata
+            .docker_config
+            .expect("docker session must store a managed config (#3769 item 1)");
+        assert_eq!(config.image.as_deref(), Some(DEFAULT_SESSION_IMAGE));
+        drop(runtime);
+    }
+
+    /// A fresh host run keeps `docker_config: None` (no behaviour change).
+    #[tokio::test]
+    async fn fresh_host_run_stores_no_docker_config() {
+        let args = headless_args(&["-p", "hi"]);
+        let runtime = EphemeralHeadlessRuntime::bootstrap(None, &args)
+            .await
+            .expect("bootstrap fresh host runtime");
+        let metadata = runtime
+            .session_repo
+            .get_session(&runtime.session_id)
+            .await
+            .unwrap()
+            .expect("session row");
+        assert_eq!(metadata.workspace_isolation, WorkspaceIsolationMode::Host);
+        assert!(metadata.docker_config.is_none());
+        drop(runtime);
+    }
+
+    /// #3769 item 2: `--session <id>` without `--isolation` keeps the stored
+    /// isolation of the continued Docker session.
+    #[tokio::test]
+    async fn continued_docker_session_keeps_docker_without_the_flag() {
+        let dir = TempDir::new().unwrap();
+        let workspace = TempDir::new().unwrap();
+        let profile = dir.path().join("profile.db");
+        seed_profile_session(
+            &profile,
+            "s-docker",
+            workspace.path(),
+            WorkspaceIsolationMode::Docker,
+            Some(DockerWorkspaceConfig::default().with_default_image()),
+        )
+        .await;
+
+        let mut args = headless_args(&["-p", "hi"]);
+        args.session = Some("s-docker".to_string());
+        let runtime = EphemeralHeadlessRuntime::bootstrap(Some(&profile), &args)
+            .await
+            .expect("bootstrap continuation");
+        let metadata = runtime
+            .session_repo
+            .get_session(&runtime.session_id)
+            .await
+            .unwrap()
+            .expect("session row");
+        assert_eq!(metadata.id, "s-docker");
+        assert_eq!(
+            metadata.workspace_isolation,
+            WorkspaceIsolationMode::Docker,
+            "without --isolation the stored isolation wins (#3769 item 2)"
+        );
+        assert!(metadata.docker_config.is_some());
+        drop(runtime);
+    }
+
+    /// #3769 item 2 + AC: an explicit `--isolation host` still overrides the
+    /// stored Docker isolation (the pre-#3769 behaviour).
+    #[tokio::test]
+    async fn explicit_isolation_flag_overrides_the_stored_one() {
+        let dir = TempDir::new().unwrap();
+        let workspace = TempDir::new().unwrap();
+        let profile = dir.path().join("profile.db");
+        seed_profile_session(
+            &profile,
+            "s-docker",
+            workspace.path(),
+            WorkspaceIsolationMode::Docker,
+            Some(DockerWorkspaceConfig::default().with_default_image()),
+        )
+        .await;
+
+        let mut args = headless_args(&["-p", "hi", "--isolation", "host"]);
+        args.session = Some("s-docker".to_string());
+        let runtime = EphemeralHeadlessRuntime::bootstrap(Some(&profile), &args)
+            .await
+            .expect("bootstrap continuation");
+        let metadata = runtime
+            .session_repo
+            .get_session(&runtime.session_id)
+            .await
+            .unwrap()
+            .expect("session row");
+        assert_eq!(metadata.workspace_isolation, WorkspaceIsolationMode::Host);
+        drop(runtime);
+    }
+
+    /// #3769 item 3: a continued Docker session whose stored config is
+    /// missing (created by an older CLI) gets the default managed config.
+    #[tokio::test]
+    async fn continued_docker_session_backfills_a_missing_config() {
+        let dir = TempDir::new().unwrap();
+        let workspace = TempDir::new().unwrap();
+        let profile = dir.path().join("profile.db");
+        seed_profile_session(
+            &profile,
+            "s-legacy",
+            workspace.path(),
+            WorkspaceIsolationMode::Docker,
+            None,
+        )
+        .await;
+
+        let mut args = headless_args(&["-p", "hi"]);
+        args.session = Some("s-legacy".to_string());
+        let runtime = EphemeralHeadlessRuntime::bootstrap(Some(&profile), &args)
+            .await
+            .expect("bootstrap continuation");
+        let metadata = runtime
+            .session_repo
+            .get_session(&runtime.session_id)
+            .await
+            .unwrap()
+            .expect("session row");
+        let config = metadata
+            .docker_config
+            .expect("missing docker config must be backfilled (#3769 item 3)");
+        assert_eq!(config.image.as_deref(), Some(DEFAULT_SESSION_IMAGE));
+        drop(runtime);
+    }
+
+    /// #3769 item 5: the ownership decision — only an unowned Docker run
+    /// prunes its container; an unreadable profile keeps it (conservative).
+    #[test]
+    fn only_an_unowned_docker_run_loses_its_container() {
+        use ProfileOwnership::*;
+        // Host runs never prune, whatever the profile says.
+        assert!(!should_remove_run_container(
+            WorkspaceIsolationMode::Host,
+            RowAbsent
+        ));
+        assert!(!should_remove_run_container(
+            WorkspaceIsolationMode::Host,
+            RowPresent
+        ));
+        assert!(!should_remove_run_container(
+            WorkspaceIsolationMode::Host,
+            Unreadable
+        ));
+        // Docker runs prune only when no profile row owns them.
+        assert!(should_remove_run_container(
+            WorkspaceIsolationMode::Docker,
+            RowAbsent
+        ));
+        assert!(!should_remove_run_container(
+            WorkspaceIsolationMode::Docker,
+            RowPresent
+        ));
+        assert!(!should_remove_run_container(
+            WorkspaceIsolationMode::Docker,
+            Unreadable
+        ));
+    }
+
+    /// #3769 item 5: the ownership reader against real SQLite files.
+    #[tokio::test]
+    async fn profile_ownership_reads_the_real_database() {
+        let dir = TempDir::new().unwrap();
+        let workspace = TempDir::new().unwrap();
+        let profile = dir.path().join("profile.db");
+        seed_profile_session(
+            &profile,
+            "s-owner",
+            workspace.path(),
+            WorkspaceIsolationMode::Host,
+            None,
+        )
+        .await;
+        let missing = dir.path().join("missing.db");
+
+        use ProfileOwnership::*;
+        assert_eq!(
+            writeback::profile_session_row_ownership(Some(profile.as_path()), "s-owner"),
+            RowPresent
+        );
+        assert_eq!(
+            writeback::profile_session_row_ownership(Some(profile.as_path()), "no-such"),
+            RowAbsent
+        );
+        assert_eq!(
+            writeback::profile_session_row_ownership(Some(missing.as_path()), "s-owner"),
+            RowAbsent,
+            "a missing profile file cannot hold a row"
+        );
+        assert_eq!(
+            writeback::profile_session_row_ownership(None, "s-owner"),
+            RowAbsent
+        );
+        assert_eq!(
+            writeback::profile_session_row_ownership(Some(dir.path()), "s-owner"),
+            Unreadable,
+            "a directory is not a readable database"
+        );
+    }
+
+    /// #3769 item 5 wiring: the full prune path runs without a Docker daemon.
+    /// The stubbed container check is `manage_lifecycle: false`, which makes
+    /// `remove_runtime_for_session` return Ok before any Docker call.
+    #[tokio::test]
+    async fn unowned_docker_run_prunes_and_owned_run_keeps() {
+        let dir = TempDir::new().unwrap();
+        let workspace = TempDir::new().unwrap();
+        let ephemeral_db = init_ephemeral_database(&dir.path().join("ephemeral.db"))
+            .await
+            .unwrap();
+        let session_repo: Arc<dyn SessionRepository> =
+            Arc::new(SqliteSessionRepository::new(ephemeral_db.clone()));
+        let stub_config = DockerWorkspaceConfig {
+            manage_lifecycle: Some(false),
+            ..Default::default()
+        };
+        seed_profile_session(
+            &dir.path().join("ephemeral.db"),
+            "run-1",
+            workspace.path(),
+            WorkspaceIsolationMode::Docker,
+            Some(stub_config.clone()),
+        )
+        .await;
+
+        // Unowned (no profile database at all): the prune path must run to
+        // completion without panicking.
+        remove_unowned_run_container(&session_repo, None, "run-1").await;
+
+        // Owned (the profile has the row): the prune path must skip removal.
+        let profile_dir = TempDir::new().unwrap();
+        let profile = profile_dir.path().join("profile.db");
+        seed_profile_session(
+            &profile,
+            "run-1",
+            workspace.path(),
+            WorkspaceIsolationMode::Docker,
+            None,
+        )
+        .await;
+        remove_unowned_run_container(&session_repo, Some(profile.as_path()), "run-1").await;
+
+        // A host session never reaches the Docker removal path.
+        seed_profile_session(
+            &dir.path().join("ephemeral.db"),
+            "run-host",
+            workspace.path(),
+            WorkspaceIsolationMode::Host,
+            None,
+        )
+        .await;
+        remove_unowned_run_container(&session_repo, None, "run-host").await;
     }
 }

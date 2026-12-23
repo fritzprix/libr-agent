@@ -62,6 +62,11 @@ const SESSION_TEXT_FIELDS: &[usize] = &[1, 19, 27]; // name, last_attention_reas
 /// [`MESSAGE_COLUMNS`].
 const MESSAGE_TEXT_FIELDS: &[usize] = &[3, 4, 7, 10, 11, 15]; // content, tool_calls, thinking, attachments, tool_use, error
 
+/// `sessions` row indices into a row read with [`SESSION_COLUMNS`], used by
+/// the Docker fork rule (#3769).
+const IDX_WORKSPACE_ISOLATION: usize = 23;
+const IDX_DOCKER_CONTAINER_NAME: usize = 25;
+
 /// Write `runtime`'s session and messages into the profile database.
 pub fn write_back_run(runtime: &EphemeralHeadlessRuntime) -> Result<WriteBackOutcome, String> {
     let profile_db_path = runtime.env.profile_db_path.as_deref().ok_or_else(|| {
@@ -142,7 +147,14 @@ pub fn write_back_run(runtime: &EphemeralHeadlessRuntime) -> Result<WriteBackOut
             })
         } else {
             let fork_id = format!("headless-{}", uuid::Uuid::new_v4());
-            insert_session_row(conn, &session_row, &fork_id, Some(&original_id))?;
+            // #3769 (item 4): a fork of a Docker session gets its own
+            // container name, as the GUI fork does; the source container
+            // belongs to the original session.
+            let mut fork_row: Vec<Value> = session_row.to_vec();
+            if let Some(name) = fork_docker_container_name(&fork_row, &fork_id) {
+                fork_row[IDX_DOCKER_CONTAINER_NAME] = Value::Text(name);
+            }
+            insert_session_row(conn, &fork_row, &fork_id, Some(&original_id))?;
             for row in &message_rows {
                 // Fresh message ids: the originals already live in the profile
                 // under the forked-from session.
@@ -179,7 +191,7 @@ fn write_back_fresh_profile(
     })
 }
 
-fn open_read_only(path: &Path) -> Result<Connection, String> {
+pub(super) fn open_read_only(path: &Path) -> Result<Connection, String> {
     Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -193,6 +205,29 @@ fn open_read_write(path: &Path) -> Result<Connection, String> {
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .map_err(|e| format!("Failed to open profile database {path:?}: {e}"))
+}
+
+/// #3769 (item 5): ownership of `session_id` by the profile database, for the
+/// headless container-cleanup decision. No path or a missing file means no
+/// row can exist; an unreadable database is reported as [`ProfileOwnership::Unreadable`]
+/// so callers keep resources instead of guessing.
+pub(super) fn profile_session_row_ownership(
+    profile_db_path: Option<&Path>,
+    session_id: &str,
+) -> super::runtime::ProfileOwnership {
+    use super::runtime::ProfileOwnership;
+
+    let Some(path) = profile_db_path else {
+        return ProfileOwnership::RowAbsent;
+    };
+    if !path.exists() {
+        return ProfileOwnership::RowAbsent;
+    }
+    match open_read_only(path).and_then(|conn| session_row_exists(&conn, session_id)) {
+        Ok(true) => ProfileOwnership::RowPresent,
+        Ok(false) => ProfileOwnership::RowAbsent,
+        Err(_) => ProfileOwnership::Unreadable,
+    }
 }
 
 /// Add `forked_from` to an older profile database that predates the migration;
@@ -292,7 +327,7 @@ fn with_immediate_tx<T>(
     }
 }
 
-fn session_row_exists(conn: &Connection, id: &str) -> Result<bool, String> {
+pub(super) fn session_row_exists(conn: &Connection, id: &str) -> Result<bool, String> {
     conn.query_row("SELECT COUNT(*) FROM sessions WHERE id = ?1", [id], |row| {
         row.get::<_, i64>(0)
     })
@@ -358,6 +393,16 @@ fn refresh_merged_session(
     )
     .map_err(|e| format!("Failed to refresh merged session {id}: {e}"))?;
     Ok(())
+}
+
+/// #3769 (item 4): container name for a write-back fork of a Docker session —
+/// `libragent-session-<fork_id>`, as the GUI fork does
+/// (`services/agent_service/fork.rs`). `None` for a host session: the fork
+/// row keeps whatever container name (none) the source row had.
+fn fork_docker_container_name(session_row: &[Value], fork_id: &str) -> Option<String> {
+    row_text(&session_row[IDX_WORKSPACE_ISOLATION])
+        .is_some_and(|isolation| isolation == "docker")
+        .then(|| format!("libragent-session-{fork_id}"))
 }
 
 fn insert_session_row(
@@ -550,5 +595,65 @@ fn collect_json_secrets(value: &serde_json::Value, parent: Option<&str>, out: &m
             out.push(text.clone());
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session_row(isolation: &str, container_name: &str) -> Vec<Value> {
+        let column_count = SESSION_COLUMNS.split(',').count();
+        let mut row: Vec<Value> = (0..column_count).map(|_| Value::Null).collect();
+        row[IDX_WORKSPACE_ISOLATION] = Value::Text(isolation.to_string());
+        row[IDX_DOCKER_CONTAINER_NAME] = Value::Text(container_name.to_string());
+        row
+    }
+
+    /// #3769 item 4: a Docker fork gets its own container name, as the GUI
+    /// fork does; a host fork leaves the field untouched.
+    #[test]
+    fn docker_fork_gets_its_own_container_name() {
+        let row = session_row("docker", "libragent-session-original");
+        assert_eq!(
+            fork_docker_container_name(&row, "headless-fork-1").as_deref(),
+            Some("libragent-session-headless-fork-1")
+        );
+
+        let host_row = session_row("host", "libragent-session-original");
+        assert_eq!(
+            fork_docker_container_name(&host_row, "headless-fork-1"),
+            None
+        );
+    }
+
+    /// #3769 item 4 end to end through the real insert SQL: the fork row
+    /// carries the new id, the new container name, and the fork link.
+    #[test]
+    fn fork_insert_writes_the_new_container_name() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!(
+            "CREATE TABLE sessions ({SESSION_COLUMNS}, forked_from);"
+        ))
+        .unwrap();
+
+        let mut row = session_row("docker", "libragent-session-original");
+        if let Some(name) = fork_docker_container_name(&row, "fork-9") {
+            row[IDX_DOCKER_CONTAINER_NAME] = Value::Text(name);
+        }
+        insert_session_row(&conn, &row, "fork-9", Some("orig-1")).unwrap();
+
+        let (id, isolation, container, forked_from): (String, String, String, String) = conn
+            .query_row(
+                "SELECT id, workspace_isolation, docker_container_name, forked_from \
+                 FROM sessions",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(id, "fork-9");
+        assert_eq!(isolation, "docker");
+        assert_eq!(container, "libragent-session-fork-9");
+        assert_eq!(forked_from, "orig-1");
     }
 }
