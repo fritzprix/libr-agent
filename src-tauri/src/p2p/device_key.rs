@@ -47,7 +47,7 @@ pub fn load_or_create_device_key_at(path: &Path) -> anyhow::Result<SecretKey> {
                 .create_new(true)
                 .mode(0o600)
                 .open(path)?;
-            file.write_all(key.to_bytes())?;
+            file.write_all(&key.to_bytes())?;
         }
         #[cfg(not(unix))]
         fs::write(path, key.to_bytes())?;
