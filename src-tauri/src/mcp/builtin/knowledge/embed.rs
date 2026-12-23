@@ -63,26 +63,36 @@ pub fn get_embedding_model() -> Result<&'static Mutex<TextEmbedding>> {
     })
 }
 
-fn init_text_embedding(runtime: &EmbeddingRuntime) -> Result<TextEmbedding> {
+fn retry_init<T, F>(attempts: u32, delay: Duration, mut init_fn: F) -> Result<T>
+where
+    F: FnMut() -> Result<T>,
+{
     let mut last_error: Option<anyhow::Error> = None;
-    for attempt in 1..=INIT_ATTEMPTS {
-        match TextEmbedding::try_new(
-            InitOptions::new(EmbeddingModel::AllMiniLML6V2)
-                .with_cache_dir(runtime.cache_dir.clone())
-                .with_show_download_progress(runtime.show_download_progress)
-                .with_intra_threads(EMBED_INTRA_THREADS),
-        ) {
-            Ok(model) => return Ok(model),
+    for attempt in 1..=attempts {
+        match init_fn() {
+            Ok(value) => return Ok(value),
             Err(error) => {
-                log::warn!("fastembed init attempt {attempt}/{INIT_ATTEMPTS} failed: {error}");
-                last_error = Some(anyhow!("{error}"));
-                if attempt < INIT_ATTEMPTS {
-                    thread::sleep(INIT_RETRY_DELAY);
+                log::warn!("fastembed init attempt {attempt}/{attempts} failed: {error}");
+                last_error = Some(error);
+                if attempt < attempts {
+                    thread::sleep(delay);
                 }
             }
         }
     }
     Err(last_error.unwrap_or_else(|| anyhow!("fastembed init failed")))
+}
+
+fn init_text_embedding(runtime: &EmbeddingRuntime) -> Result<TextEmbedding> {
+    retry_init(INIT_ATTEMPTS, INIT_RETRY_DELAY, || {
+        TextEmbedding::try_new(
+            InitOptions::new(EmbeddingModel::AllMiniLML6V2)
+                .with_cache_dir(runtime.cache_dir.clone())
+                .with_show_download_progress(runtime.show_download_progress)
+                .with_intra_threads(EMBED_INTRA_THREADS),
+        )
+        .map_err(|error| anyhow!("{error}"))
+    })
 }
 
 /// Generate an embedding for a single text chunk on a blocking thread pool.
@@ -131,16 +141,49 @@ fn ensure_cache_dir(path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{runtime_details, INIT_ATTEMPTS};
+    use super::{retry_init, runtime_details, INIT_ATTEMPTS};
+    use anyhow::anyhow;
+    use std::time::Duration;
 
     #[test]
-    fn init_retries_and_caps_onnx_threads() {
+    fn init_caps_onnx_threads() {
         assert!(INIT_ATTEMPTS >= 2);
         let runtime = runtime_details();
         assert!(
             runtime.provider_strategy.contains("intra_threads=2"),
             "{}",
             runtime.provider_strategy
+        );
+    }
+
+    #[test]
+    fn retry_init_succeeds_after_transient_failure() {
+        let mut calls = 0u32;
+        let result = retry_init(3, Duration::ZERO, || {
+            calls += 1;
+            if calls < 2 {
+                Err(anyhow!("transient"))
+            } else {
+                Ok(calls)
+            }
+        });
+        assert_eq!(result.expect("retry should succeed"), 2);
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn retry_init_returns_last_error_when_attempts_exhausted() {
+        let mut calls = 0u32;
+        let result: Result<(), _> = retry_init(3, Duration::ZERO, || {
+            calls += 1;
+            Err(anyhow!("fail-{calls}"))
+        });
+        assert_eq!(calls, 3);
+        assert_eq!(
+            result
+                .expect_err("exhausted retries should return last error")
+                .to_string(),
+            "fail-3"
         );
     }
 }
