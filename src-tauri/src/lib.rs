@@ -81,6 +81,11 @@ use commands::browser_commands::*;
 #[cfg(feature = "gui")]
 use commands::dataset_commands::export_dataset;
 #[cfg(feature = "gui")]
+use commands::device_commands::{
+    generate_pairing_ticket, get_custom_relay_url, list_devices, redeem_pairing_ticket,
+    revoke_device, set_custom_relay_url, update_device_permissions,
+};
+#[cfg(feature = "gui")]
 use commands::download_commands::{
     download_binary_file, download_media_file, download_text_file, download_text_pdf,
     download_workspace_file, export_and_download_zip,
@@ -442,6 +447,13 @@ pub(crate) fn configure_tauri_builder(
             reject_session_api_pairing,
             list_session_api_keys,
             revoke_session_api_key,
+            generate_pairing_ticket,
+            redeem_pairing_ticket,
+            list_devices,
+            update_device_permissions,
+            revoke_device,
+            get_custom_relay_url,
+            set_custom_relay_url,
             export_migration,
             import_migration,
             inspect_migration,

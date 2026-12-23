@@ -176,12 +176,60 @@
     "history": "History",
     "bookmarked": "Bookmarked",
     "scheduledTasks": "Scheduled Tasks",
+    "devices": "Devices",
     "session": "Session",
     "knowledge": "Knowledge",
     "org": "Org",
     "expandSession": "Expand session children",
     "collapseSession": "Collapse session children",
     "loadingSessionChildren": "Loading session children"
+  },
+  "devices": {
+    "title": "Devices",
+    "description": "Pair this device with other devices and manage what they may do remotely.",
+    "pair": {
+      "title": "Pair a device",
+      "description": "Share a pairing ticket with another device, or enter a ticket it shows you.",
+      "generate": "Generate pairing ticket",
+      "copy": "Copy ticket",
+      "copyFailed": "Could not copy the ticket",
+      "copied": "Ticket copied",
+      "expires": "Expires at {{time}}",
+      "paired": "{{name}} is now paired",
+      "redeemLabel": "Ticket from another device",
+      "redeemPlaceholder": "Paste the pairing ticket",
+      "redeem": "Pair"
+    },
+    "relay": {
+      "title": "Custom relay URL",
+      "description": "Optionally route connections through your own relay server.",
+      "placeholder": "https://relay.example:443",
+      "save": "Save",
+      "saved": "Relay URL saved",
+      "cleared": "Relay URL cleared",
+      "restartHint": "The running connection keeps its current relay until you restart the app."
+    },
+    "list": {
+      "title": "Paired devices",
+      "loading": "Loading devices…",
+      "empty": "No paired devices yet. Generate a ticket here or enter a ticket from another device to pair.",
+      "online": "Online",
+      "offline": "Offline"
+    },
+    "device": {
+      "delegation": "Allow remote control",
+      "maxMode": "Maximum execution mode",
+      "workspaceRoot": "Workspace path (optional)",
+      "workspaceRootPlaceholder": "/path/to/allowed/workspace",
+      "revoke": "Revoke",
+      "revoked": "{{name}} was removed",
+      "permissionsSaved": "Permissions saved"
+    },
+    "mode": {
+      "normal": "Normal",
+      "yolo": "YOLO",
+      "unsafe": "Full Auto"
+    }
   },
   "history": {
     "refresh": "Refresh"

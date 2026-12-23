@@ -1034,3 +1034,11 @@ screens:
       - waitFor: 'button[aria-label^="Start session with"]'
       - click: 'button[aria-label^="Start session with"]'
       - waitFor: '[data-testid="workspace-pick-button"]'
+  # #3660: the Devices tab — one frame with the sidebar Devices item and the
+  # /devices page (pairing card, custom relay URL card, and the settled
+  # device-list empty state; CI has no paired devices).
+  - name: devices
+    steps:
+      - goto: /devices
+      - waitFor: '[data-testid="devices-page"]'
+      - waitFor: '[data-testid="devices-empty"]'

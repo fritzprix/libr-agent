@@ -8,6 +8,7 @@ use crate::agent::session_bus::SessionBus;
 use crate::agent::state::AgentSession;
 use crate::agent::AgentSessionManager;
 use crate::mcp::MCPServiceProxyManager;
+use crate::p2p::P2pService;
 use crate::repositories::{
     SqliteAssistantRepository, SqliteAttachmentsRepository, SqliteCompactContextRepository,
     SqliteKnowledgeRepository, SqliteKnowledgeV2Repository, SqliteMCPServerRepository,
@@ -49,6 +50,10 @@ static SESSION_REPOSITORY: OnceLock<SqliteSessionRepository> = OnceLock::new();
 
 /// A global, thread-safe, once-initialized settings repository.
 static SETTINGS_REPOSITORY: OnceLock<SqliteSettingsRepository> = OnceLock::new();
+
+/// The running P2P device service (#3660); stored once when the app setup
+/// starts it successfully. `None` while startup is pending or failed.
+static P2P_SERVICE: OnceLock<Arc<P2pService>> = OnceLock::new();
 
 /// A global, thread-safe, once-initialized MCP server repository.
 static MCP_SERVER_REPOSITORY: OnceLock<SqliteMCPServerRepository> = OnceLock::new();
@@ -389,6 +394,18 @@ pub fn get_settings_repository() -> &'static SqliteSettingsRepository {
     SETTINGS_REPOSITORY
         .get()
         .expect("Settings repository not initialized. Call set_settings_repository() first.")
+}
+
+/// Stores the running P2P device service (#3660). Called once from the app
+/// setup after `P2pService::start()` succeeds; a second set is ignored.
+pub fn set_p2p_service(service: Arc<P2pService>) {
+    let _ = P2P_SERVICE.set(service);
+}
+
+/// Gets the running P2P device service, or `None` while startup is pending
+/// or failed (#3660).
+pub fn try_get_p2p_service() -> Option<&'static Arc<P2pService>> {
+    P2P_SERVICE.get()
 }
 
 /// Gets a reference to the global settings repository if it has been initialized.

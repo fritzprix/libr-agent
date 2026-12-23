@@ -176,12 +176,60 @@
     "history": "기록",
     "bookmarked": "북마크",
     "scheduledTasks": "예약된 작업",
+    "devices": "기기",
     "session": "세션",
     "knowledge": "지식",
     "org": "조직",
     "expandSession": "하위 세션 펼치기",
     "collapseSession": "하위 세션 접기",
     "loadingSessionChildren": "하위 세션 불러오는 중"
+  },
+  "devices": {
+    "title": "기기",
+    "description": "이 기기를 다른 기기와 페어링하고 원격으로 무엇을 할 수 있는지 관리합니다.",
+    "pair": {
+      "title": "기기 페어링",
+      "description": "페어링 티켓을 다른 기기와 공유하거나, 그 기기가 보여주는 티켓을 입력하세요.",
+      "generate": "페어링 티켓 생성",
+      "copy": "티켓 복사",
+      "copyFailed": "티켓을 복사하지 못했습니다",
+      "copied": "티켓을 복사했습니다",
+      "expires": "만료 시각: {{time}}",
+      "paired": "{{name}} 기기가 페어링되었습니다",
+      "redeemLabel": "다른 기기에서 받은 티켓",
+      "redeemPlaceholder": "페어링 티켓을 붙여넣으세요",
+      "redeem": "페어링"
+    },
+    "relay": {
+      "title": "사용자 지정 릴레이 URL",
+      "description": "필요 시 직접 운영하는 릴레이 서버를 통해 연결합니다.",
+      "placeholder": "https://relay.example:443",
+      "save": "저장",
+      "saved": "릴레이 URL을 저장했습니다",
+      "cleared": "릴레이 URL을 지웠습니다",
+      "restartHint": "실행 중인 연결은 앱을 다시 시작할 때까지 현재 릴레이를 그대로 사용합니다."
+    },
+    "list": {
+      "title": "페어링된 기기",
+      "loading": "기기를 불러오는 중…",
+      "empty": "페어링된 기기가 없습니다. 이 기기에서 티켓을 생성하거나 다른 기기의 티켓을 입력해 페어링하세요.",
+      "online": "온라인",
+      "offline": "오프라인"
+    },
+    "device": {
+      "delegation": "원격 제어 허용",
+      "maxMode": "최대 실행 모드",
+      "workspaceRoot": "작업 공간 경로 (선택)",
+      "workspaceRootPlaceholder": "/허용할_작업_공간/경로",
+      "revoke": "연결 해제",
+      "revoked": "{{name}} 기기를 제거했습니다",
+      "permissionsSaved": "권한을 저장했습니다"
+    },
+    "mode": {
+      "normal": "기본",
+      "yolo": "YOLO",
+      "unsafe": "Full Auto"
+    }
   },
   "history": {
     "refresh": "새로고침"

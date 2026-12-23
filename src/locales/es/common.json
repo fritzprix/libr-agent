@@ -176,12 +176,60 @@
     "history": "Historial",
     "bookmarked": "Favoritas",
     "scheduledTasks": "Tareas programadas",
+    "devices": "Dispositivos",
     "session": "Sesión",
     "knowledge": "Conocimiento",
     "org": "Organización",
     "expandSession": "Expandir sesiones hijas",
     "collapseSession": "Contraer sesiones hijas",
     "loadingSessionChildren": "Cargando sesiones hijas"
+  },
+  "devices": {
+    "title": "Dispositivos",
+    "description": "Vincula este dispositivo con otros y controla lo que pueden hacer de forma remota.",
+    "pair": {
+      "title": "Vincular un dispositivo",
+      "description": "Comparte un ticket de vinculación con otro dispositivo o introduce un ticket que te muestre.",
+      "generate": "Generar ticket de vinculación",
+      "copy": "Copiar ticket",
+      "copyFailed": "No se pudo copiar el ticket",
+      "copied": "Ticket copiado",
+      "expires": "Caduca a las {{time}}",
+      "paired": "{{name}} ahora está vinculado",
+      "redeemLabel": "Ticket de otro dispositivo",
+      "redeemPlaceholder": "Pega el ticket de vinculación",
+      "redeem": "Vincular"
+    },
+    "relay": {
+      "title": "URL de relay personalizada",
+      "description": "Opcionalmente enruta las conexiones por tu propio servidor relay.",
+      "placeholder": "https://relay.example:443",
+      "save": "Guardar",
+      "saved": "URL de relay guardada",
+      "cleared": "URL de relay borrada",
+      "restartHint": "La conexión en curso mantiene su relay actual hasta que reinicies la aplicación."
+    },
+    "list": {
+      "title": "Dispositivos vinculados",
+      "loading": "Cargando dispositivos…",
+      "empty": "Aún no hay dispositivos vinculados. Genera un ticket aquí o introduce el de otro dispositivo.",
+      "online": "En línea",
+      "offline": "Sin conexión"
+    },
+    "device": {
+      "delegation": "Permitir control remoto",
+      "maxMode": "Modo de ejecución máximo",
+      "workspaceRoot": "Ruta de trabajo (opcional)",
+      "workspaceRootPlaceholder": "/ruta/al/espacio/permitido",
+      "revoke": "Desvincular",
+      "revoked": "{{name}} fue eliminado",
+      "permissionsSaved": "Permisos guardados"
+    },
+    "mode": {
+      "normal": "Normal",
+      "yolo": "YOLO",
+      "unsafe": "Auto completo"
+    }
   },
   "history": {
     "refresh": "Actualizar"
