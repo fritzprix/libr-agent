@@ -216,6 +216,7 @@ fn start_session_schema_property_order_puts_task_last() {
             "complexity",
             "fork",
             "workspaceOverride",
+            "device",
             "waitForResult",
             "timeout",
             "task",
