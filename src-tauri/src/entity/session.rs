@@ -55,6 +55,12 @@ pub struct Model {
     /// without an explicit version, matching the migration's DEFAULT 0.
     #[sea_orm(default_value = 0)]
     pub version: i64,
+    /// The P2P peer that created this session over the remote Session API
+    /// (#3659); `None` for local (HTTP/GUI) sessions. Only this peer may send
+    /// messages to it or read, page, or terminate it remotely. Written only by
+    /// the remote session API ownership writer and preserved by
+    /// `upsert_session`.
+    pub remote_node_id: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

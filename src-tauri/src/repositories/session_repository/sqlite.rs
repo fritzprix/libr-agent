@@ -171,6 +171,10 @@ impl SqliteSessionRepository {
             // `set_last_preflight_token_metrics` (#3526) for the same reason:
             // a stale metadata copy must not clear the restored gauge.
             last_preflight_token_metrics: sea_orm::ActiveValue::NotSet,
+            // `sessions.remote_node_id` is owned by the remote Session API
+            // ownership writer (#3659): a metadata upsert must never clear or
+            // claim the P2P peer that created the session.
+            remote_node_id: sea_orm::ActiveValue::NotSet,
             // `sessions.version` is owned by the message-change triggers
             // (#2878): never write it from application code.
             version: sea_orm::ActiveValue::NotSet,
