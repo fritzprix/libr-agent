@@ -50,6 +50,9 @@ export function DevicesPage() {
   const [redeeming, setRedeeming] = useState(false);
   const [relayUrl, setRelayUrl] = useState('');
   const [relaySaving, setRelaySaving] = useState(false);
+  // Bumped when a workspace-root save fails so the uncontrolled input
+  // remounts back to the stored value (#3660 review S1.2).
+  const [workspaceSync, setWorkspaceSync] = useState(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -143,6 +146,11 @@ export function DevicesPage() {
       await refresh();
     } catch (err) {
       toast.error(errorMessage(err));
+      if (patch.workspaceRoot !== undefined) {
+        // The stored value did not change; remount the input so its text
+        // snaps back to what is actually saved (#3660 review S1.2).
+        setWorkspaceSync((n) => n + 1);
+      }
     }
   };
 
@@ -348,6 +356,7 @@ export function DevicesPage() {
                     {t('devices.device.workspaceRoot')}
                   </Label>
                   <Input
+                    key={`${device.nodeId}:${device.workspaceRoot ?? ''}:${workspaceSync}`}
                     id={`workspace-${device.nodeId}`}
                     defaultValue={device.workspaceRoot ?? ''}
                     placeholder={t('devices.device.workspaceRootPlaceholder')}

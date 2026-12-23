@@ -181,6 +181,9 @@ impl P2pService {
             .ok()
             .map(|parsed| match parsed {
                 serde_json::Value::String(text) => text,
+                // A JSON null must not stringify to "null" and reach
+                // RelayUrl::parse; treat it as unset (#3660 review S1.1).
+                serde_json::Value::Null => String::new(),
                 other => other.to_string(),
             })
             .unwrap_or_else(|| stored.to_string());
@@ -858,5 +861,8 @@ mod tests {
         );
         assert_eq!(P2pService::relay_url_from_stored("  ").as_deref(), None);
         assert_eq!(P2pService::relay_url_from_stored("").as_deref(), None);
+        // A stored JSON null must not stringify to "null" and reach
+        // RelayUrl::parse (#3660 review S1.1).
+        assert_eq!(P2pService::relay_url_from_stored("null").as_deref(), None);
     }
 }
