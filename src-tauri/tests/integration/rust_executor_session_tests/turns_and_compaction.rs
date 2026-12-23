@@ -1,42 +1,17 @@
 use serde_json::{json, Value};
-use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use tauri_mcp_agent_lib::agent::events::AgentEvent;
 use tauri_mcp_agent_lib::agent::llm::rust_executor::{
     configure, dispatch_compaction, dispatch_completion, Endpoint, ExecutorConfig,
 };
 use tauri_mcp_agent_lib::agent::llm::types::AgentRuntimeError;
 
-use warp::Filter;
-
 use super::harness::{
     compact_request, compact_request_with_tools, config, deliver_to, empty_reply, failing_provider,
-    install_settings, message, mock_provider, request, text_of, text_reply, text_reply_with_cache,
-    tool_call_reply, wait_for, RecordingSink, PROVIDER, TEST_GUARD,
+    install_settings, message, mock_anthropic_messages, mock_provider, request, text_of,
+    text_reply, text_reply_with_cache, tool_call_reply, wait_for, RecordingSink, PROVIDER,
+    TEST_GUARD,
 };
-
-/// A loopback server that records POST /v1/messages (the Anthropic Messages
-/// path, `{base_url}/messages`) and answers with an empty Messages body.
-async fn mock_anthropic_messages() -> (Endpoint, Arc<Mutex<Vec<Value>>>) {
-    let requests = Arc::new(Mutex::new(Vec::new()));
-    let seen = requests.clone();
-    let route = warp::post()
-        .and(warp::path!("v1" / "messages"))
-        .and(warp::body::json())
-        .map(move |body: Value| {
-            seen.lock().unwrap().push(body);
-            warp::reply::json(&json!({"content": []}))
-        });
-    let (addr, server): (SocketAddr, _) = warp::serve(route).bind_ephemeral(([127, 0, 0, 1], 0));
-    tokio::spawn(server);
-    (
-        Endpoint {
-            base_url: format!("http://{addr}/v1"),
-            api_key: None,
-        },
-        requests,
-    )
-}
 
 /// A tool-call turn reaches the session as an assistant turn, and the tool
 /// result goes back to the provider paired with that call.

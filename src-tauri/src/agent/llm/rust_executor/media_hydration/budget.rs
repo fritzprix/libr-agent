@@ -3,8 +3,8 @@
 use crate::mcp::types::MCPContent;
 use crate::models::chat::Message;
 
-/// Maximum number of media (image/audio) parts one outbound LLM request keeps
-/// live between compactions (#3500).
+/// Maximum number of media (image/audio/video) parts one outbound LLM
+/// request keeps live between compactions (#3500, video since #3758).
 ///
 /// Token preflight counts every media part as a fixed ~1000-token placeholder,
 /// so token fit alone cannot bound media-heavy histories: hosted providers also
@@ -28,11 +28,15 @@ const MEDIA_CAP_PLACEHOLDER: &str =
     "[Historical media omitted: only the most recent media items are kept in this request]";
 
 fn is_media_part(part: &MCPContent) -> bool {
-    matches!(part, MCPContent::Image { .. } | MCPContent::Audio { .. })
+    matches!(
+        part,
+        MCPContent::Image { .. } | MCPContent::Audio { .. } | MCPContent::Video { .. }
+    )
 }
 
-/// Counts media (image/audio) parts across all messages, lazy (`data: None`,
-/// `uri: Some`) or hydrated alike — preflight sees the pre-hydration form.
+/// Counts media (image/audio/video) parts across all messages, lazy
+/// (`data: None`, `uri: Some`) or hydrated alike — preflight sees the
+/// pre-hydration form.
 pub(crate) fn count_media_items(messages: &[Message]) -> usize {
     messages
         .iter()
@@ -110,8 +114,18 @@ mod tests {
         }
     }
 
+    fn video_part(n: usize) -> MCPContent {
+        MCPContent::Video {
+            data: None,
+            uri: Some(format!(
+                "file:///ws/.libragent/tool-results/media/clip-{n}.mp4"
+            )),
+            mime_type: "video/mp4".to_string(),
+        }
+    }
+
     #[test]
-    fn count_media_items_counts_image_and_audio_parts_only() {
+    fn count_media_items_counts_image_audio_and_video_parts() {
         // Preflight counts the lazy (data: None, uri: Some) form too.
         let messages = vec![
             make_message(
@@ -126,16 +140,41 @@ mod tests {
                 ],
             ),
             make_message("m2", "user", vec![audio_part(1)]),
+            make_message("m3", "user", vec![video_part(1)]),
             make_message(
-                "m3",
+                "m4",
                 "assistant",
                 vec![MCPContent::Text {
                     text: "hi".to_string(),
                 }],
             ),
         ];
-        assert_eq!(count_media_items(&messages), 3);
+        assert_eq!(count_media_items(&messages), 4);
         assert_eq!(count_media_items(&[]), 0);
+    }
+
+    #[test]
+    fn cap_media_items_to_budget_retires_video_parts_too() {
+        // #3758: video counts toward the budget like image and audio.
+        let total = MAX_LIVE_MEDIA_ITEMS + 2;
+        let messages: Vec<Message> = (0..total)
+            .map(|i| make_message(&format!("m{i}"), "tool", vec![video_part(i)]))
+            .collect();
+        assert_eq!(count_media_items(&messages), total);
+
+        let capped = cap_media_items_to_budget(&messages);
+
+        assert_eq!(count_media_items(&capped), MAX_LIVE_MEDIA_ITEMS);
+        // The two oldest videos became placeholders; the rest stay live.
+        assert!(matches!(
+            &capped[0].content[0],
+            MCPContent::Text { text } if text == MEDIA_CAP_PLACEHOLDER
+        ));
+        assert!(matches!(
+            &capped[1].content[0],
+            MCPContent::Text { text } if text == MEDIA_CAP_PLACEHOLDER
+        ));
+        assert!(matches!(&capped[2].content[0], MCPContent::Video { .. }));
     }
 
     #[test]

@@ -135,16 +135,13 @@ pub(super) async fn hydrate_messages_media_with_workspace(
     result
 }
 
-/// Resolve the session workspace directory and hydrate outbound media messages.
-pub(in super::super) async fn hydrate_messages_media(
-    messages: &[Message],
+/// Resolve the session workspace directory, or `None` with a warning when
+/// the session manager or the session lookup fails. Shared by hydration and
+/// the oversized-video cap (#3758).
+pub(super) async fn resolve_workspace_dir_for_session(
     session_id: &str,
-) -> Vec<Message> {
-    if !messages_have_multimodal_parts(messages) {
-        return messages.to_vec();
-    }
-
-    let workspace_dir = match crate::session::get_session_manager() {
+) -> Option<std::path::PathBuf> {
+    match crate::session::get_session_manager() {
         Ok(session_manager) => {
             match crate::session::resolve_session_workspace_dir(session_manager, session_id).await {
                 Ok(dir) => Some(dir),
@@ -166,7 +163,19 @@ pub(in super::super) async fn hydrate_messages_media(
             );
             None
         }
-    };
+    }
+}
+
+/// Resolve the session workspace directory and hydrate outbound media messages.
+pub(in super::super) async fn hydrate_messages_media(
+    messages: &[Message],
+    session_id: &str,
+) -> Vec<Message> {
+    if !messages_have_multimodal_parts(messages) {
+        return messages.to_vec();
+    }
+
+    let workspace_dir = resolve_workspace_dir_for_session(session_id).await;
 
     hydrate_messages_media_with_workspace(messages, workspace_dir.as_deref(), session_id).await
 }

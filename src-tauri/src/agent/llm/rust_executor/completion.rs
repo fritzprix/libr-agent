@@ -5,10 +5,13 @@ use super::events::{
     stream_reset_event, ResponseSink,
 };
 use super::media_assist_fallback::{
-    messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
-    remember_strip_for_route, should_attempt_media_assist_fallback, should_strip_for_route,
+    convert_video_parts_to_text, messages_have_multimodal_parts,
+    prepare_messages_for_media_assist_retry, remember_strip_for_route,
+    should_attempt_media_assist_fallback, should_strip_for_route,
 };
-use super::media_hydration::{cap_media_items_to_budget, hydrate_messages_media};
+use super::media_hydration::{
+    cap_media_items_to_budget, cap_oversized_video_parts, hydrate_messages_media,
+};
 use super::settings::{
     chat_is_empty, generation_settings, provider_for, read_fallback_model, runtime_error,
     GenerationSettings,
@@ -67,6 +70,13 @@ pub(super) fn assistant_message(request: &CompletionRequest, chat: CompletedChat
 /// The provider this retry policy applies to (#3089).
 fn is_gemini(provider: &str) -> bool {
     provider == "gemini"
+}
+
+/// The provider that serializes video as a text placeholder instead of
+/// rejecting it (#3758): its video never triggers the media-assist fallback,
+/// so it must be converted before send.
+fn is_anthropic(provider: &str) -> bool {
+    provider == "anthropic"
 }
 
 /// The lowercased finish reason `llm-client` reports for Gemini's
@@ -144,14 +154,27 @@ async fn complete_once(
     tools: &[MCPTool],
 ) -> Result<CompletedChat, Box<AgentRuntimeError>> {
     let provider = provider_for(provider_id, config).await?;
-    let mut active_messages = strip_media_for_known_route(
+    // Anthropic serializes video as a text placeholder and never rejects it,
+    // so the media-assist fallback never runs for its video (#3758). Convert
+    // video to text before send when this route is not already remembered
+    // for pre-strip; the remembered-route pipeline converts video too.
+    let mut active_messages =
+        if is_anthropic(provider_id) && !should_strip_for_route(provider_id, model) {
+            convert_video_parts_to_text(&request.messages, &request.session_id).await
+        } else {
+            request.messages.clone()
+        };
+    active_messages = strip_media_for_known_route(
         provider_id,
         model,
-        &request.messages,
+        &active_messages,
         &request.session_id,
         "",
     )
     .await;
+    // Videos over the inline cap become text before hydration reads their
+    // bytes (#3758).
+    active_messages = cap_oversized_video_parts(&active_messages, &request.session_id).await;
     active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let build_chat_request = |messages: &[Message]| {
@@ -444,12 +467,21 @@ pub(super) async fn run_compaction(
         options.thinking_effort = ThinkingEffort::Off;
     }
 
+    // Same video conversion as completions (#3758): Anthropic never rejects
+    // video, so the summary must convert it before send when this route is
+    // not already remembered for pre-strip.
+    let mut active_messages =
+        if is_anthropic(provider_id) && !should_strip_for_route(provider_id, model) {
+            convert_video_parts_to_text(&request.messages, &request.session_id).await
+        } else {
+            request.messages.clone()
+        };
     // Same media recovery as completions (#3090): a history with rejected
     // media must not fail compaction on the Rust path.
-    let mut active_messages = strip_media_for_known_route(
+    active_messages = strip_media_for_known_route(
         provider_id,
         model,
-        &request.messages,
+        &active_messages,
         &request.session_id,
         " during compaction",
     )
@@ -462,6 +494,9 @@ pub(super) async fn run_compaction(
     // recent items live. Stored messages and the normal outbound prefix are
     // untouched.
     active_messages = cap_media_items_to_budget(&active_messages);
+    // Oversized videos become text before hydration reads their bytes
+    // (#3758).
+    active_messages = cap_oversized_video_parts(&active_messages, &request.session_id).await;
     active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let provider = provider_for(provider_id, config).await?;

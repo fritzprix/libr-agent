@@ -84,6 +84,29 @@ pub async fn mock_provider(replies: Vec<Vec<Value>>) -> MockProvider {
     }
 }
 
+/// A loopback server that records POST /v1/messages (the Anthropic Messages
+/// path, `{base_url}/messages`) and answers with an empty Messages body.
+pub(super) async fn mock_anthropic_messages() -> (Endpoint, Arc<Mutex<Vec<Value>>>) {
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = requests.clone();
+    let route = warp::post()
+        .and(warp::path!("v1" / "messages"))
+        .and(warp::body::json())
+        .map(move |body: Value| {
+            seen.lock().unwrap().push(body);
+            warp::reply::json(&json!({"content": []}))
+        });
+    let (addr, server): (SocketAddr, _) = warp::serve(route).bind_ephemeral(([127, 0, 0, 1], 0));
+    tokio::spawn(server);
+    (
+        Endpoint {
+            base_url: format!("http://{addr}/v1"),
+            api_key: None,
+        },
+        requests,
+    )
+}
+
 pub fn text_reply(text: &str) -> Vec<Value> {
     vec![
         json!({"choices":[{"delta":{"content":text},"finish_reason":"stop"}]}),
