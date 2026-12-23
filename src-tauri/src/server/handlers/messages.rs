@@ -11,7 +11,10 @@ use super::types::{ErrorResponse, GetMessagesQuery, SendMessageRequest, SendMess
 const DEFAULT_MESSAGES_LIMIT: u64 = 50;
 const MAX_MESSAGES_LIMIT: u64 = 1000;
 
-fn resolve_messages_limit(limit: Option<u64>) -> Result<u64, (StatusCode, String)> {
+/// Resolves a message-page limit to the shared HTTP bounds (default 50,
+/// maximum 1000). `pub(crate)` for the remote Session API (#3659), which
+/// pages messages with the same rules.
+pub(crate) fn resolve_messages_limit(limit: Option<u64>) -> Result<u64, (StatusCode, String)> {
     let limit = limit.unwrap_or(DEFAULT_MESSAGES_LIMIT);
     if (1..=MAX_MESSAGES_LIMIT).contains(&limit) {
         Ok(limit)

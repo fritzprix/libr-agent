@@ -16,6 +16,15 @@ pub struct Model {
     pub relay_url: Option<String>,
     pub paired_at: i64,
     pub last_seen_at: i64,
+    /// Master switch for the remote Session API (#3659): while false, every
+    /// remote request from this peer is refused (default-deny).
+    pub allow_remote_delegation: bool,
+    /// Highest execution mode this peer may request remotely
+    /// (`normal` | `yolo` | `unsafe`, ordered by `ExecutionMode::rank`).
+    pub max_execution_mode: String,
+    /// Optional absolute path limit (#3659): a remote `create_session` with a
+    /// `workspace_path` outside this directory is refused. `None` = no limit.
+    pub workspace_root: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

@@ -4,7 +4,7 @@ mod compact_context;
 mod events;
 mod health;
 pub(crate) mod helpers;
-mod messages;
+pub(crate) mod messages;
 mod pairing;
 pub(crate) mod prompts;
 mod sessions;
@@ -27,6 +27,9 @@ pub use sessions::{
     create_session, delete_session, get_child_sessions, get_session, list_sessions, open_session,
     patch_session, resume_session_workflow, terminate_session,
 };
+// Re-exported for the remote Session API (#3659), which reads session status
+// through the same snapshot function as `GET /api/sessions/:id`.
+pub(crate) use sessions::session_status_snapshot;
 pub use settings::{
     get_complexity_model_mapping, get_preferred_model, put_complexity_model_mapping,
 };

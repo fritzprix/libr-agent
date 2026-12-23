@@ -6,8 +6,13 @@
 //! a restart without pairing again. The transport accepts connections only from
 //! paired peers. Public relays are disabled; one custom relay URL can be set
 //! through the `p2p.customRelayUrl` setting.
+//!
+//! On top of the pairing transport, [`remote_session`] (#3659) lets a paired
+//! peer run Session API operations on this device over its own ALPN, subject
+//! to the per-peer permissions in `known_peers`.
 
 pub mod device_key;
+pub mod remote_session;
 pub mod service;
 pub mod ticket;
 

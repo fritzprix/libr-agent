@@ -20,6 +20,9 @@ use tokio::sync::Mutex;
 use tokio::time::timeout;
 
 use crate::entity::known_peer;
+use crate::p2p::remote_session::client::{IrohTransport, RemoteSessionClient};
+use crate::p2p::remote_session::handler::{serve_connection, RemoteSessionContext};
+use crate::p2p::remote_session::REMOTE_ALPN;
 use crate::p2p::ticket::PairingTicket;
 use crate::p2p::{ALPN, CUSTOM_RELAY_SETTING_KEY};
 use crate::repositories::known_peers_repository::{
@@ -66,6 +69,9 @@ pub struct P2pService {
     peers: SqliteKnownPeersRepository,
     pending: Arc<Mutex<HashMap<String, PendingTicket>>>,
     my_node_id: String,
+    /// The remote Session API context (#3659); `None` keeps the remote API
+    /// closed (default-deny).
+    remote: Option<Arc<RemoteSessionContext>>,
 }
 
 impl P2pService {
@@ -78,13 +84,33 @@ impl P2pService {
     pub async fn start() -> Result<Self> {
         let key = crate::p2p::device_key::load_or_create_device_key()?;
         let db = crate::state::get_database_connection().clone();
-        let service = Self::bind(key, db).await?;
+        // Remote Session API (#3659): production permissions, ownership, and
+        // operations. Without a live agent session manager the API stays
+        // closed (default-deny).
+        let remote = RemoteSessionContext::production(db.clone());
+        if remote.is_none() {
+            log::warn!("p2p remote Session API disabled: no agent session manager initialized");
+        }
+        let service = Self::bind_with_remote(key, db, remote).await?;
         service.spawn_background();
         Ok(service)
     }
 
     /// Binds the endpoint with an explicit key and database (testable seam).
     pub async fn bind(key: SecretKey, db: DatabaseConnection) -> Result<Self> {
+        Self::bind_with_remote(key, db, None).await
+    }
+
+    /// Binds the endpoint with an explicit key, database, and optional remote
+    /// Session API context (#3659). Both application protocols are advertised:
+    /// the #3658 pairing/reconnect ALPN and the remote Session API ALPN. With
+    /// `remote` set to `None`, remote API connections are refused
+    /// (default-deny).
+    pub async fn bind_with_remote(
+        key: SecretKey,
+        db: DatabaseConnection,
+        remote: Option<Arc<RemoteSessionContext>>,
+    ) -> Result<Self> {
         let peers = SqliteKnownPeersRepository::new(db.clone());
         let relay_mode = Self::relay_mode(&SqliteSettingsRepository::new(db)).await?;
         // `presets::Minimal` sets only the mandatory crypto provider. The
@@ -95,7 +121,7 @@ impl P2pService {
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .relay_mode(relay_mode)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![ALPN.to_vec(), REMOTE_ALPN.to_vec()])
             .bind()
             .await
             .context("iroh endpoint bind failed")?;
@@ -105,12 +131,28 @@ impl P2pService {
             peers,
             pending: Arc::new(Mutex::new(HashMap::new())),
             my_node_id,
+            remote,
         })
     }
 
     /// This device's node ID (the Ed25519 public key in string form).
     pub fn node_id(&self) -> &str {
         &self.my_node_id
+    }
+
+    /// The remote Session API client for this device (#3659): runs the five
+    /// operations against a known peer over the remote ALPN, retrying dropped
+    /// connections under the same request IDs.
+    pub fn remote_client(&self) -> RemoteSessionClient {
+        RemoteSessionClient::new(self.iroh_transport())
+    }
+
+    /// The raw remote call transport (#3659); wiring and test seam.
+    pub(crate) fn iroh_transport(&self) -> Arc<IrohTransport> {
+        Arc::new(IrohTransport::new(
+            self.endpoint.clone(),
+            self.peers.clone(),
+        ))
     }
 
     /// The relay mode from the `p2p.customRelayUrl` setting: public relays are
@@ -205,8 +247,9 @@ impl P2pService {
         let peers = self.peers.clone();
         let pending = self.pending.clone();
         let my_node_id = self.my_node_id.clone();
+        let remote = self.remote.clone();
         tokio::spawn(async move {
-            if let Err(e) = accept_loop(endpoint, peers, pending, my_node_id).await {
+            if let Err(e) = accept_loop(endpoint, peers, pending, my_node_id, remote).await {
                 log::error!("p2p accept loop stopped: {e:#}");
             }
         });
@@ -276,8 +319,9 @@ fn endpoint_addr_from_parts(
     Ok(addr)
 }
 
-/// Builds the dial address of a stored peer record (#3658).
-fn endpoint_addr_from_peer(peer: &known_peer::Model) -> Result<EndpointAddr> {
+/// Builds the dial address of a stored peer record (#3658). Shared with the
+/// remote Session API client (#3659), which dials the same stored records.
+pub(crate) fn endpoint_addr_from_peer(peer: &known_peer::Model) -> Result<EndpointAddr> {
     let node_id: PublicKey = peer
         .node_id
         .parse()
@@ -306,6 +350,12 @@ async fn store_peer(
             relay_url: ActiveValue::Set(hello.relay_url.clone()),
             paired_at: ActiveValue::Set(now),
             last_seen_at: ActiveValue::Set(now),
+            // New peers get the remote Session API defaults (#3659): the
+            // column defaults keep delegation off and the mode ceiling at
+            // `normal` until the receiving user opts in.
+            allow_remote_delegation: ActiveValue::NotSet,
+            max_execution_mode: ActiveValue::NotSet,
+            workspace_root: ActiveValue::NotSet,
         };
         peers.insert(peer).await?;
     }
@@ -432,12 +482,14 @@ async fn handle_paired_conn(
 
 /// Accept loop: gates every incoming connection — paired peers refresh their
 /// contact info, unknown peers only pass with a valid one-time ticket, and
-/// every other connection is closed (#3658).
+/// every other connection is closed (#3658). Remote Session API connections
+/// (#3659) bypass the hello exchange and go to the remote handler.
 async fn accept_loop(
     endpoint: Endpoint,
     peers: SqliteKnownPeersRepository,
     pending: Arc<Mutex<HashMap<String, PendingTicket>>>,
     my_node_id: String,
+    remote_ctx: Option<Arc<RemoteSessionContext>>,
 ) -> Result<()> {
     loop {
         let incoming = endpoint.accept().await;
@@ -445,18 +497,39 @@ async fn accept_loop(
             Some(fut) => fut.await.context("accept conn failed")?,
             None => return Ok(()), // endpoint closed
         };
-        let remote = conn.remote_id().to_string();
+        let peer_node = conn.remote_id().to_string();
         // A failed peer lookup is not "unpaired": log it and refuse the
         // connection; a paired peer's reconnect sweep retries within a minute.
-        let known = match peers.get(&remote).await {
+        let known = match peers.get(&peer_node).await {
             Ok(Some(_)) => true,
             Ok(None) => false,
             Err(e) => {
-                log::error!("p2p peer lookup failed for {remote}: {e:#}");
+                log::error!("p2p peer lookup failed for {peer_node}: {e:#}");
                 conn.close(0u8.into(), b"lookup-failed");
                 continue;
             }
         };
+        // Remote Session API (#3659): the connection gate only lets
+        // already-paired peers through; the per-request permission checks
+        // (delegation switch, mode ceiling, workspace root, session
+        // ownership) run in the handler.
+        if conn.alpn() == REMOTE_ALPN {
+            match (remote_ctx.clone(), known) {
+                (Some(ctx), true) => {
+                    tokio::spawn(async move {
+                        if let Err(e) = serve_connection(conn, ctx).await {
+                            log::debug!(
+                                "p2p remote session connection from {peer_node} failed: {e:#}"
+                            );
+                        }
+                    });
+                }
+                _ => {
+                    conn.close(0u8.into(), b"remote-api-refused");
+                }
+            }
+            continue;
+        }
         // One task per connection: a slow or stalled peer must not block
         // pairing or reconnects for every other device.
         let peers = peers.clone();
@@ -471,7 +544,7 @@ async fn accept_loop(
             };
             if let Err(e) = result {
                 // The handler drops the connection on error, which closes it.
-                log::debug!("p2p rejected connection from {remote}: {e:#}");
+                log::debug!("p2p rejected connection from {peer_node}: {e:#}");
             }
         });
     }

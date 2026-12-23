@@ -22,13 +22,25 @@ pub trait KnownPeersRepository: Send + Sync {
     async fn insert(&self, peer: known_peer::ActiveModel) -> Result<known_peer::Model, DbError>;
 
     /// Refresh contact info after a successful connection: `last_seen_at`,
-    /// `last_known_addrs`, and `relay_url`.
+    /// `last_known_addrs`, and `relay_url`. Never touches the remote
+    /// delegation permissions (#3659).
     async fn update_contact(
         &self,
         node_id: &str,
         last_seen_at: i64,
         last_known_addrs: &str,
         relay_url: Option<&str>,
+    ) -> Result<(), DbError>;
+
+    /// Update the remote Session API permissions of a paired peer (#3659):
+    /// the delegation switch, the execution mode ceiling, and the optional
+    /// workspace path limit.
+    async fn update_permissions(
+        &self,
+        node_id: &str,
+        allow_remote_delegation: bool,
+        max_execution_mode: &str,
+        workspace_root: Option<&str>,
     ) -> Result<(), DbError>;
 
     /// Forget a peer; a no-op when the node ID is not paired.
@@ -84,6 +96,34 @@ impl KnownPeersRepository for SqliteKnownPeersRepository {
             relay_url: Set(relay_url.map(|value| value.to_string())),
             paired_at: NotSet,
             last_seen_at: Set(last_seen_at),
+            // Contact refreshes never touch the remote delegation
+            // permissions (#3659); they are owned by `update_permissions`.
+            allow_remote_delegation: NotSet,
+            max_execution_mode: NotSet,
+            workspace_root: NotSet,
+        };
+        peer.update(&self.db).await?;
+        Ok(())
+    }
+
+    async fn update_permissions(
+        &self,
+        node_id: &str,
+        allow_remote_delegation: bool,
+        max_execution_mode: &str,
+        workspace_root: Option<&str>,
+    ) -> Result<(), DbError> {
+        let peer = known_peer::ActiveModel {
+            node_id: Set(node_id.to_string()),
+            name: NotSet,
+            platform: NotSet,
+            last_known_addrs: NotSet,
+            relay_url: NotSet,
+            paired_at: NotSet,
+            last_seen_at: NotSet,
+            allow_remote_delegation: Set(allow_remote_delegation),
+            max_execution_mode: Set(max_execution_mode.to_string()),
+            workspace_root: Set(workspace_root.map(|value| value.to_string())),
         };
         peer.update(&self.db).await?;
         Ok(())
