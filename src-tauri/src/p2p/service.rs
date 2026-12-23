@@ -87,7 +87,12 @@ impl P2pService {
     pub async fn bind(key: SecretKey, db: DatabaseConnection) -> Result<Self> {
         let peers = SqliteKnownPeersRepository::new(db.clone());
         let relay_mode = Self::relay_mode(&SqliteSettingsRepository::new(db)).await?;
-        let endpoint = Endpoint::builder(presets::N0)
+        // `presets::Minimal` sets only the mandatory crypto provider. The
+        // `N0` preset would additionally publish to and resolve from
+        // n0.computer's DNS address-lookup servers (iroh 1.7.0
+        // `endpoint/presets.rs`), which the no-public-infrastructure policy
+        // of #3658 rules out; the relay policy is explicit via `relay_mode`.
+        let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .relay_mode(relay_mode)
             .alpns(vec![ALPN.to_vec()])
@@ -137,13 +142,19 @@ impl P2pService {
             secret: uuid::Uuid::new_v4().simple().to_string(),
             expires_at,
         };
-        self.pending.lock().await.insert(
-            ticket.secret.clone(),
-            PendingTicket {
-                expires_at,
-                used: false,
-            },
-        );
+        {
+            let mut pending_map = self.pending.lock().await;
+            // Keep the map bounded: drop expired and spent secrets. A reused
+            // ticket is then rejected as "unknown" — same outcome.
+            pending_map.retain(|_, entry| entry.expires_at > now_ms());
+            pending_map.insert(
+                ticket.secret.clone(),
+                PendingTicket {
+                    expires_at,
+                    used: false,
+                },
+            );
+        }
         Ok(ticket)
     }
 
@@ -247,13 +258,19 @@ fn endpoint_addr_from_parts(
 ) -> Result<EndpointAddr> {
     let mut addr = EndpointAddr::new(*node_id);
     for text in addrs {
-        if let Ok(socket) = text.parse() {
-            addr = addr.with_ip_addr(socket);
+        match text.parse() {
+            Ok(socket) => {
+                addr = addr.with_ip_addr(socket);
+            }
+            Err(e) => log::debug!("p2p ignoring invalid stored address {text}: {e}"),
         }
     }
     if let Some(relay) = relay_url {
-        if let Ok(relay_url) = relay.parse::<RelayUrl>() {
-            addr = addr.with_relay_url(relay_url);
+        match relay.parse::<RelayUrl>() {
+            Ok(relay_url) => {
+                addr = addr.with_relay_url(relay_url);
+            }
+            Err(e) => log::debug!("p2p ignoring invalid stored relay URL {relay}: {e}"),
         }
     }
     Ok(addr)
@@ -429,15 +446,34 @@ async fn accept_loop(
             None => return Ok(()), // endpoint closed
         };
         let remote = conn.remote_id().to_string();
-        let result = if peers.get(&remote).await.ok().flatten().is_some() {
-            handle_paired_conn(conn, &peers, &endpoint, &my_node_id).await
-        } else {
-            pair_as_issuer(conn, &peers, &pending, &endpoint, &my_node_id).await
+        // A failed peer lookup is not "unpaired": log it and refuse the
+        // connection; a paired peer's reconnect sweep retries within a minute.
+        let known = match peers.get(&remote).await {
+            Ok(Some(_)) => true,
+            Ok(None) => false,
+            Err(e) => {
+                log::error!("p2p peer lookup failed for {remote}: {e:#}");
+                conn.close(0u8.into(), b"lookup-failed");
+                continue;
+            }
         };
-        if let Err(e) = result {
-            // The handler drops the connection on error, which closes it.
-            log::debug!("p2p rejected connection from {remote}: {e:#}");
-        }
+        // One task per connection: a slow or stalled peer must not block
+        // pairing or reconnects for every other device.
+        let peers = peers.clone();
+        let pending = pending.clone();
+        let endpoint = endpoint.clone();
+        let my_node_id = my_node_id.clone();
+        tokio::spawn(async move {
+            let result = if known {
+                handle_paired_conn(conn, &peers, &endpoint, &my_node_id).await
+            } else {
+                pair_as_issuer(conn, &peers, &pending, &endpoint, &my_node_id).await
+            };
+            if let Err(e) = result {
+                // The handler drops the connection on error, which closes it.
+                log::debug!("p2p rejected connection from {remote}: {e:#}");
+            }
+        });
     }
 }
 

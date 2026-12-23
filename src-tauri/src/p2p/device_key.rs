@@ -14,8 +14,8 @@ pub fn key_file_path() -> PathBuf {
 
 /// Loads the device key, creating and persisting it on first start (#3658).
 ///
-/// The key file holds the raw 32-byte secret. On Unix the file mode is set to
-/// `0600`, following `server/pairing/key_store.rs`.
+/// The key file holds the raw 32-byte secret. On Unix it is created with mode
+/// `0600` upfront, following `server/pairing/key_store.rs`.
 pub fn load_or_create_device_key() -> anyhow::Result<SecretKey> {
     load_or_create_device_key_at(&key_file_path())
 }
@@ -36,12 +36,21 @@ pub fn load_or_create_device_key_at(path: &Path) -> anyhow::Result<SecretKey> {
             fs::create_dir_all(parent)?;
         }
         let key = SecretKey::generate();
-        fs::write(path, key.to_bytes())?;
+        // Create the file with mode 0600 upfront on Unix: no umask window
+        // with the raw private key on disk, and failures propagate.
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(path)?;
+            file.write_all(key.to_bytes())?;
         }
+        #[cfg(not(unix))]
+        fs::write(path, key.to_bytes())?;
         Ok(key)
     }
 }
