@@ -197,6 +197,42 @@ impl RemoteSessionContext {
             }
         }
 
+        // Parent lineage: the requested parent must be a session the calling
+        // peer created — a local or foreign parent is refused — and when the
+        // request leaves `execution_mode` unset the spawn path inherits the
+        // parent's mode, which must still fit the peer's ceiling (#3659).
+        if let Some(parent_ref) = session.parent_session_id.as_deref() {
+            let parent_id = match self.resolve_owned_session(peer, parent_ref).await {
+                Ok(parent_id) => parent_id,
+                Err(response) => return response,
+            };
+            if session.execution_mode.is_none() {
+                let parent = match session::Entity::find_by_id(&parent_id).one(&self.db).await {
+                    Ok(Some(parent)) => parent,
+                    Ok(None) => {
+                        return RemoteResponse::refused(
+                            refusal::SESSION_NOT_FOUND,
+                            format!("parent session {parent_ref} no longer exists"),
+                        );
+                    }
+                    Err(error) => {
+                        return RemoteResponse::error(format!("parent lookup failed: {error}"));
+                    }
+                };
+                let inherited = ExecutionMode::from_db(&parent.execution_mode);
+                if inherited.rank() > maximum.rank() {
+                    return RemoteResponse::refused(
+                        refusal::MODE_EXCEEDS_MAXIMUM,
+                        format!(
+                            "parent session mode {} exceeds the peer maximum {}",
+                            inherited.as_str(),
+                            maximum.as_str()
+                        ),
+                    );
+                }
+            }
+        }
+
         let body = match self.backend.create_session(session).await {
             Ok(body) => body,
             Err(error) => return RemoteResponse::error(error),
@@ -236,7 +272,10 @@ impl RemoteSessionContext {
             Ok(session_id) => session_id,
             Err(response) => return response,
         };
-        let key = format!("{peer}|send|{session_ref}|{message_id}");
+        // Keyed on the resolved storage id, so a retry that uses a different
+        // alias (the legacy short form) for the same session still hits the
+        // cache and delivers exactly once.
+        let key = format!("{peer}|send|{session_id}|{message_id}");
         if let Some(cached) = self.idempotency_lock().get(&key) {
             return cached;
         }
@@ -399,13 +438,18 @@ mod tests {
 
         assert!(workspace_within(&root, &inner.to_string_lossy()));
         assert!(workspace_within(&root, &root));
-        assert!(!workspace_within(&root, "/etc"));
+        // An existing directory outside the root is refused on every OS.
+        let outside =
+            std::env::temp_dir().join(format!("libragent_ws_outside_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&outside).unwrap();
+        assert!(!workspace_within(&root, &outside.to_string_lossy()));
         // A missing path cannot be canonicalized and is refused.
         assert!(!workspace_within(&root, "/definitely/not/here"));
         // `..` segments cannot escape the root.
-        let escaping = inner.join("..").join("..").join("etc");
-        assert!(!workspace_within(&root, escaping.to_str().unwrap()));
+        let escaping = dir.join("..");
+        assert!(!workspace_within(&root, &escaping.to_string_lossy()));
 
+        let _ = std::fs::remove_dir_all(&outside);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

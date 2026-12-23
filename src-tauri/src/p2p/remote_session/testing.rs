@@ -128,6 +128,27 @@ pub async fn insert_peer(
         .expect("insert peer");
 }
 
+/// Inserts a session row without an owning peer — a local (HTTP/UI-created)
+/// session — for the parent-ownership gates (#3659).
+pub async fn insert_local_session(db: &DatabaseConnection, id: &str, execution_mode: &str) {
+    let now = now_ms();
+    session::Entity::insert(session::ActiveModel {
+        id: Set(id.to_string()),
+        status: Set("idle".to_string()),
+        model: Set("test-model".to_string()),
+        provider: Set("test".to_string()),
+        execution_mode: Set(execution_mode.to_string()),
+        workspace_isolation: Set("host".to_string()),
+        is_bookmarked: Set(false),
+        created_at: Set(now),
+        updated_at: Set(now),
+        ..Default::default()
+    })
+    .exec(db)
+    .await
+    .expect("local session insert");
+}
+
 /// A minimal `CreateSessionRequest` for tests.
 pub fn create_request(
     workspace_path: Option<&str>,

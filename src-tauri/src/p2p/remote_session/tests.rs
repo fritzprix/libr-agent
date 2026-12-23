@@ -20,11 +20,13 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use crate::agent::types::CreateSessionRequest;
 use crate::execution_mode::ExecutionMode;
 use crate::p2p::remote_session::client::{PeerTransport, RemoteCallError, RemoteSessionClient};
 use crate::p2p::remote_session::protocol::{refusal, RemoteRequest, ResponseStatus};
 use crate::p2p::remote_session::testing::{
-    create_request, insert_peer, migrated_db, pair, test_context, test_device, FakeBackend,
+    create_request, insert_local_session, insert_peer, migrated_db, pair, test_context,
+    test_device, FakeBackend,
 };
 use crate::p2p::service::P2pService;
 use crate::repositories::known_peers_repository::{
@@ -302,6 +304,147 @@ async fn an_unknown_session_reference_is_refused() {
         )
         .await;
     assert_refused(&response, refusal::SESSION_NOT_FOUND);
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn a_parent_session_owned_by_another_peer_or_locally_is_refused() {
+    let dir = temp_dir("parent_ownership").await;
+    let db = migrated_db(&dir, "recv").await;
+    let (ctx, backend) = test_context(&db).await;
+    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    insert_peer(&db, "peer-c", true, "yolo", None).await;
+
+    // A session created by peer b.
+    let created = ctx
+        .handle_request(&create("req-1", None, None), "peer-b")
+        .await;
+    assert_eq!(created.status, ResponseStatus::Ok);
+    let parent_id = created.body["id"].as_str().expect("parent id").to_string();
+
+    // Peer c cannot attach its session to b's session.
+    let request = RemoteRequest::CreateSession {
+        request_id: "req-2".to_string(),
+        session: Box::new(CreateSessionRequest {
+            parent_session_id: Some(parent_id.clone()),
+            ..create_request(None, None)
+        }),
+    };
+    let refused = ctx.handle_request(&request, "peer-c").await;
+    assert_refused(&refused, refusal::NOT_SESSION_OWNER);
+
+    // A local session (no owning peer) is refused the same way.
+    insert_local_session(&db, "local-session", "normal").await;
+    let request = RemoteRequest::CreateSession {
+        request_id: "req-3".to_string(),
+        session: Box::new(CreateSessionRequest {
+            parent_session_id: Some("local-session".to_string()),
+            ..create_request(None, None)
+        }),
+    };
+    let refused = ctx.handle_request(&request, "peer-b").await;
+    assert_refused(&refused, refusal::NOT_SESSION_OWNER);
+
+    // The owner may use its own session as a parent.
+    let request = RemoteRequest::CreateSession {
+        request_id: "req-4".to_string(),
+        session: Box::new(CreateSessionRequest {
+            parent_session_id: Some(parent_id),
+            ..create_request(None, None)
+        }),
+    };
+    let ok = ctx.handle_request(&request, "peer-b").await;
+    assert_eq!(ok.status, ResponseStatus::Ok);
+    assert_eq!(*backend.spawn_count.lock().unwrap(), 2);
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn an_unset_mode_inheriting_a_parent_above_the_ceiling_is_refused() {
+    let dir = temp_dir("parent_mode").await;
+    let db = migrated_db(&dir, "recv").await;
+    let (ctx, backend) = test_context(&db).await;
+    // The peer starts with a yolo ceiling and creates a yolo parent.
+    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    let parent = ctx
+        .handle_request(&create("req-1", None, Some(ExecutionMode::Yolo)), "peer-b")
+        .await;
+    assert_eq!(parent.status, ResponseStatus::Ok);
+    let parent_id = parent.body["id"].as_str().expect("parent id").to_string();
+
+    // The ceiling is lowered; an unset mode now inherits yolo via the parent.
+    SqliteKnownPeersRepository::new(db.clone())
+        .update_permissions("peer-b", true, "normal", None)
+        .await
+        .unwrap();
+    let request = RemoteRequest::CreateSession {
+        request_id: "req-2".to_string(),
+        session: Box::new(CreateSessionRequest {
+            parent_session_id: Some(parent_id.clone()),
+            ..create_request(None, None)
+        }),
+    };
+    let refused = ctx.handle_request(&request, "peer-b").await;
+    assert_refused(&refused, refusal::MODE_EXCEEDS_MAXIMUM);
+    assert_eq!(*backend.spawn_count.lock().unwrap(), 1);
+
+    // An explicit mode within the ceiling is fine with the same parent.
+    let request = RemoteRequest::CreateSession {
+        request_id: "req-3".to_string(),
+        session: Box::new(CreateSessionRequest {
+            parent_session_id: Some(parent_id),
+            execution_mode: Some(ExecutionMode::Normal),
+            ..create_request(None, None)
+        }),
+    };
+    let ok = ctx.handle_request(&request, "peer-b").await;
+    assert_eq!(ok.status, ResponseStatus::Ok);
+    assert_eq!(*backend.spawn_count.lock().unwrap(), 2);
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn a_send_retry_under_a_different_alias_delivers_once() {
+    let dir = temp_dir("alias_send").await;
+    let db = migrated_db(&dir, "recv").await;
+    let (ctx, backend) = test_context(&db).await;
+    insert_peer(&db, "peer-b", true, "yolo", None).await;
+
+    let created = ctx
+        .handle_request(&create("req-1", None, None), "peer-b")
+        .await;
+    let session_id = created.body["id"].as_str().expect("session id").to_string();
+    // The legacy short form (last 10 chars) resolves to the same session.
+    let alias = &session_id[session_id.len() - 10..];
+
+    let first = ctx
+        .handle_request(
+            &RemoteRequest::SendMessage {
+                session_id: session_id.clone(),
+                message_id: "msg-1".to_string(),
+                content: "hello".to_string(),
+            },
+            "peer-b",
+        )
+        .await;
+    assert_eq!(first.status, ResponseStatus::Ok);
+
+    // The retry uses a different alias but the same message_id: the cache is
+    // keyed on the resolved storage id, so it must still hit.
+    let second = ctx
+        .handle_request(
+            &RemoteRequest::SendMessage {
+                session_id: alias.to_string(),
+                message_id: "msg-1".to_string(),
+                content: "hello".to_string(),
+            },
+            "peer-b",
+        )
+        .await;
+    assert_eq!(second.status, ResponseStatus::Ok);
+    assert_eq!(second.body, first.body);
+    assert_eq!(*backend.send_count.lock().unwrap(), 1);
+    assert_eq!(backend.messages.lock().unwrap().len(), 1);
     cleanup(&dir);
 }
 
