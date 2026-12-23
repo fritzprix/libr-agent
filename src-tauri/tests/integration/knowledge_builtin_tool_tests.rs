@@ -163,9 +163,12 @@ async fn knowledge_record_success_omits_hints_without_entities() {
         .await
         .expect("recordKnowledge should succeed");
 
-    assert_eq!(result.is_error, Some(false));
     let text = extract_text_content(&result);
-    assert!(text.contains("Knowledge recorded successfully"));
+    assert_eq!(result.is_error, Some(false), "{text}");
+    assert!(
+        text.contains("Knowledge recorded successfully"),
+        "unexpected recordKnowledge text: {text}"
+    );
     assert!(
         !text.contains("searchKnowledge"),
         "steady-path record must not nudge searchKnowledge"
@@ -219,9 +222,12 @@ async fn knowledge_record_success_hints_explore_when_entities_present() {
         .await
         .expect("recordKnowledge with entities should succeed");
 
-    assert_eq!(result.is_error, Some(false));
     let text = extract_text_content(&result);
-    assert!(text.contains("exploreContext"));
+    assert_eq!(result.is_error, Some(false), "{text}");
+    assert!(
+        text.contains("exploreContext"),
+        "unexpected recordKnowledge text: {text}"
+    );
     assert!(
         !text.contains("searchKnowledge"),
         "entity record success should not nudge searchKnowledge"

@@ -3,6 +3,12 @@ use fastembed::{EmbeddingModel, InitOptions, TextEmbedding};
 use once_cell::sync::OnceCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::thread;
+use std::time::Duration;
+
+const INIT_ATTEMPTS: u32 = 3;
+const INIT_RETRY_DELAY: Duration = Duration::from_millis(400);
+const EMBED_INTRA_THREADS: usize = 2;
 
 static EMBEDDING_MODEL: OnceCell<Mutex<TextEmbedding>> = OnceCell::new();
 static EMBEDDING_RUNTIME: OnceLock<EmbeddingRuntime> = OnceLock::new();
@@ -20,9 +26,9 @@ pub fn runtime_details() -> &'static EmbeddingRuntime {
         model_name: "AllMiniLML6V2",
         cache_dir: default_cache_dir(),
         provider_strategy: if cfg!(target_os = "windows") {
-            "ONNX Runtime default provider selection (DirectML is not forced in the current build)"
+            "ONNX Runtime default provider selection (DirectML is not forced; intra_threads=2)"
         } else {
-            "ONNX Runtime default provider selection"
+            "ONNX Runtime default provider selection (intra_threads=2)"
         },
         show_download_progress: true,
     })
@@ -52,14 +58,31 @@ pub fn get_embedding_model() -> Result<&'static Mutex<TextEmbedding>> {
             runtime.cache_dir.display(),
             runtime.provider_strategy
         );
-        let model = TextEmbedding::try_new(
-            InitOptions::new(EmbeddingModel::AllMiniLML6V2)
-                .with_cache_dir(runtime.cache_dir.clone())
-                .with_show_download_progress(runtime.show_download_progress),
-        )?;
-
+        let model = init_text_embedding(runtime)?;
         Ok(Mutex::new(model))
     })
+}
+
+fn init_text_embedding(runtime: &EmbeddingRuntime) -> Result<TextEmbedding> {
+    let mut last_error: Option<anyhow::Error> = None;
+    for attempt in 1..=INIT_ATTEMPTS {
+        match TextEmbedding::try_new(
+            InitOptions::new(EmbeddingModel::AllMiniLML6V2)
+                .with_cache_dir(runtime.cache_dir.clone())
+                .with_show_download_progress(runtime.show_download_progress)
+                .with_intra_threads(EMBED_INTRA_THREADS),
+        ) {
+            Ok(model) => return Ok(model),
+            Err(error) => {
+                log::warn!("fastembed init attempt {attempt}/{INIT_ATTEMPTS} failed: {error}");
+                last_error = Some(anyhow!("{error}"));
+                if attempt < INIT_ATTEMPTS {
+                    thread::sleep(INIT_RETRY_DELAY);
+                }
+            }
+        }
+    }
+    Err(last_error.unwrap_or_else(|| anyhow!("fastembed init failed")))
 }
 
 /// Generate an embedding for a single text chunk on a blocking thread pool.
@@ -104,4 +127,20 @@ fn ensure_cache_dir(path: &Path) -> Result<()> {
             error
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{runtime_details, INIT_ATTEMPTS};
+
+    #[test]
+    fn init_retries_and_caps_onnx_threads() {
+        assert!(INIT_ATTEMPTS >= 2);
+        let runtime = runtime_details();
+        assert!(
+            runtime.provider_strategy.contains("intra_threads=2"),
+            "{}",
+            runtime.provider_strategy
+        );
+    }
 }
