@@ -48,17 +48,28 @@ static REMOTE_OR_DATA_URI: LazyLock<Regex> =
 static REMEMBERED_STRIP_ROUTE_KEY: LazyLock<Mutex<Option<String>>> =
     LazyLock::new(|| Mutex::new(None));
 
-/// Which media modalities were removed from an outbound payload.
-/// `MCPContent` has no video part, so video never appears here.
+/// Which media modalities were removed from an outbound payload. Video
+/// appears here since #3757 added `MCPContent::Video`; #3758 converts or
+/// strips it like image and audio.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct StrippedModalities {
     pub image: bool,
     pub audio: bool,
+    pub video: bool,
 }
 
 impl StrippedModalities {
     pub fn any(self) -> bool {
-        self.image || self.audio
+        self.image || self.audio || self.video
+    }
+
+    /// Only video was stripped (#3758).
+    pub fn video_only() -> Self {
+        Self {
+            image: false,
+            audio: false,
+            video: true,
+        }
     }
 }
 
@@ -116,6 +127,7 @@ pub fn collect_stripped_modalities(content: &[MCPContent]) -> StrippedModalities
         match part {
             MCPContent::Image { .. } => result.image = true,
             MCPContent::Audio { .. } => result.audio = true,
+            MCPContent::Video { .. } => result.video = true,
             _ => {}
         }
     }
@@ -129,6 +141,9 @@ pub fn build_media_assist_placeholder(stripped: StrippedModalities) -> String {
     }
     if stripped.image {
         kinds.push("image");
+    }
+    if stripped.video {
+        kinds.push("video");
     }
     let kind_list = if kinds.is_empty() {
         "media".to_string()
@@ -224,7 +239,10 @@ pub fn local_media_path_for_plugin(uri: Option<&str>) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-async fn convert_part_with_plugin(base_data_dir: &Path, part: &MCPContent) -> Option<String> {
+pub(crate) async fn convert_part_with_plugin(
+    base_data_dir: &Path,
+    part: &MCPContent,
+) -> Option<String> {
     let (modality, mime_type, uri, data) = match part {
         MCPContent::Image {
             data,
@@ -254,14 +272,34 @@ async fn convert_part_with_plugin(base_data_dir: &Path, part: &MCPContent) -> Op
             uri.as_deref(),
             data.as_deref(),
         ),
+        MCPContent::Video {
+            data,
+            uri,
+            mime_type,
+        } => (
+            "video",
+            if mime_type.is_empty() {
+                "video/mp4"
+            } else {
+                mime_type.as_str()
+            },
+            uri.as_deref(),
+            data.as_deref(),
+        ),
         _ => return None,
     };
 
     let path = local_media_path_for_plugin(uri);
-    let data_base64 = data
+    let mut data_base64 = data
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string);
+    // A video with a local path goes to the plugin as a path only: inline
+    // video bytes routinely exceed the plugin's 20 MiB input cap, while the
+    // plugin reads the file itself (#3758).
+    if modality == "video" && path.is_some() {
+        data_base64 = None;
+    }
     if path.is_none() && data_base64.is_none() {
         return None;
     }
@@ -346,6 +384,7 @@ pub async fn prepare_messages_for_media_assist_retry_with_dir(
                 match part {
                     MCPContent::Image { .. } => failed_strip.image = true,
                     MCPContent::Audio { .. } => failed_strip.audio = true,
+                    MCPContent::Video { .. } => failed_strip.video = true,
                     _ => {}
                 }
             }
@@ -378,6 +417,126 @@ pub async fn prepare_messages_for_media_assist_retry(
         .map(|mgr| mgr.get_base_data_dir().clone());
     prepare_messages_for_media_assist_retry_with_dir(messages, base_dir.as_deref(), docker_isolated)
         .await
+}
+
+pub(crate) fn is_video_part(part: &MCPContent) -> bool {
+    matches!(part, MCPContent::Video { .. })
+}
+
+pub(crate) fn messages_have_video_parts(messages: &[Message]) -> bool {
+    messages
+        .iter()
+        .any(|message| message.content.iter().any(is_video_part))
+}
+
+/// Placeholder text for an outbound payload whose video parts were stripped
+/// or replaced (#3758). Shared with the oversized-video cap
+/// (`media_hydration::video_cap`).
+pub(crate) fn video_strip_placeholder() -> String {
+    build_media_assist_placeholder(StrippedModalities::video_only())
+}
+
+/// Base data dir for host-plugin conversion, or `None` when this session may
+/// not run host plugins: Docker/Harbor-isolated sessions never do (#3090),
+/// and neither does a machine without a session manager (#3758). The
+/// installed check stays with the conversion itself, mirroring
+/// [`prepare_messages_for_media_assist_retry_with_dir`].
+pub(crate) async fn video_plugin_base_dir(session_id: &str) -> Option<std::path::PathBuf> {
+    let docker_isolated =
+        !session_id.trim().is_empty() && is_session_docker_isolated(session_id).await;
+    if docker_isolated {
+        return None;
+    }
+    get_session_manager()
+        .ok()
+        .map(|mgr| mgr.get_base_data_dir().clone())
+}
+
+/// Replace every `video` part with the media-assist placeholder, leaving
+/// image and audio parts untouched (#3758).
+fn strip_video_parts_from_messages(messages: &[Message]) -> Vec<Message> {
+    messages
+        .iter()
+        .map(|message| {
+            if !message.content.iter().any(is_video_part) {
+                return message.clone();
+            }
+            let mut kept: Vec<MCPContent> = Vec::with_capacity(message.content.len());
+            for part in &message.content {
+                if is_video_part(part) {
+                    continue;
+                }
+                kept.push(part.clone());
+            }
+            kept.push(MCPContent::Text {
+                text: video_strip_placeholder(),
+            });
+            let mut next = message.clone();
+            next.content = kept;
+            next
+        })
+        .collect()
+}
+
+/// Convert `video` parts to text before send (#3758). Providers that never
+/// reject video — Anthropic serializes it as a text placeholder — would
+/// otherwise forward raw video bytes no one converts, and oversized videos
+/// bloat the payload past what the provider or the MediaAssist plugin
+/// accepts. Image and audio parts stay untouched. A video the plugin cannot
+/// convert (no plugin, Docker isolation, or plugin failure) is replaced with
+/// the media-assist placeholder text.
+pub async fn convert_video_parts_to_text(messages: &[Message], session_id: &str) -> Vec<Message> {
+    if !messages_have_video_parts(messages) {
+        return messages.to_vec();
+    }
+    match video_plugin_base_dir(session_id).await {
+        Some(base_dir) => convert_video_parts_with_dir(messages, &base_dir).await,
+        None => strip_video_parts_from_messages(messages),
+    }
+}
+
+/// [`convert_video_parts_to_text`] with an explicit plugin base dir, for
+/// callers that already resolved it and for tests.
+pub(crate) async fn convert_video_parts_with_dir(
+    messages: &[Message],
+    base_data_dir: &Path,
+) -> Vec<Message> {
+    if !messages_have_video_parts(messages) {
+        return messages.to_vec();
+    }
+    let status = media_assist::load_status(base_data_dir);
+    if !status.installed {
+        return strip_video_parts_from_messages(messages);
+    }
+
+    let mut next_messages = Vec::with_capacity(messages.len());
+    for message in messages {
+        if !message.content.iter().any(is_video_part) {
+            next_messages.push(message.clone());
+            continue;
+        }
+        let mut next_content = Vec::with_capacity(message.content.len());
+        let mut failed_video = false;
+        for part in &message.content {
+            if !is_video_part(part) {
+                next_content.push(part.clone());
+                continue;
+            }
+            match convert_part_with_plugin(base_data_dir, part).await {
+                Some(converted) => next_content.push(MCPContent::Text { text: converted }),
+                None => failed_video = true,
+            }
+        }
+        if failed_video {
+            next_content.push(MCPContent::Text {
+                text: video_strip_placeholder(),
+            });
+        }
+        let mut next = message.clone();
+        next.content = next_content;
+        next_messages.push(next);
+    }
+    next_messages
 }
 
 #[cfg(test)]
@@ -432,6 +591,24 @@ mod tests {
             },
         ])
     }
+
+    fn video_part(uri: Option<&str>, data: Option<&str>) -> MCPContent {
+        MCPContent::Video {
+            data: data.map(str::to_string),
+            uri: uri.map(str::to_string),
+            mime_type: "video/mp4".to_string(),
+        }
+    }
+
+    /// Fake plugin that echoes the `modality` and `path` fields of its stdin
+    /// request, so tests can assert what the runner actually passed.
+    #[cfg(unix)]
+    const ECHO_REQUEST_PLUGIN: &str = r#"#!/bin/sh
+input=$(cat)
+modality=$(printf '%s' "$input" | sed -n 's/.*"modality":"\([^"]*\)".*/\1/p')
+path=$(printf '%s' "$input" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
+printf '{"ok":true,"text":"modality=%s path=%s"}\n' "$modality" "$path"
+"#;
 
     fn text_parts(messages: &[Message]) -> Vec<String> {
         messages
@@ -642,5 +819,182 @@ mod tests {
 
         let unrelated = LlmError::new(ErrorKind::Network, "TEST", "connection reset by peer");
         assert!(!should_attempt_media_assist_fallback(&unrelated, &msgs));
+    }
+
+    #[test]
+    fn collect_stripped_modalities_detects_video() {
+        // #3757 added video parts; #3758 strips them like image and audio.
+        let stripped = collect_stripped_modalities(&[video_part(None, Some("AAAA"))]);
+        assert!(stripped.video);
+        assert!(!stripped.image);
+        assert!(!stripped.audio);
+        assert!(stripped.any());
+    }
+
+    #[test]
+    fn video_only_message_strips_with_video_placeholder() {
+        // Before #3758 a video-only message survived the pre-strip untouched
+        // because `collect_stripped_modalities` only knew image and audio.
+        let msgs = vec![msg_with_content(vec![
+            MCPContent::Text {
+                text: "watch".to_string(),
+            },
+            video_part(None, Some("AAAA")),
+        ])];
+        let stripped = strip_multimodal_from_messages(&msgs);
+        assert_eq!(stripped.len(), 1);
+        assert!(!messages_have_multimodal_parts(&stripped));
+        let texts = text_parts(&stripped);
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("Multimodal video was stripped")),
+            "{texts:?}"
+        );
+        assert!(texts.iter().any(|t| t.contains("@skill:libragent-plugin")));
+    }
+
+    #[test]
+    fn mixed_media_placeholder_names_all_stripped_kinds() {
+        let msgs = vec![msg_with_content(vec![
+            MCPContent::Image {
+                data: Some("AAAA".to_string()),
+                uri: None,
+                mime_type: "image/png".to_string(),
+            },
+            video_part(None, Some("AAAA")),
+        ])];
+        let stripped = strip_multimodal_from_messages(&msgs);
+        assert!(
+            text_parts(&stripped)
+                .iter()
+                .any(|t| t.contains("Multimodal image/video was stripped")),
+            "{:?}",
+            text_parts(&stripped)
+        );
+    }
+
+    #[cfg(unix)] // the fake plugin is a POSIX shell script
+    #[tokio::test]
+    async fn video_part_reaches_plugin_with_modality_and_local_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let media = tmp.path().join("clip.mp4");
+        std::fs::write(&media, b"fake video bytes").unwrap();
+        install_fake_plugin(tmp.path(), ECHO_REQUEST_PLUGIN);
+        // Inline data must not ride along when a local path exists: the
+        // runner's inline input cap is 20 MiB and videos routinely exceed it.
+        let part = video_part(
+            Some(&format!("file://{}", media.display())),
+            Some("aGVsbG8="),
+        );
+        let (prepared, used_plugin) = prepare_messages_for_media_assist_retry_with_dir(
+            &[msg_with_content(vec![part])],
+            Some(tmp.path()),
+            false,
+        )
+        .await;
+        assert!(used_plugin);
+        let text = text_parts(&prepared).join("\n");
+        assert!(text.contains("[media-assist:video]"), "text: {text}");
+        assert!(text.contains("modality=video"), "text: {text}");
+        assert!(text.contains(&media.display().to_string()), "text: {text}");
+        assert!(
+            !text.contains("aGVsbG8="),
+            "inline video data leaked to the plugin: {text}"
+        );
+    }
+
+    #[cfg(unix)] // the fake plugin is a POSIX shell script
+    #[tokio::test]
+    async fn failing_plugin_strips_video_with_placeholder() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_fake_plugin(
+            tmp.path(),
+            "#!/bin/sh\ncat >/dev/null\necho '{\"ok\":false,\"error\":\"exec_failed\",\"message\":\"no video support\"}'\n",
+        );
+        let (prepared, used_plugin) = prepare_messages_for_media_assist_retry_with_dir(
+            &[msg_with_content(vec![video_part(None, Some("AAAA"))])],
+            Some(tmp.path()),
+            false,
+        )
+        .await;
+        assert!(!used_plugin);
+        assert!(!messages_have_multimodal_parts(&prepared));
+        assert!(
+            text_parts(&prepared)
+                .iter()
+                .any(|t| t.contains("Multimodal video was stripped")),
+            "{:?}",
+            text_parts(&prepared)
+        );
+    }
+
+    #[cfg(unix)] // the fake plugin is a POSIX shell script
+    #[tokio::test]
+    async fn convert_video_parts_converts_video_and_keeps_image_audio() {
+        let tmp = tempfile::tempdir().unwrap();
+        install_fake_plugin(tmp.path(), ECHO_REQUEST_PLUGIN);
+        let messages = vec![msg_with_content(vec![
+            MCPContent::Image {
+                data: Some("AAAA".to_string()),
+                uri: None,
+                mime_type: "image/png".to_string(),
+            },
+            MCPContent::Audio {
+                data: Some("AAAA".to_string()),
+                uri: None,
+                mime_type: "audio/wav".to_string(),
+            },
+            video_part(None, Some("AAAA")),
+        ])];
+        let converted = convert_video_parts_with_dir(&messages, tmp.path()).await;
+        assert_eq!(converted.len(), 1);
+        // The video became plugin text ...
+        let text = text_parts(&converted).join("\n");
+        assert!(text.contains("[media-assist:video]"), "text: {text}");
+        // ... while image and audio parts stay untouched.
+        assert!(converted[0]
+            .content
+            .iter()
+            .any(|p| matches!(p, MCPContent::Image { .. })));
+        assert!(converted[0]
+            .content
+            .iter()
+            .any(|p| matches!(p, MCPContent::Audio { .. })));
+        assert!(!converted[0]
+            .content
+            .iter()
+            .any(|p| matches!(p, MCPContent::Video { .. })));
+    }
+
+    #[tokio::test]
+    async fn convert_video_parts_without_plugin_strips_video_only() {
+        // No plugin installed: the video becomes the placeholder text while
+        // image and audio parts stay untouched.
+        let tmp = tempfile::tempdir().unwrap();
+        let messages = vec![msg_with_content(vec![
+            MCPContent::Image {
+                data: Some("AAAA".to_string()),
+                uri: None,
+                mime_type: "image/png".to_string(),
+            },
+            video_part(None, Some("AAAA")),
+        ])];
+        let converted = convert_video_parts_with_dir(&messages, tmp.path()).await;
+        assert!(converted[0]
+            .content
+            .iter()
+            .any(|p| matches!(p, MCPContent::Image { .. })));
+        assert!(!converted[0]
+            .content
+            .iter()
+            .any(|p| matches!(p, MCPContent::Video { .. })));
+        assert!(
+            text_parts(&converted)
+                .iter()
+                .any(|t| t.contains("Multimodal video was stripped")),
+            "{:?}",
+            text_parts(&converted)
+        );
     }
 }
