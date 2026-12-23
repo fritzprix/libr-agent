@@ -287,6 +287,40 @@ async function toInlineAttachment(
   };
 }
 
+/**
+ * #3759: videos travel as URI-only inline parts. The backend hydrates the
+ * workspace `file://` URI, so the bytes are never read into base64 here.
+ */
+function toVideoInlineAttachment(
+  sessionId: string,
+  filename: string,
+  mimeType: string,
+  fileUrl: string,
+  fileSize: number,
+): AttachmentReference {
+  logger.info('File is video — storing URI-only inline media reference', {
+    filename,
+    mimeType,
+  });
+
+  return {
+    sessionId,
+    status: 'inline',
+    filename,
+    mimeType,
+    size: fileSize,
+    lineCount: 0,
+    preview: filename,
+    uploadedAt: new Date().toISOString(),
+    agentAccess: buildInlineAgentAccess(),
+    inlineContent: {
+      type: 'video',
+      uri: fileUrl,
+      mimeType,
+    },
+  };
+}
+
 export function toWorkspaceOnlyAttachment(
   sessionId: string,
   filename: string,
@@ -439,8 +473,34 @@ export async function addAgentAttachment({
   const isInlineType =
     source.actualMimeType.startsWith('image/') ||
     (source.actualMimeType.startsWith('audio/') && inlineAudio !== false);
+  // #3759: videos are URI-only inline parts — never read the bytes.
+  const isVideoType = source.actualMimeType.startsWith('video/');
 
   try {
+    if (isVideoType) {
+      if (source.fileUrl.startsWith('file://')) {
+        return toVideoInlineAttachment(
+          sessionId,
+          resolvedFilename,
+          source.actualMimeType,
+          source.fileUrl,
+          source.fileSize,
+        );
+      }
+      logger.warn(
+        'Video attachment has no stable workspace URI, saving to workspace only',
+        { filename: resolvedFilename },
+      );
+      return toWorkspaceOnlyAttachment(
+        sessionId,
+        resolvedFilename,
+        source.actualMimeType,
+        source.fileSize,
+        source.workspacePath,
+        'processing_failed',
+      );
+    }
+
     if (isInlineType) {
       try {
         return await toInlineAttachment(
