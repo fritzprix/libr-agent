@@ -42,10 +42,21 @@ async fn spawn_session_impl(
         Err(result) => return Ok(result),
     };
 
-    let device = args
-        .get("device")
-        .and_then(|v| v.as_str())
-        .map(str::to_string);
+    // A non-string `device` is a caller mistake, not "no device": silently
+    // falling back to a local spawn would run the task on the wrong machine
+    // (#3661 review S1.2).
+    let device = match args.get("device") {
+        None | Some(Value::Null) => None,
+        Some(value) => match value.as_str() {
+            Some(text) => Some(text.to_string()),
+            None => {
+                return Ok(invalid_input_error(
+                    "device must be a string: a paired device node id or name; omit it to spawn locally.",
+                    ToolGroup::Agent,
+                ));
+            }
+        },
+    };
     let result = if let Some(device) = device {
         if fork.value {
             return Ok(invalid_input_error(

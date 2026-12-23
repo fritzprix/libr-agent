@@ -109,13 +109,14 @@ pub async fn insert_peer(
     allow_remote_delegation: bool,
     max_execution_mode: &str,
     workspace_root: Option<&str>,
+    platform: &str,
 ) {
     let now = now_ms();
     SqliteKnownPeersRepository::new(db.clone())
         .insert(known_peer::ActiveModel {
             node_id: Set(node_id.to_string()),
             name: Set(format!("peer {node_id}")),
-            platform: Set("linux".to_string()),
+            platform: Set(platform.to_string()),
             last_known_addrs: Set("[]".to_string()),
             relay_url: Set(None),
             paired_at: Set(now),
@@ -181,7 +182,8 @@ pub struct FakeBackend {
     pub spawn_count: Mutex<usize>,
     pub send_count: Mutex<usize>,
     sessions: Mutex<HashMap<String, String>>,
-    pub messages: Mutex<Vec<(String, String)>>,
+    /// Full message objects (`role` + `content` blocks), chronological.
+    pub messages: Mutex<Vec<(String, serde_json::Value)>>,
     pub terminated: Mutex<Vec<String>>,
 }
 
@@ -204,6 +206,18 @@ impl FakeBackend {
             .await
             .expect("session lookup")
             .and_then(|model| model.remote_node_id)
+    }
+
+    /// Seeds an assistant reply so remote `checkSession` output mapping has
+    /// something to extract (#3661 review G1.2).
+    pub fn seed_assistant_reply(&self, session_id: &str, text: &str) {
+        self.messages.lock().unwrap().push((
+            session_id.to_string(),
+            serde_json::json!({
+                "role": "assistant",
+                "content": [{ "type": "text", "text": text }],
+            }),
+        ));
     }
 }
 
@@ -262,10 +276,13 @@ impl RemoteSessionBackend for FakeBackend {
             return Err(format!("Session not found: {session_id}"));
         }
         *self.send_count.lock().unwrap() += 1;
-        self.messages
-            .lock()
-            .unwrap()
-            .push((session_id.to_string(), content.to_string()));
+        self.messages.lock().unwrap().push((
+            session_id.to_string(),
+            serde_json::json!({
+                "role": "user",
+                "content": [{ "type": "text", "text": content }],
+            }),
+        ));
         Ok(serde_json::json!({
             "id": uuid::Uuid::new_v4().to_string(),
             "status": "queued",
@@ -297,7 +314,10 @@ impl RemoteSessionBackend for FakeBackend {
             .unwrap()
             .iter()
             .filter(|(id, _)| id == session_id)
-            .map(|(_, content)| serde_json::json!({ "content": content }))
+            // The real backend orders messages newest-first (rowid DESC),
+            // and consumers such as `latest_session_output` rely on that.
+            .rev()
+            .map(|(_, message)| message.clone())
             .collect();
         Ok(serde_json::json!({ "messages": messages }))
     }

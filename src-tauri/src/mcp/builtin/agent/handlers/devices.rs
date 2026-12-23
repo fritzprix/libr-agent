@@ -6,14 +6,13 @@
 //! client (#3659). Local session IDs are 10 hex characters and never contain
 //! `@` (`utils/session_id.rs`), so the reference form cannot collide.
 
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 use super::super::utils::{
-    build_agent_tool_data, is_wait_complete_status, read_complexity, read_required_string,
-    resolve_model_for_complexity,
+    build_agent_tool_data, is_wait_complete_status, latest_session_output, read_complexity,
+    read_required_string, resolve_model_for_complexity, session_output_is_missing,
 };
 use super::is_inherit_workspace_override;
 use crate::agent::types::CreateSessionRequest;
@@ -95,6 +94,23 @@ pub(crate) fn resolve_device_node(
 
 fn peers_repo(server: &AgentServer) -> SqliteKnownPeersRepository {
     SqliteKnownPeersRepository::new(server.get_db().clone())
+}
+
+/// Absolute-path test that follows the target device's OS (#3661 review
+/// G1.3): Windows peers accept drive (`C:\repo`, `C:/repo`) and UNC
+/// (`\\server\share`) paths, Unix peers need a leading `/`. A caller-OS
+/// `Path::is_absolute()` would reject valid target paths across OSes.
+pub(super) fn is_absolute_for_platform(path: &str, platform: &str) -> bool {
+    if platform.eq_ignore_ascii_case("windows") {
+        let bytes = path.as_bytes();
+        (bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/'))
+            || path.starts_with("\\\\")
+    } else {
+        path.starts_with('/')
+    }
 }
 
 /// The paired device for a remote session reference's node ID, or the error
@@ -221,29 +237,6 @@ pub async fn remote_spawn(
         Err(result) => return Ok(result),
     };
 
-    // workspaceOverride only makes sense as an absolute path on the target
-    // device; "current"/"."/"inherit" name a directory on the caller device.
-    let workspace_path = match args.get("workspaceOverride").and_then(|v| v.as_str()) {
-        None => None,
-        Some(value) if is_inherit_workspace_override(value) => {
-            return Ok(invalid_input_error(
-                "workspaceOverride \"current\"/\".\"/\"inherit\" refers to the caller device and cannot be used for a remote session; pass an absolute path on the target device or omit workspaceOverride.",
-                ToolGroup::Agent,
-            ));
-        }
-        Some(value) if Path::new(value).is_absolute() => Some(value.to_string()),
-        Some(value) => {
-            return Ok(guided_error(
-                ErrorCategory::InvalidInput,
-                format!(
-                    "workspaceOverride '{value}' is not an absolute path; a remote session only accepts an absolute workspace path on the target device."
-                ),
-                ToolGroup::Agent,
-            )
-            .to_mcp_result());
-        }
-    };
-
     let peers = peers_repo(server)
         .list()
         .await
@@ -255,6 +248,32 @@ pub async fn remote_spawn(
                 guided_error(ErrorCategory::InvalidInput, message, ToolGroup::Agent)
                     .to_mcp_result(),
             );
+        }
+    };
+
+    // workspaceOverride only makes sense as an absolute path on the target
+    // device; "current"/"."/"inherit" name a directory on the caller device.
+    // The absolute check follows the target's OS so cross-OS delegation
+    // works (#3661 review G1.3).
+    let workspace_path = match args.get("workspaceOverride").and_then(|v| v.as_str()) {
+        None => None,
+        Some(value) if is_inherit_workspace_override(value) => {
+            return Ok(invalid_input_error(
+                "workspaceOverride \"current\"/\".\"/\"inherit\" refers to the caller device and cannot be used for a remote session; pass an absolute path on the target device or omit workspaceOverride.",
+                ToolGroup::Agent,
+            ));
+        }
+        Some(value) if is_absolute_for_platform(value, &peer.platform) => Some(value.to_string()),
+        Some(value) => {
+            return Ok(guided_error(
+                ErrorCategory::InvalidInput,
+                format!(
+                    "workspaceOverride '{value}' is not an absolute path on the target device ({}); a remote session only accepts an absolute workspace path on the target device.",
+                    peer.platform
+                ),
+                ToolGroup::Agent,
+            )
+            .to_mcp_result());
         }
     };
 
@@ -363,7 +382,11 @@ pub async fn remote_check_session(
         Ok(client) => client,
         Err(result) => return Ok(result),
     };
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    // Clamping an extreme `timeout` keeps the deadline arithmetic from
+    // panicking (#3661 review S1.1); ten years effectively means "wait
+    // until complete".
+    let deadline =
+        Instant::now() + Duration::from_secs(timeout_secs.min(315_360_000 /* 10 years */));
     // The loop only exits through the wait-complete/timeout break, so `status`
     // is always assigned before it is read below.
     let status;
@@ -394,13 +417,17 @@ pub async fn remote_check_session(
         tokio::time::sleep(REMOTE_POLL_INTERVAL).await;
     }
 
-    // The message count rides along best-effort: a failed read only drops the
-    // count, the status is the point of the call.
-    let message_count = client
+    // The remote transcript rides along best-effort: a failed read only
+    // drops the output, the status is the point of the call. Remote
+    // messages arrive newest-first (the backend orders by rowid DESC),
+    // exactly what `latest_session_output` expects (#3661 review G1.2).
+    let remote_output = client
         .get_messages(node_id, remote_id, Some(500))
         .await
         .ok()
-        .and_then(|body| body.get("messages").and_then(Value::as_array).map(Vec::len));
+        .and_then(|body| body.get("messages").and_then(Value::as_array).cloned())
+        .map(|messages| latest_session_output(&messages))
+        .filter(|output| !session_output_is_missing(output));
     let timed_out = wait && !is_wait_complete_status(&status);
     let mut message = format!(
         "Remote session {session_ref} on device '{}' is {status}",
@@ -409,8 +436,11 @@ pub async fn remote_check_session(
     if timed_out {
         message.push_str(" (timed out waiting)");
     }
-    if let Some(count) = message_count {
-        message.push_str(&format!(" Messages: {count}."));
+    if let Some(output) = remote_output.as_deref() {
+        message.push_str(&format!("\n\nResult:\n{output}"));
+        message.push_str(&format!(
+            "\n\nIf you need more detail, use agent__messageToSession(\"{session_ref}\", message=\"Please share the complete output or file contents.\") to ask the remote session for the full result."
+        ));
     }
     let hint = SuccessHint::new(
         message.clone(),
@@ -433,6 +463,10 @@ pub async fn remote_check_session(
     );
     data.insert("status".to_string(), Value::String(status));
     data.insert("timedOut".to_string(), Value::Bool(timed_out));
+    if let Some(output) = remote_output {
+        // Same `result` field the local checkSession result carries.
+        data.insert("result".to_string(), Value::String(output));
+    }
     insert_remote_ref_fields(&mut data, session_ref, node_id, remote_id, &peer.name);
     Ok(hint.to_mcp_result_with_data(Some(Value::Object(data))))
 }

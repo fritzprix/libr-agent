@@ -12,7 +12,9 @@ use sea_orm::DatabaseConnection;
 use serde_json::{json, Value};
 
 use super::check_session;
-use super::devices::{list_devices, resolve_device_node, route_session_ref, SessionRefRoute};
+use super::devices::{
+    is_absolute_for_platform, list_devices, resolve_device_node, route_session_ref, SessionRefRoute,
+};
 use super::{message_to_session, spawn_session, stop_session};
 use crate::entity::known_peer;
 use crate::mcp::builtin::agent::AgentServer;
@@ -147,8 +149,8 @@ fn resolve_device_node_matches_id_then_unique_name() {
 #[tokio::test]
 async fn list_devices_reports_paired_peers_with_status() {
     let (server, db, dir) = server_for("list").await;
-    insert_peer(&db, "node-aaaa", false, "normal", None).await;
-    insert_peer(&db, "node-bbbb", true, "yolo", None).await;
+    insert_peer(&db, "node-aaaa", false, "normal", None, "linux").await;
+    insert_peer(&db, "node-bbbb", true, "yolo", None, "linux").await;
 
     let result = list_devices(&server, json!({}))
         .await
@@ -214,7 +216,7 @@ async fn remote_spawn_with_unknown_device_returns_guidance() {
 #[tokio::test]
 async fn remote_spawn_rejects_caller_side_workspace_override() {
     let (server, db, dir) = server_for("spawn-workspace").await;
-    insert_peer(&db, "node-dev", false, "normal", None).await;
+    insert_peer(&db, "node-dev", false, "normal", None, "linux").await;
 
     let result = spawn_session(
         &server,
@@ -238,7 +240,7 @@ async fn remote_spawn_rejects_caller_side_workspace_override() {
 #[tokio::test]
 async fn remote_spawn_rejects_fork() {
     let (server, db, dir) = server_for("spawn-fork").await;
-    insert_peer(&db, "node-dev", false, "normal", None).await;
+    insert_peer(&db, "node-dev", false, "normal", None, "linux").await;
 
     let result = spawn_session(
         &server,
@@ -361,7 +363,9 @@ async fn remote_session_roundtrip_spawn_check_message_stop() {
     assert_eq!(*backend_b.spawn_count.lock().unwrap(), 1);
 
     // checkSession routes the reference to the remote status; the fake
-    // backend's sessions are `idle`, which is wait-complete.
+    // backend's sessions are `idle`, which is wait-complete. The seeded
+    // assistant reply must surface as the result (#3661 review G1.2).
+    backend_b.seed_assistant_reply(&remote_id_of(&remote_ref), "remote work finished");
     let checked = check_session(
         &server,
         json!({ "sessionId": remote_ref, "wait": false }),
@@ -372,6 +376,17 @@ async fn remote_session_roundtrip_spawn_check_message_stop() {
     assert_ne!(checked.is_error, Some(true), "{}", result_text(&checked));
     assert_eq!(structured(&checked)["status"], json!("idle"));
     assert!(result_text(&checked).contains(&remote_ref));
+    assert!(
+        result_text(&checked).contains("remote work finished"),
+        "{}",
+        result_text(&checked)
+    );
+    assert_eq!(
+        structured(&checked)["result"],
+        json!("remote work finished"),
+        "{}",
+        result_text(&checked)
+    );
 
     // messageToSession delivers through the remote API.
     let messaged = message_to_session(
@@ -393,7 +408,7 @@ async fn remote_session_roundtrip_spawn_check_message_stop() {
         .lock()
         .unwrap()
         .iter()
-        .any(|(id, content)| *id == remote_id && content == "keep going"));
+        .any(|(id, message)| *id == remote_id && message["content"][0]["text"] == "keep going"));
 
     // stopSession terminates the remote session.
     let stopped = stop_session(&server, json!({ "sessionId": remote_ref }), CALLER)
@@ -401,6 +416,102 @@ async fn remote_session_roundtrip_spawn_check_message_stop() {
         .expect("MCPResult");
     assert_ne!(stopped.is_error, Some(true), "{}", result_text(&stopped));
     assert!(backend_b.terminated.lock().unwrap().contains(&remote_id));
+
+    cleanup(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// Cross-OS workspace validation (#3661 review G1.3)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn is_absolute_for_platform_matches_target_os() {
+    // Unix targets accept leading-slash paths only.
+    assert!(is_absolute_for_platform("/home/alice/repo", "linux"));
+    assert!(is_absolute_for_platform("/home/alice/repo", "macos"));
+    assert!(!is_absolute_for_platform("C:\\Users\\alice\\repo", "linux"));
+    assert!(!is_absolute_for_platform("repo", "linux"));
+    // Windows targets accept drive and UNC paths, not leading slashes.
+    assert!(is_absolute_for_platform(
+        "C:\\Users\\alice\\repo",
+        "windows"
+    ));
+    assert!(is_absolute_for_platform("C:/Users/alice/repo", "windows"));
+    assert!(is_absolute_for_platform(
+        "\\\\server\\share\\repo",
+        "windows"
+    ));
+    assert!(!is_absolute_for_platform("/home/alice/repo", "windows"));
+    assert!(!is_absolute_for_platform("repo", "windows"));
+}
+
+#[tokio::test]
+async fn remote_spawn_workspace_override_follows_target_platform() {
+    let (server, db, dir) = server_for("spawn-platform").await;
+    insert_peer(&db, "node-win", false, "normal", None, "windows").await;
+    insert_peer(&db, "node-unix", false, "normal", None, "linux").await;
+
+    // A Windows drive path passes the absolute check on a Windows target;
+    // the spawn then fails later on transport (no p2p service here), which
+    // is not the workspace rejection we are testing.
+    let win_path = spawn_session(
+        &server,
+        json!({
+            "configId": "test-assistant",
+            "task": "do work",
+            "complexity": "normal",
+            "device": "node-win",
+            "workspaceOverride": "C:\\Users\\alice\\repo",
+        }),
+        CALLER,
+    )
+    .await
+    .expect("MCPResult");
+    assert!(
+        !result_text(&win_path).contains("not an absolute path"),
+        "{}",
+        result_text(&win_path)
+    );
+
+    let unix_rejected = spawn_session(
+        &server,
+        json!({
+            "configId": "test-assistant",
+            "task": "do work",
+            "complexity": "normal",
+            "device": "node-unix",
+            "workspaceOverride": "C:\\Users\\alice\\repo",
+        }),
+        CALLER,
+    )
+    .await
+    .expect("MCPResult");
+    assert_eq!(unix_rejected.is_error, Some(true));
+    assert!(
+        result_text(&unix_rejected).contains("not an absolute path on the target device (linux)"),
+        "{}",
+        result_text(&unix_rejected)
+    );
+
+    let win_rejected = spawn_session(
+        &server,
+        json!({
+            "configId": "test-assistant",
+            "task": "do work",
+            "complexity": "normal",
+            "device": "node-win",
+            "workspaceOverride": "/home/alice/repo",
+        }),
+        CALLER,
+    )
+    .await
+    .expect("MCPResult");
+    assert_eq!(win_rejected.is_error, Some(true));
+    assert!(
+        result_text(&win_rejected).contains("not an absolute path on the target device (windows)"),
+        "{}",
+        result_text(&win_rejected)
+    );
 
     cleanup(&dir);
 }
