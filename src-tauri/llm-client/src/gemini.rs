@@ -74,8 +74,13 @@ fn part(content: &ContentPart) -> Value {
             data: Some(data),
             mime_type,
         } => inline_data(data, mime_type, "audio/mp3"),
+        ContentPart::Video {
+            data: Some(data),
+            mime_type,
+        } => inline_data(data, mime_type, "video/mp4"),
         ContentPart::Image { data: None, .. } => json!({ "text": "[Image not available]" }),
         ContentPart::Audio { data: None, .. } => json!({ "text": "[Audio not available]" }),
+        ContentPart::Video { data: None, .. } => json!({ "text": "[Video not available]" }),
         ContentPart::Unsupported(kind) => {
             json!({ "text": format!("[Unsupported content: {kind}]") })
         }
@@ -808,6 +813,32 @@ mod tests {
         assert_eq!(responses[3]["inlineData"]["mimeType"], "image/png");
         // A result whose call is unknown is kept as text.
         assert_eq!(responses[4], json!({ "text": "orphan" }));
+    }
+
+    #[test]
+    fn video_parts_use_inline_data_with_an_mp4_fallback() {
+        // #3757: video with data goes out as inlineData (video/mp4 fallback for
+        // an empty mime type); a part without data becomes text.
+        let out = contents(&[message(
+            Role::User,
+            vec![
+                text("look"),
+                ContentPart::Video {
+                    data: Some("RkHL".to_string()),
+                    mime_type: String::new(),
+                },
+                ContentPart::Video {
+                    data: None,
+                    mime_type: "video/mp4".to_string(),
+                },
+            ],
+        )]);
+        let parts = out[0]["parts"].as_array().unwrap();
+        assert_eq!(
+            parts[1],
+            json!({ "inlineData": { "mimeType": "video/mp4", "data": "RkHL" } })
+        );
+        assert_eq!(parts[2], json!({ "text": "[Video not available]" }));
     }
 
     #[test]

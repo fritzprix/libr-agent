@@ -18,7 +18,10 @@ pub(crate) fn text_of(content: &[ContentPart]) -> String {
 }
 
 pub(crate) fn is_media(part: &ContentPart) -> bool {
-    matches!(part, ContentPart::Image { .. } | ContentPart::Audio { .. })
+    matches!(
+        part,
+        ContentPart::Image { .. } | ContentPart::Audio { .. } | ContentPart::Video { .. }
+    )
 }
 
 /// One content part in the OpenAI multimodal format.
@@ -53,11 +56,28 @@ fn content_part(part: &ContentPart) -> Value {
                 "input_audio": { "data": data, "format": format },
             })
         }
+        ContentPart::Video {
+            data: Some(data),
+            mime_type,
+        } => {
+            let mime = if mime_type.is_empty() {
+                "video/mp4"
+            } else {
+                mime_type
+            };
+            json!({
+                "type": "video_url",
+                "video_url": { "url": format!("data:{mime};base64,{data}") },
+            })
+        }
         ContentPart::Image { data: None, .. } => {
             json!({ "type": "text", "text": "[Image not available]" })
         }
         ContentPart::Audio { data: None, .. } => {
             json!({ "type": "text", "text": "[Audio not available]" })
+        }
+        ContentPart::Video { data: None, .. } => {
+            json!({ "type": "text", "text": "[Video not available]" })
         }
         ContentPart::Unsupported(kind) => {
             json!({ "type": "text", "text": format!("[Unsupported content: {kind}]") })
@@ -154,12 +174,19 @@ pub(crate) fn chat_messages(system_prompt: Option<&str>, messages: &[ChatMessage
                     .iter()
                     .filter(|part| matches!(part, ContentPart::Image { .. }))
                     .count();
-                let audios = media.len() - images;
+                let videos = media
+                    .iter()
+                    .filter(|part| matches!(part, ContentPart::Video { .. }))
+                    .count();
+                let audios = media.len() - images - videos;
                 if images > 0 {
                     parts.push(format!("[Image output: {images} file(s)]"));
                 }
                 if audios > 0 {
                     parts.push(format!("[Audio output: {audios} file(s)]"));
+                }
+                if videos > 0 {
+                    parts.push(format!("[Video output: {videos} file(s)]"));
                 }
                 out.push(json!({
                     "role": "tool",
@@ -415,6 +442,42 @@ mod tests {
     }
 
     #[test]
+    fn tool_media_counts_video_separately_from_audio() {
+        // #3757: video in a tool result gets its own `[Video output: n file(s)]`
+        // note and is not counted as audio.
+        let mut assistant = message(Role::Assistant, Vec::new());
+        assistant.tool_calls = vec![call("call_9", "media__captureScreen")];
+        let mut tool = message(
+            Role::Tool,
+            vec![
+                text("captured"),
+                ContentPart::Video {
+                    data: Some("RkHL".to_string()),
+                    mime_type: "video/mp4".to_string(),
+                },
+                ContentPart::Audio {
+                    data: Some("UklG".to_string()),
+                    mime_type: "audio/wav".to_string(),
+                },
+            ],
+        );
+        tool.tool_call_id = Some("call_9".to_string());
+
+        let out = chat_messages(None, &[assistant, tool]);
+
+        assert_eq!(
+            out[1]["content"],
+            "captured\n\n[Audio output: 1 file(s)]\n\n[Video output: 1 file(s)]"
+        );
+        assert_eq!(out[2]["role"], "user");
+        assert_eq!(
+            out[2]["content"][1]["video_url"]["url"],
+            "data:video/mp4;base64,RkHL"
+        );
+        assert_eq!(out[2]["content"][2]["input_audio"]["format"], "wav");
+    }
+
+    #[test]
     fn user_media_and_unsupported_parts_use_the_multimodal_array() {
         let out = chat_messages(
             None,
@@ -431,6 +494,10 @@ mod tests {
                         mime_type: "image/png".to_string(),
                     },
                     ContentPart::Unsupported("resource".to_string()),
+                    ContentPart::Video {
+                        data: Some("RkHL".to_string()),
+                        mime_type: "video/mp4".to_string(),
+                    },
                 ],
             )],
         );
@@ -438,6 +505,7 @@ mod tests {
         assert_eq!(parts[1]["input_audio"]["format"], "wav");
         assert_eq!(parts[2]["text"], "[Image not available]");
         assert_eq!(parts[3]["text"], "[Unsupported content: resource]");
+        assert_eq!(parts[4]["video_url"]["url"], "data:video/mp4;base64,RkHL");
     }
 
     #[test]

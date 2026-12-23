@@ -72,6 +72,11 @@ pub enum ContentPart {
         data: Option<String>,
         mime_type: String,
     },
+    /// `data` is base64; `None` when only a reference to the file was kept.
+    Video {
+        data: Option<String>,
+        mime_type: String,
+    },
     /// Content a provider cannot receive, by kind (for example `resource`).
     Unsupported(String),
 }

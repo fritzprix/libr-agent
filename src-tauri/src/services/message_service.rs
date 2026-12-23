@@ -115,6 +115,18 @@ pub(crate) fn message_signature(msg: &Message) -> Option<String> {
                     mime_type
                 ));
             }
+            crate::mcp::types::MCPContent::Video {
+                data,
+                uri,
+                mime_type,
+            } => {
+                parts.push(format!(
+                    "video:{}:{}:{}",
+                    data.as_deref().unwrap_or(""),
+                    uri.as_deref().unwrap_or(""),
+                    mime_type
+                ));
+            }
             crate::mcp::types::MCPContent::Resource { resource, .. } => {
                 parts.push(format!(
                     "resource:{}",
