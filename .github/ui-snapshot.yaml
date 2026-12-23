@@ -331,23 +331,24 @@ screens:
       - waitFor: '[data-testid="message-action-bar"]'
   # #3740: the edit-and-resend (Pencil) button on a standard user message in
   # the default document layout. The user turn's footer carries the
-  # `message-footer-user` testid. The `session:` step's navigation is
-  # fire-and-forget, and the previous screen's message list (with its own
-  # action bars) can still be mounted when `send` runs, so first wait for
-  # those bars to unmount: every later selector can then only match this
-  # session's DOM. Coarse-pointer emulation keeps the reveal-gated footer
-  # visible for the capture (same rule as chat-session-touch-pointer); the
-  # reveal keeps the user footer in view while the assistant turn streams
-  # below it.
+  # `message-footer-user` testid. A short scripted reply keeps the turn small
+  # so the user message stays in view; the wait on the assistant footer
+  # (rendered only once that message is no longer streaming) lets the
+  # one-shot click below run on the stable completed DOM instead of a
+  # turn-start transient. On fine-pointer runners — which have no
+  # coarse-pointer emulation channel — the click focuses the footer
+  # (tabIndex=-1) so focus-within reveals the hover-gated footer for the
+  # capture, the same trick as chat-session-document-footer-focus; on
+  # Windows the coarse-pointer emulation keeps the footer visible anyway.
   - name: chat-session-document-user-edit
     steps:
       - session: edit-demo
-      - waitGone: '[data-testid="message-action-bar"]'
       - waitFor: '[data-testid="agent-chat-body"]'
       - emulate: coarse-pointer
+      - llm: { text: 'Done.' }
       - send: Show the edit button on my message.
-      - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
-      - reveal: '[data-testid="message-footer-user"]'
+      - waitFor: '[data-testid="message-footer"]'
+      - click: '[data-testid="message-footer-user"]'
       - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
   # #3638: the Fork button in the assistant action bar creates a new session
   # and opens it. The forked session's sidebar entry carries the "Forked from
