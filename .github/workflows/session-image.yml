@@ -65,6 +65,50 @@ jobs:
           platforms: ${{ env.PLATFORMS }}
           size-limit-mb: ${{ env.SIZE_LIMIT_MB }}
 
+      # Desktop image (#3770): built from the base image the step above pushed
+      # into the job's registry. Reported, not published; SIZE_LIMIT_MB does
+      # not apply to it.
+      - name: Build desktop image
+        uses: docker/build-push-action@v7
+        with:
+          context: docker
+          file: docker/Dockerfile.desktop
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          provenance: false
+          tags: localhost:5000/libragent-session-desktop:ci
+          build-args: |
+            BASE_IMAGE=localhost:5000/libragent-session:ci
+          cache-from: type=gha,scope=session-image-desktop
+          cache-to: type=gha,mode=max,scope=session-image-desktop
+
+      - name: Report desktop image compressed size
+        shell: bash
+        env:
+          LOCAL_IMAGE: localhost:5000/libragent-session-desktop:ci
+        run: |
+          set -euo pipefail
+          REPOSITORY="${LOCAL_IMAGE#localhost:5000/}"
+          REGISTRY="http://localhost:5000/v2/${REPOSITORY%%:*}/manifests"
+          ACCEPT_INDEX='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json'
+          ACCEPT_MANIFEST='application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
+
+          {
+            echo "### Desktop image compressed size"
+            echo
+            echo "| Platform | Size (MB) |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          while read -r PLATFORM DIGEST; do
+            BYTES=$(curl -fsS -H "Accept: $ACCEPT_MANIFEST" "$REGISTRY/$DIGEST" \
+              | jq '[.config.size] + [.layers[].size] | add')
+            MB=$(awk "BEGIN { printf \"%.1f\", $BYTES / 1000000 }")
+            echo "$PLATFORM: $MB MB"
+            echo "| $PLATFORM | $MB |" >> "$GITHUB_STEP_SUMMARY"
+          done < <(curl -fsS -H "Accept: $ACCEPT_INDEX" "$REGISTRY/${REPOSITORY##*:}" \
+            | jq -r '.manifests[] | select(.platform.os == "linux") | "\(.platform.os)/\(.platform.architecture) \(.digest)"')
+
   # Release tags only (no pre-release tags): the app pulls `<major>.<minor>.<patch>`.
   # The tag push checks out the tag itself, so only tagged code is published.
   publish:

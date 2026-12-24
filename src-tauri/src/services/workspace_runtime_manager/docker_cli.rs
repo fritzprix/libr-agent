@@ -70,6 +70,11 @@ pub(super) const ROOT_HARDENING_LABEL: &str = "com.libragent.root_hardening";
 /// `hardening_run_args` changes, so that older containers are recreated.
 pub(super) const ROOT_HARDENING_VERSION: &str = "2";
 
+/// Label set on containers created with the virtual X display (#3770). The
+/// value is `1` when the display was requested; a missing label means false,
+/// so a config change recreates the container.
+pub(super) const VIRTUAL_DISPLAY_LABEL: &str = "com.libragent.virtual_display";
+
 /// True when the container carries `label=1`. Containers created before a label existed lack
 /// it and must be recreated.
 pub(super) async fn docker_container_has_label(
