@@ -1064,13 +1064,18 @@ screens:
       - waitFor: '[data-testid^="device-delegation-"]'
       - waitFor: '[data-testid^="device-revoke-"]'
   # #3779: short viewport — SidebarContent is the single vertical scroll
-  # surface. A 900x560 window keeps desktop width (the sidebar would become a
-  # mobile Sheet below 768 px) while the fixed header + Main + Library groups
-  # no longer fit; `reveal` scrolls the last Library item (Devices) into view
+  # surface. 1000x560 keeps desktop width (the sidebar would become a mobile
+  # Sheet below 768 px) while the fixed header + Main + Library groups no
+  # longer fit; `reveal` scrolls the last Library item (Devices) into view
   # inside SidebarContent, proving bottom items stay reachable by scrolling.
+  # The width stays at the runner default on purpose: WebKitGTK evaluates
+  # em-based media queries (Tailwind `md:` = 48em) against the scaled root
+  # font, so at the app's 1.1 UI scale `md:block` only kicks in at ~845 CSS
+  # px (~930 physical px). A 900 px-wide window lands in that hidden-desktop
+  # band and the sidebar never becomes visible there.
   - name: sidebar-short-viewport
     steps:
-      - window: 900x560
+      - window: 1000x560
       - waitFor: '[data-slot="sidebar-content"]'
       - reveal: 'a[href="/devices"]'
       - waitFor: 'a[href="/devices"]'
