@@ -261,7 +261,7 @@ export function ModelSettingsImportDialog({
           </Button>
           <Button
             onClick={() => void handleImport()}
-            disabled={loading || error !== null || applying}
+            disabled={loading || error !== null || applying || nothingToImport}
             data-testid="import-confirm-button"
           >
             {applying
