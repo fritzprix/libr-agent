@@ -8,7 +8,7 @@ use crate::session_isolation::{
 
 use super::error::{RuntimeResult, WorkspaceRuntimeError};
 
-pub(super) fn docker_container_name(session: &SessionMetadata) -> RuntimeResult<String> {
+pub(crate) fn docker_container_name(session: &SessionMetadata) -> RuntimeResult<String> {
     session
         .docker_container_name
         .clone()

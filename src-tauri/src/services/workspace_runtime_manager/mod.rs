@@ -1,10 +1,10 @@
 mod command;
 mod container;
-mod docker_cli;
+pub(crate) mod docker_cli;
 mod error;
 mod provisioning;
 mod root_exec;
-mod session_config;
+pub(crate) mod session_config;
 
 #[cfg(test)]
 mod exec_env_tests;

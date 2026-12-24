@@ -95,7 +95,6 @@ impl BuiltinMCPServer for MediaServer {
             "listenContent" => {
                 handlers::handle_listen_content(args, workspace_dir, session_id).await
             }
-            #[cfg(feature = "gui")]
             "captureScreen" => {
                 handlers::handle_capture_screen(args, workspace_dir, session_id).await
             }
