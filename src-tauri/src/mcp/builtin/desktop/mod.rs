@@ -57,12 +57,14 @@ impl BuiltinMCPServer for DesktopServer {
         &self,
         tool_name: &str,
         args: Value,
-        _session_id: Option<String>,
+        session_id: Option<String>,
     ) -> Result<MCPResult, String> {
         log::debug!("Desktop server tool called: {}", tool_name);
 
         match tool_name {
-            "computerControl" => handlers::handle_computer_control(args).await,
+            // Route by the calling session's workspace isolation (#3771):
+            // host display via enigo, container virtual display via xdotool.
+            "computerControl" => handlers::route_computer_control(args, session_id).await,
             _ => Err(format!("Unknown tool: {tool_name}")),
         }
     }

@@ -1,6 +1,13 @@
 //! Image-local to absolute virtual-desktop coordinate mapping and monitor bounds validation.
+//!
+//! Pure parsing/mapping helpers are always compiled; the `xcap` monitor
+//! enumeration (bounds checks, `display_index` resolution) exists only in GUI
+//! builds. The container virtual-display path (#3771) uses the pure helpers
+//! plus its own fixed virtual-display bounds.
 
 use serde_json::Value;
+
+#[cfg(feature = "gui")]
 use xcap::Monitor;
 
 /// Mapping used when converting image-local screenshot coordinates to absolute
@@ -75,9 +82,20 @@ fn optional_positive_f64(args: &Value, name: &str) -> Result<Option<f64>, String
     }
 }
 
-/// Build an image→absolute mapping from `display_index` and/or explicit origin/scale
-/// fields copied from `media__captureScreen` structured content.
-pub fn resolve_image_coord_mapping(args: &Value) -> Result<Option<ImageCoordMapping>, String> {
+/// Parsed and validated coordinate-mapping arguments (`display_index`,
+/// explicit origin, and image→absolute scales).
+pub(super) struct ParsedCoordArgs {
+    pub display_index: Option<usize>,
+    pub origin: Option<(i32, i32)>,
+    pub width_scale: f64,
+    pub height_scale: f64,
+}
+
+/// Parse and validate `display_index` / `origin_x/y` / `width_scale` /
+/// `height_scale` args. Shared by the host path (monitor resolution via xcap)
+/// and the container path (single virtual display, #3771), so both report
+/// identical errors for identical bad input.
+pub(super) fn parse_coord_args(args: &Value) -> Result<ParsedCoordArgs, String> {
     let display_index = match args.get("display_index") {
         None => None,
         Some(v) => {
@@ -114,24 +132,61 @@ pub fn resolve_image_coord_mapping(args: &Value) -> Result<Option<ImageCoordMapp
         );
     }
 
-    if display_index.is_none() && origin_x.is_none() {
+    let origin = match (origin_x, origin_y) {
+        (Some(ox), Some(oy)) => Some((ox, oy)),
+        _ => None,
+    };
+    let (width_scale, height_scale) = resolve_image_to_absolute_scales(width_scale, height_scale);
+
+    Ok(ParsedCoordArgs {
+        display_index,
+        origin,
+        width_scale,
+        height_scale,
+    })
+}
+
+/// Build an image→absolute mapping from `display_index` and/or explicit origin/scale
+/// fields copied from `media__captureScreen` structured content.
+pub fn resolve_image_coord_mapping(args: &Value) -> Result<Option<ImageCoordMapping>, String> {
+    let parsed = parse_coord_args(args)?;
+
+    if parsed.display_index.is_none() && parsed.origin.is_none() {
         // Absolute virtual-desktop coordinates (legacy / advanced mode).
         return Ok(None);
     }
 
-    let (resolved_width_scale, resolved_height_scale) =
-        resolve_image_to_absolute_scales(width_scale, height_scale);
-
-    if let (Some(ox), Some(oy)) = (origin_x, origin_y) {
+    if let Some((ox, oy)) = parsed.origin {
         return Ok(Some(ImageCoordMapping {
             origin_x: ox,
             origin_y: oy,
-            width_scale: resolved_width_scale,
-            height_scale: resolved_height_scale,
+            width_scale: parsed.width_scale,
+            height_scale: parsed.height_scale,
         }));
     }
 
-    let idx = display_index.expect("display_index checked above");
+    let idx = parsed.display_index.expect("checked above");
+    #[cfg(feature = "gui")]
+    {
+        monitor_mapping(idx, parsed.width_scale, parsed.height_scale)
+    }
+    #[cfg(not(feature = "gui"))]
+    {
+        let _ = (idx, parsed.width_scale, parsed.height_scale);
+        Err(
+            "Resolving 'display_index' to a monitor requires the GUI build (xcap monitor enumeration). In a Docker session with a virtual display, use display_index 0 or omit it."
+                .to_string(),
+        )
+    }
+}
+
+/// Resolve `display_index` against the physical monitors via xcap (GUI builds).
+#[cfg(feature = "gui")]
+fn monitor_mapping(
+    idx: usize,
+    width_scale: f64,
+    height_scale: f64,
+) -> Result<Option<ImageCoordMapping>, String> {
     let monitors = Monitor::all().map_err(|e| format!("Failed to enumerate monitors: {e}"))?;
     if monitors.is_empty() {
         return Err("No active display monitors found on the system.".to_string());
@@ -157,8 +212,8 @@ pub fn resolve_image_coord_mapping(args: &Value) -> Result<Option<ImageCoordMapp
     Ok(Some(ImageCoordMapping {
         origin_x: mon_x,
         origin_y: mon_y,
-        width_scale: resolved_width_scale,
-        height_scale: resolved_height_scale,
+        width_scale,
+        height_scale,
     }))
 }
 
@@ -182,6 +237,7 @@ pub(super) fn map_optional_point(
 }
 
 /// Validate coordinates against physical monitor bounds if displays are accessible.
+#[cfg(feature = "gui")]
 pub(super) fn validate_coordinates(x: i32, y: i32) -> Result<(), String> {
     // Check against detected monitors
     match Monitor::all() {

@@ -22,7 +22,6 @@ pub enum BuiltinServiceId {
     SetupWizard,
     Tool, // Unified Tool Domain
     Media,
-    #[cfg(feature = "gui")]
     Desktop,
 }
 
@@ -53,7 +52,6 @@ impl BuiltinServiceId {
             "setup-wizard" | "setup_wizard" | "bootstrap" => Some(Self::SetupWizard),
             "tool" => Some(Self::Tool),
             "media" => Some(Self::Media),
-            #[cfg(feature = "gui")]
             "desktop" => Some(Self::Desktop),
             _ => None,
         }
@@ -77,7 +75,6 @@ impl BuiltinServiceId {
             Self::SetupWizard => "setup-wizard",
             Self::Tool => "tool",
             Self::Media => "media",
-            #[cfg(feature = "gui")]
             Self::Desktop => "desktop",
         }
     }
@@ -160,7 +157,6 @@ pub const BUILTIN_SERVICE_REGISTRY: &[BuiltinServiceEntry] = &[
         canonical: "media",
         optional: true,
     },
-    #[cfg(feature = "gui")]
     BuiltinServiceEntry {
         variant: BuiltinServiceId::Desktop,
         canonical: "desktop",

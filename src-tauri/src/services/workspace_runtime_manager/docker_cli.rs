@@ -216,7 +216,7 @@ pub(super) async fn run_status_command(mut cmd: AsyncCommand) -> RuntimeResult<(
 
 /// Absolute path of the docker CLI on the host PATH, so a `PATH` in the child env (meant for
 /// the container) cannot change which `docker` the host runs. Falls back to a PATH lookup.
-pub(super) fn docker_program() -> std::path::PathBuf {
+pub(crate) fn docker_program() -> std::path::PathBuf {
     let names: &[&str] = if cfg!(windows) {
         &["docker.exe", "docker"]
     } else {
@@ -229,7 +229,7 @@ pub(super) fn docker_program() -> std::path::PathBuf {
         .unwrap_or_else(|| std::path::PathBuf::from("docker"))
 }
 
-pub(super) fn apply_docker_cli_env(cmd: &mut AsyncCommand) {
+pub(crate) fn apply_docker_cli_env(cmd: &mut AsyncCommand) {
     // On Windows GUI hosts, docker.exe is a console subsystem binary; without this
     // flag every runShell/docker exec flashes a terminal window.
     crate::utils::platform::suppress_console_window_async(cmd);
