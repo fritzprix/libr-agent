@@ -229,6 +229,32 @@
       "normal": "기본",
       "yolo": "YOLO",
       "unsafe": "Full Auto"
+    },
+    "import": {
+      "title": "{{name}}의 모델 설정 가져오기",
+      "description": "{{name}}에서 가져올 항목을 선택하세요. 가져오기를 클릭하기 전까지는 아무것도 저장되지 않습니다.",
+      "includeApiKeys": "API 키 포함",
+      "loading": "설정 확인 중…",
+      "nothing": "가져올 항목이 없습니다 — 이 기기가 이미 일치합니다.",
+      "missingTitle": "추가될 항목",
+      "conflictsTitle": "충돌",
+      "overwrite": "덮어쓰기",
+      "keepLocal": "로컬 유지",
+      "import": "가져오기",
+      "importing": "가져오는 중…",
+      "cancel": "취소",
+      "success": "설정 {{added}}개를 가져오고, {{overwritten}}개를 덮어쓰고, 로컬 값 {{kept}}개를 유지했습니다",
+      "promptTitle": "{{name}}의 모델 설정을 가져올까요?",
+      "promptDescription": "페어링한 기기의 빠져 있는 모델 및 제공자 설정을 추가합니다. 이미 존재하는 설정의 처리 방식은 직접 선택합니다.",
+      "promptImport": "설정 가져오기",
+      "promptDismiss": "나중에",
+      "kind": {
+        "serviceConfig": "제공자",
+        "customProvider": "사용자 정의 제공자",
+        "preferredModel": "선호 모델",
+        "fallbackModel": "대체 모델",
+        "complexityModelMapping": "복잡도별 모델 매핑"
+      }
     }
   },
   "history": {

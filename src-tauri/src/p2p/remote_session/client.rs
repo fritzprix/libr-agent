@@ -239,6 +239,18 @@ impl RemoteSessionClient {
         .await
     }
 
+    /// Reads the peer's model and provider settings for the import dialog
+    /// (#3662). `include_api_keys` decides whether the answer carries `apiKey`
+    /// values; neither side logs the answer body.
+    pub async fn get_model_settings(
+        &self,
+        peer: &str,
+        include_api_keys: bool,
+    ) -> Result<serde_json::Value, RemoteCallError> {
+        self.call(peer, &RemoteRequest::GetModelSettings { include_api_keys })
+            .await
+    }
+
     /// One logical call with bounded retries: a connection-level failure
     /// reconnects and retries with the same request IDs (#3659); refusals,
     /// backend errors, and protocol errors are returned as-is.

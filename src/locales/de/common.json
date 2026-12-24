@@ -229,6 +229,32 @@
       "normal": "Normal",
       "yolo": "YOLO",
       "unsafe": "Vollautomatik"
+    },
+    "import": {
+      "title": "Modelleinstellungen von {{name}} importieren",
+      "description": "Wähle aus, was von {{name}} übernommen werden soll. Nichts wird gespeichert, bis du auf Importieren klickst.",
+      "includeApiKeys": "API-Schlüssel einbeziehen",
+      "loading": "Einstellungen werden geprüft…",
+      "nothing": "Nichts zu importieren — dieses Gerät entspricht bereits.",
+      "missingTitle": "Werden hinzugefügt",
+      "conflictsTitle": "Konflikte",
+      "overwrite": "Überschreiben",
+      "keepLocal": "Lokal behalten",
+      "import": "Importieren",
+      "importing": "Wird importiert…",
+      "cancel": "Abbrechen",
+      "success": "{{added}} Einstellungen importiert, {{overwritten}} überschrieben, {{kept}} lokale Werte beibehalten",
+      "promptTitle": "Modelleinstellungen von {{name}} importieren?",
+      "promptDescription": "Füge die fehlenden Modell- und Anbieter-Einstellungen des gerade gepaarten Geräts hinzu. Du entscheidest, was mit Einstellungen passiert, die hier bereits existieren.",
+      "promptImport": "Einstellungen importieren",
+      "promptDismiss": "Nicht jetzt",
+      "kind": {
+        "serviceConfig": "Anbieter",
+        "customProvider": "Eigener Anbieter",
+        "preferredModel": "Bevorzugtes Modell",
+        "fallbackModel": "Ersatzmodell",
+        "complexityModelMapping": "Modellzuordnung nach Komplexität"
+      }
     }
   },
   "history": {
