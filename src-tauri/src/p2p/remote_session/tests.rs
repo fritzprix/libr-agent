@@ -71,7 +71,7 @@ async fn retried_create_session_returns_the_first_session_and_spawns_once() {
     let dir = temp_dir("idem_create").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
 
     let request = create("req-1", None, None);
     let first = ctx.handle_request(&request, "peer-b").await;
@@ -95,7 +95,7 @@ async fn a_different_request_id_creates_a_different_session() {
     let dir = temp_dir("idem_create_two").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
 
     let first = ctx
         .handle_request(&create("req-1", None, None), "peer-b")
@@ -113,7 +113,7 @@ async fn retried_send_message_delivers_exactly_one_message() {
     let dir = temp_dir("idem_send").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
 
     let created = ctx
         .handle_request(&create("req-1", None, None), "peer-b")
@@ -140,7 +140,7 @@ async fn peer_with_delegation_disabled_is_refused() {
     let dir = temp_dir("delegation_off").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", false, "yolo", None).await;
+    insert_peer(&db, "peer-b", false, "yolo", None, "linux").await;
 
     let response = ctx
         .handle_request(&create("req-1", None, None), "peer-b")
@@ -155,7 +155,7 @@ async fn mode_above_the_peer_maximum_is_refused_and_equal_is_allowed() {
     let dir = temp_dir("mode_cap").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "normal", None).await;
+    insert_peer(&db, "peer-b", true, "normal", None, "linux").await;
 
     // Yolo exceeds the peer's maximum.
     let response = ctx
@@ -177,7 +177,7 @@ async fn mode_above_the_peer_maximum_is_refused_and_equal_is_allowed() {
     // A higher peer maximum raises the ceiling.
     let db2 = migrated_db(&dir, "recv2").await;
     let (ctx2, backend2) = test_context(&db2).await;
-    insert_peer(&db2, "peer-b", true, "yolo", None).await;
+    insert_peer(&db2, "peer-b", true, "yolo", None, "linux").await;
     let ok2 = ctx2
         .handle_request(&create("req-3", None, Some(ExecutionMode::Yolo)), "peer-b")
         .await;
@@ -198,7 +198,7 @@ async fn workspace_path_outside_the_peer_root_is_refused() {
 
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", Some(&root_str)).await;
+    insert_peer(&db, "peer-b", true, "yolo", Some(&root_str), "linux").await;
 
     let response = ctx
         .handle_request(&create("req-1", Some(&outside_str), None), "peer-b")
@@ -220,7 +220,7 @@ async fn a_deleted_peer_is_refused() {
     let dir = temp_dir("deleted_peer").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
 
     let ok = ctx
         .handle_request(&create("req-1", None, None), "peer-b")
@@ -244,8 +244,8 @@ async fn a_peer_cannot_touch_another_peers_session() {
     let dir = temp_dir("ownership").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
-    insert_peer(&db, "peer-c", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
+    insert_peer(&db, "peer-c", true, "yolo", None, "linux").await;
 
     let created = ctx
         .handle_request(&create("req-1", None, None), "peer-b")
@@ -293,7 +293,7 @@ async fn an_unknown_session_reference_is_refused() {
     let dir = temp_dir("unknown_session").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, _backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
 
     let response = ctx
         .handle_request(
@@ -312,8 +312,8 @@ async fn a_parent_session_owned_by_another_peer_or_locally_is_refused() {
     let dir = temp_dir("parent_ownership").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
-    insert_peer(&db, "peer-c", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
+    insert_peer(&db, "peer-c", true, "yolo", None, "linux").await;
 
     // A session created by peer b.
     let created = ctx
@@ -365,7 +365,7 @@ async fn an_unset_mode_inheriting_a_parent_above_the_ceiling_is_refused() {
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
     // The peer starts with a yolo ceiling and creates a yolo parent.
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
     let parent = ctx
         .handle_request(&create("req-1", None, Some(ExecutionMode::Yolo)), "peer-b")
         .await;
@@ -408,7 +408,7 @@ async fn a_send_retry_under_a_different_alias_delivers_once() {
     let dir = temp_dir("alias_send").await;
     let db = migrated_db(&dir, "recv").await;
     let (ctx, backend) = test_context(&db).await;
-    insert_peer(&db, "peer-b", true, "yolo", None).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
 
     let created = ctx
         .handle_request(&create("req-1", None, None), "peer-b")
@@ -514,7 +514,10 @@ async fn remote_session_survives_connection_close_and_stays_readable() {
         .get_messages(wire.b.node_id(), &created.id, None)
         .await
         .expect("messages over the wire");
-    assert_eq!(messages["messages"][0]["content"], "hello remote");
+    assert_eq!(
+        messages["messages"][0]["content"][0]["text"],
+        "hello remote"
+    );
 
     let terminated = client
         .terminate_session(wire.b.node_id(), &created.id)
