@@ -8,6 +8,7 @@
 //! capability token in the `X-LibrAgent-E2E-Control` header.
 
 mod circuit_break;
+mod devices_seed;
 mod fail_invoke;
 mod handlers;
 mod interactions;

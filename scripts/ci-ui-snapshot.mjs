@@ -13,6 +13,12 @@
 //   omits the terminating chunks) so the session stays in a guarded status
 //   (Busy) deterministically on all OS runners; `release: true`-style
 //   `release` steps unpark held turns when a screen must continue past them.
+// Step vocabulary addition (#3768):
+// - `seedPeers: <count>` or `seedPeers: [{name, platform?, ...}]` inserts
+//   paired-device rows through the debug control route `devices/seed` before
+//   the screen navigates, so the Devices tab captures its per-device controls
+//   instead of only the empty state. Seeded peers have no addresses and show
+//   the offline badge by design.
 // Usage: node <this> <output-dir>
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -53,9 +59,38 @@ const STEP_KINDS = new Set([
   'release',
   'drag',
   'dragEnd',
+  'seedPeers',
   'state',
   'fail',
 ]);
+
+// Default platform label per runner OS for seeded peers (#3768).
+const SEED_PLATFORM_BY_OS = {
+  win32: 'windows',
+  darwin: 'macos',
+  linux: 'linux',
+};
+
+// Fills the defaults the `devices/seed` route documents (#3768): the count
+// form becomes numbered peers, and every peer gets the runner's platform
+// label plus the route's default permission values.
+function normalizeSeedPeers(value) {
+  const peers =
+    typeof value === 'number'
+      ? Array.from({ length: value }, (_, index) => ({
+          name: `CI Peer ${index + 1}`,
+        }))
+      : value;
+  return peers.map((peer) => ({
+    name: peer.name,
+    platform: peer.platform || SEED_PLATFORM_BY_OS[process.platform] || 'linux',
+    allowRemoteDelegation: peer.allowRemoteDelegation ?? true,
+    maxExecutionMode: peer.maxExecutionMode ?? 'normal',
+    ...(peer.workspaceRoot === undefined
+      ? {}
+      : { workspaceRoot: peer.workspaceRoot }),
+  }));
+}
 
 function parseWindowSize(value) {
   const match = /^(\d+)x(\d+)$/.exec(String(value).trim());
@@ -183,6 +218,36 @@ function validateScreens(screens) {
           throw new Error(
             `screen "${screen.name}" fail step times must be a positive integer`,
           );
+        }
+      }
+      if (kind === 'seedPeers') {
+        // #3768: a count (1-8) or a list of peers that each carry a
+        // non-empty name; the seed route re-checks the values.
+        const count =
+          typeof value === 'number'
+            ? value
+            : Array.isArray(value)
+              ? value.length
+              : Number.NaN;
+        if (!Number.isInteger(count) || count < 1 || count > 8) {
+          throw new Error(
+            `screen "${screen.name}" seedPeers step requires a count or a 1-8 peer list (found ${JSON.stringify(value)})`,
+          );
+        }
+        if (Array.isArray(value)) {
+          for (const peer of value) {
+            if (
+              !peer ||
+              typeof peer !== 'object' ||
+              Array.isArray(peer) ||
+              typeof peer.name !== 'string' ||
+              !peer.name.trim()
+            ) {
+              throw new Error(
+                `screen "${screen.name}" seedPeers step requires every peer to have a non-empty name`,
+              );
+            }
+          }
         }
       }
       lastKind = kind;
@@ -509,6 +574,11 @@ try {
     release: () => {
       mock.release();
     },
+    // #3768: seed paired-device rows through the debug control route so the
+    // Devices tab renders its per-device controls; seeded peers have no
+    // addresses and show the offline badge by design.
+    seedPeers: (value) =>
+      control('devices/seed', { peers: normalizeSeedPeers(value) }),
     // #3601: pin or restore the session status + runtime state through the
     // debug e2e plane, so a screen can capture a transient lifecycle state
     // (the blocking loader's failed state) deterministically.

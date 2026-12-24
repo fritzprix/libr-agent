@@ -46,6 +46,7 @@ use crate::agent::AgentSessionManager;
 use crate::server::access_guard::AccessDenied;
 use crate::server::e2e_control::token::{capability_token, header_matches};
 
+use super::devices_seed::handle_devices_seed;
 use super::fail_invoke::{handle_fail_invoke, handle_fail_invoke_clear};
 use super::interactions::{
     handle_circuit_break_resume, handle_get_interactions, handle_tool_approval, handle_user_prompt,
@@ -347,6 +348,18 @@ pub fn e2e_control_routes_with_capability(
         .and(warp::delete())
         .and_then(handle_fail_invoke_clear);
 
+    // POST /api/e2e-control/devices/seed: insert known_peers rows so the
+    // Devices tab renders per-device controls in the snapshot (#3768)
+    let devices_seed = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("devices"))
+        .and(warp::path("seed"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and(super::super::routes::json_body())
+        .and_then(handle_devices_seed);
+
     // POST /api/e2e-control/window (no agent manager: show/hide + resize the main window, #2903)
     let window = warp::path("api")
         .and(warp::path("e2e-control"))
@@ -370,6 +383,7 @@ pub fn e2e_control_routes_with_capability(
         .or(state_release)
         .or(fail_invoke)
         .or(fail_invoke_clear)
+        .or(devices_seed)
         .or(window)
         .or(ui)
 }

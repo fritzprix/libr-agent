@@ -61,6 +61,15 @@
 #   dragEnd: true         clear the drag hover state left by a previous
 #                        `drag:` step (emits `leave` to every drop zone);
 #                        dragState persists until leave/drop.
+#   seedPeers: <count> | [{name, platform?, allowRemoteDelegation?,
+#                          maxExecutionMode?, workspaceRoot?}]
+#                        insert paired-device rows through the debug control
+#                        route `devices/seed` (#3768) so the Devices tab
+#                        renders its per-device controls; run it before
+#                        `goto`. The count form numbers the peers ("CI Peer
+#                        1", …); every list peer needs a non-empty name.
+#                        Seeded peers have no addresses and show Offline by
+#                        design.
 #
 # The extension is never connected on CI, so the install steps list
 # ('... ol') appears once the Agent browser section has loaded its status.
@@ -1035,10 +1044,22 @@ screens:
       - click: 'button[aria-label^="Start session with"]'
       - waitFor: '[data-testid="workspace-pick-button"]'
   # #3660: the Devices tab — one frame with the sidebar Devices item and the
-  # /devices page (pairing card, custom relay URL card, and the settled
-  # device-list empty state; CI has no paired devices).
+  # /devices page (pairing card, custom relay URL card, and the device list).
+  # #3768: seed one paired device before navigating so the per-device
+  # controls (delegation switch, max-mode select, workspace-root input,
+  # revoke button) are captured instead of only the empty state; the seeded
+  # peer is offline by design (no addresses to dial).
   - name: devices
     steps:
+      - seedPeers:
+          - name: CI Laptop
+            platform: linux
+            allowRemoteDelegation: true
+            maxExecutionMode: normal
+            workspaceRoot: /ci/workspace
       - goto: /devices
       - waitFor: '[data-testid="devices-page"]'
-      - waitFor: '[data-testid="devices-empty"]'
+      - waitFor: '[data-testid^="device-row-"]'
+      - reveal: '[data-testid^="device-row-"]'
+      - waitFor: '[data-testid^="device-delegation-"]'
+      - waitFor: '[data-testid^="device-revoke-"]'
