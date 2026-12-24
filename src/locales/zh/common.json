@@ -229,6 +229,32 @@
       "normal": "标准",
       "yolo": "YOLO",
       "unsafe": "完全自动"
+    },
+    "import": {
+      "title": "从 {{name}} 导入模型设置",
+      "description": "选择要从 {{name}} 导入的内容。点击「导入」之前不会保存任何内容。",
+      "includeApiKeys": "包含 API 密钥",
+      "loading": "正在检查设置…",
+      "nothing": "无需导入 — 此设备已匹配。",
+      "missingTitle": "将添加",
+      "conflictsTitle": "冲突",
+      "overwrite": "覆盖",
+      "keepLocal": "保留本地",
+      "import": "导入",
+      "importing": "正在导入…",
+      "cancel": "取消",
+      "success": "已导入 {{added}} 项设置，覆盖 {{overwritten}} 项，保留 {{kept}} 项本地值",
+      "promptTitle": "要从 {{name}} 导入模型设置吗?",
+      "promptDescription": "添加刚配对设备中缺失的模型和提供商设置。由你决定如何处理此处已有的设置。",
+      "promptImport": "导入设置",
+      "promptDismiss": "暂不",
+      "kind": {
+        "serviceConfig": "提供商",
+        "customProvider": "自定义提供商",
+        "preferredModel": "首选模型",
+        "fallbackModel": "备用模型",
+        "complexityModelMapping": "按复杂度映射模型"
+      }
     }
   },
   "history": {

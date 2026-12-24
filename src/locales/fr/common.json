@@ -229,6 +229,32 @@
       "normal": "Normal",
       "yolo": "YOLO",
       "unsafe": "Auto complet"
+    },
+    "import": {
+      "title": "Importer les paramètres de modèles de {{name}}",
+      "description": "Choisissez quoi importer de {{name}}. Rien n'est enregistré tant que vous ne cliquez pas sur Importer.",
+      "includeApiKeys": "Inclure les clés d'API",
+      "loading": "Vérification des paramètres…",
+      "nothing": "Rien à importer — cet appareil correspond déjà.",
+      "missingTitle": "Sera ajouté",
+      "conflictsTitle": "Conflits",
+      "overwrite": "Remplacer",
+      "keepLocal": "Garder le local",
+      "import": "Importer",
+      "importing": "Importation…",
+      "cancel": "Annuler",
+      "success": "{{added}} paramètres importés, {{overwritten}} remplacés, {{kept}} valeurs locales conservées",
+      "promptTitle": "Importer les paramètres de modèles de {{name}} ?",
+      "promptDescription": "Ajoutez les paramètres de modèles et de fournisseurs manquants de l'appareil que vous venez d'associer. Vous décidez ce qui arrive aux paramètres déjà présents ici.",
+      "promptImport": "Importer les paramètres",
+      "promptDismiss": "Pas maintenant",
+      "kind": {
+        "serviceConfig": "Fournisseur",
+        "customProvider": "Fournisseur personnalisé",
+        "preferredModel": "Modèle préféré",
+        "fallbackModel": "Modèle de secours",
+        "complexityModelMapping": "Association des modèles par complexité"
+      }
     }
   },
   "history": {

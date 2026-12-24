@@ -229,6 +229,32 @@
       "normal": "標準",
       "yolo": "YOLO",
       "unsafe": "フルオート"
+    },
+    "import": {
+      "title": "{{name}} のモデル設定をインポート",
+      "description": "{{name}} から取り込む内容を選択します。インポートをクリックするまで何も保存されません。",
+      "includeApiKeys": "APIキーを含める",
+      "loading": "設定を確認中…",
+      "nothing": "インポートする内容はありません — このデバイスはすでに一致しています。",
+      "missingTitle": "追加されます",
+      "conflictsTitle": "競合",
+      "overwrite": "上書き",
+      "keepLocal": "ローカルを保持",
+      "import": "インポート",
+      "importing": "インポート中…",
+      "cancel": "キャンセル",
+      "success": "{{added}} 件の設定をインポートし、{{overwritten}} 件を上書きし、{{kept}} 件のローカル値を保持しました",
+      "promptTitle": "{{name}} のモデル設定をインポートしますか?",
+      "promptDescription": "ペアリングしたデバイスの不足しているモデルとプロバイダーの設定を追加します。すでに存在する設定の扱いを選択できます。",
+      "promptImport": "設定をインポート",
+      "promptDismiss": "後で",
+      "kind": {
+        "serviceConfig": "プロバイダー",
+        "customProvider": "カスタムプロバイダー",
+        "preferredModel": "優先モデル",
+        "fallbackModel": "フォールバックモデル",
+        "complexityModelMapping": "複雑さ別のモデル割り当て"
+      }
     }
   },
   "history": {

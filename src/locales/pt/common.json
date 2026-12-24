@@ -229,6 +229,32 @@
       "normal": "Normal",
       "yolo": "YOLO",
       "unsafe": "Auto completo"
+    },
+    "import": {
+      "title": "Importar configurações de modelos de {{name}}",
+      "description": "Escolha o que trazer de {{name}}. Nada é salvo até você clicar em Importar.",
+      "includeApiKeys": "Incluir chaves de API",
+      "loading": "Verificando configurações…",
+      "nothing": "Nada para importar — este dispositivo já corresponde.",
+      "missingTitle": "Será adicionado",
+      "conflictsTitle": "Conflitos",
+      "overwrite": "Substituir",
+      "keepLocal": "Manter local",
+      "import": "Importar",
+      "importing": "Importando…",
+      "cancel": "Cancelar",
+      "success": "{{added}} configurações importadas, {{overwritten}} substituídas, {{kept}} valores locais mantidos",
+      "promptTitle": "Importar configurações de modelos de {{name}}?",
+      "promptDescription": "Adicione as configurações de modelos e provedores ausentes do dispositivo que você acabou de parear. Você decide o que acontece com as configurações que já existem aqui.",
+      "promptImport": "Importar configurações",
+      "promptDismiss": "Agora não",
+      "kind": {
+        "serviceConfig": "Provedor",
+        "customProvider": "Provedor personalizado",
+        "preferredModel": "Modelo preferido",
+        "fallbackModel": "Modelo alternativo",
+        "complexityModelMapping": "Atribuição de modelos por complexidade"
+      }
     }
   },
   "history": {

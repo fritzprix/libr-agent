@@ -45,6 +45,8 @@ export { DEFAULT_SETTING };
 interface SettingsContextType {
   value: Settings;
   update: (settings: Partial<Settings>) => Promise<void>;
+  /** Reloads settings from storage after an external write (#3662 import). */
+  reload: () => Promise<void>;
   isLoading: boolean;
   error: Error | null;
 }
@@ -127,6 +129,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     [load, settingsService],
   );
 
+  // Reload method: re-reads settings after a write that bypassed `update`
+  // (the #3662 settings import stores keys directly in Rust).
+  const reload = useCallback(async () => {
+    await load();
+  }, [load]);
+
   const contextValue: SettingsContextType | null = useMemo(() => {
     if (!loaded) {
       return null;
@@ -135,9 +143,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       value: loaded,
       isLoading: loading,
       update,
+      reload,
       error: error ?? null,
     };
-  }, [loaded, loading, update, error]);
+  }, [loaded, loading, update, reload, error]);
 
   const modalViewContextValue: SettingModalViewContextType = useMemo(() => {
     return {

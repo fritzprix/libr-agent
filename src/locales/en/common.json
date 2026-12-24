@@ -229,6 +229,32 @@
       "normal": "Normal",
       "yolo": "YOLO",
       "unsafe": "Full Auto"
+    },
+    "import": {
+      "title": "Import model settings from {{name}}",
+      "description": "Choose what to bring over from {{name}}. Nothing is saved until you click Import.",
+      "includeApiKeys": "Include API keys",
+      "loading": "Checking settings…",
+      "nothing": "Nothing to import — this device already matches.",
+      "missingTitle": "Will be added",
+      "conflictsTitle": "Conflicts",
+      "overwrite": "Overwrite",
+      "keepLocal": "Keep local",
+      "import": "Import",
+      "importing": "Importing…",
+      "cancel": "Cancel",
+      "success": "Imported {{added}} settings, overwrote {{overwritten}}, kept {{kept}} local values",
+      "promptTitle": "Import model settings from {{name}}?",
+      "promptDescription": "Add the missing model and provider settings from the device you just paired. You choose what happens to settings that already exist here.",
+      "promptImport": "Import settings",
+      "promptDismiss": "Not now",
+      "kind": {
+        "serviceConfig": "Provider",
+        "customProvider": "Custom provider",
+        "preferredModel": "Preferred model",
+        "fallbackModel": "Fallback model",
+        "complexityModelMapping": "Complexity model mapping"
+      }
     }
   },
   "history": {

@@ -21,6 +21,14 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import {
   generatePairingTicket,
   getCustomRelayUrl,
   listDevices,
@@ -30,6 +38,7 @@ import {
   updateDevicePermissions,
   type DeviceInfo,
 } from '@/lib/backend/devices';
+import { ModelSettingsImportDialog } from './ModelSettingsImportDialog';
 
 /** The execution mode ceilings a peer may be limited to (#3659). */
 const EXECUTION_MODES = ['normal', 'yolo', 'unsafe'] as const;
@@ -53,6 +62,17 @@ export function DevicesPage() {
   // Bumped when a workspace-root save fails so the uncontrolled input
   // remounts back to the stored value (#3660 review S1.2).
   const [workspaceSync, setWorkspaceSync] = useState(0);
+  // The #3662 import flow: the peer to ask about, and the peer whose import
+  // dialog is open. The dialog mounts only while open, so every open starts
+  // from the default state.
+  const [importPrompt, setImportPrompt] = useState<{
+    nodeId: string;
+    name: string;
+  } | null>(null);
+  const [importTarget, setImportTarget] = useState<{
+    nodeId: string;
+    name: string;
+  } | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -72,6 +92,32 @@ export function DevicesPage() {
         // The relay field stays empty; saving still works.
       });
   }, [refresh]);
+
+  // The issuer side gets no event when a ticket is redeemed (#3662): poll
+  // the device list while a ticket is active and offer the import as soon as
+  // the new peer shows up.
+  useEffect(() => {
+    if (!ticket) {
+      return;
+    }
+    const known = new Set(devices.map((device) => device.nodeId));
+    const timer = setInterval(() => {
+      listDevices()
+        .then((list) => {
+          const fresh = list.find((device) => !known.has(device.nodeId));
+          if (fresh) {
+            setTicket(null);
+            setTicketExpiresAt(null);
+            setDevices(list);
+            setImportPrompt({ nodeId: fresh.nodeId, name: fresh.name });
+          }
+        })
+        .catch(() => {
+          // Keep polling; the next tick retries.
+        });
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [ticket, devices]);
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -105,6 +151,9 @@ export function DevicesPage() {
       toast.success(t('devices.pair.paired', { name: device.name }));
       setRedeemInput('');
       await refresh();
+      // Ask right away whether to import the new peer's model settings
+      // (#3662); declining changes nothing.
+      setImportPrompt({ nodeId: device.nodeId, name: device.name });
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -382,6 +431,59 @@ export function DevicesPage() {
           ))}
         </CardContent>
       </Card>
+
+      {importPrompt && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setImportPrompt(null);
+            }
+          }}
+        >
+          <DialogContent data-testid="import-prompt-dialog">
+            <DialogHeader>
+              <DialogTitle>
+                {t('devices.import.promptTitle', { name: importPrompt.name })}
+              </DialogTitle>
+              <DialogDescription>
+                {t('devices.import.promptDescription')}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setImportPrompt(null)}
+                data-testid="import-prompt-dismiss"
+              >
+                {t('devices.import.promptDismiss')}
+              </Button>
+              <Button
+                onClick={() => {
+                  setImportTarget(importPrompt);
+                  setImportPrompt(null);
+                }}
+                data-testid="import-prompt-import"
+              >
+                {t('devices.import.promptImport')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {importTarget && (
+        <ModelSettingsImportDialog
+          nodeId={importTarget.nodeId}
+          deviceName={importTarget.name}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setImportTarget(null);
+            }
+          }}
+        />
+      )}
     </div>
   );
 }

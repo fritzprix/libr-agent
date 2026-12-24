@@ -7,13 +7,17 @@
 
 use crate::entity::known_peer;
 use crate::execution_mode::ExecutionMode;
-use crate::p2p::{P2pService, CUSTOM_RELAY_SETTING_KEY};
+use crate::p2p::{
+    model_settings_import::{self, ApplySummary, ModelSettingsPreview},
+    P2pService, CUSTOM_RELAY_SETTING_KEY,
+};
 use crate::repositories::known_peers_repository::{
     KnownPeersRepository, SqliteKnownPeersRepository,
 };
 use crate::repositories::settings_repository::SettingsRepository;
 use crate::state::{get_database_connection, get_settings_repository, try_get_p2p_service};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// One paired device for the Devices tab.
@@ -197,6 +201,46 @@ pub async fn set_custom_relay_url(url: Option<String>) -> Result<(), String> {
             .map_err(|e| e.to_string())?,
     }
     Ok(())
+}
+
+/// Previews what importing the paired device's model and provider settings
+/// would change (#3662): entries missing locally plus entries that conflict
+/// with a local value. Writes nothing.
+#[tauri::command]
+pub async fn preview_peer_model_settings(
+    node_id: String,
+    include_api_keys: bool,
+) -> Result<ModelSettingsPreview, String> {
+    let service = require_service()?;
+    model_settings_import::preview_peer_model_settings(
+        &service.remote_client(),
+        get_settings_repository(),
+        &node_id,
+        include_api_keys,
+    )
+    .await
+}
+
+/// Applies the model and provider settings import (#3662): adds every missing
+/// entry and resolves each conflict per `choices` (`entry id` ->
+/// `overwrite`/`keep`; an unknown value fails the command instead of
+/// defaulting). Without keys, the local `apiKey` values survive every write.
+#[tauri::command]
+pub async fn apply_peer_model_settings(
+    node_id: String,
+    include_api_keys: bool,
+    choices: HashMap<String, String>,
+) -> Result<ApplySummary, String> {
+    let service = require_service()?;
+    let parsed = model_settings_import::parse_conflict_choices(&choices)?;
+    model_settings_import::apply_peer_model_settings(
+        &service.remote_client(),
+        get_settings_repository(),
+        &node_id,
+        include_api_keys,
+        &parsed,
+    )
+    .await
 }
 
 #[cfg(test)]

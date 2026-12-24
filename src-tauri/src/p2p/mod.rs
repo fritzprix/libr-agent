@@ -12,6 +12,7 @@
 //! to the per-peer permissions in `known_peers`.
 
 pub mod device_key;
+pub mod model_settings_import;
 pub mod remote_session;
 pub mod service;
 pub mod ticket;

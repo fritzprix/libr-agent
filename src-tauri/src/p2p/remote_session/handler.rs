@@ -28,7 +28,7 @@ use crate::p2p::remote_session::REMOTE_READ_TIMEOUT;
 use crate::repositories::known_peers_repository::{
     KnownPeersRepository, SqliteKnownPeersRepository,
 };
-use crate::repositories::{SessionRepository, SqliteSessionRepository};
+use crate::repositories::{SessionRepository, SqliteSessionRepository, SqliteSettingsRepository};
 use crate::server::handlers::helpers::resolve_session_ref_in;
 
 /// How long a sender waits for the caller to close the connection after the
@@ -103,6 +103,13 @@ impl RemoteSessionContext {
                 return RemoteResponse::error(format!("peer lookup failed: {error}"));
             }
         };
+        // Model settings import (#3662): pairing is the only gate — reading
+        // the five settings keys runs no remote operation, and the user
+        // explicitly chose to import from this peer. Every other request
+        // needs the delegation switch on top of pairing.
+        if let RemoteRequest::GetModelSettings { include_api_keys } = request {
+            return self.handle_get_model_settings(*include_api_keys).await;
+        }
         if !peer_model.allow_remote_delegation {
             return RemoteResponse::refused(
                 refusal::DELEGATION_DISABLED,
@@ -111,6 +118,9 @@ impl RemoteSessionContext {
         }
 
         match request {
+            RemoteRequest::GetModelSettings { .. } => RemoteResponse::error(
+                "GetModelSettings must be dispatched before the delegation gate",
+            ),
             RemoteRequest::CreateSession {
                 request_id,
                 session,
@@ -151,6 +161,19 @@ impl RemoteSessionContext {
                     Err(response) => response,
                 }
             }
+        }
+    }
+
+    /// `get_model_settings` (#3662): the five model and provider settings
+    /// keys, with every `apiKey` field removed when the caller did not ask
+    /// for keys. The answer body is never logged.
+    async fn handle_get_model_settings(&self, include_api_keys: bool) -> RemoteResponse {
+        let settings = SqliteSettingsRepository::new(self.db.clone());
+        match crate::p2p::model_settings_import::collect_model_settings(&settings, include_api_keys)
+            .await
+        {
+            Ok(body) => RemoteResponse::ok(body),
+            Err(error) => RemoteResponse::error(error),
         }
     }
 

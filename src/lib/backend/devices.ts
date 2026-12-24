@@ -64,3 +64,57 @@ export async function getCustomRelayUrl(): Promise<string | null> {
 export async function setCustomRelayUrl(url: string | null): Promise<void> {
   return safeInvoke<void>('set_custom_relay_url', { url });
 }
+
+/** One importable model/provider settings entry (#3662). */
+export interface ModelSettingsImportEntry {
+  /** Entry category. */
+  kind: string;
+  /** Provider key, custom provider id, or complexity level; empty for the plain model keys. */
+  key: string;
+  /** Display name; never an API key value. */
+  label: string;
+}
+
+/** What an import would change (#3662). */
+export interface ModelSettingsPreviewInfo {
+  /** Entries the local device has no value for; imported without asking. */
+  missing: ModelSettingsImportEntry[];
+  /** Entries that differ from a local value; need a per-entry choice. */
+  conflicts: ModelSettingsImportEntry[];
+}
+
+/** What an apply run changed (#3662). */
+export interface ModelSettingsApplySummary {
+  added: number;
+  overwritten: number;
+  kept: number;
+}
+
+/** The stable id the import dialog answers a conflict choice with (#3662). */
+export function modelSettingsEntryId(entry: ModelSettingsImportEntry): string {
+  return entry.key ? `${entry.kind}:${entry.key}` : entry.kind;
+}
+
+/** Previews what importing a paired device's model settings would change. */
+export async function previewPeerModelSettings(
+  nodeId: string,
+  includeApiKeys: boolean,
+): Promise<ModelSettingsPreviewInfo> {
+  return safeInvoke<ModelSettingsPreviewInfo>('preview_peer_model_settings', {
+    nodeId,
+    includeApiKeys,
+  });
+}
+
+/** Applies the model settings import with the user's per-conflict choices. */
+export async function applyPeerModelSettings(
+  nodeId: string,
+  includeApiKeys: boolean,
+  choices: Record<string, 'overwrite' | 'keep'>,
+): Promise<ModelSettingsApplySummary> {
+  return safeInvoke<ModelSettingsApplySummary>('apply_peer_model_settings', {
+    nodeId,
+    includeApiKeys,
+    choices,
+  });
+}

@@ -53,6 +53,10 @@ pub enum RemoteRequest {
     },
     /// Terminate a session, like `POST /api/sessions/:id/terminate`.
     TerminateSession { session_id: String },
+    /// Read the five model and provider settings keys for the post-pairing
+    /// import dialog (#3662). The receiver answers only for a paired peer;
+    /// `include_api_keys` decides whether the answer carries `apiKey` values.
+    GetModelSettings { include_api_keys: bool },
 }
 
 /// Response status: `ok` carries the operation result, `refused` is a
