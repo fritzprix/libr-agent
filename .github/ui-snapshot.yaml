@@ -1063,3 +1063,14 @@ screens:
       - reveal: '[data-testid^="device-row-"]'
       - waitFor: '[data-testid^="device-delegation-"]'
       - waitFor: '[data-testid^="device-revoke-"]'
+  # #3779: short viewport — SidebarContent is the single vertical scroll
+  # surface. A 900x560 window keeps desktop width (the sidebar would become a
+  # mobile Sheet below 768 px) while the fixed header + Main + Library groups
+  # no longer fit; `reveal` scrolls the last Library item (Devices) into view
+  # inside SidebarContent, proving bottom items stay reachable by scrolling.
+  - name: sidebar-short-viewport
+    steps:
+      - window: 900x560
+      - waitFor: '[data-slot="sidebar-content"]'
+      - reveal: 'a[href="/devices"]'
+      - waitFor: 'a[href="/devices"]'
