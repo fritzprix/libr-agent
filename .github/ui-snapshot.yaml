@@ -1085,5 +1085,8 @@ screens:
   # desktop sidebar on every OS.
   - name: sidebar-mid-width
     steps:
-      - window: 900x900
+      # 650 height: the macOS runner window caps around 684 physical px
+      # (a 900-height request fails the run's reply check); 650 is the
+      # height existing screens already prove on macOS.
+      - window: 900x650
       - waitFor: '[data-slot="sidebar-content"]'
