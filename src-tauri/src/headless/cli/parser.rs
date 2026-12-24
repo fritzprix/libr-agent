@@ -161,6 +161,7 @@ struct ParsedFlags {
     model: Option<String>,
     provider: Option<String>,
     isolation: WorkspaceIsolationMode,
+    isolation_given: bool,
     execution_mode: Option<ExecutionMode>,
     output_format: Option<OutputFormat>,
     timeout_secs: Option<u64>,
@@ -195,6 +196,7 @@ fn collect_flags(args: &[String]) -> Result<Collected, CliUsageError> {
     let mut model_flag: Option<String> = None;
     let mut provider_flag: Option<String> = None;
     let mut isolation = WorkspaceIsolationMode::Host;
+    let mut isolation_given = false;
     let mut execution_mode: Option<ExecutionMode> = None;
     let mut output_format: Option<OutputFormat> = None;
     let mut timeout_secs: Option<u64> = None;
@@ -307,6 +309,7 @@ fn collect_flags(args: &[String]) -> Result<Collected, CliUsageError> {
             }
             "--isolation" => {
                 isolation = parse_isolation(&take_option_value(flag, inline_val, &mut iter)?)?;
+                isolation_given = true;
             }
             "--execution-mode" => {
                 execution_mode = Some(parse_execution_mode(&take_option_value(
@@ -402,6 +405,7 @@ fn collect_flags(args: &[String]) -> Result<Collected, CliUsageError> {
         model: model_flag,
         provider: provider_flag,
         isolation,
+        isolation_given,
         execution_mode,
         output_format,
         timeout_secs,
@@ -434,6 +438,7 @@ fn resolve_command(
         model: model_flag,
         provider: provider_flag,
         isolation,
+        isolation_given,
         execution_mode,
         output_format,
         timeout_secs,
@@ -597,6 +602,7 @@ fn resolve_command(
             model: model_flag,
             provider: provider_flag,
             isolation,
+            isolation_given,
             execution_mode,
             output_format: output_format.unwrap_or_default(),
             timeout_secs,
@@ -665,6 +671,7 @@ fn resolve_command(
                 model: model_flag,
                 provider: provider_flag,
                 isolation,
+                isolation_given,
                 execution_mode,
                 output_format: output_format.unwrap_or_default(),
                 timeout_secs,
