@@ -29,6 +29,7 @@ fn stdio_config() -> MCPServerConfig {
 
 fn docker_target() -> StdioExecTarget {
     StdioExecTarget::from_session(test_docker_session(DockerWorkspaceConfig {
+        virtual_display: false,
         image: Some("python:3.12-slim".to_string()),
         attach_container: None,
         workdir: None,

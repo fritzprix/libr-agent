@@ -599,6 +599,7 @@ mod tests {
         SessionMetadata {
             workspace_isolation: WorkspaceIsolationMode::Docker,
             docker_config: Some(DockerWorkspaceConfig {
+                virtual_display: false,
                 image: Some("python:3.12-slim".to_string()),
                 attach_container: None,
                 workdir: None,
