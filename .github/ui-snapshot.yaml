@@ -1068,14 +1068,25 @@ screens:
   # Sheet below 768 px) while the fixed header + Main + Library groups no
   # longer fit; `reveal` scrolls the last Library item (Devices) into view
   # inside SidebarContent, proving bottom items stay reachable by scrolling.
-  # The width stays at the runner default on purpose: WebKitGTK evaluates
-  # em-based media queries (Tailwind `md:` = 48em) against the scaled root
-  # font, so at the app's 1.1 UI scale `md:block` only kicks in at ~845 CSS
-  # px (~930 physical px). A 900 px-wide window lands in that hidden-desktop
-  # band and the sidebar never becomes visible there.
+  # The width stays at the runner default on purpose: while #3781 was open,
+  # WebKitGTK evaluated em-based media queries (Tailwind `md:` = 48em) against
+  # the zoom-scaled root font, so `md:block` only kicked in at ~845 CSS px and
+  # a 900 px-wide window landed in that hidden-desktop band.
   - name: sidebar-short-viewport
     steps:
       - window: 1000x560
       - waitFor: '[data-slot="sidebar-content"]'
       - reveal: 'a[href="/devices"]'
       - waitFor: 'a[href="/devices"]'
+  # #3781: mid-width band regression. At the default 1.1 UI scale WebKitGTK
+  # multiplied rem breakpoints by the webview zoom, hiding the desktop sidebar
+  # between 768 and ~845 CSS px (no Sheet fallback there either). Breakpoints
+  # are px now, so a 900px-wide window (818 CSS px at 1.1 zoom) must show the
+  # desktop sidebar on every OS.
+  - name: sidebar-mid-width
+    steps:
+      # 650 height: the macOS runner window caps around 684 physical px
+      # (a 900-height request fails the run's reply check); 650 is the
+      # height existing screens already prove on macOS.
+      - window: 900x650
+      - waitFor: '[data-slot="sidebar-content"]'
