@@ -8,7 +8,7 @@ use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use sea_orm_migration::MigratorTrait;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-use tauri_mcp_agent_lib::lifecycle::database::init_database;
+use tauri_mcp_agent_lib::lifecycle::database::{connect_sqlite_single_connection, init_database};
 use tauri_mcp_agent_lib::migration::Migrator;
 
 fn resolve_bench_source_db() -> Option<PathBuf> {
@@ -36,8 +36,11 @@ fn copy_sqlite_tree(src: &Path, dest: &Path) {
 }
 
 async fn connect_file(path: &Path) -> DatabaseConnection {
-    let url = format!("sqlite://{}?mode=rwc", path.display());
-    sea_orm::Database::connect(&url)
+    // SQLCipher at rest (#3789): `init_database` seeded the file encrypted, so
+    // a bare `sqlite://` connect (no `PRAGMA key`) fails closed with
+    // SQLITE_NOTADB "file is not a database" on the first query — the
+    // `VACUUM INTO` below. Route through the app's keyed connection factory.
+    connect_sqlite_single_connection(&path.display().to_string())
         .await
         .expect("connect sqlite file")
 }
