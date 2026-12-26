@@ -21,6 +21,7 @@ import { markStartupMilestone } from '@/lib/performance/startup-metrics';
 import { applyUiScale } from '@/lib/ui-scale';
 import { useUiScaleShortcuts } from '@/hooks/use-ui-scale-shortcuts';
 import { emitFrontendReadyOnce } from './frontend-ready';
+import { useStartupPathWarning } from './startup-path-warning';
 import { AppControlBridge } from '@/features/app-control/useAppControlBridge';
 import { E2eUiBridge } from '@/lib/e2e-ui-bridge';
 import '../styles/globals.css';
@@ -94,6 +95,10 @@ function App() {
     hasStartedLoading.current = true;
   }
   const settingsReady = hasStartedLoading.current && !isLoading;
+
+  // Startup path-override warning toast (#3788); the hook keeps the
+  // once-per-mount contract across language switches (#3796 G1.4).
+  useStartupPathWarning();
 
   useEffect(() => {
     markStartupMilestone('app-mounted');

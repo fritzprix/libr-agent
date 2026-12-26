@@ -172,6 +172,8 @@ use commands::skill_management::{
     reset_assistant_skills, reset_user_skills, resolve_plugin_target, set_plugin_source_enabled,
 };
 #[cfg(feature = "gui")]
+use commands::startup_warning_commands::get_startup_path_warnings;
+#[cfg(feature = "gui")]
 use commands::url_commands::{open_external_url, open_path_with_default_app};
 #[cfg(feature = "gui")]
 use commands::workspace_commands::{
@@ -448,6 +450,7 @@ pub(crate) fn configure_tauri_builder(
             reject_session_api_pairing,
             list_session_api_keys,
             revoke_session_api_key,
+            get_startup_path_warnings,
             generate_pairing_ticket,
             redeem_pairing_ticket,
             list_devices,

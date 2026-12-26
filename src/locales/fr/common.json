@@ -1,5 +1,10 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "Les données de l'app se trouvent dans un emplacement partagé",
+    "reasonOutsideHome": "hors de votre dossier d'accueil",
+    "reasonSharedWritable": "modifiable par d'autres utilisateurs"
+  },
   "assistant": {
     "nameLabel": "Nom de l'assistant *",
     "namePlaceholder": "Entrez le nom de l'assistant...",

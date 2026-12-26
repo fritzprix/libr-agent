@@ -1,5 +1,10 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "앱 데이터가 공유 위치에 있습니다",
+    "reasonOutsideHome": "홈 폴더 외부",
+    "reasonSharedWritable": "다른 사용자가 쓸 수 있음"
+  },
   "assistant": {
     "nameLabel": "어시스턴트 이름 *",
     "namePlaceholder": "어시스턴트 이름을 입력하세요...",

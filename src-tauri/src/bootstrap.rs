@@ -320,6 +320,21 @@ pub fn prepare_profile_runtime() -> String {
     let db_path = profile::db_path(profile);
     let data_dir = profile::data_dir(profile);
 
+    // Warn-only safety check for the path overrides (#3788): an override
+    // outside the user's home or on a group-/world-writable location silently
+    // breaks OS-user data isolation. Never blocks startup — bench and E2E
+    // overrides keep working. The frontend surfaces these through
+    // `get_startup_path_warnings`; the file log gets them once the logger
+    // exists (lifecycle/app_setup).
+    for warning in profile::startup_override_warnings() {
+        eprintln!(
+            "⚠️  Unsafe {} override: {} ({})",
+            warning.var,
+            warning.path,
+            warning.reason.label()
+        );
+    }
+
     let db_parent = db_path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

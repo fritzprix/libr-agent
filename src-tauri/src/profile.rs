@@ -7,9 +7,10 @@
 //! Override with `LIBRAGENT_PROFILE`, `--profile <name>`, or `--demo`.
 //! Paths: `LIBRAGENT_DATA_DIR`, `LIBRAGENT_DB_PATH`.
 
+use serde::Serialize;
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppProfile {
@@ -97,6 +98,151 @@ pub fn db_path(profile: AppProfile) -> PathBuf {
     data_dir(profile).join(default_db_file_name(profile))
 }
 
+/// Why an override path is worth warning about (#3788).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverrideWarningReason {
+    /// Not inside the current user's home directory.
+    OutsideHome,
+    /// Group- or world-writable (Unix `mode & 0o022 != 0`), e.g. `/tmp`.
+    SharedWritable,
+}
+
+impl OverrideWarningReason {
+    /// Human-readable reason for terminal and file-log lines.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::OutsideHome => "outside your home directory",
+            Self::SharedWritable => "group- or world-writable",
+        }
+    }
+}
+
+/// A startup warning about an unsafe `LIBRAGENT_DATA_DIR` / `LIBRAGENT_DB_PATH`
+/// override (#3788). Warn-only: startup is never blocked, so isolated bench
+/// and E2E instances keep working.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OverrideWarning {
+    /// Environment variable that carried the override.
+    pub var: &'static str,
+    /// Resolved override path.
+    pub path: String,
+    /// Why the location is unsafe.
+    pub reason: OverrideWarningReason,
+}
+
+/// Classify one override path against `home`, resolving relative paths
+/// against the process working directory (#3796 S1.2).
+fn classify_with_home(
+    var: &'static str,
+    path: &Path,
+    home: Option<&Path>,
+) -> Option<OverrideWarning> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    classify_with_home_at(var, path, home, &cwd)
+}
+
+/// Classify one override path against `home` and `cwd` — the pure core of
+/// the #3788 check. Outside-home wins over the mode check: it is the
+/// stronger signal and covers the shared folders the issue names (`/tmp`,
+/// `/Users/Shared`, `C:\Public\...`).
+fn classify_with_home_at(
+    var: &'static str,
+    path: &Path,
+    home: Option<&Path>,
+    cwd: &Path,
+) -> Option<OverrideWarning> {
+    // A relative override is judged where the process runs (#3796 S1.2):
+    // resolve it against `cwd` first, so a relative path inside the home
+    // directory does not fail the home comparison via an empty parent.
+    let absolute = if path.is_relative() {
+        cwd.join(path)
+    } else {
+        path.to_path_buf()
+    };
+    let path = absolute.as_path();
+    // A missing target is judged where it will be created: resolve the parent
+    // when the path itself does not exist, so a symlinked temp root does not
+    // flip the home comparison.
+    let resolved = match path.canonicalize() {
+        Ok(resolved) => resolved,
+        Err(_) => path
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .map(|parent| parent.join(path.file_name().unwrap_or_default()))
+            .unwrap_or_else(|| path.to_path_buf()),
+    };
+    if let Some(home) = home {
+        let home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+        if !resolved.starts_with(&home) {
+            return Some(OverrideWarning {
+                var,
+                path: resolved.display().to_string(),
+                reason: OverrideWarningReason::OutsideHome,
+            });
+        }
+    }
+    #[cfg(unix)]
+    {
+        classify_unix_mode(var, &resolved)
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows: data isolation comes from the protected DACL (#3785); the
+        // outside-home check above carries the shared-location signal.
+        None
+    }
+}
+
+/// Unix mode check: group-/world-writable (`mode & 0o022 != 0`, which also
+/// catches the sticky-shared `/tmp` with mode 1777). A missing path is judged
+/// by its nearest existing ancestor — the location the app creates inside.
+#[cfg(unix)]
+fn classify_unix_mode(var: &'static str, resolved: &Path) -> Option<OverrideWarning> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut candidate = resolved;
+    loop {
+        let writable = std::fs::metadata(candidate)
+            .ok()
+            .map(|meta| meta.permissions().mode() & 0o022 != 0);
+        match writable {
+            Some(true) => {
+                return Some(OverrideWarning {
+                    var,
+                    path: resolved.display().to_string(),
+                    reason: OverrideWarningReason::SharedWritable,
+                });
+            }
+            Some(false) => return None,
+            None => candidate = candidate.parent()?,
+        }
+    }
+}
+
+/// Classify one override path against the real home directory (#3788).
+pub fn classify_override(var: &'static str, path: &Path) -> Option<OverrideWarning> {
+    classify_with_home(var, path, dirs::home_dir().as_deref())
+}
+
+/// Startup check (#3788): classify the `LIBRAGENT_DATA_DIR` and
+/// `LIBRAGENT_DB_PATH` overrides. One warning per unsafe variable; warn-only,
+/// never blocks startup.
+pub fn startup_override_warnings() -> Vec<OverrideWarning> {
+    let mut warnings = Vec::new();
+    for var in ["LIBRAGENT_DATA_DIR", "LIBRAGENT_DB_PATH"] {
+        let Ok(raw) = env::var(var) else {
+            continue;
+        };
+        if raw.trim().is_empty() {
+            continue;
+        }
+        if let Some(warning) = classify_override(var, Path::new(&raw)) {
+            warnings.push(warning);
+        }
+    }
+    warnings
+}
+
 fn env_flag_truthy(name: &str) -> bool {
     env::var(name)
         .map(|v| {
@@ -150,5 +296,119 @@ mod tests {
         assert_eq!(AppProfile::parse("DEV"), Some(AppProfile::Dev));
         assert_eq!(AppProfile::parse("production"), Some(AppProfile::Prod));
         assert_eq!(AppProfile::parse("nope"), None);
+    }
+
+    fn warning_for(var: &'static str, path: &Path, home: &Path) -> Option<OverrideWarning> {
+        classify_with_home(var, path, Some(home))
+    }
+
+    #[test]
+    fn override_inside_private_home_is_safe() {
+        let dir = tempfile::tempdir().unwrap();
+        // tempfile 3.27 creates tempdirs 0777 & ~umask, so pin the mode
+        // explicitly to model a private home regardless of umask.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let data_dir = dir.path().join("private-data");
+        assert_eq!(
+            warning_for("LIBRAGENT_DATA_DIR", &data_dir, dir.path()),
+            None,
+            "a private subdirectory of the home directory needs no warning"
+        );
+    }
+
+    #[test]
+    fn override_outside_home_warns() {
+        let home = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        let warning = warning_for(
+            "LIBRAGENT_DATA_DIR",
+            &other.path().join("shared"),
+            home.path(),
+        )
+        .expect("outside-home override must warn");
+        assert_eq!(warning.var, "LIBRAGENT_DATA_DIR");
+        assert_eq!(warning.reason, OverrideWarningReason::OutsideHome);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn world_writable_directory_warns() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
+        let warning = warning_for(
+            "LIBRAGENT_DB_PATH",
+            &dir.path().join("db.sqlite"),
+            dir.path(),
+        )
+        .expect("world-writable override must warn");
+        assert_eq!(warning.reason, OverrideWarningReason::SharedWritable);
+    }
+
+    #[test]
+    fn relative_override_inside_home_cwd_is_safe() {
+        // #3796 S1.2: a relative override is judged where the process runs.
+        // Resolved against a cwd inside the home directory it must not be a
+        // false outside-home warning.
+        let home = tempfile::tempdir().unwrap();
+        let cwd = home.path().join("cwd");
+        std::fs::create_dir(&cwd).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&cwd, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let warning = classify_with_home_at(
+            "LIBRAGENT_DATA_DIR",
+            Path::new("my-data"),
+            Some(home.path()),
+            &cwd,
+        );
+        assert_eq!(
+            warning, None,
+            "relative override inside the home cwd must be safe: {warning:?}"
+        );
+    }
+
+    #[test]
+    fn relative_override_outside_home_warns() {
+        // #3796 S1.2: the same resolution must still warn when the cwd sits
+        // outside the home directory.
+        let home = tempfile::tempdir().unwrap();
+        let warning = classify_with_home_at(
+            "LIBRAGENT_DB_PATH",
+            Path::new("tmp-data"),
+            Some(home.path()),
+            Path::new("/"),
+        )
+        .expect("relative override outside home must warn");
+        assert_eq!(warning.reason, OverrideWarningReason::OutsideHome);
+    }
+
+    #[test]
+    fn unset_overrides_emit_no_warning() {
+        let saved = (
+            env::var_os("LIBRAGENT_DATA_DIR"),
+            env::var_os("LIBRAGENT_DB_PATH"),
+        );
+        env::remove_var("LIBRAGENT_DATA_DIR");
+        env::remove_var("LIBRAGENT_DB_PATH");
+        let warnings = startup_override_warnings();
+        match saved.0 {
+            Some(value) => env::set_var("LIBRAGENT_DATA_DIR", value),
+            None => env::remove_var("LIBRAGENT_DATA_DIR"),
+        }
+        match saved.1 {
+            Some(value) => env::set_var("LIBRAGENT_DB_PATH", value),
+            None => env::remove_var("LIBRAGENT_DB_PATH"),
+        }
+        assert!(
+            warnings.is_empty(),
+            "no override must not warn: {warnings:?}"
+        );
     }
 }

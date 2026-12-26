@@ -213,6 +213,19 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     crate::utils::platform::log_webkit_dmabuf_workaround_if_applied();
 
+    // The #3788 path-override warnings fire in prepare_profile_runtime, before
+    // this logger exists; replay them now that their lines can land in the
+    // file log (#2964 pattern). The UI surfaces them via
+    // `get_startup_path_warnings`.
+    for warning in crate::profile::startup_override_warnings() {
+        log::warn!(
+            "Unsafe {} override: {} ({})",
+            warning.var,
+            warning.path,
+            warning.reason.label()
+        );
+    }
+
     // Initialize SecureFileManager and add to managed state
     let app_data_dir = app.path().app_data_dir()?;
     let global_file_dir = app_data_dir.join("global_shared");
