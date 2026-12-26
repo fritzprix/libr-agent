@@ -36,7 +36,7 @@
 //! copy is atomically renamed over the original. Any failure leaves the
 //! plaintext original untouched for a clean retry.
 
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
@@ -108,8 +108,10 @@ impl std::fmt::Debug for DbKey {
 
 /// Generate a random 256-bit key, hex-encoded (64 lowercase characters).
 fn generate_key_hex() -> DatabaseResult<String> {
-    let mut bytes = [0u8; 32];
-    getrandom::getrandom(&mut bytes).map_err(|e| {
+    // Zeroized on scope exit: the raw 32 key bytes must not linger on the
+    // stack (gatekeeper G1.1); the hex copy is zeroized by its `DbKey` owner.
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    getrandom::getrandom(&mut *bytes).map_err(|e| {
         DatabaseError::ConnectionFailed(format!("Failed to generate a database key: {e}"))
     })?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
@@ -147,6 +149,15 @@ pub fn resolve_db_key() -> DatabaseResult<DbKey> {
 }
 
 fn resolve_db_key_keychain_or_keyfile() -> DatabaseResult<DbKey> {
+    // An isolated data dir (nested dev instances, E2E/bench and CI UI
+    // snapshots override `LIBRAGENT_DATA_DIR`) must not touch the host OS
+    // keychain: it would read or overwrite the real profile entry and can
+    // prompt interactively in unattended runs, so those use the isolated
+    // keyfile only (gatekeeper G1.2).
+    if std::env::var_os("LIBRAGENT_DATA_DIR").is_some_and(|dir| !dir.is_empty()) {
+        return resolve_db_key_keyfile();
+    }
+
     let account = crate::profile::resolve_profile().as_str();
     if let Ok(entry) = Entry::new(KEY_SERVICE, account) {
         match entry.get_password() {
@@ -202,53 +213,81 @@ fn keyfile_path() -> PathBuf {
     crate::profile::data_dir(crate::profile::resolve_profile()).join(KEYFILE_NAME)
 }
 
-/// Keyfile fallback for hosts without keychain storage (headless CI,
-/// containers). The key lives at `<data_dir>/.db-key` with mode 0600; set
-/// [`KEY_ENV`] to control key supply explicitly instead.
-fn resolve_db_key_keyfile() -> DatabaseResult<DbKey> {
-    let path = keyfile_path();
-    if path.exists() {
-        let raw = std::fs::read_to_string(&path).map_err(|e| {
-            DatabaseError::ConnectionFailed(format!(
-                "Failed to read the database keyfile {}: {e}",
-                path.display()
-            ))
-        })?;
-        return validate_key_hex(&raw).map(DbKey::from_hex).ok_or_else(|| {
+/// Read and validate `<data_dir>/.db-key` when it exists; `None` while the
+/// keyfile has not been created yet.
+fn read_valid_keyfile(path: &Path) -> DatabaseResult<Option<DbKey>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let raw = std::fs::read_to_string(path).map_err(|e| {
+        DatabaseError::ConnectionFailed(format!(
+            "Failed to read the database keyfile {}: {e}",
+            path.display()
+        ))
+    })?;
+    validate_key_hex(&raw)
+        .map(DbKey::from_hex)
+        .ok_or_else(|| {
             DatabaseError::ConnectionFailed(format!(
                 "Database keyfile {} is not a valid 64-character hex key; fix or delete \
                  it (and optionally set {KEY_ENV}), then restart",
                 path.display()
             ))
-        });
+        })
+        .map(Some)
+}
+
+/// Keyfile fallback for hosts without keychain storage (headless CI,
+/// containers), and the only source under an isolated `LIBRAGENT_DATA_DIR`.
+/// The key lives at `<data_dir>/.db-key` with the same owner-only guarantees
+/// as the rest of the data dir (#3785 helpers: hardened directory and a
+/// Windows protected current-user DACL on the file); set [`KEY_ENV`] to
+/// control key supply explicitly instead.
+fn resolve_db_key_keyfile() -> DatabaseResult<DbKey> {
+    let path = keyfile_path();
+    if let Some(key) = read_valid_keyfile(&path)? {
+        return Ok(key);
+    }
+
+    // A not-yet-existing data dir must not fail with ENOENT, and the
+    // directory needs the same owner-only hardening as the file
+    // (gatekeeper G1.1).
+    if let Some(parent) = path.parent() {
+        crate::utils::permissions::ensure_private_dir(parent).map_err(|e| {
+            DatabaseError::ConnectionFailed(format!(
+                "Failed to prepare the database key directory for {}: {e}",
+                path.display()
+            ))
+        })?;
     }
 
     let hex = generate_key_hex()?;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+    match crate::utils::permissions::write_private_file(&path, hex.as_bytes()) {
+        Ok(()) => {
+            info!(
+                "Stored the SQLCipher database key in {} (keyfile fallback; set {KEY_ENV} to \
+                 control key supply explicitly)",
+                path.display()
+            );
+            Ok(DbKey::from_hex(hex))
+        }
+        Err(create_err) => {
+            // `write_private_file` creates exclusively: another process may
+            // have won a concurrent first-start race. Re-read the winner's
+            // key instead of failing (gatekeeper G1.1).
+            if let Some(key) = read_valid_keyfile(&path)? {
+                info!(
+                    "Using the database keyfile {} written by a concurrent process",
+                    path.display()
+                );
+                return Ok(key);
+            }
+            Err(DatabaseError::ConnectionFailed(format!(
+                "Failed to create the database keyfile {}: {create_err}",
+                path.display()
+            )))
+        }
     }
-    let mut file = options.open(&path).map_err(|e| {
-        DatabaseError::ConnectionFailed(format!(
-            "Failed to create the database keyfile {}: {e}",
-            path.display()
-        ))
-    })?;
-    file.write_all(hex.as_bytes()).map_err(|e| {
-        DatabaseError::ConnectionFailed(format!(
-            "Failed to write the database keyfile {}: {e}",
-            path.display()
-        ))
-    })?;
-    info!(
-        "Stored the SQLCipher database key in {} (keyfile fallback; set {KEY_ENV} to \
-         control key supply explicitly)",
-        path.display()
-    );
-    Ok(DbKey::from_hex(hex))
 }
 
 /// True when `path` exists and starts with the plaintext SQLite magic header.
@@ -378,20 +417,25 @@ pub async fn migrate_legacy_plaintext_to_encrypted(
         let _ = std::fs::remove_file(sidecar);
     }
 
-    std::fs::rename(&tmp, path).map_err(|e| {
-        if !is_plaintext_sqlite_file(path) {
-            // Another process won the race and already swapped in an
-            // encrypted, verified copy of this same database.
-            return DatabaseError::ConnectionFailed(format!(
-                "Database at {db_file_path} was migrated concurrently by another \
-                 process (rename failed: {e})"
-            ));
+    if let Err(err) = std::fs::rename(&tmp, path) {
+        // Another process may have won the race and already swapped in an
+        // encrypted, verified copy of this same database; per the concurrency
+        // note above that counts as success (gatekeeper G1.3). Either way the
+        // temp copy is removed so it cannot leak behind a failed rename.
+        let concurrent_swap = !is_plaintext_sqlite_file(path);
+        let _ = std::fs::remove_file(&tmp);
+        if concurrent_swap {
+            info!(
+                "🔐 Database {db_file_path} was migrated concurrently by another process; \
+                 the swapped-in copy is treated as done"
+            );
+            return Ok(false);
         }
-        DatabaseError::ConnectionFailed(format!(
-            "Failed to swap the encrypted database into place at {db_file_path}: {e}. \
+        return Err(DatabaseError::ConnectionFailed(format!(
+            "Failed to swap the encrypted database into place at {db_file_path}: {err}. \
              The plaintext original is untouched — retry after resolving the issue."
-        ))
-    })?;
+        )));
+    }
 
     info!("🔐 Migrated the legacy plaintext database to SQLCipher encryption: {db_file_path}");
     Ok(true)
@@ -405,8 +449,16 @@ async fn export_and_verify(src_path: &Path, tmp: &Path, key: &DbKey) -> Database
     // one dedicated connection (spike #3784 check 6) — never on a pool that
     // would round-robin the statements across connections that never saw the
     // ATTACH.
-    let mut src = open_migration_connection(src_path, None).await?;
+    let src = open_migration_connection(src_path, None).await?;
+    export_and_verify_inner(src, src_path, tmp, key).await
+}
 
+async fn export_and_verify_inner(
+    mut src: SqliteConnection,
+    src_path: &Path,
+    tmp: &Path,
+    key: &DbKey,
+) -> DatabaseResult<()> {
     let export = async {
         sqlx::query(&format!(
             "ATTACH DATABASE '{}' AS enc KEY '{}'",
@@ -442,9 +494,26 @@ async fn export_and_verify(src_path: &Path, tmp: &Path, key: &DbKey) -> Database
                 tmp.display()
             ))
         })?;
+    let result = verify_encrypted_copy(&mut src, &mut tgt, src_path, tmp).await;
+    // sqlx-sqlite shuts its worker thread down asynchronously, so a plain
+    // drop can leave the Windows file handle open for a moment; await both
+    // closes so the caller's rename/remove does not race an
+    // ERROR_SHARING_VIOLATION (gatekeeper G1.3).
+    let _ = tgt.close().await;
+    let _ = src.close().await;
+    result
+}
 
+/// Verify an exported encrypted copy: integrity, per-table row counts
+/// against the plaintext source, and virtual-table set parity.
+async fn verify_encrypted_copy(
+    src: &mut SqliteConnection,
+    tgt: &mut SqliteConnection,
+    src_path: &Path,
+    tmp: &Path,
+) -> DatabaseResult<()> {
     let integrity: (String,) = sqlx::query_as("PRAGMA integrity_check")
-        .fetch_one(&mut tgt)
+        .fetch_one(&mut *tgt)
         .await
         .map_err(|e| {
             DatabaseError::ConnectionFailed(format!(
@@ -462,8 +531,8 @@ async fn export_and_verify(src_path: &Path, tmp: &Path, key: &DbKey) -> Database
         )));
     }
 
-    let src_tables = table_counts(&mut src).await?;
-    let tgt_tables = table_counts(&mut tgt).await?;
+    let src_tables = table_counts(src).await?;
+    let tgt_tables = table_counts(tgt).await?;
     if src_tables != tgt_tables {
         return Err(DatabaseError::ConnectionFailed(format!(
             "SQLCipher migration verification failed: row counts differ (source \
@@ -476,8 +545,8 @@ async fn export_and_verify(src_path: &Path, tmp: &Path, key: &DbKey) -> Database
     // Virtual tables (vec0 embeddings and friends) are not counted, but their
     // set must survive the export unchanged; the sqlite-vec auto-extension is
     // registered process-wide before migration connections open.
-    let src_virtual = virtual_table_names(&mut src).await?;
-    let tgt_virtual = virtual_table_names(&mut tgt).await?;
+    let src_virtual = virtual_table_names(src).await?;
+    let tgt_virtual = virtual_table_names(tgt).await?;
     if src_virtual != tgt_virtual {
         return Err(DatabaseError::ConnectionFailed(format!(
             "SQLCipher migration verification failed: virtual tables differ (source \
@@ -741,6 +810,28 @@ mod tests {
                 assert_eq!(mode & 0o777, 0o600, "keyfile must be owner-only");
             }
         }
+    }
+
+    #[test]
+    fn resolve_db_key_isolated_data_dir_uses_its_own_keyfile() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_dir("isolated-data-dir");
+        let _env = EnvGuard::set(&[
+            ("LIBRAGENT_DB_KEY", None),
+            ("LIBRAGENT_DATA_DIR", Some(dir.path().to_str().unwrap())),
+        ]);
+        let key = resolve_db_key().expect("isolated key resolves");
+        // With an isolated data dir the host OS keychain must be bypassed:
+        // the key comes from — and lands in — the isolated keyfile even when
+        // the keychain is available and holds a key for the profile, so E2E,
+        // bench, and nested dev runs never touch real keychain entries
+        // (gatekeeper G1.2).
+        let keyfile = dir.path().join(KEYFILE_NAME);
+        assert!(
+            keyfile.exists(),
+            "an isolated data dir must create its own keyfile"
+        );
+        assert_eq!(std::fs::read_to_string(&keyfile).unwrap(), key.hex());
     }
 
     #[test]
