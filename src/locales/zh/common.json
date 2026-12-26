@@ -1,5 +1,10 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "应用数据位于共享位置",
+    "reasonOutsideHome": "在主目录之外",
+    "reasonSharedWritable": "其他用户可写"
+  },
   "assistant": {
     "nameLabel": "助手名称 *",
     "namePlaceholder": "输入助手名称...",
