@@ -53,10 +53,12 @@ async fn restores_quarantined_database_when_active_db_is_empty() {
 
     // The restore removes the active sidecars and copies the quarantined
     // main file over the active one; in production this runs at startup with
-    // no other connection open (lifecycle/mod.rs:81). Release both pools so
-    // their close-checkpoints land and the copy sees complete files.
-    drop(active_db);
-    drop(quarantined_db);
+    // no other connection open (lifecycle/mod.rs:81). Close both connections
+    // and await their shutdown — `drop` skips the awaited worker close, so on
+    // Windows handles or WAL checkpoints may still be open when the restore
+    // copies the files (G2.1).
+    active_db.close().await.expect("close active db");
+    quarantined_db.close().await.expect("close quarantined db");
 
     let active_url = format_sqlite_url(&active_path.to_string_lossy());
     maybe_restore_quarantined_database(&active_url)
@@ -273,7 +275,9 @@ async fn aborts_startup_when_pre_migration_backup_fails() {
     ))
     .await
     .expect("Should forget one applied migration");
-    drop(db);
+    // Close (not `drop`) so the WAL checkpoint lands before init_database
+    // re-opens the file — the same Windows handle race as G2.1 above.
+    db.close().await.expect("close db before init_database");
 
     // Make the backup directory unwritable so VACUUM INTO cannot create a file.
     let backup_dir = db_path
