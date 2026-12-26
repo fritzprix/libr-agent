@@ -42,11 +42,28 @@ pub async fn migrated_db(dir: &Path, tag: &str) -> DatabaseConnection {
         .join(format!("db_{tag}.sqlite"))
         .to_string_lossy()
         .to_string();
+    // SQLCipher at rest (#3789): the file may not exist yet or already be
+    // encrypted — an earlier call to this helper (or the app connection
+    // below) migrates it on first open, and production creates new files
+    // encrypted. Mirror connect_sqlite_database: apply the resolved key
+    // unless the file verifiably exists in plaintext, so re-opens of the
+    // same tag migrate the encrypted file instead of failing NOTADB.
+    let key = if crate::lifecycle::db_crypto::is_plaintext_sqlite_file(Path::new(&path)) {
+        None
+    } else {
+        Some(crate::lifecycle::db_crypto::resolve_db_key().expect("resolve db key"))
+    };
     // Migrations run on a single connection, as in startup: table-rebuild
     // migrations hop across pooled connections otherwise.
-    let options = SqliteConnectOptions::from_str(&crate::utils::sqlite::format_sqlite_url(&path))
-        .expect("sqlite url")
-        .create_if_missing(true);
+    let mut options =
+        SqliteConnectOptions::from_str(&crate::utils::sqlite::format_sqlite_url(&path))
+            .expect("sqlite url")
+            .create_if_missing(true);
+    if let Some(k) = &key {
+        // sqlx pre-orders the `key` pragma, so the migration pool opens the
+        // encrypted file exactly like connect_sqlite_database does.
+        options = options.pragma("key", k.pragma_value());
+    }
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(options)
