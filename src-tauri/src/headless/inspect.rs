@@ -86,6 +86,22 @@ pub fn run_list_sessions<Out: Write, ErrOut: Write>(
 
 type SessionRow = (String, String, String, String, i64);
 
+/// Open the profile database read-only and apply the SQLCipher key when the
+/// file is encrypted (#3789). Plaintext files stay keyless.
+fn open_profile_db_read_only(db_path: &Path) -> Result<rusqlite::Connection, rusqlite::Error> {
+    let conn = rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    crate::lifecycle::db_crypto::apply_key_pragma_if_encrypted(&conn, db_path).map_err(|e| {
+        rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_NOTADB),
+            Some(e),
+        )
+    })?;
+    Ok(conn)
+}
+
 /// Select the sessions whose `workspace_override` designates `workspace`.
 ///
 /// The app stores `workspace_override` exactly as the user gave it (only `~`
@@ -96,10 +112,7 @@ type SessionRow = (String, String, String, String, i64);
 /// `workspace`. A stored value that cannot be canonicalized does not designate
 /// an existing directory, so its row is not a match.
 fn query_sessions_of(db_path: &Path, workspace: &Path) -> Result<Vec<SessionRow>, rusqlite::Error> {
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+    let conn = open_profile_db_read_only(db_path)?;
     let mut stmt = conn.prepare(
         "SELECT id, COALESCE(name, ''), status, model, updated_at, workspace_override \
          FROM sessions \
@@ -245,10 +258,7 @@ fn query_inspect_session(
     id: &str,
 ) -> Result<Option<(InspectSessionMeta, Vec<InspectMessageRow>)>, rusqlite::Error> {
     use rusqlite::OptionalExtension;
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
+    let conn = open_profile_db_read_only(db_path)?;
     // A profile DB that predates the forked_from migration must still be
     // inspectable: select `NULL AS forked_from` when the column is absent so
     // the row maps once either way (S1.1, #2877 G2.1). A failed pragma read
