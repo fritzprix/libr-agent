@@ -14,11 +14,8 @@
 //! path.
 
 use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
-use crate::agent::state::AgentSession;
 use crate::mcp::MCPServiceProxyManager;
-use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::RwLock;
 
 /// Rebuild the session's proxy when it does not match the snapshot's bindings.
 ///
@@ -27,7 +24,6 @@ use tokio::sync::RwLock;
 /// `create_proxy` tears the old proxy down before rebuilding, so a failure here
 /// means the session has no proxy at all and the turn cannot continue honestly.
 pub(super) async fn reconcile_proxy_bindings(
-    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
     session_id: &str,
     agent_config: &crate::agent::AgentConfig,
@@ -61,15 +57,12 @@ pub(super) async fn reconcile_proxy_bindings(
         desired_server_ids
     );
 
-    // The prompt cache holds the old tool/service context. Drop it before
-    // `build_system_prompt` reads it, and emit the session update so the UI
-    // revalidates its tool list without a manual reload.
-    {
-        let sessions = active_sessions.read().await;
-        if let Some(session) = sessions.get(session_id) {
-            *session.cached_stable_prompt.write().await = None;
-        }
-    }
+    // The frozen prompt snapshot survives a proxy rebuild (#3792): a
+    // background binding divergence must not cost the provider cache prefix.
+    // Live tool execution runs through the rebuilt proxy (a removed tool
+    // fails cleanly in service_proxy/calls.rs), and the volatile service
+    // contexts flow through the #3384 delta channel. Emit the session update
+    // so the UI revalidates its tool list without a manual reload.
 
     // Rebuild from the SAME bindings the diff compared, so a difference between
     // the in-memory metadata and the stored row cannot make this fire forever.

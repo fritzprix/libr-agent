@@ -577,3 +577,174 @@ fn volatile_sections_render_is_byte_identical_to_the_pre_container_join() {
     assert!(container.render().is_empty());
     assert_eq!(container.render_or_none(), None);
 }
+
+// ---- #3792: compaction-mode prompt freeze ----
+
+use crate::agent::lifecycle::creation::test_support::init_isolated_test_env;
+use crate::agent::state::build_test_session;
+use crate::repositories::assistant_repository::AssistantRepository;
+
+fn active_map_with(session: AgentSession) -> Arc<RwLock<HashMap<String, AgentSession>>> {
+    let mut map = HashMap::new();
+    map.insert(session.metadata.id.clone(), session);
+    Arc::new(RwLock::new(map))
+}
+
+async fn assistant_with_prompt(id: &str, system_prompt: &str) {
+    crate::state::get_assistant_repository()
+        .create_assistant(
+            id.to_string(),
+            "Freeze test".to_string(),
+            serde_json::json!({
+                "systemPrompt": system_prompt,
+                "allowedBuiltInServiceAliases": []
+            })
+            .to_string(),
+        )
+        .await
+        .expect("assistant row");
+}
+
+async fn drift_assistant_prompt(id: &str, system_prompt: &str) {
+    crate::state::get_assistant_repository()
+        .update_assistant(
+            id,
+            None,
+            Some(
+                serde_json::json!({
+                    "systemPrompt": system_prompt,
+                    "allowedBuiltInServiceAliases": []
+                })
+                .to_string(),
+            ),
+        )
+        .await
+        .expect("assistant drift");
+}
+
+/// #3792 (a)+(b): compaction mode keeps `stable_prompt` byte-identical across
+/// mid-session drift, keeps the volatile sections live, and rebuilds from the
+/// current state once a compaction-style clear drops the snapshot.
+#[tokio::test]
+async fn compaction_mode_freezes_the_prompt_until_it_is_cleared() {
+    use crate::services::hooks::context::{clear_hook_context, push_turn_hook_context};
+
+    let _lock = crate::state::lock_test_global_state().await;
+    let env = init_isolated_test_env().await;
+    let session_id = "prompt-freeze-frozen";
+    clear_hook_context(session_id);
+
+    let mut session = build_test_session(session_id);
+    session.metadata.assistant_id = Some("assistant-frozen".to_string());
+    assistant_with_prompt("assistant-frozen", "FROZEN-IDENTITY").await;
+    let active = active_map_with(session);
+
+    let first = build_session_system_prompt_split(&active, &env.proxy_manager, session_id, true)
+        .await
+        .expect("first frozen build");
+    assert!(
+        first.stable_prompt.contains("FROZEN-IDENTITY"),
+        "the first request builds from the live assistant config"
+    );
+
+    // Mid-session drift: the assistant's systemPrompt changes and a new turn
+    // hook context arrives.
+    drift_assistant_prompt("assistant-frozen", "DRIFTED-IDENTITY").await;
+    push_turn_hook_context(session_id, "turn-drift-probe");
+
+    let second = build_session_system_prompt_split(&active, &env.proxy_manager, session_id, true)
+        .await
+        .expect("second frozen build");
+    assert_eq!(
+        second.stable_prompt, first.stable_prompt,
+        "the frozen prompt must be byte-identical despite mid-session drift"
+    );
+    assert!(
+        second.session_context.render().contains("turn-drift-probe"),
+        "the volatile per-turn sections stay live in compaction mode"
+    );
+
+    // The compaction-finish clear: the next request rebuilds from the drift.
+    {
+        let sessions = active.read().await;
+        *sessions
+            .get(session_id)
+            .expect("session")
+            .cached_stable_prompt
+            .write()
+            .await = None;
+    }
+    let third = build_session_system_prompt_split(&active, &env.proxy_manager, session_id, true)
+        .await
+        .expect("post-clear rebuild");
+    assert!(
+        third.stable_prompt.contains("DRIFTED-IDENTITY"),
+        "after the clear, the rebuild picks up the current live state"
+    );
+
+    clear_hook_context(session_id);
+}
+
+/// #3792 (d): window mode keeps the `source_key` prefix reuse while
+/// `cacheable_context` stays live and the snapshot's `tools` stays `None`.
+#[tokio::test]
+async fn window_mode_reuses_the_prefix_and_keeps_the_rest_live() {
+    use crate::services::hooks::context::{clear_hook_context, set_hook_context};
+
+    let _lock = crate::state::lock_test_global_state().await;
+    let env = init_isolated_test_env().await;
+    let session_id = "prompt-freeze-window";
+    clear_hook_context(session_id);
+
+    let mut session = build_test_session(session_id);
+    session.metadata.assistant_id = Some("assistant-window".to_string());
+    assistant_with_prompt("assistant-window", "WINDOW-IDENTITY").await;
+    let active = active_map_with(session);
+
+    let first = build_session_system_prompt_split(&active, &env.proxy_manager, session_id, false)
+        .await
+        .expect("first window build");
+    assert!(first.stable_prompt.contains("WINDOW-IDENTITY"));
+
+    // Hook context that lands after the first request must reach the second
+    // prompt: window mode keeps the cacheable fragment live.
+    set_hook_context(session_id, "window-cacheable-probe".to_string());
+    let second = build_session_system_prompt_split(&active, &env.proxy_manager, session_id, false)
+        .await
+        .expect("second window build");
+    assert!(
+        second.stable_prompt.contains("window-cacheable-probe"),
+        "window mode must keep cacheable_context live, not frozen"
+    );
+    assert!(
+        second.stable_prompt.contains("WINDOW-IDENTITY"),
+        "the stable prefix keeps its source_key reuse"
+    );
+
+    let stored = active
+        .read()
+        .await
+        .get(session_id)
+        .expect("session")
+        .cached_stable_prompt
+        .read()
+        .await
+        .clone()
+        .expect("snapshot");
+    assert!(
+        stored.tools.is_none(),
+        "window mode does not freeze the tool array"
+    );
+
+    // Drift: window mode re-resolves through the source_key fingerprint.
+    drift_assistant_prompt("assistant-window", "WINDOW-DRIFTED").await;
+    let third = build_session_system_prompt_split(&active, &env.proxy_manager, session_id, false)
+        .await
+        .expect("third window build");
+    assert!(
+        third.stable_prompt.contains("WINDOW-DRIFTED"),
+        "window mode picks up drift via the source_key fingerprint"
+    );
+
+    clear_hook_context(session_id);
+}

@@ -78,7 +78,12 @@ pub async fn update_session_config(
                 }
             }
             session.metadata.updated_at = now;
-            *session.cached_stable_prompt.write().await = None;
+            // #3792: only an actual model/provider switch invalidates the
+            // frozen prompt snapshot; same-model updates (assistant
+            // re-binding, timestamp touches) keep it.
+            if switches.iter().any(|(switched_id, _)| switched_id == id) {
+                *session.cached_stable_prompt.write().await = None;
+            }
         }
     }
     drop(active);
@@ -297,6 +302,89 @@ mod tests {
         assert!(
             switches.is_empty(),
             "identical model and provider plan no switch"
+        );
+    }
+
+    /// #3792: only an actual model/provider switch invalidates the frozen
+    /// prompt snapshot. A same-model update (assistant re-binding) keeps it.
+    #[tokio::test]
+    async fn same_model_update_keeps_the_snapshot_real_switches_clear_it() {
+        use crate::agent::llm::prompt::CachedPromptSnapshot;
+        use crate::agent::state::build_test_session;
+
+        let repo = Arc::new(InMemorySessionRepository::new()) as Arc<dyn SessionRepository>;
+        repo.upsert_session(&metadata("sess-a", "gpt-5.4", "openai"))
+            .await
+            .unwrap();
+        repo.upsert_session(&metadata("sess-b", "gpt-5.4", "openai"))
+            .await
+            .unwrap();
+
+        let active = no_active_sessions();
+        for id in ["sess-a", "sess-b"] {
+            let mut session = build_test_session(id);
+            session.metadata.model = "gpt-5.4".to_string();
+            session.metadata.provider = "openai".to_string();
+            *session.cached_stable_prompt.write().await = Some(CachedPromptSnapshot {
+                source_key: "test-key".to_string(),
+                stable_prefix: "test-prefix".to_string(),
+                cacheable_context: None,
+                tools: None,
+            });
+            active.write().await.insert(id.to_string(), session);
+        }
+
+        let has_snapshot = |id: &str, sessions: &HashMap<String, AgentSession>| -> bool {
+            sessions
+                .get(id)
+                .expect("session")
+                .cached_stable_prompt
+                .try_read()
+                .expect("uncontended")
+                .is_some()
+        };
+
+        // Assistant re-binding with an identical model/provider: no switch.
+        update_session_config(
+            &repo,
+            &active,
+            "sess-a",
+            None,
+            None,
+            Some("assistant-x".to_string()),
+            None,
+            "picker",
+        )
+        .await
+        .unwrap();
+        let sessions = active.read().await;
+        assert!(
+            has_snapshot("sess-a", &sessions),
+            "a same-model update keeps the frozen snapshot"
+        );
+        drop(sessions);
+
+        // A real model switch clears only the switched session's snapshot.
+        update_session_config(
+            &repo,
+            &active,
+            "sess-b",
+            Some("gpt-6".to_string()),
+            None,
+            None,
+            None,
+            "picker",
+        )
+        .await
+        .unwrap();
+        let sessions = active.read().await;
+        assert!(
+            !has_snapshot("sess-b", &sessions),
+            "the switched session loses its snapshot"
+        );
+        assert!(
+            has_snapshot("sess-a", &sessions),
+            "the untouched session keeps its snapshot"
         );
     }
 }

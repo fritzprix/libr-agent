@@ -80,28 +80,38 @@ pub async fn request_llm_completion(
     // 3b. Reconcile the live proxy against the bindings the snapshot resolved
     // (#3520). Must run before step 4: `build_system_prompt` reads the service
     // contexts from the proxy, so a stale proxy would render the old toolset.
-    proxy_reconcile::reconcile_proxy_bindings(
-        active_sessions,
-        proxy_manager,
-        &session_id,
-        &snapshot.agent_config,
-    )
-    .await?;
+    proxy_reconcile::reconcile_proxy_bindings(proxy_manager, &session_id, &snapshot.agent_config)
+        .await?;
+
+    // 3c. Load context settings before the prompt so the freeze mode (#3792)
+    // is known when the prompt and the tool list are resolved.
+    let context_settings =
+        load_context_management_settings_for_session(active_sessions, &session_id).await;
+    let freeze_until_compaction = uses_compaction_strategy(&context_settings.context_strategy);
 
     // 4. Build system prompt. The hook-turn presence flows through the
     // sections themselves (`hook_turn`), so the flag is unused here (#3384).
-    let (system_prompt, session_context_sections, _has_turn_hook_context) =
-        build_system_prompt(active_sessions, proxy_manager, &session_id).await?;
+    let (system_prompt, session_context_sections, _has_turn_hook_context) = build_system_prompt(
+        active_sessions,
+        proxy_manager,
+        &session_id,
+        freeze_until_compaction,
+    )
+    .await?;
     // The container renders to the same string the pre-container
     // `Option<String>` held; an empty render stays `None` (#3383). The
     // rendered string feeds the compaction parent request; the keyed
     // sections (not the string) drive the epoch layout (#3384).
     let session_context = session_context_sections.render_or_none();
 
-    // 5. Collect tools
-    let available_tools = crate::agent::tools::collect_available_tools(&session_id, proxy_manager)
-        .await
-        .ok();
+    // 5. Resolve tools: frozen reuse in compaction mode, live otherwise (#3792)
+    let available_tools = resolve_request_tools(
+        active_sessions,
+        proxy_manager,
+        &session_id,
+        freeze_until_compaction,
+    )
+    .await;
     let tools_json = available_tools
         .as_ref()
         .map(|tools| serde_json::to_string(tools).unwrap_or_default());
@@ -115,9 +125,7 @@ pub async fn request_llm_completion(
     .await;
     let normalized_messages = normalize_messages(messages, &session_id);
 
-    // 7. Context Settings & Tokens (session maxInputContext override when present)
-    let context_settings =
-        load_context_management_settings_for_session(active_sessions, &session_id).await;
+    // 7. Token accounting (context settings were loaded at step 3c, #3792)
     let raw_messages = normalized_messages.clone();
     let measured_output_tokens_reserve =
         crate::agent::llm::token_utils::derive_measured_output_tokens_reserve(
@@ -479,14 +487,62 @@ async fn build_system_prompt(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
     session_id: &str,
+    freeze_until_compaction: bool,
 ) -> Result<(Option<String>, SessionContextSections, bool), AgentRuntimeError> {
-    let split =
-        build_session_system_prompt_split(active_sessions, proxy_manager, session_id).await?;
+    let split = build_session_system_prompt_split(
+        active_sessions,
+        proxy_manager,
+        session_id,
+        freeze_until_compaction,
+    )
+    .await?;
     Ok((
         Some(split.stable_prompt),
         split.session_context,
         split.has_turn_hook_context,
     ))
+}
+
+/// Resolve the provider tool array for this request (#3792).
+///
+/// In compaction mode the frozen snapshot's `tools` is reused byte-for-byte;
+/// the first frozen request populates it from the live collection. Window
+/// mode always collects live and leaves the snapshot's `tools` untouched.
+async fn resolve_request_tools(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    proxy_manager: &Arc<MCPServiceProxyManager>,
+    session_id: &str,
+    freeze_until_compaction: bool,
+) -> Option<Vec<crate::mcp::types::MCPTool>> {
+    let cached_arc = if freeze_until_compaction {
+        let active = active_sessions.read().await;
+        active
+            .get(session_id)
+            .map(|session| session.cached_stable_prompt.clone())
+    } else {
+        None
+    };
+    if let Some(cached_arc) = &cached_arc {
+        let frozen = cached_arc
+            .read()
+            .await
+            .as_ref()
+            .and_then(|snapshot| snapshot.tools.clone());
+        if let Some(tools) = frozen {
+            return Some(tools);
+        }
+    }
+
+    let live = crate::agent::tools::collect_available_tools(session_id, proxy_manager)
+        .await
+        .ok()?;
+    if let Some(cached_arc) = cached_arc {
+        let mut guard = cached_arc.write().await;
+        if let Some(snapshot) = guard.as_mut() {
+            snapshot.tools = Some(live.clone());
+        }
+    }
+    Some(live)
 }
 
 fn normalize_messages(messages: Vec<Message>, session_id: &str) -> Vec<Message> {

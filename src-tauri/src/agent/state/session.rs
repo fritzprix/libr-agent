@@ -3,6 +3,7 @@ use super::{
     PendingToolExecution, UserPromptSlot,
 };
 use crate::agent::context::registry::ContextRegistry;
+use crate::agent::llm::prompt::CachedPromptSnapshot;
 use crate::agent::llm::request_layout::SessionContextEpochState;
 use crate::agent::llm::types::CompactionParentRequest;
 use crate::agent::poll_tracker::PollTracker;
@@ -119,11 +120,13 @@ pub struct AgentSession {
     /// Shared with the frontend via CompletionRequest so streaming and persisted messages match.
     pub expected_response_id: Arc<RwLock<Option<String>>>,
 
-    /// Cached stable system prompt prefix (sections 1–4: agent identity, persona,
-    /// workspace instructions, session context). These sections are immutable within
-    /// a session so we build them once and reuse on every LLM call to avoid redundant
-    /// JSON parsing and filesystem I/O.
-    pub cached_stable_prompt: Arc<RwLock<Option<String>>>,
+    /// Frozen prompt snapshot (#3792): stable prefix, cacheable volatile
+    /// fragment, and the provider tool array. In compaction mode it is reused
+    /// byte-for-byte across LLM calls until cleared (compaction finish,
+    /// `/clear`, resume, reload, `tool__selectTools`, model switch); window
+    /// mode reuses the prefix by `source_key` fingerprint and rebuilds the
+    /// rest live.
+    pub cached_stable_prompt: Arc<RwLock<Option<CachedPromptSnapshot>>>,
 
     /// Exact prompt-layout fields from the latest emitted completion request.
     /// Reused by compaction so the summarization call preserves provider cache prefixes.
@@ -348,7 +351,12 @@ mod tests {
                 None,
                 None,
             ));
-        *session.cached_stable_prompt.write().await = Some("cached-prompt".to_string());
+        *session.cached_stable_prompt.write().await = Some(CachedPromptSnapshot {
+            source_key: "test-key".to_string(),
+            stable_prefix: "cached-prompt".to_string(),
+            cacheable_context: None,
+            tools: None,
+        });
         *session.expected_response_id.write().await = Some("expected-id".to_string());
         *session.last_submitted_input_message_id.write().await = Some("input-id".to_string());
         *session.last_completion_request.write().await = Some(CompactionParentRequest {

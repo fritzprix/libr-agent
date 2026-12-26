@@ -123,6 +123,15 @@ pub(super) async fn persist_compact_summary_and_resume_with_runtime(
         CompactionResumeAction::ResumeCompletion => "auto",
         CompactionResumeAction::Nothing => "manual",
     };
+    // #3792: drop the frozen prompt snapshot so the resumed request — auto or
+    // manual — rebuilds `stable_prefix`, `cacheable_context`, and `tools` from
+    // the compacted state instead of reusing the pre-compaction prefix.
+    {
+        let active = context.active_sessions.read().await;
+        if let Some(session) = active.get(context.session_id) {
+            *session.cached_stable_prompt.write().await = None;
+        }
+    }
     crate::agent::workflow::compact_pending::continue_pending_after_compaction_with(
         context.active_sessions,
         context.session_id,
