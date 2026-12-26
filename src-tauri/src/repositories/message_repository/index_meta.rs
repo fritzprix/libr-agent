@@ -11,7 +11,6 @@ use super::super::error::DbError;
 pub(super) async fn update_index_meta(
     db: &DatabaseConnection,
     session_id: &str,
-    index_path: &str,
     doc_count: usize,
     rebuild_duration_ms: i64,
 ) -> Result<(), DbError> {
@@ -20,7 +19,8 @@ pub(super) async fn update_index_meta(
 
     let model = message_index_meta::ActiveModel {
         session_id: Set(session_id.to_string()),
-        index_path: Set(Some(index_path.to_string())),
+        // No index file is persisted anymore (#3783); NULL out any legacy path.
+        index_path: Set(None),
         last_indexed_at: Set(now),
         doc_count: Set(doc_count as i32),
         index_version: Set(1),

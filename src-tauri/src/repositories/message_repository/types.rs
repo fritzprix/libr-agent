@@ -91,7 +91,6 @@ pub trait MessageRepository: Send + Sync {
     async fn update_index_meta(
         &self,
         session_id: &str,
-        index_path: &str,
         doc_count: usize,
         rebuild_duration_ms: i64,
     ) -> Result<(), DbError>;

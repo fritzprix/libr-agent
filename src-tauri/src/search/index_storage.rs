@@ -1,104 +1,20 @@
-/// Index persistence module for BM25 message search.
+/// Legacy index cleanup module for BM25 message search.
 ///
-/// Provides atomic file I/O operations for storing and loading search indices.
-use serde::{Deserialize, Serialize};
+/// Session indices are built in memory from SQLite (see `super::service`);
+/// nothing is persisted to disk anymore (#3783). This module exists to delete
+/// the plaintext `*.idx` files that older versions wrote under
+/// `{profile_data_dir}/message_indices/`, and to keep per-session cleanup
+/// working while those legacy files still exist.
 use std::path::{Path, PathBuf};
-use tempfile::NamedTempFile;
 
-/// Index metadata stored in the index file.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IndexMetadata {
-    /// Version of the index format for schema migration
-    pub version: u32,
-    /// Session ID this index belongs to
-    pub session_id: String,
-    /// Number of documents in the index
-    pub doc_count: usize,
-    /// Timestamp when index was last built (Unix milliseconds)
-    pub last_built_at: i64,
-}
-
-/// Persistable index data combining metadata with serialized BM25 data.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct IndexData {
-    pub metadata: IndexMetadata,
-    /// Serialized BM25 embedder and scorer data
-    pub index_content: Vec<u8>,
-}
-
-/// Atomically writes index data to a file using temp file + rename pattern.
-///
-/// # Arguments
-/// * `path` - Target file path for the index
-/// * `data` - Index data to write
-///
-/// # Returns
-/// Result indicating success or error message
-pub fn write_index_atomic(path: &Path, data: &IndexData) -> Result<(), String> {
-    // Ensure parent directory exists
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create index directory: {e}"))?;
-    }
-
-    // Create temp file in same directory for atomic rename
-    let temp_file = NamedTempFile::new_in(
-        path.parent()
-            .ok_or_else(|| "Invalid index path".to_string())?,
-    )
-    .map_err(|e| format!("Failed to create temp file: {e}"))?;
-
-    // Serialize to bincode
-    let encoded =
-        bincode::serialize(data).map_err(|e| format!("Failed to serialize index: {e}"))?;
-
-    // Write to temp file
-    std::fs::write(temp_file.path(), &encoded)
-        .map_err(|e| format!("Failed to write temp file: {e}"))?;
-
-    // Atomic rename
-    temp_file
-        .persist(path)
-        .map_err(|e| format!("Failed to persist index file: {e}"))?;
-
-    Ok(())
-}
-
-/// Reads index data from a file.
-///
-/// # Arguments
-/// * `path` - Path to the index file
-///
-/// # Returns
-/// Result containing the index data or error message
-#[allow(dead_code)]
-pub fn read_index(path: &Path) -> Result<IndexData, String> {
-    if !path.exists() {
-        return Err(format!("Index file not found: {}", path.display()));
-    }
-
-    let encoded = std::fs::read(path).map_err(|e| format!("Failed to read index file: {e}"))?;
-
-    let data: IndexData =
-        bincode::deserialize(&encoded).map_err(|e| format!("Failed to deserialize index: {e}"))?;
-
-    Ok(data)
-}
-
-/// Gets the default index directory path for a given session.
-///
-/// Indices are stored in: `{profile_data_dir}/message_indices/{session_id}.idx`
-pub fn get_index_path(session_id: &str) -> Result<PathBuf, String> {
+/// Returns the directory that holds (or held) legacy index files:
+/// `{profile_data_dir}/message_indices`. Does not create the directory.
+pub fn get_index_dir() -> Result<PathBuf, String> {
     let profile = crate::profile::resolve_profile();
-    let data_dir = crate::profile::data_dir(profile).join("message_indices");
-
-    std::fs::create_dir_all(&data_dir)
-        .map_err(|e| format!("Failed to create indices directory: {e}"))?;
-
-    Ok(data_dir.join(format!("{session_id}.idx")))
+    Ok(crate::profile::data_dir(profile).join("message_indices"))
 }
 
-/// Deletes the index file for a given session if it exists.
+/// Deletes the legacy index file for a given session if it exists.
 ///
 /// # Arguments
 /// * `session_id` - The session ID whose index should be deleted
@@ -106,7 +22,7 @@ pub fn get_index_path(session_id: &str) -> Result<PathBuf, String> {
 /// # Returns
 /// Result indicating success or error message
 pub fn delete_index(session_id: &str) -> Result<(), String> {
-    let index_path = get_index_path(session_id)?;
+    let index_path = get_index_dir()?.join(format!("{session_id}.idx"));
 
     if index_path.exists() {
         std::fs::remove_file(&index_path)
@@ -119,45 +35,71 @@ pub fn delete_index(session_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Deletes all index files in the message indices directory.
-/// This is useful when clearing all sessions and their associated data.
+/// Deletes all `*.idx` files directly inside `dir`.
+/// This is useful when clearing all sessions and their associated data,
+/// and for the startup sweep of plaintext indices written by older versions.
+///
+/// A missing directory is not an error (returns 0). Subdirectories are not
+/// traversed; a directory named `*.idx` is left alone.
 ///
 /// # Returns
-/// Result indicating success or error message, with count of deleted files
+/// Result with the count of deleted files, or error message
+pub fn delete_all_indices(dir: &Path) -> Result<usize, String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(format!("Failed to read index directory: {e}")),
+    };
+
+    let mut deleted = 0;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("Failed to read index directory entry: {e}"))?;
+        let path = entry.path();
+        let is_legacy_idx = path.is_file() && path.extension().is_some_and(|ext| ext == "idx");
+        if is_legacy_idx {
+            std::fs::remove_file(&path)
+                .map_err(|e| format!("Failed to delete {}: {e}", path.display()))?;
+            deleted += 1;
+        }
+    }
+
+    Ok(deleted)
+}
+
+/// Startup sweep (#3783): deletes plaintext `*.idx` index files left behind by
+/// versions that persisted the BM25 index to disk. Returns the deleted count;
+/// the caller logs it.
+pub fn cleanup_legacy_indices() -> Result<usize, String> {
+    delete_all_indices(&get_index_dir()?)
+}
+
+#[cfg(test)]
 mod tests {
-    // ...existing code... (no use super::* needed because tests access module items directly)
-
     #[test]
-    fn test_index_write_read_roundtrip() {
+    fn test_delete_all_indices_removes_only_idx_files() {
         let temp_dir = tempfile::tempdir().unwrap();
-        let index_path = temp_dir.path().join("test.idx");
+        let dir = temp_dir.path();
+        std::fs::write(dir.join("a.idx"), b"plaintext").unwrap();
+        std::fs::write(dir.join("b.idx"), b"plaintext").unwrap();
+        std::fs::write(dir.join("keep.txt"), b"keep").unwrap();
+        std::fs::create_dir(dir.join("nested.idx")).unwrap();
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub").join("c.idx"), b"plaintext").unwrap();
 
-        let original_data = super::IndexData {
-            metadata: super::IndexMetadata {
-                version: 1,
-                session_id: "test-session".to_string(),
-                doc_count: 100,
-                last_built_at: 1234567890,
-            },
-            index_content: vec![1, 2, 3, 4, 5],
-        };
+        let deleted = super::delete_all_indices(dir).unwrap();
 
-        // Write
-        super::write_index_atomic(&index_path, &original_data).unwrap();
-
-        // Read
-        let read_data = super::read_index(&index_path).unwrap();
-
-        assert_eq!(read_data.metadata.version, 1);
-        assert_eq!(read_data.metadata.session_id, "test-session");
-        assert_eq!(read_data.metadata.doc_count, 100);
-        assert_eq!(read_data.index_content, vec![1, 2, 3, 4, 5]);
+        assert_eq!(deleted, 2);
+        assert!(!dir.join("a.idx").exists());
+        assert!(!dir.join("b.idx").exists());
+        assert!(dir.join("keep.txt").exists());
+        assert!(dir.join("nested.idx").is_dir());
+        assert!(dir.join("sub").join("c.idx").exists());
     }
 
     #[test]
-    fn test_read_nonexistent_file() {
-        let result = super::read_index(std::path::Path::new("/nonexistent/path.idx"));
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("not found"));
+    fn test_delete_all_indices_missing_dir_is_ok() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let deleted = super::delete_all_indices(&temp_dir.path().join("nope")).unwrap();
+        assert_eq!(deleted, 0);
     }
 }

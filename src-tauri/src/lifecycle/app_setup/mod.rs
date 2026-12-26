@@ -123,6 +123,14 @@ fn spawn_startup_maintenance_tasks(
         info!("🧹 Docker stale container sweep skipped: LIBRAGENT_DATA_DIR override in effect");
     }
 
+    // Legacy plaintext index sweep (#3783): older versions persisted the BM25
+    // index to {data_dir}/message_indices/*.idx; delete those files at startup.
+    match crate::search::index_storage::cleanup_legacy_indices() {
+        Ok(0) => {}
+        Ok(count) => info!("🧹 Removed {count} legacy plaintext search index file(s)"),
+        Err(error) => log::warn!("Legacy search index cleanup failed: {error}"),
+    }
+
     let _indexing_worker = crate::search::IndexingWorker::new(std::time::Duration::from_secs(
         search_index_frequency_minutes * 60,
     ));

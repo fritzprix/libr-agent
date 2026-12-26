@@ -96,7 +96,7 @@ async fn reindex_dirty_sessions() -> Result<(), String> {
 
 /// Rebuilds the search index for a specific session.
 async fn rebuild_session_index(session_id: &str) -> Result<(), String> {
-    crate::search::service::rebuild_and_persist_index(session_id)
+    crate::search::service::build_session_index(session_id)
         .await
         .map(|_| ())
 }

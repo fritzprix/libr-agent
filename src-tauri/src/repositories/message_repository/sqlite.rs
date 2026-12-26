@@ -304,18 +304,10 @@ impl MessageRepository for SqliteMessageRepository {
     async fn update_index_meta(
         &self,
         session_id: &str,
-        index_path: &str,
         doc_count: usize,
         rebuild_duration_ms: i64,
     ) -> Result<(), DbError> {
-        index_meta::update_index_meta(
-            &self.db,
-            session_id,
-            index_path,
-            doc_count,
-            rebuild_duration_ms,
-        )
-        .await
+        index_meta::update_index_meta(&self.db, session_id, doc_count, rebuild_duration_ms).await
     }
 
     async fn get_last_indexed_at(&self, session_id: &str) -> Result<i64, DbError> {

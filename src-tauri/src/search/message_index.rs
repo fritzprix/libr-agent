@@ -52,7 +52,7 @@ impl From<crate::repositories::MessageIndexDocument> for MessageDocument {
 /// BM25 Message Search Engine
 ///
 /// Maintains an in-memory BM25 index for fast full-text search.
-/// Supports incremental updates and persistence to disk.
+/// The index is built from SQLite documents and never persisted to disk (#3783).
 pub struct MessageSearchEngine {
     /// Session ID this engine is indexing
     session_id: String,
@@ -293,31 +293,6 @@ impl MessageSearchEngine {
     pub fn session_id(&self) -> &str {
         &self.session_id
     }
-
-    /// Serializes the index to bytes for persistence.
-    ///
-    /// Note: This serializes the documents; the BM25 index is rebuilt on load.
-    pub fn serialize(&self) -> Result<Vec<u8>, String> {
-        let docs_vec: Vec<_> = self.documents.values().cloned().collect();
-        bincode::serialize(&docs_vec).map_err(|e| format!("Failed to serialize index: {e}"))
-    }
-
-    /// Deserializes and rebuilds the index from bytes.
-    ///
-    /// # Arguments
-    /// * `session_id` - Session ID for the engine
-    /// * `data` - Serialized document data
-    /// * `max_docs` - Maximum document limit
-    #[allow(dead_code)]
-    pub fn deserialize(session_id: String, data: &[u8], max_docs: usize) -> Result<Self, String> {
-        let docs: Vec<MessageDocument> =
-            bincode::deserialize(data).map_err(|e| format!("Failed to deserialize index: {e}"))?;
-
-        let mut engine = Self::new(session_id, max_docs);
-        engine.add_documents(docs)?;
-
-        Ok(engine)
-    }
 }
 
 #[cfg(test)]
@@ -418,31 +393,5 @@ mod tests {
         assert!(snippet.is_some());
         let s = snippet.unwrap();
         assert!(s.contains('낮'));
-    }
-
-    #[test]
-    fn test_serialize_deserialize() {
-        let mut engine = MessageSearchEngine::new("test-session".to_string(), 0);
-
-        let docs = vec![
-            create_test_doc("1", "first message", 100),
-            create_test_doc("2", "second message", 200),
-        ];
-
-        engine.add_documents(docs).unwrap();
-
-        // Serialize
-        let data = engine.serialize().unwrap();
-
-        // Deserialize
-        let restored =
-            MessageSearchEngine::deserialize("test-session".to_string(), &data, 0).unwrap();
-
-        assert_eq!(restored.doc_count(), 2);
-        assert_eq!(restored.session_id(), "test-session");
-
-        // Search should work
-        let results = restored.search("first", 10).unwrap();
-        assert!(!results.is_empty());
     }
 }
