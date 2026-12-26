@@ -19,6 +19,25 @@ pub fn ensure_private_dir(path: &Path) -> Result<(), String> {
     harden_dir(path)
 }
 
+/// Create the database parent directory and harden it owner-only (#3785).
+///
+/// Splits the fatal from the best-effort part (#3794 G1.1): a creation
+/// failure is returned so the caller can treat it as fatal (the DB cannot
+/// open without its directory), while a hardening failure is logged and
+/// swallowed — `LIBRAGENT_DB_PATH` may point inside a shared, root-owned
+/// directory such as `/tmp`, and a stubborn filesystem must not brick
+/// startup.
+pub fn ensure_db_parent(db_parent: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(db_parent)?;
+    if let Err(e) = harden_dir(db_parent) {
+        log::warn!(
+            "Failed to set owner-only permissions on database directory {}: {e}",
+            db_parent.display()
+        );
+    }
+    Ok(())
+}
+
 /// Create `path` readable and writable by the current user only (Unix `0600`;
 /// on Windows a protected ACL that grants the current user's SID), then write
 /// `bytes`.
@@ -34,7 +53,7 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .open(path)
         .map_err(|e| format!("Failed to create {}: {e}", path.display()))?;
     #[cfg(windows)]
-    restrict_to_current_user(path)?;
+    restrict_to_current_user(path, false)?;
     file.write_all(bytes)
         .and_then(|()| file.sync_all())
         .map_err(|e| format!("Failed to write {}: {e}", path.display()))
@@ -176,12 +195,24 @@ fn harden_file(path: &Path) -> Result<(), String> {
 
 #[cfg(not(unix))]
 fn harden_dir(path: &Path) -> Result<(), String> {
-    restrict_to_current_user(path)
+    restrict_to_current_user(path, true)
 }
 
 #[cfg(not(unix))]
 fn harden_file(path: &Path) -> Result<(), String> {
-    restrict_to_current_user(path)
+    restrict_to_current_user(path, false)
+}
+
+/// Build the SDDL for the owner-only protected DACL (#3785): full access for
+/// the given SID, protected (no inheritance from the parent). Directories
+/// also carry the object/container-inheritance flags (`OICI`) so children
+/// created later — SQLite `-wal`/`-shm`, new logs, new backups — inherit the
+/// same owner-only ACE (#3794 G1.2). The owner alias (`OW`) is not used:
+/// under an elevated token the owner is Administrators, and a later
+/// non-elevated run would lose access to the key.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn private_dacl_sddl(sid: &str, for_dir: bool) -> String {
+    format!("D:P(A;{};FA;;;{sid})", if for_dir { "OICI" } else { "" })
 }
 
 /// The current process user's SID in string form (for example `S-1-5-21-...`).
@@ -230,7 +261,7 @@ fn current_user_sid() -> Result<String, String> {
 }
 
 #[cfg(windows)]
-fn restrict_to_current_user(path: &Path) -> Result<(), String> {
+fn restrict_to_current_user(path: &Path, for_dir: bool) -> Result<(), String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::LocalFree;
     use windows_sys::Win32::Security::Authorization::{
@@ -241,10 +272,9 @@ fn restrict_to_current_user(path: &Path) -> Result<(), String> {
         PSECURITY_DESCRIPTOR,
     };
 
-    // Protected DACL: full access for the current user's SID, nothing inherited. The owner
-    // alias (OW) is not used: under an elevated token the owner is Administrators, and a
-    // later non-elevated run would lose access to the key.
-    let sddl: Vec<u16> = format!("D:P(A;;FA;;;{})", current_user_sid()?)
+    // Protected DACL with the inheritance rules documented on
+    // `private_dacl_sddl` (#3794 G1.2).
+    let sddl: Vec<u16> = private_dacl_sddl(&current_user_sid()?, for_dir)
         .encode_utf16()
         .chain(Some(0))
         .collect();
@@ -385,6 +415,46 @@ mod tests {
             root.display()
         );
         assert_ne!(root, std::env::temp_dir().join("com.fritzprix.libragent"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_db_parent_survives_unhardened_parent() {
+        // #3794 G1.1: a DB parent we cannot chmod (root-owned `/etc` for a
+        // non-root test runner, e.g. `LIBRAGENT_DB_PATH=/tmp/...` where the
+        // parent is `/tmp`) must warn instead of panicking. Under root the
+        // chmod succeeds; the no-panic contract holds either way.
+        let result = ensure_db_parent(Path::new("/etc"));
+        assert!(
+            result.is_ok(),
+            "only creation failure is fatal: {:?}",
+            result.err()
+        );
+    }
+
+    #[test]
+    fn ensure_db_parent_reports_creation_failure() {
+        // The fatal half of the split (#3794 G1.1): a parent that cannot be
+        // created is returned to the caller, never swallowed.
+        let temp = tempfile::tempdir().unwrap();
+        let blocker = temp.path().join("a-file");
+        std::fs::write(&blocker, b"x").unwrap();
+        assert!(ensure_db_parent(&blocker.join("sub")).is_err());
+    }
+
+    #[test]
+    fn private_dacl_sddl_marks_directories_inheritable() {
+        // #3794 G1.2: directories carry OICI so newly created children
+        // (SQLite -wal/-shm, logs, backups) inherit the owner-only ACE;
+        // files carry no inheritance flags.
+        assert_eq!(
+            private_dacl_sddl("S-1-5-21-TEST", false),
+            "D:P(A;;FA;;;S-1-5-21-TEST)"
+        );
+        assert_eq!(
+            private_dacl_sddl("S-1-5-21-TEST", true),
+            "D:P(A;OICI;FA;;;S-1-5-21-TEST)"
+        );
     }
 
     #[cfg(windows)]

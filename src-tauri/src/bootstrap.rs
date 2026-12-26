@@ -327,8 +327,10 @@ pub fn prepare_profile_runtime() -> String {
     // Owner-only creation of the DB parent (#3785), then startup permission
     // enforcement: the data root, logs/, backups/ become 0700 and DB/key/
     // backup files 0600, tightening pre-existing permissive layouts from
-    // older versions (warn-only, never fatal).
-    crate::utils::permissions::ensure_private_dir(db_parent)
+    // older versions (warn-only, never fatal). Only the directory creation
+    // stays fatal; hardening a shared parent such as /tmp warns (#3794
+    // G1.1).
+    crate::utils::permissions::ensure_db_parent(db_parent)
         .expect("Failed to create database directory");
     crate::utils::permissions::harden_private_state(&data_dir, &db_path);
 
