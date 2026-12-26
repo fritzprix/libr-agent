@@ -303,14 +303,18 @@ const WINDOW_SIZE = { width: 1000, height: 900 };
 // for transient UI states — all four recorded occurrences (#3473, #3484,
 // #3488 x2, all `Snapshot (windows-latest)`) passed on a full-job rerun,
 // so the timeout is a runner timing flake, not a product regression.
-// 45 attempts ≈ 95-112 s: +50% headroom for a slow render while keeping a
-// truly failing waitFor's cost bounded (the workflow step limit and its
-// comment carry the worst-case numbers). Widening the poll instead of
+// #3798 round: the same flake bit the reload step — the windows WebView2
+// reload+boot took ~97 s (the app.log periodic-probe gap 17:10:22 →
+// 17:12:06) while the 45-attempt budget expired at ~94 s, missing the
+// toast by ~3 s. 75 attempts ≈ 155-185 s: ~1.6x headroom over the
+// observed 97 s boot while keeping a truly failing waitFor's cost
+// bounded (the workflow step limit and its comment carry the worst-case
+// numbers). Widening the poll instead of
 // wrapping it in a retry loop keeps the wait in one place: `poll` only
 // queries element visibility — no side effects — and rethrows an exited
 // app at once, so more attempts are safe where click/input/llm/send are
 // not.
-const WAIT_FOR_POLL_ATTEMPTS = 45;
+const WAIT_FOR_POLL_ATTEMPTS = 75;
 
 // #3471: absolute path of the stdio MCP mock the seed registers below.
 const mockMcpServerPath = fileURLToPath(
