@@ -224,8 +224,10 @@ fn load_or_create_local_key_at(path: &Path) -> Result<String, String> {
         Err(_) => {}
     }
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+        // Owner-only creation through the shared helper (#3786 G1.2): the
+        // data dir is private state, so a plain create_dir_all is not enough
+        // when the profile override points at a fresh location.
+        crate::utils::permissions::ensure_private_dir(parent)?;
     }
     let key = generate_key().map_err(|e| format!("Failed to generate a Session API key: {e}"))?;
     // Replace a corrupt file: remove it, then create owner-only. If another process
@@ -290,6 +292,11 @@ fn resolve_env_key(
 /// Call it first in `main`, while the process is still single-threaded. Removing a variable
 /// stops inheritance; it does not stop same-user processes reading the original environment
 /// block (`/proc/<pid>/environ` on Linux), which is why [`ENV_FILE_VAR`] exists.
+///
+/// The persisted local key is deliberately NOT resolved here (#3786 G1.2):
+/// `main` runs this before the `--browser-sidecar` exit and the dev `.env`
+/// / profile overrides. [`ensure_local_key`] establishes the default-deny
+/// state once the profile is resolved.
 pub fn capture_env_key() {
     let key = std::env::var_os(ENV_VAR).map(|value| value.to_string_lossy().into_owned());
     let file = std::env::var_os(ENV_FILE_VAR).map(PathBuf::from);
@@ -298,19 +305,13 @@ pub fn capture_env_key() {
 
     let file_contents = file.map(|path| read_and_delete_key_file(&path));
     let Some((state, note)) = resolve_env_key(key.as_deref(), file_contents) else {
-        // No key was injected. Default-deny (#3786): authenticate with the persisted
-        // per-user key instead of serving the Session API without authentication. The
-        // first start creates the key file; later starts reuse it. A file that cannot be
-        // used fails closed like an unusable injected value.
-        match load_or_create_local_key() {
-            Ok(local_key) => {
-                let _ = ENV_KEY_STATE.set(KeyState::Key(hash_key(&local_key)));
-            }
-            Err(note) => {
-                eprintln!("Session API key: local key file could not be used ({note}); every Session API request will be rejected");
-                let _ = ENV_KEY_STATE.set(KeyState::DenyAll);
-            }
-        }
+        // No key was injected. Default-deny (#3786) is established later by
+        // `ensure_local_key()` (#3786 G1.2): this function runs before the
+        // `--browser-sidecar` early exit and before the dev `.env` / profile
+        // overrides are loaded, so resolving the persisted key file here
+        // could touch the wrong data dir — or create one for a process that
+        // never serves the API. The state stays unset until the server
+        // initializes, which happens before the listener binds.
         return;
     };
     let _ = ENV_INJECTED.set(true);
@@ -322,6 +323,31 @@ pub fn capture_env_key() {
         _ => {}
     }
     let _ = ENV_KEY_STATE.set(state);
+}
+
+/// Establishes the default-deny state from the persisted local key after the
+/// profile is resolved (#3786 G1.2).
+///
+/// [`capture_env_key`] runs too early to resolve the key file: before the
+/// `--browser-sidecar` early exit, before the dev `.env` overrides, and
+/// before `bootstrap::prepare_profile_runtime`. `server::init` calls this
+/// once the profile is resolved and before the listener binds: it creates
+/// the owner-only key file on first start, reuses it later, and fails closed
+/// to [`KeyState::DenyAll`] when the file cannot be used. A no-op when an
+/// injected key already resolved the state.
+pub fn ensure_local_key() {
+    if ENV_KEY_STATE.get().is_some() {
+        return;
+    }
+    match load_or_create_local_key() {
+        Ok(local_key) => {
+            let _ = ENV_KEY_STATE.set(KeyState::Key(hash_key(&local_key)));
+        }
+        Err(note) => {
+            eprintln!("Session API key: local key file could not be used ({note}); every Session API request will be rejected");
+            let _ = ENV_KEY_STATE.set(KeyState::DenyAll);
+        }
+    }
 }
 
 /// True when the key came from the environment rather than the persisted local key file.
@@ -383,6 +409,7 @@ pub fn api_key_guard() -> impl Filter<Extract = (), Error = Rejection> + Clone {
 mod tests {
     use super::*;
     use crate::server::access_guard::handle_rejection;
+    use std::env;
     use warp::http::HeaderValue;
 
     fn headers(authorization: Option<&str>) -> HeaderMap {
@@ -578,6 +605,82 @@ mod tests {
         }
         // "Restart": the same key must come back so the backend keeps accepting it.
         assert_eq!(load_or_create_local_key_at(&path).unwrap(), first);
+    }
+
+    #[test]
+    fn local_key_parent_is_created_owner_only() {
+        // #3786 G1.2: a missing parent is created through the shared
+        // permission helper (ensure_private_dir), not a plain create_dir_all.
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("nested").join("data");
+        let key = load_or_create_local_key_at(&nested.join(LOCAL_KEY_FILE)).unwrap();
+        assert!(looks_like_generated_key(&key));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&nested).unwrap().permissions().mode() & 0o777,
+                0o700,
+                "the missing parent must be created owner-only"
+            );
+            assert_eq!(
+                std::fs::metadata(&nested.join(LOCAL_KEY_FILE))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+    }
+
+    #[test]
+    fn local_key_creation_is_deferred_past_capture_env_key() {
+        // #3786 G1.2: capture_env_key only captures/removes env vars; the
+        // persisted key file is created by ensure_local_key() once the
+        // profile is resolved. No existing test sets ENV_KEY_STATE, so this
+        // test owns the OnceLock for the process.
+        let dir = tempfile::tempdir().unwrap();
+        let saved = (
+            env::var_os("LIBRAGENT_DATA_DIR"),
+            env::var_os(ENV_VAR),
+            env::var_os(ENV_FILE_VAR),
+        );
+        env::remove_var(ENV_VAR);
+        env::remove_var(ENV_FILE_VAR);
+        env::set_var("LIBRAGENT_DATA_DIR", dir.path());
+
+        capture_env_key();
+        assert!(
+            !dir.path().join(LOCAL_KEY_FILE).exists(),
+            "capture_env_key must not create the local key file"
+        );
+
+        ensure_local_key();
+        let path = dir.path().join(LOCAL_KEY_FILE);
+        assert!(
+            path.is_file(),
+            "ensure_local_key must create the key file after profile resolution"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+
+        for (name, value) in [
+            ("LIBRAGENT_DATA_DIR", saved.0),
+            (ENV_VAR, saved.1),
+            (ENV_FILE_VAR, saved.2),
+        ] {
+            match value {
+                Some(value) => env::set_var(name, value),
+                None => env::remove_var(name),
+            }
+        }
     }
 
     #[test]

@@ -184,6 +184,12 @@ pub async fn init(
     mcp_enabled: bool,
     app_control_enabled: bool,
 ) -> Result<u16, Box<dyn std::error::Error>> {
+    // Resolve the persisted Session API key after profile resolution
+    // (#3786 G1.2): `capture_env_key` runs before the `.env` overrides and
+    // the sidecar exit, so the default-deny state is established here —
+    // before the listener binds and the first request can arrive.
+    crate::server::api_key::ensure_local_key();
+
     let bind_addr = if expose {
         std::net::Ipv4Addr::UNSPECIFIED
     } else {
