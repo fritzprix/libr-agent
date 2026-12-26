@@ -165,7 +165,7 @@ async fn dirty_sessions_are_one_query_and_match_index_meta() {
         .await
         .expect("insert fresh");
     message_repo
-        .update_index_meta("fresh-index", "/tmp/fresh.idx", 1, 1)
+        .update_index_meta("fresh-index", 1, 1)
         .await
         .expect("mark fresh index");
     message_repo
@@ -173,7 +173,7 @@ async fn dirty_sessions_are_one_query_and_match_index_meta() {
         .await
         .expect("insert stale base");
     message_repo
-        .update_index_meta("stale-index", "/tmp/stale.idx", 1, 1)
+        .update_index_meta("stale-index", 1, 1)
         .await
         .expect("mark stale index");
     let newer_than_index = chrono::Utc::now().timestamp_millis() + 60_000;

@@ -1,28 +1,28 @@
 /// Message search service layer.
 ///
 /// Contains high-level business logic for search operations, orchestrating
-/// between repositories, index storage, and the search engine itself.
+/// between repositories and the search engine itself. Indices are built in
+/// memory from SQLite and never persisted to disk (#3783); only index
+/// metadata (last-indexed timestamp, doc count, rebuild duration) is stored
+/// in the `message_index_meta` table to drive the dirty-session check.
 use crate::repositories::MessageRepository;
-use crate::search::index_storage::{get_index_path, write_index_atomic, IndexData, IndexMetadata};
 use crate::search::message_index::{MessageDocument, MessageSearchEngine};
 use crate::state::get_message_repository;
 
-/// Rebuilds the search index for a specific session and persists it to disk.
+/// Builds the in-memory search index for a specific session from SQLite.
 ///
 /// This function:
 /// 1. Fetches recent messages from the database
-/// 2. Builds a new BM25 index
-/// 3. Serializes and writes the index to disk
-/// 4. Updates the index metadata in the database
+/// 2. Builds a new BM25 index in memory
+/// 3. Updates the index metadata in the database
 ///
 /// # Arguments
 /// * `session_id` - The session ID to rebuild the index for
 ///
 /// # Returns
 /// The newly built `MessageSearchEngine` on success
-pub async fn rebuild_and_persist_index(session_id: &str) -> Result<MessageSearchEngine, String> {
+pub async fn build_session_index(session_id: &str) -> Result<MessageSearchEngine, String> {
     let repo = get_message_repository();
-    let index_path = get_index_path(session_id)?;
     let max_docs = MessageSearchEngine::max_docs_from_env();
 
     let start_time = std::time::Instant::now();
@@ -39,30 +39,11 @@ pub async fn rebuild_and_persist_index(session_id: &str) -> Result<MessageSearch
     let engine =
         MessageSearchEngine::build_from_documents(session_id.to_string(), documents, max_docs)?;
 
-    // Persist to disk
-    let serialized = engine.serialize()?;
-    let index_data = IndexData {
-        metadata: IndexMetadata {
-            version: 1,
-            session_id: session_id.to_string(),
-            doc_count: engine.doc_count(),
-            last_built_at: chrono::Utc::now().timestamp_millis(),
-        },
-        index_content: serialized,
-    };
-
-    write_index_atomic(&index_path, &index_data)?;
-
     // Update metadata in database
     let rebuild_duration = start_time.elapsed().as_millis() as i64;
-    repo.update_index_meta(
-        session_id,
-        &index_path.to_string_lossy(),
-        engine.doc_count(),
-        rebuild_duration,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    repo.update_index_meta(session_id, engine.doc_count(), rebuild_duration)
+        .await
+        .map_err(|e| e.to_string())?;
 
     Ok(engine)
 }

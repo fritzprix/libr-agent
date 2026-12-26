@@ -242,7 +242,7 @@ impl MessageService {
         }
 
         // If dirty or not cached, rebuild
-        let engine = Arc::new(crate::search::service::rebuild_and_persist_index(session_id).await?);
+        let engine = Arc::new(crate::search::service::build_session_index(session_id).await?);
 
         // Cache the engine with bounded FIFO eviction
         {
