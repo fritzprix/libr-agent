@@ -88,6 +88,13 @@ jobs:
         # Retry once on the ort-sys prebuilt download flake, as ci.yml does (#2803).
         shell: bash
         run: |
+          # Vendored OpenSSL (openssl-src, #3789) resolves `perl` from PATH;
+          # Git-bash puts its MSYS2 perl (missing Locale::Maketext::Simple)
+          # ahead of GITHUB_PATH entries. Put Strawberry Perl first for this
+          # step's child processes.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="/c/Strawberry/perl/bin:$PATH"
+          fi
           cd src-tauri
           status=0
           cargo check --all-targets 2>&1 | tee "$RUNNER_TEMP/cargo-check.log" || status=$?

@@ -194,6 +194,13 @@ jobs:
         # caches the binaries on disk for every later build step of this job.
         shell: bash
         run: |
+          # Vendored OpenSSL (openssl-src, #3789) resolves `perl` from PATH;
+          # Git-bash puts its MSYS2 perl (missing Locale::Maketext::Simple)
+          # ahead of GITHUB_PATH entries. Put Strawberry Perl first for this
+          # step's child processes.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="/c/Strawberry/perl/bin:$PATH"
+          fi
           cd src-tauri
           status=0
           cargo check --profile ci-test 2>&1 | tee "$RUNNER_TEMP/cargo-check.log" || status=$?
@@ -551,6 +558,11 @@ jobs:
         # macOS GitHub runners flake in bundle_dmg.sh (hdiutil detach timeout).
         # PR CI still builds LibrAgent.app; release/nightly keep producing DMGs.
         run: |
+          # See the Test job's "Check Rust" step: Git-bash shadows the
+          # GITHUB_PATH Strawberry Perl with its MSYS2 perl (#3789).
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="/c/Strawberry/perl/bin:$PATH"
+          fi
           extra_args=()
           if [ "$RUNNER_OS" = "macOS" ]; then
             extra_args+=(--bundles app)
