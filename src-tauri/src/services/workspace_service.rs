@@ -67,17 +67,14 @@ impl WorkspaceService {
             return;
         };
 
-        let cached_stable_prompt = {
-            let mut active = active_sessions.write().await;
-            let Some(session) = active.get_mut(session_id) else {
-                return;
-            };
-
+        // The frozen prompt snapshot survives an override change (#3792): the
+        // live workspace path flows through the #3384 volatile delta channel,
+        // and `Workspace root (absolute)` plus the instruction files refresh
+        // when compaction clears the snapshot.
+        let mut active = active_sessions.write().await;
+        if let Some(session) = active.get_mut(session_id) {
             session.metadata.workspace_override = workspace_override;
-            session.cached_stable_prompt.clone()
-        };
-
-        *cached_stable_prompt.write().await = None;
+        }
     }
 
     /// Lists files and directories in the current session's workspace.

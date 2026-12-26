@@ -267,6 +267,7 @@ pub async fn resume_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::llm::prompt::CachedPromptSnapshot;
     use crate::repositories::InMemorySessionRepository;
     use tempfile::TempDir;
 
@@ -352,7 +353,12 @@ mod tests {
             Arc::new(ContextRegistry::new()),
             None,
         );
-        *active.cached_stable_prompt.write().await = Some("stale-stable-prompt".to_string());
+        *active.cached_stable_prompt.write().await = Some(CachedPromptSnapshot {
+            source_key: "stale-key".to_string(),
+            stable_prefix: "stale-stable-prompt".to_string(),
+            cacheable_context: None,
+            tools: None,
+        });
         active_sessions
             .write()
             .await

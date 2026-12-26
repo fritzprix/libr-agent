@@ -2,12 +2,15 @@
 
 use crate::agent::events::emit_resource_updated;
 use crate::repositories::PlanningRepository;
-use crate::state::{try_get_active_sessions, try_get_planning_repository};
+use crate::state::try_get_planning_repository;
 
-/// Clear goal + todos + scratchpad, invalidate the stable prompt cache, emit UI clear.
+/// Clear goal + todos + scratchpad and emit UI clear.
 ///
 /// Narrower than `/clear` / [`crate::agent::session_manager::reset::reset_session`]:
-/// messages, compact context, and browser sessions are left alone.
+/// messages, compact context, and browser sessions are left alone. The frozen
+/// prompt snapshot (#3792) survives: the planning service context is volatile
+/// (`ContextVolatility::Medium`), so the next Think refetches the empty
+/// planning state through the #3384 delta channel.
 ///
 /// Returns `Err` when the planning repository is unset or the DB clear fails.
 /// Callers that must not fail the user-visible tool (e.g. `reportResult`) should
@@ -24,14 +27,6 @@ pub async fn clear_planning_session_state(session_id: &str) -> Result<(), String
         .clear_session(session_id)
         .await
         .map_err(|e| format!("Failed to clear planning state: {e}"))?;
-
-    // Invalidate cached system prompt so the next Think sees empty planning context.
-    if let Some(sessions) = try_get_active_sessions() {
-        let sessions = sessions.read().await;
-        if let Some(session) = sessions.get(session_id) {
-            *session.cached_stable_prompt.write().await = None;
-        }
-    }
 
     emit_resource_updated("planning", "clear", Some(session_id.to_string()));
     Ok(())
