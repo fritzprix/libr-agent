@@ -42,6 +42,20 @@ jobs:
         shell: bash
         run: echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
 
+      - name: Install Strawberry Perl and nasm (Windows)
+        # Vendored OpenSSL (openssl-src, via libsqlite3-sys
+        # bundled-sqlcipher-vendored-openssl, #3789) configures with perl.
+        # The runner image's MSYS2 perl lacks Locale::Maketext::Simple and
+        # the win64 assembly routines need nasm; Strawberry Perl is a
+        # complete core Perl (#3789 windows build-check failure).
+        if: runner.os == 'Windows'
+        run: choco install strawberryperl nasm -y --no-progress
+
+      - name: Prepend Strawberry Perl to PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "C:\\Strawberry\\perl\\bin" >> "$GITHUB_PATH"
+
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
