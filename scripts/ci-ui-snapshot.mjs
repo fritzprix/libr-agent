@@ -1,6 +1,9 @@
 // CI only: launch the debug build in an isolated profile, wait for the
 // UI, drive it to each screen in .github/ui-snapshot.yaml through
 // /api/e2e-control, capture one PNG per screen, then kill only the process tree started here.
+// Session API calls (GET /api/health, GET /api/assistants, POST /api/sessions, …)
+// send Authorization: Bearer from the isolated profile's session_api_key
+// (#3786 / #3795). /api/e2e-control stays on X-LibrAgent-E2E-Control.
 // A local OpenAI-compatible mock LLM server (scripts/ci-mock-llm-server.mjs,
 // #3426) runs alongside the app: screens script LLM answers with `llm:` steps
 // and trigger turns with `send:` steps, so LLM failure and tool-call UI can be
@@ -38,6 +41,11 @@ import {
   findPageTargets,
   setPointerEmulation,
 } from './cdp-media-emulation.mjs';
+import {
+  SESSION_API_KEY_FILE,
+  readSessionApiKeyFromDir,
+  sessionApiHeaders,
+} from './session-api-key.mjs';
 
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
@@ -501,7 +509,7 @@ function killTree() {
 let emulationClose = null;
 
 try {
-  const base = await poll('backend health', 120, async () => {
+  const { url: base, apiKey } = await poll('backend health', 120, async () => {
     const record = fs
       .readdirSync(dataDir)
       .find((name) => /^libragent_v2\.dev\.db\.backend\.\d+\.json$/.test(name));
@@ -510,10 +518,19 @@ try {
       fs.readFileSync(path.join(dataDir, record), 'utf8'),
     );
     const url = `http://127.0.0.1:${port}`;
-    const health = await request(`${url}/api/health`);
+    const apiKey = readSessionApiKeyFromDir(dataDir);
+    if (!apiKey) {
+      throw new Error(`missing or invalid ${SESSION_API_KEY_FILE}`);
+    }
+    const health = await request(`${url}/api/health`, {
+      headers: sessionApiHeaders(apiKey),
+    });
+    if (health.status !== 200) {
+      throw new Error(`GET /api/health HTTP ${health.status}`);
+    }
     if (JSON.parse(health.body).ready !== true) return null;
     fs.writeFileSync(path.join(out, 'health.json'), health.body);
-    return url;
+    return { url, apiKey };
   });
   const headers = {
     'X-LibrAgent-E2E-Control': fs
@@ -537,7 +554,10 @@ try {
   async function api(method, route, body) {
     const reply = await request(`${base}/api/${route}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: sessionApiHeaders(
+        apiKey,
+        body ? { 'Content-Type': 'application/json' } : {},
+      ),
       body: body && JSON.stringify(body),
     });
     if (reply.status < 200 || reply.status >= 300) {
