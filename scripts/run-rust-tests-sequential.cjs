@@ -207,11 +207,22 @@ function runCargoTest(cargoArgs) {
     cwd: ROOT,
     encoding: 'utf8',
     stdio: ['inherit', 'pipe', 'pipe'],
+    // A target's full output (compile warnings, vendored openssl/nasm build
+    // logs, verbose test runs) can exceed Node's 1 MiB spawnSync default;
+    // exceeding it kills the child and surfaces as ENOBUFS instead of the
+    // test result (#3803 Test windows-latest). 64 MiB per stream is cheap
+    // next to the link memory this runner exists to save.
+    maxBuffer: 64 * 1024 * 1024,
     env,
   });
   if (result.error) {
     console.error(result.error.message);
-    return { status: 1, output: result.error.message };
+    // Keep whatever was captured before the failure so it stays diagnosable.
+    writeCapturedOutput(result.stdout ?? '', result.stderr ?? '');
+    return {
+      status: 1,
+      output: `${result.stdout ?? ''}${result.stderr ?? ''}${result.error.message}`,
+    };
   }
   const stdout = result.stdout ?? '';
   const stderr = result.stderr ?? '';
