@@ -18,7 +18,7 @@
 //! commands return the "control plane is disabled" error.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -114,10 +114,23 @@ pub fn dialog_open() -> bool {
     DIALOG_OPEN_COUNT.load(Ordering::Relaxed) > 0
 }
 
+/// How many times the frontend pinged `e2e_ui_enabled` (once per document
+/// mount). `handle_reload` watches this advance so the control plane answers
+/// `ui/reload` only after the reloaded page's bridge is alive again (#3798):
+/// mount-time toasts live only seconds, and a first probe fired into a page
+/// that is still reloading burns its budget before the toast can render.
+static BRIDGE_PING_COUNT: AtomicU64 = AtomicU64::new(0);
+
+/// Current `e2e_ui_enabled` ping count (see `BRIDGE_PING_COUNT`).
+pub fn bridge_ping_count() -> u64 {
+    BRIDGE_PING_COUNT.load(Ordering::Relaxed)
+}
+
 /// Frontend probe: only register the bridge listeners when the control plane
 /// is actually enabled in this process.
 #[tauri::command]
 pub fn e2e_ui_enabled() -> bool {
+    BRIDGE_PING_COUNT.fetch_add(1, Ordering::Relaxed);
     ui_bridge_enabled()
 }
 
@@ -224,5 +237,15 @@ mod tests {
         adjust_dialog_count(false);
         assert!(!dialog_open());
         DIALOG_OPEN_COUNT.store(0, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn e2e_ui_enabled_counts_every_ping() {
+        // The counter only ever advances, so a concurrent reader can only see
+        // `before + 1` or more; `>` keeps the assertion race-free.
+        let before = bridge_ping_count();
+        let enabled = e2e_ui_enabled();
+        assert_eq!(enabled, ui_bridge_enabled());
+        assert!(bridge_ping_count() > before);
     }
 }

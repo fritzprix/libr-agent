@@ -35,7 +35,7 @@ use warp::{Filter, Rejection, Reply};
 
 use crate::agent::session_manager::{approvals::list_pending_approvals_in, pending_user_prompt_in};
 use crate::agent::AgentSessionManager;
-use crate::e2e_ui_bridge::{dialog_open, register_request, take_report};
+use crate::e2e_ui_bridge::{bridge_ping_count, dialog_open, register_request, take_report};
 use crate::mcp::builtin::app_control::handlers::APP_CONTROL_EVENT;
 pub use crate::mcp::builtin::desktop::handlers::handle_computer_control;
 use crate::mcp::builtin::media::encode_png_base64;
@@ -636,12 +636,26 @@ async fn handle_restart() -> Result<JsonReply, Infallible> {
     })))
 }
 
+/// How long `handle_reload` waits for the reloaded page's bridge ping before
+/// answering anyway (#3798). The runner's `control()` fetch aborts at 20 s,
+/// so this must stay clearly below that.
+const RELOAD_PING_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// POST /api/e2e-control/ui/reload: reload the webview page (#3798). The
 /// backend store for `respond:`-armed responses is process-local and
 /// survives the page reload, and the reload re-arms every response armed
 /// since the last reset, so the re-mounted frontend consumes the armed
 /// payload on its next invoke of the command even when the pre-reload mount
 /// already consumed it (the race the slow WebKitGTK/WebView2 runners lose).
+///
+/// The answer waits until the reloaded document's bridge pings
+/// `e2e_ui_enabled` again, so the caller's first probe lands on a live page:
+/// mount-time toasts live only seconds (sonner auto-dismiss), and a probe
+/// fired into a page that is still reloading burns its 5 s budget before the
+/// toast can even render (#3798 round 5: the probe then always missed the
+/// short toast window). Bounded by `RELOAD_PING_TIMEOUT`; when the page
+/// never pings back we answer anyway and let the caller's poll budget cover
+/// a very late mount.
 async fn handle_reload() -> Result<JsonReply, Infallible> {
     let Some(app) = get_app_handle() else {
         return Ok(json_error(
@@ -649,8 +663,16 @@ async fn handle_reload() -> Result<JsonReply, Infallible> {
             "no app handle: this process has no GUI window (headless)",
         ));
     };
+    let pings_before = bridge_ping_count();
     super::respond_invoke::rearm_all();
     let _ = app.emit(APP_CONTROL_EVENT, json!({ "op": "reload" }));
+    let deadline = Instant::now() + RELOAD_PING_TIMEOUT;
+    while Instant::now() < deadline {
+        if bridge_ping_count() > pings_before {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
     Ok(json_ok(&json!({ "ok": true, "reloading": true })))
 }
 
