@@ -87,9 +87,31 @@ pub fn make_assistant_message(
     }
 }
 
+/// Open a database file that the runtime created or migrated and apply the
+/// resolved SQLCipher key when the file is encrypted (#3789). Test-created
+/// plaintext files open keyless — the helper is safe for both.
+pub fn open_keyed(db_path: &std::path::Path) -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open(db_path).unwrap();
+    tauri_mcp_agent_lib::lifecycle::db_crypto::apply_key_pragma_if_encrypted(&conn, db_path)
+        .unwrap();
+    conn
+}
+
+/// [`open_keyed`] for read-only inspection helpers.
+pub fn open_keyed_read_only(db_path: &std::path::Path) -> rusqlite::Connection {
+    let conn = rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .unwrap();
+    tauri_mcp_agent_lib::lifecycle::db_crypto::apply_key_pragma_if_encrypted(&conn, db_path)
+        .unwrap();
+    conn
+}
+
 /// Insert plain user rows into a migrated database for snapshot tests.
 pub fn insert_session_messages(db_path: &std::path::Path, session_id: &str, ids: &[(&str, i64)]) {
-    let conn = rusqlite::Connection::open(db_path).unwrap();
+    let conn = open_keyed(db_path);
     for (id, created) in ids {
         conn.execute(
             "INSERT INTO messages (id, session_id, role, content, created_at, updated_at) \
@@ -101,11 +123,7 @@ pub fn insert_session_messages(db_path: &std::path::Path, session_id: &str, ids:
 }
 
 pub fn count_rows(db_path: &std::path::Path, table: &str) -> i64 {
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .unwrap();
+    let conn = open_keyed_read_only(db_path);
     conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
         row.get(0)
     })
@@ -224,7 +242,7 @@ pub fn seed_per_session_state(
     message_id: &str,
     queue_seq: i64,
 ) {
-    let conn = rusqlite::Connection::open(db_path).unwrap();
+    let conn = open_keyed(db_path);
     conn.execute(
         "INSERT INTO compact_contexts (id, session_id, to_id, summary, created_at) \
          VALUES (?1, ?2, 'to-1', 'summary', 1000)",
@@ -293,20 +311,12 @@ pub fn session_template() -> SessionMetadata {
 }
 
 pub fn query_i64(db_path: &std::path::Path, sql: &str) -> i64 {
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .unwrap();
+    let conn = open_keyed_read_only(db_path);
     conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
 pub fn query_strings(db_path: &std::path::Path, sql: &str) -> Vec<String> {
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .unwrap();
+    let conn = open_keyed_read_only(db_path);
     let mut stmt = conn.prepare(sql).unwrap();
     stmt.query_map([], |row| row.get::<_, String>(0))
         .unwrap()

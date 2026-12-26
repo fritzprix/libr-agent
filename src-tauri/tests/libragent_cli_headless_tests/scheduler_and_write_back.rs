@@ -95,7 +95,7 @@ async fn headless_run_never_starts_the_scheduler() {
 // ---------------------------------------------------------------------------
 
 fn seed_ownership(db_path: &std::path::Path, session_id: &str, heartbeat_at: i64) {
-    let conn = rusqlite::Connection::open(db_path).unwrap();
+    let conn = open_keyed(db_path);
     conn.execute(
         "INSERT INTO session_ownership (session_id, owner_run, owner_pid, owner_started_marker, heartbeat_at) \
          VALUES (?1, 'gui-run', 1, 0, ?2)",
@@ -262,8 +262,7 @@ async fn edit_then_write_back(edited_id: &str) -> (String, Option<String>, Strin
         .expect("bootstrap --session");
 
     // GUI (not holding a live ownership row) rewrites an existing message.
-    rusqlite::Connection::open(&src)
-        .unwrap()
+    open_keyed(&src)
         .execute(
             "UPDATE messages SET content = '[{\"type\":\"text\",\"text\":\"GUI EDIT\"}]', updated_at = 999 WHERE id = ?1",
             rusqlite::params![edited_id],
@@ -325,7 +324,7 @@ async fn write_back_installs_legacy_schema_keeps_version_live() {
     // the migration so the ephemeral copy re-runs it like a real legacy
     // profile's first start would.
     {
-        let conn = rusqlite::Connection::open(&src).unwrap();
+        let conn = open_keyed(&src);
         conn.execute_batch(
             "DROP TRIGGER messages_session_version_ai;
              DROP TRIGGER messages_session_version_au;
@@ -371,8 +370,7 @@ async fn write_back_installs_legacy_schema_keeps_version_live() {
     assert_eq!(outcome.session_id, "s-cont");
     assert_eq!(outcome.forked_from, None);
     let before = query_i64(&src, "SELECT version FROM sessions WHERE id = 's-cont'");
-    rusqlite::Connection::open(&src)
-        .unwrap()
+    open_keyed(&src)
         .execute("UPDATE messages SET updated_at = 1000 WHERE id = 'm-1'", [])
         .unwrap();
     assert_eq!(
