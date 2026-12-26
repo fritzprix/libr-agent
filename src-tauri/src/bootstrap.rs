@@ -320,11 +320,17 @@ pub fn prepare_profile_runtime() -> String {
     let db_path = profile::db_path(profile);
     let data_dir = profile::data_dir(profile);
 
-    if let Some(parent_dir) = db_path.parent() {
-        std::fs::create_dir_all(parent_dir).expect("Failed to create database directory");
-    } else {
-        std::fs::create_dir_all(&data_dir).expect("Failed to create data directory");
-    }
+    let db_parent = db_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(&data_dir);
+    // Owner-only creation of the DB parent (#3785), then startup permission
+    // enforcement: the data root, logs/, backups/ become 0700 and DB/key/
+    // backup files 0600, tightening pre-existing permissive layouts from
+    // older versions (warn-only, never fatal).
+    crate::utils::permissions::ensure_private_dir(db_parent)
+        .expect("Failed to create database directory");
+    crate::utils::permissions::harden_private_state(&data_dir, &db_path);
 
     // Not a lock: this only tells the server where to publish its own record
     // and where to look for the records of other running backends (#2700).

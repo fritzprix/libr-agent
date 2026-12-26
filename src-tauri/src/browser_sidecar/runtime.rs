@@ -290,8 +290,7 @@ async fn resolve_browser_executable() -> Result<PathBuf, String> {
         "Preparing bundled Chromium runtime cache directory: {}",
         base_dir.display()
     ));
-    tokio::fs::create_dir_all(&base_dir)
-        .await
+    crate::utils::permissions::ensure_private_dir(&base_dir)
         .map_err(|e| format!("Failed to create browser runtime cache directory: {e}"))?;
 
     let fetcher = BrowserFetcher::new(
@@ -316,10 +315,14 @@ async fn resolve_browser_executable() -> Result<PathBuf, String> {
 }
 
 pub fn browser_runtime_cache_root() -> PathBuf {
-    dirs::cache_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("com.fritzprix.libragent")
-        .join("browser-runtime")
+    match dirs::cache_dir() {
+        Some(cache) => cache
+            .join("com.fritzprix.libragent")
+            .join("browser-runtime"),
+        // Per-user scoped fallback (#3785): never a fixed name in shared /tmp.
+        None => crate::utils::permissions::user_scoped_temp_root("com.fritzprix.libragent")
+            .join("browser-runtime"),
+    }
 }
 
 /// App-data base dir that holds the agent sticky Chromium profiles.
