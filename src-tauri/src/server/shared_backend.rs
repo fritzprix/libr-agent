@@ -34,11 +34,15 @@ pub struct SharedBackendClient {
     port: u16,
     base_url: String,
     client: reqwest::Client,
+    /// Bearer token for the key-guarded Session API (#3786): the owner's persisted local
+    /// key. `None` when the key file is missing or unusable; the backend then answers 401
+    /// and [`unauthorized_message`] reports it.
+    api_key: Option<String>,
 }
 
-/// Outcome of a single health probe. A 401 is permanent for a keyless client
-/// (the backend is key-guarded), so it must not be retried like a transient
-/// state.
+/// Outcome of a single health probe. A 401 is permanent for this client (the backend is
+/// key-guarded and the local key does not match), so it must not be retried like a
+/// transient state.
 enum HealthProbeError {
     Unauthorized(String),
     Other(String),
@@ -66,7 +70,16 @@ impl SharedBackendClient {
             port,
             base_url: format!("http://127.0.0.1:{port}"),
             client,
+            api_key: crate::server::api_key::read_local_key(),
         })
+    }
+
+    /// Attaches `Authorization: Bearer <local key>` when the owner's key file is usable.
+    fn authorize(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match &self.api_key {
+            Some(key) => req.bearer_auth(key),
+            None => req,
+        }
     }
 
     pub fn port(&self) -> u16 {
@@ -87,7 +100,8 @@ impl SharedBackendClient {
 
     async fn health_probe(&self) -> Result<HealthStatus, HealthProbeError> {
         let url = format!("{}/api/health", self.base_url);
-        let resp = self.client.get(&url).send().await.map_err(|e| {
+        let req = self.authorize(self.client.get(&url));
+        let resp = req.send().await.map_err(|e| {
             HealthProbeError::Other(format!("Failed to reach shared backend at {url}: {e}"))
         })?;
         if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
@@ -145,7 +159,8 @@ impl SharedBackendClient {
         if let Some(payload) = body {
             req = req.json(payload);
         }
-        let resp = req
+        let resp = self
+            .authorize(req)
             .send()
             .await
             .map_err(|e| format!("Shared backend request {url} failed: {e}"))?;

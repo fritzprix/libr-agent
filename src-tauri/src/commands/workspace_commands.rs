@@ -29,11 +29,12 @@ pub fn restart_app(app: tauri::AppHandle) -> Result<(), String> {
         );
     }
 
-    // The Session API key is injected through the environment and only its hash is kept, so a
-    // restarted app would come back without it and serve the API unauthenticated.
-    if crate::server::api_key::is_configured() {
+    // An environment-injected Session API key does not survive the restart (only its hash
+    // is kept), so a caller holding it would get 401 afterwards. The default local key
+    // file does survive, so only the injected case blocks a restart (#3786).
+    if crate::server::api_key::is_env_injected() {
         return Err(
-            "Restarting is disabled while a Session API key is injected: the restarted app would run without authentication. Quit and relaunch it with the key."
+            "Restarting is disabled while a Session API key is injected: the restarted app would fall back to its local key file and the injected key would stop working. Quit and relaunch it with the key."
                 .to_string(),
         );
     }
