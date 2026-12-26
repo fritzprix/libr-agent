@@ -231,6 +231,9 @@ pub async fn init(
                 let _ = std::fs::create_dir_all(dir);
             }
             let _ = std::fs::write(&path, bound_port.to_string());
+            // Owner-only like the rest of the app's private state (#3786/#3785); a
+            // hardening failure must not fail startup.
+            let _ = crate::utils::permissions::harden_existing_file(&path);
         }
     }
 

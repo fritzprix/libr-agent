@@ -51,23 +51,31 @@ There is **no** composite scenario tool. Demo shot lists live in operator script
 {
   "mcpServers": {
     "libragent-app-control": {
-      "url": "http://127.0.0.1:3030/mcp/control"
+      "url": "http://127.0.0.1:3030/mcp/control",
+      "headers": {
+        "Authorization": "Bearer <key>"
+      }
     }
   }
 }
 ```
 
-(Adjust port. Prefer Streamable HTTP / URL transport if your Cursor build supports it; otherwise use a thin stdio bridge that POSTs JSON-RPC.)
+(Adjust port. The Bearer key is required by default (#3786): read `session_api_key`
+from the profile data directory (e.g. `~/.local/share/com.fritzprix.libragent/`), or use
+the injected `LIBRAGENT_SESSION_API_KEY`. Prefer Streamable HTTP / URL transport if your
+Cursor build supports it; otherwise use a thin stdio bridge that POSTs JSON-RPC.)
 
 ## Example JSON-RPC
 
 ```bash
+KEY="${LIBRAGENT_SESSION_API_KEY:-$(cat "${XDG_DATA_HOME:-$HOME/.local/share}/com.fritzprix.libragent/session_api_key" 2>/dev/null)}"
 PORT=""
 for f in "$HOME"/.libragent/http_port.*; do
   p=$(cat "$f" 2>/dev/null) || continue
-  curl -sf -m 1 "http://127.0.0.1:$p/api/health" >/dev/null 2>&1 && PORT=$p && break
+  curl -sf -m 1 -H "Authorization: Bearer ${KEY}" "http://127.0.0.1:$p/api/health" >/dev/null 2>&1 && PORT=$p && break
 done
 curl -sS -X POST "http://127.0.0.1:${PORT:-3030}/mcp/control" \
+  -H "Authorization: Bearer ${KEY}" \
   -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app__highlight","arguments":{"target":"preset","name":"hn","ms":2500}}}'
 ```

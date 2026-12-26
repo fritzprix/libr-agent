@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Report which PR merge commits are contained in a running build or a given SHA.
 
-Reads buildSha from GET /api/health or GET /api/e2e-control/status, or from --build-sha.
+Reads buildSha from GET /api/health (Bearer key from LIBRAGENT_SESSION_API_KEY or the
+local key file) or GET /api/e2e-control/status, or from --build-sha.
 For each PR number, loads the merge commit and runs git merge-base --is-ancestor.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import urllib.error
@@ -45,10 +47,28 @@ def fetch_json(url: str, headers: dict[str, str] | None = None) -> dict:
         raise ContainmentError(f"GET {url} failed: {exc}") from exc
 
 
+def local_api_key() -> str | None:
+    """Session API Bearer key (#3786): injected env var wins, else the owner's key file."""
+    key = os.environ.get("LIBRAGENT_SESSION_API_KEY", "").strip()
+    if key:
+        return key
+    data_dir = os.environ.get("LIBRAGENT_DATA_DIR")
+    if not data_dir:
+        xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
+        data_dir = str(Path(xdg) / "com.fritzprix.libragent")
+    try:
+        return (Path(data_dir) / "session_api_key").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 def provenance_from_url(status_url: str, e2e_cap: str | None) -> tuple[str, bool]:
     headers: dict[str, str] = {}
     if e2e_cap:
         headers["X-LibrAgent-E2E-Control"] = e2e_cap
+    key = local_api_key()
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
     data = fetch_json(status_url, headers)
     sha = data.get("buildSha")
     if not isinstance(sha, str) or not sha.strip():

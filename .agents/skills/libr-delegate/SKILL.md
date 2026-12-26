@@ -30,21 +30,26 @@ LibrAgent `bundled_skills`.
 ## Base URL
 
 ```bash
+# Auth (#3786): the Session API requires a Bearer key by default. An injected
+# LIBRAGENT_SESSION_API_KEY wins; otherwise read the owner's local key file.
+KEY="${LIBRAGENT_SESSION_API_KEY:-$(cat "${XDG_DATA_HOME:-$HOME/.local/share}/com.fritzprix.libragent/session_api_key" 2>/dev/null)}"
 PORT=""
 for f in "$HOME"/.libragent/http_port.*; do
   p=$(cat "$f" 2>/dev/null) || continue
-  curl -sf -m 1 "http://127.0.0.1:$p/api/health" >/dev/null 2>&1 && PORT=$p && break
+  curl -sf -m 1 -H "Authorization: Bearer ${KEY}" "http://127.0.0.1:$p/api/health" >/dev/null 2>&1 && PORT=$p && break
 done
 BASE="http://127.0.0.1:${PORT:-3030}"
 ```
 
 Each backend writes its bound port to `~/.libragent/http_port.<pid>` when
 its HTTP server binds; several backends on one profile coexist, so the loop
-picks the first port that answers health. Fallback is `3030`.
+picks the first port that answers health. Fallback is `3030`. Every call
+below carries `-H "Authorization: Bearer $KEY"`; a `401` means the key is
+missing or belongs to another backend/profile.
 
 ## Workflow
 
-1. Confirm LibrAgent is up — `GET $BASE/api/health` (or assistants list)
+1. Confirm LibrAgent is up — `GET $BASE/api/health` with the Bearer key (or assistants list)
 2. Resolve `assistantId` — `GET $BASE/api/assistants`
 3. Write a self-contained handoff (LibrAgent child does **not** see Cursor
    chat, parent workspace instructions, or workspace-local skills unless you
@@ -74,7 +79,7 @@ For Cursor/harness handoffs, the recoverable history is message JSON:
 
 ```bash
 # After idle (or error) — save BEFORE delete
-curl -sS "$BASE/api/sessions/$SID/messages?limit=500" \
+curl -sS -H "Authorization: Bearer $KEY" "$BASE/api/sessions/$SID/messages?limit=500" \
   > ".libragent/work/libr-delegate-${SID}-messages.json"
 ```
 
@@ -128,7 +133,7 @@ Preferred poll (normalizes case; exits on terminal):
 If writing a one-off loop, **lowercase before match**:
 
 ```bash
-status=$(curl -sS "$BASE/api/sessions/$SID" \
+status=$(curl -sS -H "Authorization: Bearer $KEY" "$BASE/api/sessions/$SID" \
   | python3 -c 'import sys,json; print(json.load(sys.stdin).get("status","").lower())')
 case "$status" in idle|error|paused) break ;; esac
 ```

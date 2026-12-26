@@ -30,7 +30,7 @@ PORT=$(python3 -c "import glob,json; print(json.load(open(glob.glob('$D/libragen
 
 ## Ready
 
-1. `curl -s http://127.0.0.1:$PORT/api/health` returns `"status":"ok"` and `"ready":true`.
+1. `KEY=$(cat $D/session_api_key)`, then `curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:$PORT/api/health` returns `"status":"ok"` and `"ready":true`. A `401` means the key file is missing or wrong.
 2. `CAP=$(cat $D/e2e_control.cap)`, then `curl -s -H "X-LibrAgent-E2E-Control: $CAP" http://127.0.0.1:$PORT/api/e2e-control/status` returns 200.
 3. The UI is rendered when `POST /api/e2e-control/ui/elements` (same header, body `{}`) returns `count` > 0. Connection refused or `count` 0 means it is not ready yet. Wait and try again.
 
@@ -41,12 +41,15 @@ PORT=$(python3 -c "import glob,json; print(json.load(open(glob.glob('$D/libragen
 
   ```bash
   mkdir -p $D/ws
-  curl -s http://127.0.0.1:$PORT/api/assistants   # pick an assistant id
+  curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:$PORT/api/assistants   # pick an assistant id
   node .agents/skills/libr-e2e-verify/scripts/smoke_matrix.cjs \
-    --assistant <id> --data-dir $D --base-url http://127.0.0.1:$PORT --workspace $D/ws
+    --assistant <id> --data-dir $D --base-url http://127.0.0.1:$PORT --workspace $D/ws \
+    --api-token "$KEY"
   ```
 
-  A new data dir has no LLM provider key. Without a key, `poll` and `transcript` fail with HTTP 401.
+  A new data dir has no LLM provider key; without one, `poll` and `transcript` also
+  fail. `--api-token` carries the Session API Bearer key (#3786) — every matrix call
+  gets HTTP 401 without it.
 
 - UI: `ui/navigate`, `ui/elements`, `ui/input`, `ui/wait`. Screenshots: see #3124.
 

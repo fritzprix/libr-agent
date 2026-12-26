@@ -10,10 +10,10 @@ LibrAgent provides a robust HTTP API for remote management of AI agents, session
   - Requests with a non-empty `Origin` header are rejected (`403`). CLI clients (Harbor, libr-delegate, bench scripts) omit `Origin` and are unaffected.
   - When the server is bound to loopback only (default), `Host` must be `localhost`, `127.0.0.1`, or `[::1]` (optional port). This mitigates DNS rebinding.
   - When **Expose to network** is enabled, the Host loopback check is skipped so LAN clients can use the machine IP; Origin rejection still applies.
-- **Authentication**:
-  - Bearer token authentication supported via `Authorization: Bearer <token>` (`libr_...`).
-  - Keys can be injected via `LIBRAGENT_SESSION_API_KEY` or `LIBRAGENT_SESSION_API_KEY_FILE`, or issued dynamically via the interactive agent pairing flow (`POST /api/pairings`).
-  - Authentication is required only when an API key is set.
+- **Authentication** (required by default, #3786):
+  - Every request to `/api/*` and `/mcp` needs `Authorization: Bearer <token>` (`libr_...`); unauthenticated requests get `401` with a `WWW-Authenticate` header. The wake route (`/api/sessions/:id/wake/:token`, path token) and the loopback pairing endpoint (`POST /api/pairings`) authenticate themselves and stay open.
+  - Key sources, in precedence order: an injected `LIBRAGENT_SESSION_API_KEY` / `LIBRAGENT_SESSION_API_KEY_FILE` (read and removed at startup), otherwise the owner's per-user key file `session_api_key` in the profile data directory — created owner-only (`0600` / protected DACL) on first start and reused afterwards — plus keys issued via the pairing flow (`POST /api/pairings` + UI approval).
+  - Local clients (the TUI) read the same key file and send the Bearer header automatically. An unusable key file fails closed: every request is rejected.
 - **CORS**: Cross-origin browser access is not enabled (no `Access-Control-Allow-Origin`).
 - **Finding the running backend**: after it binds, the process that hosts this API writes its own record `<database file>.backend.<pid>.json` next to its SQLite database, for example `libragent_v2.db.backend.12345.json`:
 
@@ -26,10 +26,11 @@ LibrAgent provides a robust HTTP API for remote management of AI agents, session
 - **Finding the port from a script**: each backend also writes its bound port to `~/.libragent/http_port.<pid>` (one file per process, so several backends never overwrite each other). A crashed process can leave its file behind, so probe each candidate until one answers:
 
   ```bash
+  KEY="${LIBRAGENT_SESSION_API_KEY:-$(cat "${XDG_DATA_HOME:-$HOME/.local/share}/com.fritzprix.libragent/session_api_key" 2>/dev/null)}"
   PORT=""
   for f in "$HOME"/.libragent/http_port.*; do
     p=$(cat "$f" 2>/dev/null) || continue
-    curl -sf -m 1 "http://127.0.0.1:$p/api/health" >/dev/null 2>&1 && PORT=$p && break
+    curl -sf -m 1 -H "Authorization: Bearer ${KEY}" "http://127.0.0.1:$p/api/health" >/dev/null 2>&1 && PORT=$p && break
   done
   : "${PORT:=3030}"
   ```
@@ -70,14 +71,14 @@ LibrAgent uses standard HTTP status codes to indicate the success or failure of 
 
 ### Common Status Codes
 
-| Code  | Description                                                                                           |
-| :---- | :---------------------------------------------------------------------------------------------------- |
-| `200` | **Success**: The request was handled successfully.                                                    |
-| `201` | **Created**: The resource (e.g., Session) was successfully created.                                   |
-| `400` | **Bad Request**: The request body is malformed or contains invalid values (e.g., non-absolute paths). |
-| `404` | **Not Found**: The requested resource (Assistant, Session) does not exist.                            |
+| Code  | Description                                                                                                                        |
+| :---- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `200` | **Success**: The request was handled successfully.                                                                                 |
+| `201` | **Created**: The resource (e.g., Session) was successfully created.                                                                |
+| `400` | **Bad Request**: The request body is malformed or contains invalid values (e.g., non-absolute paths).                              |
+| `404` | **Not Found**: The requested resource (Assistant, Session) does not exist.                                                         |
 | `409` | **Conflict**: A GUI open was refused because the session is open in another process (see [Session Ownership](#session-ownership)). |
-| `500` | **Internal Error**: An unexpected server-side error occurred (e.g., DB failure, config corruption).   |
+| `500` | **Internal Error**: An unexpected server-side error occurred (e.g., DB failure, config corruption).                                |
 
 ---
 
@@ -395,10 +396,10 @@ Ownership lives in the profile database and belongs to the backend **process**, 
 - **Read-only routes** never claim and are never refused for ownership: `GET /api/sessions/:id`, `GET /api/sessions/:id/messages`, and the event stream. `GET /api/sessions` sets `openElsewhere: true` on sessions held by any live process — for an external (headerless) caller that includes the host's own sessions.
 - **Liveness**: the owner's heartbeat runs every 5 s; an ownership row is stale after 15 s without one, and a foreign row is released only when its process is proven dead — a probe that cannot prove death keeps it live.
 
-| Status | Body `error`                                                          | Cause                                                                                                                                    |
-| :----- | :-------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| Status | Body `error`                                                          | Cause                                                                                                                                                            |
+| :----- | :-------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `409`  | `Session <id> is open in another process`                             | The GUI/IPC open path only: a live sibling process owns the session. HTTP claiming routes never return it; ownership shows as `openElsewhere` on the list reply. |
-| `400`  | `x-frontend-attachment is not supported; attachment registry removed` | Any `x-frontend-attachment` header is rejected (#2854).                                                                                  |
+| `400`  | `x-frontend-attachment is not supported; attachment registry removed` | Any `x-frontend-attachment` header is rejected (#2854).                                                                                                          |
 
 **Exempt (no ownership checks on claiming routes):**
 

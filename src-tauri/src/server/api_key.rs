@@ -1,9 +1,12 @@
-//! Session API key (issue #2348), first slice: key format, hashing, the `Bearer` check and
-//! capturing a key injected through the environment.
+//! Session API key (issue #2348, default authentication #3786): key format, hashing, the
+//! `Bearer` check and startup key capture.
 //!
-//! Issuing, listing, revoking and approving keys (and any key scope) are not here yet; they
-//! wait on owner decisions in #2348. Until a key is injected the TCP API behaves as before.
-//! Once one is injected, anything wrong with it fails closed: every request is rejected.
+//! Authentication is on by default: an injected key (`LIBRAGENT_SESSION_API_KEY` /
+//! `LIBRAGENT_SESSION_API_KEY_FILE`) wins; otherwise a per-user key persisted in the
+//! profile data directory is loaded, or created on first start (#3786). Anything wrong
+//! with the key fails closed: every request is rejected. Keys issued through the pairing
+//! flow are checked as before. Issuing, listing, revoking and approving keys (and any key
+//! scope) wait on owner decisions in #2348.
 
 use sha2::{Digest, Sha256};
 use std::io;
@@ -40,6 +43,12 @@ enum KeyState {
 }
 
 static ENV_KEY_STATE: OnceLock<KeyState> = OnceLock::new();
+
+/// Set when the key came from the environment ([`ENV_VAR`] / [`ENV_FILE_VAR`]) rather than
+/// the persisted local key file. An injected key does not survive a process restart (only
+/// its hash is kept and the variables are removed), so callers holding it would lose
+/// access; the local key file does survive.
+static ENV_INJECTED: OnceLock<bool> = OnceLock::new();
 
 /// Rejection for a missing or wrong key.
 #[derive(Debug)]
@@ -179,6 +188,70 @@ fn read_private_file(path: &Path) -> io::Result<String> {
     std::fs::read_to_string(path)
 }
 
+/// Name of the persisted per-user Session API key file in the profile data directory
+/// (#3786). Created owner-only on first start; every later start reuses it.
+pub const LOCAL_KEY_FILE: &str = "session_api_key";
+
+/// Path of the persisted local key file for the active profile. Honours the
+/// `LIBRAGENT_DATA_DIR` override, so isolated instances (bench, nested dev) get their own
+/// key like every other piece of profile state.
+pub fn local_key_file_path() -> PathBuf {
+    crate::profile::data_dir(crate::profile::resolve_profile()).join(LOCAL_KEY_FILE)
+}
+
+/// Loads the local key, creating and persisting it on first start (#3786).
+///
+/// The file is owner-only (Unix `0600` upfront, Windows protected current-user DACL) via
+/// the shared permission helper (#3785), so another OS user on a shared machine cannot
+/// read the key and ride the loopback API.
+pub fn load_or_create_local_key() -> Result<String, String> {
+    load_or_create_local_key_at(&local_key_file_path())
+}
+
+/// Loads or creates the local key at `path` (the testable seam). A corrupt or malformed
+/// file is replaced; a file that cannot be safely read (exposed mode, IO error) fails
+/// closed so a broken file cannot silently reopen the API.
+fn load_or_create_local_key_at(path: &Path) -> Result<String, String> {
+    match read_private_file(path) {
+        Ok(contents) => {
+            let key = contents.trim();
+            if looks_like_generated_key(key) {
+                return Ok(key.to_string());
+            }
+            // Corrupted or hand-mangled: fall through and replace it.
+        }
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.to_string()),
+        Err(_) => {}
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("Failed to create {}: {e}", parent.display()))?;
+    }
+    let key = generate_key().map_err(|e| format!("Failed to generate a Session API key: {e}"))?;
+    // Replace a corrupt file: remove it, then create owner-only. If another process
+    // recreated the file in the meantime, adopt its key instead of failing.
+    let _ = std::fs::remove_file(path);
+    match crate::utils::permissions::write_private_file(path, key.as_bytes()) {
+        Ok(()) => Ok(key),
+        Err(error) => match read_private_file(path) {
+            Ok(contents) if looks_like_generated_key(contents.trim()) => {
+                Ok(contents.trim().to_string())
+            }
+            _ => Err(error),
+        },
+    }
+}
+
+/// The persisted local key for client processes (TUI) that must present the same Bearer
+/// token the backend expects. `None` when the file is missing or unusable; the backend
+/// then answers 401 and the client reports it.
+pub fn read_local_key() -> Option<String> {
+    read_private_file(&local_key_file_path())
+        .ok()
+        .map(|contents| contents.trim().to_string())
+        .filter(|key| looks_like_generated_key(key))
+}
+
 /// Decides the key state from what the environment held. The second value is a message for
 /// the operator, if anything about the key needs attention.
 fn resolve_env_key(
@@ -225,8 +298,22 @@ pub fn capture_env_key() {
 
     let file_contents = file.map(|path| read_and_delete_key_file(&path));
     let Some((state, note)) = resolve_env_key(key.as_deref(), file_contents) else {
+        // No key was injected. Default-deny (#3786): authenticate with the persisted
+        // per-user key instead of serving the Session API without authentication. The
+        // first start creates the key file; later starts reuse it. A file that cannot be
+        // used fails closed like an unusable injected value.
+        match load_or_create_local_key() {
+            Ok(local_key) => {
+                let _ = ENV_KEY_STATE.set(KeyState::Key(hash_key(&local_key)));
+            }
+            Err(note) => {
+                eprintln!("Session API key: local key file could not be used ({note}); every Session API request will be rejected");
+                let _ = ENV_KEY_STATE.set(KeyState::DenyAll);
+            }
+        }
         return;
     };
+    let _ = ENV_INJECTED.set(true);
     match (&state, note) {
         (KeyState::DenyAll, Some(note)) => {
             eprintln!("Session API key: {note}; every Session API request will be rejected");
@@ -237,10 +324,12 @@ pub fn capture_env_key() {
     let _ = ENV_KEY_STATE.set(state);
 }
 
-/// True when a key was injected (usable or not). The key itself is not kept, so a process
-/// restart cannot carry it over.
-pub fn is_configured() -> bool {
-    ENV_KEY_STATE.get().is_some()
+/// True when the key came from the environment rather than the persisted local key file.
+/// An injected key does not survive a restart (only its hash is kept and the variables are
+/// removed at capture), so a caller holding it would get 401 after one. The local key file
+/// survives and the restarted backend keeps accepting the same requests.
+pub fn is_env_injected() -> bool {
+    ENV_INJECTED.get().copied().unwrap_or(false)
 }
 
 fn guard<H, A>(
@@ -469,6 +558,76 @@ mod tests {
         let error = read_and_delete_key_file(&path).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn local_key_file_is_created_owner_only_and_reused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCAL_KEY_FILE);
+
+        let first = load_or_create_local_key_at(&path).unwrap();
+        assert!(looks_like_generated_key(&first));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600,
+                "the key file must be owner-only"
+            );
+        }
+        // "Restart": the same key must come back so the backend keeps accepting it.
+        assert_eq!(load_or_create_local_key_at(&path).unwrap(), first);
+    }
+
+    #[test]
+    fn corrupt_local_key_file_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCAL_KEY_FILE);
+        std::fs::write(&path, "not-a-key\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+
+        let key = load_or_create_local_key_at(&path).unwrap();
+        assert!(looks_like_generated_key(&key));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap().trim(),
+            key,
+            "the file must hold the regenerated key"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn exposed_local_key_file_fails_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCAL_KEY_FILE);
+        std::fs::write(&path, generate_key().unwrap()).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+        let error = load_or_create_local_key_at(&path).unwrap_err();
+        assert!(error.contains("0600"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn local_key_state_denies_by_default_and_accepts_the_owner_key() {
+        // Default-deny (#3786): with no env key the startup state comes from the local
+        // key file, and requests without the owner's Bearer token are rejected.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(LOCAL_KEY_FILE);
+        let key = load_or_create_local_key_at(&path).unwrap();
+        let expected = Some(KeyState::Key(hash_key(&key)));
+
+        let rejected = check_bearer_env_only(&headers(None), expected).unwrap_err();
+        assert!(!rejected.invalid_token, "no token was sent");
+        let wrong =
+            check_bearer_env_only(&headers(Some("Bearer libr_wrong")), expected).unwrap_err();
+        assert!(wrong.invalid_token);
+        check_bearer_env_only(&headers(Some(&format!("Bearer {key}"))), expected).unwrap();
     }
 
     #[tokio::test]
