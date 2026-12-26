@@ -8,6 +8,12 @@
 //! real invoke, which keeps the evidence deterministic on every OS runner.
 //! Unlike `fail_invoke` (rejects with `times`), one armed response per
 //! command is enough: the toast hook fires once per mount.
+//!
+//! The armed response also survives a page reload: the pre-reload mount can
+//! consume it before the runner's `reload:` step lands (a race the slow
+//! WebKitGTK/WebView2 runners lose), so `ui/reload` re-arms every response
+//! `arm` has seen since the last `clear`. Without the re-arm the post-reload
+//! mount would fall through to the real command and capture nothing.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -23,9 +29,21 @@ fn store() -> &'static Mutex<HashMap<String, Value>> {
     STORE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Arm one canned response for `command`; `take` consumes it.
+/// Every response `arm` has inserted since the last `clear`, so a reload can
+/// re-arm responses an earlier mount already consumed.
+fn last_armed() -> &'static Mutex<HashMap<String, Value>> {
+    static LAST: OnceLock<Mutex<HashMap<String, Value>>> = OnceLock::new();
+    LAST.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Arm one canned response for `command`; `take` consumes it and `rearm_all`
+/// restores it after a page reload.
 pub(crate) fn arm(command: &str, response: Value) {
     store()
+        .lock()
+        .unwrap()
+        .insert(command.to_string(), response.clone());
+    last_armed()
         .lock()
         .unwrap()
         .insert(command.to_string(), response);
@@ -36,9 +54,23 @@ pub(crate) fn take(command: &str) -> Option<Value> {
     store().lock().unwrap().remove(command)
 }
 
+/// Re-arm every response seen since the last `clear` (called by `ui/reload`).
+/// A response the current mount already consumed comes back, so the
+/// post-reload mount sees it; an untouched one is simply re-inserted.
+pub(crate) fn rearm_all() {
+    let last = last_armed().lock().unwrap();
+    let mut store = store().lock().unwrap();
+    for (command, response) in last.iter() {
+        store
+            .entry(command.clone())
+            .or_insert_with(|| response.clone());
+    }
+}
+
 /// Clear every armed response (test isolation and the runner's per-screen reset).
 pub(crate) fn clear() {
     store().lock().unwrap().clear();
+    last_armed().lock().unwrap().clear();
 }
 
 #[derive(Debug, Deserialize)]
@@ -118,5 +150,30 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(err.0, StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn rearm_all_restores_a_consumed_response_after_reload() {
+        clear();
+        let payload = json!([{"var": "LIBRAGENT_DATA_DIR", "reason": "shared_writable"}]);
+        arm("demo_command", payload.clone());
+        // The pre-reload mount consumes the armed response (the race the
+        // slow runners lose), then the reload re-arms it for the next mount.
+        assert_eq!(take("demo_command"), Some(payload.clone()));
+        assert_eq!(take("demo_command"), None);
+        rearm_all();
+        assert_eq!(take("demo_command"), Some(payload));
+        clear();
+    }
+
+    #[test]
+    fn clear_drops_the_rearm_memory_too() {
+        clear();
+        arm("demo_command", json!(1));
+        assert_eq!(take("demo_command"), Some(json!(1)));
+        // The per-screen reset must not resurrect a previous screen's response.
+        clear();
+        rearm_all();
+        assert_eq!(take("demo_command"), None);
     }
 }

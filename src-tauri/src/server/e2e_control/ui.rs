@@ -638,8 +638,10 @@ async fn handle_restart() -> Result<JsonReply, Infallible> {
 
 /// POST /api/e2e-control/ui/reload: reload the webview page (#3798). The
 /// backend store for `respond:`-armed responses is process-local and
-/// survives the page reload, so the re-mounted frontend consumes the armed
-/// payload on its next invoke of the command.
+/// survives the page reload, and the reload re-arms every response armed
+/// since the last reset, so the re-mounted frontend consumes the armed
+/// payload on its next invoke of the command even when the pre-reload mount
+/// already consumed it (the race the slow WebKitGTK/WebView2 runners lose).
 async fn handle_reload() -> Result<JsonReply, Infallible> {
     let Some(app) = get_app_handle() else {
         return Ok(json_error(
@@ -647,6 +649,7 @@ async fn handle_reload() -> Result<JsonReply, Infallible> {
             "no app handle: this process has no GUI window (headless)",
         ));
     };
+    super::respond_invoke::rearm_all();
     let _ = app.emit(APP_CONTROL_EVENT, json!({ "op": "reload" }));
     Ok(json_ok(&json!({ "ok": true, "reloading": true })))
 }
