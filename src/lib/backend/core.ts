@@ -51,6 +51,21 @@ export async function safeInvoke<T>(
       if (injected === true) {
         throw new Error(`E2E injected failure for ${cmd}`);
       }
+      // Debug-only canned invoke responses (#3798): a running e2e run can
+      // arm a payload for this exact command so mount-time toasts (which
+      // fire before any screen step can arm anything) can be captured after
+      // a `reload:` step re-mounts the app.
+      let canned: unknown = null;
+      try {
+        canned = await invoke<unknown>('e2e_take_invoke_response', {
+          command: cmd,
+        });
+      } catch {
+        // Platform without the debug command (e.g. plain browser dev): no injection.
+      }
+      if (canned !== null && canned !== undefined) {
+        return canned as T;
+      }
     }
     const result = await invoke<T>(cmd, args ?? {});
     const durationMs =

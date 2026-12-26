@@ -31,20 +31,28 @@ vi.mock('@/lib/logger', () => {
 });
 
 const PROBE_CMD = 'e2e_take_invoke_failure';
+const RESPOND_CMD = 'e2e_take_invoke_response';
 
 /**
  * Route the mocked invoke: the #3604 fail-invoke probe answers `probe`
  * (an Error value = the probe command is absent and its invoke rejects),
- * every other command answers `real`.
+ * the #3798 canned-response probe answers `respond` (default null = nothing
+ * armed; an Error value = the probe command is absent), and every other
+ * command answers `real`.
  */
 function routeInvoke(
   probe: unknown,
   real: unknown,
+  respond: unknown = null,
 ): (cmd: string) => Promise<unknown> {
   return async (cmd: string) => {
     if (cmd === PROBE_CMD) {
       if (probe instanceof Error) throw probe;
       return probe;
+    }
+    if (cmd === RESPOND_CMD) {
+      if (respond instanceof Error) throw respond;
+      return respond;
     }
     if (real instanceof Error) throw real;
     return real;
@@ -148,5 +156,59 @@ describe('safeInvoke fail-invoke injection (#3604)', () => {
     const result = await safeInvoke('test_command');
 
     expect(result).toBe('success result');
+  });
+});
+
+describe('safeInvoke canned-response injection (#3798)', () => {
+  beforeEach(() => {
+    // The injection only exists while the debug E2E control plane is active.
+    mockBridgeActive = true;
+    vi.mocked(invoke).mockReset();
+    vi.mocked(getLogger).mockClear();
+    mockDebug.mockClear();
+    mockError.mockClear();
+  });
+
+  it('returns the armed response instead of running the real invoke', async () => {
+    const canned = [
+      { var: 'LIBRAGENT_DATA_DIR', path: '/tmp/x', reason: 'shared_writable' },
+    ];
+    vi.mocked(invoke).mockImplementation(
+      routeInvoke(null, 'success result', canned) as never,
+    );
+
+    const result = await safeInvoke('get_startup_path_warnings');
+
+    expect(result).toEqual(canned);
+    expect(invoke).toHaveBeenCalledWith(RESPOND_CMD, {
+      command: 'get_startup_path_warnings',
+    });
+    expect(invoke).not.toHaveBeenCalledWith('get_startup_path_warnings', {});
+  });
+
+  it('passes through when no response is armed', async () => {
+    vi.mocked(invoke).mockImplementation(
+      routeInvoke(null, 'success result', null) as never,
+    );
+
+    const result = await safeInvoke('test_command');
+
+    expect(result).toBe('success result');
+    expect(invoke).toHaveBeenCalledWith('test_command', {});
+  });
+
+  it('passes through when the response probe command is absent', async () => {
+    vi.mocked(invoke).mockImplementation(
+      routeInvoke(
+        null,
+        'success result',
+        new Error('command not found'),
+      ) as never,
+    );
+
+    const result = await safeInvoke('test_command');
+
+    expect(result).toBe('success result');
+    expect(invoke).toHaveBeenCalledWith('test_command', {});
   });
 });

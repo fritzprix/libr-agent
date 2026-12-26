@@ -273,6 +273,7 @@ pub(crate) fn configure_tauri_builder(
             crate::e2e_picker::e2e_take_picker_override,
             crate::e2e_ui_bridge::e2e_ui_enabled,
             crate::e2e_ui_bridge::e2e_take_invoke_failure,
+            crate::e2e_ui_bridge::e2e_take_invoke_response,
             crate::e2e_ui_bridge::e2e_ui_report,
             crate::e2e_ui_bridge::e2e_ui_report_dialog,
             export_and_download_zip,

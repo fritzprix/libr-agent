@@ -51,6 +51,7 @@ use super::fail_invoke::{handle_fail_invoke, handle_fail_invoke_clear};
 use super::interactions::{
     handle_circuit_break_resume, handle_get_interactions, handle_tool_approval, handle_user_prompt,
 };
+use super::respond_invoke::{handle_respond_invoke, handle_respond_invoke_clear};
 use super::scheduled_tasks::{handle_scheduled_task_create, handle_scheduled_task_delete};
 use super::session_state::{handle_session_state_hold, handle_session_state_release};
 use super::window::handle_window;
@@ -348,6 +349,24 @@ pub fn e2e_control_routes_with_capability(
         .and(warp::delete())
         .and_then(handle_fail_invoke_clear);
 
+    // POST /api/e2e-control/respond-invoke: arm a canned result for a named
+    // backend invoke so a mount-time toast can be captured (#3798)
+    let respond_invoke = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("respond-invoke"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and(super::super::routes::json_body())
+        .and_then(handle_respond_invoke);
+    let respond_invoke_clear = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("respond-invoke"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::delete())
+        .and_then(handle_respond_invoke_clear);
+
     // POST /api/e2e-control/devices/seed: insert known_peers rows so the
     // Devices tab renders per-device controls in the snapshot (#3768)
     let devices_seed = warp::path("api")
@@ -383,6 +402,8 @@ pub fn e2e_control_routes_with_capability(
         .or(state_release)
         .or(fail_invoke)
         .or(fail_invoke_clear)
+        .or(respond_invoke)
+        .or(respond_invoke_clear)
         .or(devices_seed)
         .or(window)
         .or(ui)

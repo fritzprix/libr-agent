@@ -636,6 +636,21 @@ async fn handle_restart() -> Result<JsonReply, Infallible> {
     })))
 }
 
+/// POST /api/e2e-control/ui/reload: reload the webview page (#3798). The
+/// backend store for `respond:`-armed responses is process-local and
+/// survives the page reload, so the re-mounted frontend consumes the armed
+/// payload on its next invoke of the command.
+async fn handle_reload() -> Result<JsonReply, Infallible> {
+    let Some(app) = get_app_handle() else {
+        return Ok(json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "no app handle: this process has no GUI window (headless)",
+        ));
+    };
+    let _ = app.emit(APP_CONTROL_EVENT, json!({ "op": "reload" }));
+    Ok(json_ok(&json!({ "ok": true, "reloading": true })))
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WaitBody {
@@ -800,6 +815,17 @@ pub fn ui_routes(
         .and(warp::post())
         .and_then(handle_restart);
 
+    // POST /api/e2e-control/ui/reload: reload the webview page so mount-time
+    // invokes fire again after a `respond:` step armed a canned payload (#3798).
+    let reload = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("ui"))
+        .and(warp::path("reload"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and_then(handle_reload);
+
     // POST /api/e2e-control/ui/drag-drop
     let drag_drop = warp::path("api")
         .and(warp::path("e2e-control"))
@@ -828,6 +854,7 @@ pub fn ui_routes(
         .or(elements)
         .or(input)
         .or(restart)
+        .or(reload)
         .or(wait)
         .or(drag_drop)
 }

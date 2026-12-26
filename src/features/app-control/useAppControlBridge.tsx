@@ -66,6 +66,12 @@ export function AppControlBridge(): null {
                   setPresetHighlight(payload.name, 1500);
                   break;
                 }
+                case 'reload': {
+                  // #3798: reload the page so mount-time invokes re-fire
+                  // after a `respond:` step armed a canned payload.
+                  window.location.reload();
+                  break;
+                }
                 default: {
                   const _exhaustive: never = payload;
                   return _exhaustive;

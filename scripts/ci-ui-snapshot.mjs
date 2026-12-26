@@ -70,6 +70,8 @@ const STEP_KINDS = new Set([
   'seedPeers',
   'state',
   'fail',
+  'respond',
+  'reload',
 ]);
 
 // Default platform label per runner OS for seeded peers (#3768).
@@ -227,6 +229,24 @@ function validateScreens(screens) {
             `screen "${screen.name}" fail step times must be a positive integer`,
           );
         }
+      }
+      if (kind === 'respond') {
+        const command = value?.command;
+        if (typeof command !== 'string' || !command.trim()) {
+          throw new Error(
+            `screen "${screen.name}" respond step requires a command name`,
+          );
+        }
+        if (value.response === undefined) {
+          throw new Error(
+            `screen "${screen.name}" respond step requires a response payload`,
+          );
+        }
+      }
+      if (kind === 'reload' && value !== true) {
+        throw new Error(
+          `screen "${screen.name}" reload step takes no value (write "reload: true")`,
+        );
       }
       if (kind === 'seedPeers') {
         // #3768: a count (1-8) or a list of peers that each carry a
@@ -636,6 +656,26 @@ try {
         ...(times === undefined ? {} : { times }),
       });
     },
+    // #3798: arm a canned result for a named backend invoke so a mount-time
+    // toast (which fires before any step can arm anything) can be captured
+    // after the following `reload:` step re-mounts the app.
+    respond: (value) => {
+      const command = value?.command;
+      if (typeof command !== 'string' || !command.trim()) {
+        throw new Error('respond step requires a command name');
+      }
+      if (value.response === undefined) {
+        throw new Error('respond step requires a response payload');
+      }
+      return control('respond-invoke', {
+        command: command.trim(),
+        response: value.response,
+      });
+    },
+    // #3798: reload the webview page so the mount-time invokes re-fire and
+    // consume the armed response; the following waitFor polls through the
+    // reload.
+    reload: () => control('ui/reload'),
     window: async (value) => {
       const { width, height } = parseWindowSize(value);
       const reply = await control('window', { width, height });
@@ -937,6 +977,13 @@ try {
         await control('fail-invoke', undefined, 'DELETE');
       } catch (error) {
         summary(`${name}: fail-invoke reset failed: ${error.message}`);
+      }
+      // #3798: drop a canned response armed by a previous screen likewise,
+      // so it cannot answer this screen's first invoke of the command.
+      try {
+        await control('respond-invoke', undefined, 'DELETE');
+      } catch (error) {
+        summary(`${name}: respond-invoke reset failed: ${error.message}`);
       }
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.
