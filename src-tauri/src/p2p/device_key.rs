@@ -36,21 +36,11 @@ pub fn load_or_create_device_key_at(path: &Path) -> anyhow::Result<SecretKey> {
             fs::create_dir_all(parent)?;
         }
         let key = SecretKey::generate();
-        // Create the file with mode 0600 upfront on Unix: no umask window
-        // with the raw private key on disk, and failures propagate.
-        #[cfg(unix)]
-        {
-            use std::io::Write;
-            use std::os::unix::fs::OpenOptionsExt;
-            let mut file = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(path)?;
-            file.write_all(&key.to_bytes())?;
-        }
-        #[cfg(not(unix))]
-        fs::write(path, key.to_bytes())?;
+        // Owner-only creation via the shared helper: Unix 0600 upfront (no
+        // umask window with the raw private key on disk), Windows protected
+        // current-user DACL (#3785). Failures propagate.
+        crate::utils::permissions::write_private_file(path, &key.to_bytes())
+            .map_err(anyhow::Error::msg)?;
         Ok(key)
     }
 }

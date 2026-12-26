@@ -9,7 +9,6 @@ mod file_store;
 mod key_file;
 mod layered_store;
 mod pending_deletes;
-mod private_file;
 
 pub use file_store::{FileSecretStore, FALLBACK_WARNING};
 pub(crate) use key_file::KEY_FILE_NAME;
