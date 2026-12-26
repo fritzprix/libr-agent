@@ -674,8 +674,9 @@ try {
     },
     // #3798: reload the webview page so the mount-time invokes re-fire and
     // consume the armed response; the following waitFor polls through the
-    // reload.
-    reload: () => control('ui/reload'),
+    // reload. The `{}` body makes control() use POST — the route is
+    // post-only like the other ui action routes.
+    reload: () => control('ui/reload', {}),
     window: async (value) => {
       const { width, height } = parseWindowSize(value);
       const reply = await control('window', { width, height });
