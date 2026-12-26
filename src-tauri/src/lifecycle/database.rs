@@ -108,6 +108,19 @@ pub async fn connect_sqlite_with_app_pragmas(
     connect_sqlite_database(db_file_path, create_if_missing, SQLITE_POOL_MAX_CONNECTIONS).await
 }
 
+/// Open a file database with the app's runtime pragmas on a single pooled
+/// connection — the same connection shape `init_database` uses for startup
+/// migrations. Tests that run `Migrator::up` themselves need this: a
+/// table-rebuild migration's statements would hop across a multi-connection
+/// pool, and the transaction's connection would read the pre-drop schema at
+/// `ALTER TABLE ... RENAME TO` (#3798 CI: "there is already another table or
+/// index with this name: sessions").
+pub async fn connect_sqlite_single_connection(
+    db_file_path: &str,
+) -> DatabaseResult<DatabaseConnection> {
+    connect_sqlite_database(db_file_path, true, SQLITE_POOL_MIN_CONNECTIONS).await
+}
+
 async fn connect_sqlite_database(
     db_file_path: &str,
     create_if_missing: bool,
