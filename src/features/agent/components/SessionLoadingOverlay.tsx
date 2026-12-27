@@ -247,21 +247,28 @@ export function SessionLoadingOverlay({
 
   if (variant === 'blocking') {
     return (
-      <div
-        className="flex h-full items-center justify-center p-4"
-        data-testid="session-loading-overlay"
-      >
-        <div className="flex flex-col items-center gap-3">{content}</div>
+      <div className="flex h-full items-center justify-center p-4">
+        {/* #3825: the testid lives on the content wrapper, not on the h-full
+          root — WebKit collapses a percentage-height root inside an
+          auto-height parent to a zero box, so waitFor on the root timed out
+          on macOS (run 52149647363) while the same content is visible (the
+          #3601 failure testid sits inside it). */}
+        <div
+          className="flex flex-col items-center gap-3"
+          data-testid="session-loading-overlay"
+        >
+          {content}
+        </div>
       </div>
     );
   }
 
   return (
-    <div
-      className="absolute inset-0 z-20 flex items-center justify-center bg-background/60 backdrop-blur-[1px]"
-      data-testid="session-loading-overlay"
-    >
-      <div className="flex flex-col items-center gap-3 rounded-xl border border-border/60 bg-background/90 px-6 py-5 shadow-lg">
+    <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/60 backdrop-blur-[1px]">
+      <div
+        className="flex flex-col items-center gap-3 rounded-xl border border-border/60 bg-background/90 px-6 py-5 shadow-lg"
+        data-testid="session-loading-overlay"
+      >
         {content}
       </div>
     </div>
