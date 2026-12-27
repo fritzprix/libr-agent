@@ -67,6 +67,14 @@ The **Fork** action on a message branches the conversation from that point into 
 
 The **Edit** action (pencil button) on your own message loads it back into the composer with an edit banner. Sending the edited message removes that message and everything after it, then runs the agent again from that point — use it to fix a typo, rephrase, or change direction without starting a new session. **Cancel** or **Escape** restores your original text, and the action stays disabled while the session is busy.
 
+### Prioritize queued prompts
+
+Messages sent while the agent is busy stack above the chat input as **Queued prompts** (up to 5 shown, with a `+N more` count for the rest). Hover, focus, or tap the stack to expand it and adjust when each prompt runs:
+
+- **Next turn**: Runs ahead of idle prompts on the very next turn.
+- **When idle**: Waits until the current work finishes, then runs in order.
+- Use **Run next** or **Wait for idle** on each card to move a prompt between the two tiers, or **X** to cancel it.
+
 ---
 
 ## Docker sessions
