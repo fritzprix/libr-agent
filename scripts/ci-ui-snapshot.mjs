@@ -1050,7 +1050,7 @@ try {
     if (!selector) return;
     const deadline = Date.now() + 8000;
     let previousKey = '';
-    let lastMatchAt = 0;
+    let contradicted = false;
     let lastRect = null;
     let lastNote = 'no visible element yet';
     while (Date.now() < deadline) {
@@ -1059,6 +1059,7 @@ try {
         reply = await elements(selector);
       } catch (error) {
         previousKey = '';
+        contradicted = false;
         lastNote = `inspect failed: ${error.message}`;
         await sleep(400);
         continue;
@@ -1069,20 +1070,13 @@ try {
           ? lastWindowWidth / reply.scaleFactor
           : null;
       if (!match) {
-        // #3825: tolerate brief bridge blindness. The WKWebView bridge can
-        // miss an element that is demonstrably in the DOM for several
-        // seconds after a navigate (run 52161233871: the wrapper matched
-        // once, then 6s of polls saw nothing while it stayed mounted). A
-        // stable rect observed within the last 4s still counts; only a
-        // changed rect or a long blind gap resets it.
-        if (previousKey && Date.now() - lastMatchAt > 4000) {
-          previousKey = '';
-          lastNote = 'no visible element';
-        } else {
-          lastNote = previousKey
-            ? 'stable element briefly unobserved'
-            : 'no visible element';
-        }
+        // #3825: a blind poll is "no new evidence", not a reset. The
+        // WKWebView bridge can miss a mounted element for the entire
+        // settle window after a navigate (runs 52161233871, 52168037577).
+        // Only a changed rect or an inspect failure invalidates the key.
+        lastNote = previousKey
+          ? 'stable element unobserved (bridge blind)'
+          : 'no visible element';
       } else {
         const rect = match.rect;
         lastRect = rect;
@@ -1091,19 +1085,26 @@ try {
           (rect.x >= -1 && rect.x + rect.width <= viewport + 1);
         if (!inside) {
           previousKey = '';
+          contradicted = false;
           lastNote = `outside viewport (viewport css width ${viewport})`;
         } else {
           const key = [rect.x, rect.y, rect.width, rect.height]
             .map((value) => Math.round(value * 2))
             .join(',');
           if (key === previousKey) return;
+          if (previousKey) contradicted = true;
           previousKey = key;
-          lastMatchAt = Date.now();
           lastNote = `still moving (rect ${key})`;
         }
       }
       await sleep(400);
     }
+    // #3825: a key observed once and never contradicted by a changed rect
+    // counts as settled even when the bridge then goes blind for the rest
+    // of the window: macOS can match the overlay once and stay blind for
+    // the whole settle (run 52168037577). A key that kept changing still
+    // fails — the element was moving at the deadline.
+    if (previousKey && !contradicted) return;
     // #3825: dump the testids present (with visibility) so a settle failure
     // distinguishes "element unmounted early" from "rendered hidden" from
     // "bridge returned nothing" without a local repro.

@@ -715,20 +715,21 @@ screens:
   # invoke, src/lib/backend/core.ts), so the overlay stays visible long
   # enough to capture instead of flashing between mount and settle. The
   # overlay testid sits on the content wrapper: WebKit collapses the h-full
-  # root to a zero box on macOS (run 52149647363). The second waitFor
-  # anchors the capture settle on the overlay's label — a static inner box:
-  # the wrapper's rect churns while the MCP status list reflows during
-  # hydration (run 52161233871: settle never saw two stable wrapper rects).
-  # 15s, not 8s: the macOS WKWebView bridge intermittently misses the
-  # overlay for seconds at a time after a navigate (run 52164559093: the
-  # label never matched an 8s window), so the window must outlast several
-  # blind gaps to leave matchable polls.
+  # root to a zero box on macOS (run 52149647363). The wrapper is also the
+  # settle anchor: the label testid inside it never becomes visible to the
+  # macOS bridge even while mounted (runs 52164559093, 52168037577: every
+  # probe answered, the label never visible, the wrapper matched 3/3), so
+  # anchoring settle on the label wasted the 150s budget and failed the
+  # screen. settleOnScreen now treats a single uncontradicted observation
+  # as settled when the bridge then goes blind. 20s, not 15s: the wrapper
+  # match itself can lag several seconds after a navigate (bridge blindness
+  # at screen start), and the 8s settle plus capture must still land before
+  # openAgentSession resolves.
   - name: chat-session-hydration-overlay
     steps:
-      - invokeDelay: { command: agent_open_session, ms: 15000 }
+      - invokeDelay: { command: agent_open_session, ms: 20000 }
       - session: hydration-demo
       - waitFor: '[data-testid="session-loading-overlay"]'
-      - waitFor: '[data-testid="session-loading-label"]'
   # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
   # stack (AgentChatInput.tsx), directly under ComposerBusyTipStrip
   # (AgentChatView.tsx:197-199 render order). This screen clicks YOLO in the
