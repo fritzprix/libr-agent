@@ -203,6 +203,16 @@ function runCargoTest(cargoArgs) {
   if (!env.CARGO_BUILD_JOBS) {
     env.CARGO_BUILD_JOBS = '1';
   }
+  // Defense in depth (#3803 G4.1): file-backed SQLite tests resolve their
+  // SQLCipher key via `resolve_db_key()`, which prefers LIBRAGENT_DB_KEY
+  // over the host OS keychain. Without a fallback, an un-isolated test
+  // would hang a headless macOS runner on an interactive keychain prompt
+  // (the Test (macos-15) hang the owner diagnosed on 2026-12-27). CI-only:
+  // local runs keep the real keychain behaviour. Tests that exercise
+  // missing/wrong keys override the env explicitly and stay unaffected.
+  if (env.CI && !env.LIBRAGENT_DB_KEY) {
+    env.LIBRAGENT_DB_KEY = '0123456789abcdef'.repeat(4);
+  }
   const result = spawnSync(process.execPath, [RUNNER, 'test', ...cargoArgs], {
     cwd: ROOT,
     encoding: 'utf8',

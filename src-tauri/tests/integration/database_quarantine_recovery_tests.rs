@@ -10,7 +10,26 @@ use tauri_mcp_agent_lib::lifecycle::should_quarantine_on_init_failure;
 use tauri_mcp_agent_lib::migration::Migrator;
 use tauri_mcp_agent_lib::utils::sqlite::format_sqlite_url;
 
+/// SQLCipher at rest (#3789): every file-backed DB resolves its key through
+/// `db_crypto::resolve_db_key()`, which prefers `LIBRAGENT_DB_KEY` over the
+/// host OS keychain. Headless macOS CI runners block indefinitely on an
+/// interactive keychain prompt for unsigned test binaries, so file-backed
+/// tests pin a fixed key instead of touching the host keychain (owner
+/// diagnosis 2026-12-27T01:02:33Z; gatekeeper round 4 G4.1). Tests that
+/// exercise missing/wrong keys set the env explicitly and stay unaffected.
+const TEST_DB_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn ensure_test_db_key() {
+    let unset = std::env::var("LIBRAGENT_DB_KEY")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true);
+    if unset {
+        std::env::set_var("LIBRAGENT_DB_KEY", TEST_DB_KEY);
+    }
+}
+
 async fn open_file_db(path: &Path) -> sea_orm::DatabaseConnection {
+    ensure_test_db_key();
     // #3789: open through the app's factory so the file is keyed like every
     // production connection, and a legacy plaintext file is migrated to
     // encrypted once. A raw keyless pool fails with SQLITE_NOTADB ("file is

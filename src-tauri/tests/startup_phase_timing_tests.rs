@@ -11,6 +11,24 @@ use std::time::Instant;
 use tauri_mcp_agent_lib::lifecycle::database::{connect_sqlite_single_connection, init_database};
 use tauri_mcp_agent_lib::migration::Migrator;
 
+/// SQLCipher at rest (#3789): every file-backed DB resolves its key through
+/// `db_crypto::resolve_db_key()`, which prefers `LIBRAGENT_DB_KEY` over the
+/// host OS keychain. Headless macOS CI runners block indefinitely on an
+/// interactive keychain prompt for unsigned test binaries, so file-backed
+/// tests pin a fixed key instead of touching the host keychain (owner
+/// diagnosis 2026-12-27T01:02:33Z; gatekeeper round 4 G4.1). Tests that
+/// exercise missing/wrong keys set the env explicitly and stay unaffected.
+const TEST_DB_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn ensure_test_db_key() {
+    let unset = std::env::var("LIBRAGENT_DB_KEY")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true);
+    if unset {
+        std::env::set_var("LIBRAGENT_DB_KEY", TEST_DB_KEY);
+    }
+}
+
 fn resolve_bench_source_db() -> Option<PathBuf> {
     let raw = std::env::var("LIBRAGENT_STARTUP_BENCH_DB").ok()?;
     let path = PathBuf::from(raw);
@@ -63,6 +81,7 @@ async fn time_migrator_up(db: &DatabaseConnection) -> u128 {
 
 #[tokio::test]
 async fn measure_startup_db_phases() {
+    ensure_test_db_key();
     let tmp = tempfile::tempdir().expect("tempdir");
     let work_db = tmp.path().join("bench.db");
 

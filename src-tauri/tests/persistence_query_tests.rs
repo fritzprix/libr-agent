@@ -17,6 +17,24 @@ use tauri_mcp_agent_lib::repositories::{
     SqliteSessionRepository,
 };
 
+/// SQLCipher at rest (#3789): every file-backed DB resolves its key through
+/// `db_crypto::resolve_db_key()`, which prefers `LIBRAGENT_DB_KEY` over the
+/// host OS keychain. Headless macOS CI runners block indefinitely on an
+/// interactive keychain prompt for unsigned test binaries, so file-backed
+/// tests pin a fixed key instead of touching the host keychain (owner
+/// diagnosis 2026-12-27T01:02:33Z; gatekeeper round 4 G4.1). Tests that
+/// exercise missing/wrong keys set the env explicitly and stay unaffected.
+const TEST_DB_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn ensure_test_db_key() {
+    let unset = std::env::var("LIBRAGENT_DB_KEY")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true);
+    if unset {
+        std::env::set_var("LIBRAGENT_DB_KEY", TEST_DB_KEY);
+    }
+}
+
 async fn setup_isolated_db() -> DatabaseConnection {
     tauri_mcp_agent_lib::lifecycle::database::register_sqlite_vec();
     let db = Database::connect("sqlite::memory:")
@@ -273,6 +291,7 @@ async fn insert_many_batches_and_keeps_latest_session_timestamp() {
 
 #[tokio::test]
 async fn app_sqlite_connection_uses_wal_normal_sync_and_memory_cache() {
+    ensure_test_db_key();
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("pragma.db");
     let path = path.to_str().expect("utf8 path");
