@@ -38,6 +38,12 @@ export function useStartupPathWarning(): void {
               })`}
             </div>
           )),
+          // #3798: outlive the ~2 s UI-snapshot probe cycle. The default 4 s
+          // auto-dismiss made the toast miss every probe whenever the first
+          // inspect landed before the render (the page was still reloading),
+          // and a warning about the data location deserves more than 4 s of
+          // attention anyway.
+          duration: 10_000,
         });
       })
       .catch(() => {

@@ -12,6 +12,7 @@ mod devices_seed;
 mod fail_invoke;
 mod handlers;
 mod interactions;
+mod respond_invoke;
 mod scheduled_tasks;
 mod session_state;
 mod token;
@@ -34,6 +35,13 @@ pub use circuit_break::{pending_circuit_break, resume_circuit_break_message, Pen
 /// debug builds.
 pub fn take_invoke_failure(command: &str) -> bool {
     fail_invoke::take(command)
+}
+
+/// Consume one armed canned response for `command` (#3798). Called by the
+/// always-compiled `e2e_ui_bridge::e2e_take_invoke_response` Tauri command in
+/// debug builds.
+pub fn take_invoke_response(command: &str) -> Option<serde_json::Value> {
+    respond_invoke::take(command)
 }
 pub use handlers::{
     capability_guard, e2e_control_routes, e2e_control_routes_with_capability,

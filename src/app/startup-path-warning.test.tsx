@@ -43,7 +43,11 @@ describe('useStartupPathWarning', () => {
     await vi.waitFor(() => expect(h.toastWarning).toHaveBeenCalledTimes(1));
     expect(h.toastWarning).toHaveBeenCalledWith(
       'startup.pathWarningTitle#0',
-      expect.objectContaining({ description: expect.anything() }),
+      expect.objectContaining({
+        description: expect.anything(),
+        // #3798: the toast must outlive the UI-snapshot probe cycle.
+        duration: 10_000,
+      }),
     );
     expect(h.safeInvoke).toHaveBeenCalledWith('get_startup_path_warnings');
   });

@@ -37,6 +37,39 @@ export function isE2eBridgeActive(): boolean {
   return bridgeActive;
 }
 
+/**
+ * Readiness promise of the current document's in-flight `e2e_ui_enabled`
+ * ping, or `null` before the bridge starts / after it unmounts.
+ */
+let bridgeReady: Promise<boolean> | null = null;
+
+/** Cap on how long a caller waits for an in-flight ping to settle. */
+const BRIDGE_READY_TIMEOUT_MS = 2500;
+
+/**
+ * Resolves `true` once the debug control plane is confirmed active, `false`
+ * when it is not (release builds, absent command, unmount before settle) or
+ * when the ping does not settle within the cap.
+ *
+ * `safeInvoke` awaits this before its debug-only probes: at mount time
+ * `bridgeActive` is still `false` because the ping is in flight, so an
+ * ungated probe would be skipped on exactly the mount-time invokes
+ * `respond:` must intercept after a `reload:` step (#3806 G1.1). An
+ * already-resolved `false` is returned when the bridge has not started
+ * (early invokes, release runs), so those runs pay no wait.
+ */
+export function e2eBridgeReady(): Promise<boolean> {
+  const ready = bridgeReady;
+  if (!ready) return Promise.resolve(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), BRIDGE_READY_TIMEOUT_MS);
+  });
+  return Promise.race([ready, timeout]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
 /** Pending open dialog count tracked by mounted DialogContent instances. */
 let mountedDialogCount = 0;
 
@@ -664,11 +697,22 @@ export function E2eUiBridge(): null {
   useEffect(() => {
     let cancelled = false;
     const unlisten: UnlistenFn[] = [];
+    // Publish the readiness promise before the ping starts so a mount-time
+    // `safeInvoke` that races this effect waits for the ping instead of
+    // reading the still-false `bridgeActive` flag (#3806 G1.1).
+    let settleReady: (active: boolean) => void = () => {};
+    bridgeReady = new Promise<boolean>((resolve) => {
+      settleReady = resolve;
+    });
 
     invoke<boolean>('e2e_ui_enabled')
       .then(async (enabled) => {
-        if (cancelled || !enabled) return;
+        if (cancelled || !enabled) {
+          settleReady(enabled && !cancelled);
+          return;
+        }
         bridgeActive = true;
+        settleReady(true);
         // Sync the backend counter with the current number of mounted dialogs.
         await invoke('e2e_ui_report_dialog', {
           open: false,
@@ -700,12 +744,16 @@ export function E2eUiBridge(): null {
         );
       })
       .catch(() => {
+        settleReady(false);
         /* command absent (release build): stay dormant */
       });
 
     return () => {
       cancelled = true;
       bridgeActive = false;
+      settleReady(false);
+      // Drop the stale promise so the next mount publishes a fresh one.
+      bridgeReady = null;
       unlisten.forEach((u) => u());
     };
   }, []);

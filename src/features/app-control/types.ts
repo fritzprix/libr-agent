@@ -25,11 +25,16 @@ export type AppControlFocusSession = {
   sessionId: string;
 };
 
+export type AppControlReload = {
+  op: 'reload';
+};
+
 export type AppControlPayload =
   | AppControlNavigate
   | AppControlHighlight
   | AppControlInstallPreset
-  | AppControlFocusSession;
+  | AppControlFocusSession
+  | AppControlReload;
 
 export function isAppControlPayload(
   value: unknown,
@@ -53,6 +58,8 @@ export function isAppControlPayload(
       return typeof (value as AppControlInstallPreset).name === 'string';
     case 'focus_session':
       return typeof (value as AppControlFocusSession).sessionId === 'string';
+    case 'reload':
+      return true;
     default:
       return false;
   }

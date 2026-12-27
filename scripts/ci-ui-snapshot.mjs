@@ -70,6 +70,8 @@ const STEP_KINDS = new Set([
   'seedPeers',
   'state',
   'fail',
+  'respond',
+  'reload',
 ]);
 
 // Default platform label per runner OS for seeded peers (#3768).
@@ -228,6 +230,24 @@ function validateScreens(screens) {
           );
         }
       }
+      if (kind === 'respond') {
+        const command = value?.command;
+        if (typeof command !== 'string' || !command.trim()) {
+          throw new Error(
+            `screen "${screen.name}" respond step requires a command name`,
+          );
+        }
+        if (value.response === undefined) {
+          throw new Error(
+            `screen "${screen.name}" respond step requires a response payload`,
+          );
+        }
+      }
+      if (kind === 'reload' && value !== true) {
+        throw new Error(
+          `screen "${screen.name}" reload step takes no value (write "reload: true")`,
+        );
+      }
       if (kind === 'seedPeers') {
         // #3768: a count (1-8) or a list of peers that each carry a
         // non-empty name; the seed route re-checks the values.
@@ -283,14 +303,18 @@ const WINDOW_SIZE = { width: 1000, height: 900 };
 // for transient UI states — all four recorded occurrences (#3473, #3484,
 // #3488 x2, all `Snapshot (windows-latest)`) passed on a full-job rerun,
 // so the timeout is a runner timing flake, not a product regression.
-// 45 attempts ≈ 95-112 s: +50% headroom for a slow render while keeping a
-// truly failing waitFor's cost bounded (the workflow step limit and its
-// comment carry the worst-case numbers). Widening the poll instead of
+// #3798 round: the same flake bit the reload step — the windows WebView2
+// reload+boot took ~97 s (the app.log periodic-probe gap 17:10:22 →
+// 17:12:06) while the 45-attempt budget expired at ~94 s, missing the
+// toast by ~3 s. 75 attempts ≈ 155-185 s: ~1.6x headroom over the
+// observed 97 s boot while keeping a truly failing waitFor's cost
+// bounded (the workflow step limit and its comment carry the worst-case
+// numbers). Widening the poll instead of
 // wrapping it in a retry loop keeps the wait in one place: `poll` only
 // queries element visibility — no side effects — and rethrows an exited
 // app at once, so more attempts are safe where click/input/llm/send are
 // not.
-const WAIT_FOR_POLL_ATTEMPTS = 45;
+const WAIT_FOR_POLL_ATTEMPTS = 75;
 
 // #3471: absolute path of the stdio MCP mock the seed registers below.
 const mockMcpServerPath = fileURLToPath(
@@ -636,6 +660,27 @@ try {
         ...(times === undefined ? {} : { times }),
       });
     },
+    // #3798: arm a canned result for a named backend invoke so a mount-time
+    // toast (which fires before any step can arm anything) can be captured
+    // after the following `reload:` step re-mounts the app.
+    respond: (value) => {
+      const command = value?.command;
+      if (typeof command !== 'string' || !command.trim()) {
+        throw new Error('respond step requires a command name');
+      }
+      if (value.response === undefined) {
+        throw new Error('respond step requires a response payload');
+      }
+      return control('respond-invoke', {
+        command: command.trim(),
+        response: value.response,
+      });
+    },
+    // #3798: reload the webview page so the mount-time invokes re-fire and
+    // consume the armed response; the following waitFor polls through the
+    // reload. The `{}` body makes control() use POST — the route is
+    // post-only like the other ui action routes.
+    reload: () => control('ui/reload', {}),
     window: async (value) => {
       const { width, height } = parseWindowSize(value);
       const reply = await control('window', { width, height });
@@ -937,6 +982,13 @@ try {
         await control('fail-invoke', undefined, 'DELETE');
       } catch (error) {
         summary(`${name}: fail-invoke reset failed: ${error.message}`);
+      }
+      // #3798: drop a canned response armed by a previous screen likewise,
+      // so it cannot answer this screen's first invoke of the command.
+      try {
+        await control('respond-invoke', undefined, 'DELETE');
+      } catch (error) {
+        summary(`${name}: respond-invoke reset failed: ${error.message}`);
       }
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.
