@@ -1050,6 +1050,7 @@ try {
     if (!selector) return;
     const deadline = Date.now() + 8000;
     let previousKey = '';
+    let lastMatchAt = 0;
     let lastRect = null;
     let lastNote = 'no visible element yet';
     while (Date.now() < deadline) {
@@ -1068,8 +1069,20 @@ try {
           ? lastWindowWidth / reply.scaleFactor
           : null;
       if (!match) {
-        previousKey = '';
-        lastNote = 'no visible element';
+        // #3825: tolerate brief bridge blindness. The WKWebView bridge can
+        // miss an element that is demonstrably in the DOM for several
+        // seconds after a navigate (run 52161233871: the wrapper matched
+        // once, then 6s of polls saw nothing while it stayed mounted). A
+        // stable rect observed within the last 4s still counts; only a
+        // changed rect or a long blind gap resets it.
+        if (previousKey && Date.now() - lastMatchAt > 4000) {
+          previousKey = '';
+          lastNote = 'no visible element';
+        } else {
+          lastNote = previousKey
+            ? 'stable element briefly unobserved'
+            : 'no visible element';
+        }
       } else {
         const rect = match.rect;
         lastRect = rect;
@@ -1085,6 +1098,7 @@ try {
             .join(',');
           if (key === previousKey) return;
           previousKey = key;
+          lastMatchAt = Date.now();
           lastNote = `still moving (rect ${key})`;
         }
       }

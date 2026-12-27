@@ -719,9 +719,13 @@ screens:
   # anchors the capture settle on the overlay's label — a static inner box:
   # the wrapper's rect churns while the MCP status list reflows during
   # hydration (run 52161233871: settle never saw two stable wrapper rects).
+  # 15s, not 8s: the macOS WKWebView bridge intermittently misses the
+  # overlay for seconds at a time after a navigate (run 52164559093: the
+  # label never matched an 8s window), so the window must outlast several
+  # blind gaps to leave matchable polls.
   - name: chat-session-hydration-overlay
     steps:
-      - invokeDelay: { command: agent_open_session, ms: 8000 }
+      - invokeDelay: { command: agent_open_session, ms: 15000 }
       - session: hydration-demo
       - waitFor: '[data-testid="session-loading-overlay"]'
       - waitFor: '[data-testid="session-loading-label"]'
