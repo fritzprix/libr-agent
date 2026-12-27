@@ -128,10 +128,13 @@ pub async fn write_compaction_markdown(
     // exposure is bounded by the epoch retention cap below plus
     // owner-only permissions on the written epoch file.
     let written_path = libragent_dir.join(&file_name);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = fs::set_permissions(&written_path, std::fs::Permissions::from_mode(0o600)).await;
+    // #3790 G1.1: one permission helper for every platform — Unix `0600`
+    // and the Windows protected current-user DACL.
+    if let Err(e) = crate::utils::permissions::harden_existing_file(&written_path) {
+        log::warn!(
+            "🔓 Failed to harden pre-compaction transcript {}: {e}",
+            written_path.display()
+        );
     }
 
     existing.push((next_epoch, libragent_dir.join(&file_name)));

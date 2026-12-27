@@ -6,18 +6,14 @@ use std::path::{Path, PathBuf};
 
 use super::database_error::{DatabaseError, DatabaseResult};
 
-/// Best-effort owner-only permissions on backup files (#3790): encrypted
-/// backups are no more readable than the database they came from, but the
-/// key material boundary stays tight when a host has no keychain and the
-/// backup directory itself is group-readable.
-#[cfg(unix)]
-fn protect_private(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+/// Owner-only permissions on a backup file (#3790): the shared helper
+/// `utils::permissions::harden_existing_file` covers Unix `0600` and the
+/// Windows protected current-user DACL; failures warn, never abort.
+fn harden_backup_file(path: &Path) {
+    if let Err(e) = crate::utils::permissions::harden_existing_file(path) {
+        warn!("🔓 Failed to harden {}: {e}", path.display());
+    }
 }
-
-#[cfg(not(unix))]
-fn protect_private(_path: &Path) {}
 
 /// Maximum number of backups to keep
 const MAX_BACKUPS: usize = 5;
@@ -105,7 +101,7 @@ impl BackupManager {
 
         // #3790: backups hold the whole conversation database; keep them
         // owner-only like the keyfile fallback does.
-        protect_private(&backup_path);
+        harden_backup_file(&backup_path);
 
         // Cleanup old backups
         self.cleanup_old_backups()?;
@@ -149,12 +145,46 @@ impl BackupManager {
                 "🔐 Re-encrypting legacy plaintext backup {}",
                 path.display()
             );
-            super::db_crypto::migrate_legacy_plaintext_to_encrypted(
+            // One corrupt file must not strand the remaining backups
+            // (#3790 G1.3): warn per failed file and keep converting.
+            if let Err(e) = super::db_crypto::migrate_legacy_plaintext_to_encrypted(
                 &path.display().to_string(),
                 key,
             )
-            .await?;
-            protect_private(&path);
+            .await
+            {
+                warn!(
+                    "🔓 Failed to re-encrypt legacy backup {}; leaving it as-is ({e})",
+                    path.display()
+                );
+                continue;
+            }
+            harden_backup_file(&path);
+            sanitized += 1;
+        }
+
+        // #3790 G1.3: restore_from_backup writes `*.before_restore` next to
+        // the live database, not into backups/ — sanitize those sidecars too.
+        for sidecar in [
+            self.db_path.with_extension("db.before_restore"),
+            self.db_path.with_extension("db.bak"),
+        ] {
+            if !super::db_crypto::is_plaintext_sqlite_file(&sidecar) {
+                continue;
+            }
+            if let Err(e) = super::db_crypto::migrate_legacy_plaintext_to_encrypted(
+                &sidecar.display().to_string(),
+                key,
+            )
+            .await
+            {
+                warn!(
+                    "🔓 Failed to re-encrypt sidecar {}; leaving it as-is ({e})",
+                    sidecar.display()
+                );
+                continue;
+            }
+            harden_backup_file(&sidecar);
             sanitized += 1;
         }
 
@@ -423,6 +453,11 @@ mod tests {
         let enc = backups.join("test.backup.20250202_000000.db");
         let enc_conn = connect(&enc, true).await;
         seed(&enc_conn).await;
+
+        // #3790 G1.2: Windows refuses to rename over an open SQLite handle,
+        // so release both connections before sanitize re-encrypts in place.
+        plain_conn.close().await.expect("close plain");
+        enc_conn.close().await.expect("close enc");
 
         let sanitized = BackupManager::new(&db_path)
             .sanitize_legacy_backups(&super::super::db_crypto::resolve_db_key().expect("key"))
