@@ -30,13 +30,13 @@ pub mod p2p; // Embedded iroh P2P transport for device pairing (#3658)
 pub mod profile; // prod | dev | demo runtime profile (data dir + DB)
 pub mod repositories; // Make public for integration tests
 pub mod scheduled; // Cron-backed scheduled task background worker (public for integration tests)
-mod search;
+pub mod search; // public for integration tests (#3791 privacy/isolation suite)
 pub mod server;
 pub mod services;
 pub mod session;
 pub mod session_export;
 pub mod session_isolation;
-mod state;
+pub mod state; // public for integration tests (#3791 privacy/isolation suite)
 #[cfg(feature = "gui")]
 pub mod tui; // `libragent --tui` entry and terminal set-up/restore (#2761)
 pub mod utils;
