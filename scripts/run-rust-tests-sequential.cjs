@@ -254,11 +254,13 @@ function runCargoTest(cargoArgs, deps = {}) {
     // next to the link memory this runner exists to save.
     maxBuffer: 64 * 1024 * 1024,
     env,
-    // Hang guard (#3812): `detached` makes the child a process-group leader
-    // so an ETIMEDOUT can SIGKILL the whole tree below (run-rust-command.cjs
-    // spawns cargo with inherited stdio; an orphaned cargo would keep the
-    // CI output pipe open and stall the step anyway).
-    detached: true,
+    // Hang guard (#3812): on POSIX `detached` makes the child a
+    // process-group leader so an ETIMEDOUT can SIGKILL the whole tree below
+    // (run-rust-command.cjs spawns cargo with inherited stdio; an orphaned
+    // cargo would keep the CI output pipe open and stall the step anyway).
+    // Windows has no process-group kill, and DETACHED_PROCESS would only cut
+    // the child off from the inherited console/stdin, so skip it there.
+    detached: process.platform !== 'win32',
     timeout: timeoutMs,
     killSignal: 'SIGKILL',
   });
@@ -283,6 +285,7 @@ function runCargoTest(cargoArgs, deps = {}) {
     );
     return {
       status: 1,
+      timedOut: true,
       output: `${result.stdout ?? ''}${result.stderr ?? ''}TIMED OUT after ${timeoutMs}ms on ${cargoLabel(cargoArgs)}`,
     };
   }
@@ -328,8 +331,12 @@ function runCargoTestWithRetries(cargoArgs, targetLabel, deps = {}) {
     if (last.status === 0) {
       return 0;
     }
+    // A timed-out target is never the transient Windows exec lock, even if
+    // its flushed output happens to contain an exec-lock phrase (#3812 G1.2).
     const canRetry =
-      attempt < maxAttempts && isTransientWindowsExecFailure(last.output);
+      attempt < maxAttempts &&
+      !last.timedOut &&
+      isTransientWindowsExecFailure(last.output);
     if (!canRetry) {
       return last.status;
     }

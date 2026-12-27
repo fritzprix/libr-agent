@@ -47,7 +47,7 @@ const {
       log?: (message: string) => void;
       timeoutMs?: number;
     },
-  ) => { status: number; output: string };
+  ) => { status: number; output: string; timedOut?: boolean };
   runCargoTestWithRetries: (
     cargoArgs: string[],
     targetLabel: string,
@@ -55,6 +55,7 @@ const {
       runCargoTest?: (cargoArgs: string[]) => {
         status: number;
         output: string;
+        timedOut?: boolean;
       };
       sleepMs?: (ms: number) => void;
       maxAttempts?: number;
@@ -436,7 +437,6 @@ describe('rust-tests-sequential per-target timeout (#3812)', () => {
       runCargoTest(['--test', 'hangy'], {
         spawnSync: () => ({
           status: null,
-          pid: 424242,
           stdout: 'partial cargo stdout\n',
           stderr: 'partial cargo stderr\n',
           error: Object.assign(new Error('spawnSync ETIMEDOUT'), {
@@ -491,6 +491,27 @@ describe('rust-tests-sequential per-target timeout (#3812)', () => {
       expect(status).toBe(1);
     });
 
+    it('does not retry a timeout whose flushed output contains an exec-lock phrase (#3812 G1.2)', () => {
+      // A hung Windows target can print `os error 32` before blocking; the
+      // output regex alone would retry the 10-minute hang four more times.
+      let calls = 0;
+      const status = runCargoTestWithRetries(['--test', 'hangy'], 'hangy', {
+        runCargoTest: () => {
+          calls += 1;
+          return {
+            status: 1,
+            timedOut: true,
+            output:
+              'error: os error 32: the process cannot access the file\n' +
+              'TIMED OUT after 600000ms on hangy',
+          };
+        },
+        maxAttempts: MAX_ATTEMPTS_WINDOWS,
+      });
+      expect(calls).toBe(1);
+      expect(status).toBe(1);
+    });
+
     it('passes timeout and killSignal to spawnSync, defaulting from env', () => {
       const saved = process.env.RUST_TEST_TARGET_TIMEOUT_MS;
       delete process.env.RUST_TEST_TARGET_TIMEOUT_MS;
@@ -504,7 +525,9 @@ describe('rust-tests-sequential per-target timeout (#3812)', () => {
         });
         expect(captured.timeout).toBe(DEFAULT_TARGET_TIMEOUT_MS);
         expect(captured.killSignal).toBe('SIGKILL');
-        expect(captured.detached).toBe(true);
+        // #3812 G1.1: process-group kill is POSIX-only; on Windows
+        // DETACHED_PROCESS would only cut the child off from its console.
+        expect(captured.detached).toBe(process.platform !== 'win32');
       } finally {
         if (saved !== undefined) {
           process.env.RUST_TEST_TARGET_TIMEOUT_MS = saved;
