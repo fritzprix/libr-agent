@@ -196,6 +196,7 @@ export function SessionLoadingOverlay({
                   : 'text-muted-foreground font-medium'
               }
               aria-hidden="true"
+              data-testid="session-loading-label"
             >
               {label}
             </div>
