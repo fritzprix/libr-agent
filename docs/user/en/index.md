@@ -32,7 +32,7 @@ Language: [한국어](/) · **English** · [**Download Latest Release (Windows /
 - [**Playbooks**](guides/playbooks.md) — Re-run successful workflows
 - [**Solution Recipes**](guides/recipes.md) — One-click workflow bundles
 - [**Scheduled Tasks**](guides/scheduled-tasks.md) · [**Automation Overview**](guides/automation.md) · [**Session loops (loop)**](guides/loop.md) · [**Continue when done (call-me-back)**](guides/call-me-back.md)
-- [**Sessions**](guides/sessions.md) · [**Session Export**](guides/session-export.md)
+- [**Sessions**](guides/sessions.md) · [**Session Export**](guides/session-export.md) · [**Shared-PC Security**](guides/shared-pc-security.md)
 - [**Skills**](guides/skills.md) · [**Sub-agents**](guides/sub-agents.md)
 - [**Extensions (MCP Tools)**](guides/extensions.md) · [**Custom MCP**](guides/custom-mcp.md)
 - [**Browser automation**](guides/browser-sidecar.md) (built-in browser · [your Chrome extension](https://chromewebstore.google.com/detail/libragent-browser-bridge/eponcjengahlpkgbaolhemhmckopmfbe)) · [**Built-in tools**](guides/builtin-tools.md)

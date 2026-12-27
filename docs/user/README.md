@@ -22,7 +22,7 @@ LibrAgent를 최대한 활용하는 방법을 배우세요. 이 문서는 개발
 - [**Playbooks**](guides/playbooks.md) — 성공한 작업을 다시 실행
 - [**Solution Recipes (레시피)**](guides/recipes.md) — 원클릭 솔루션 레시피 (프리셋+스케줄)
 - [**예약 작업 (Scheduled Tasks)**](guides/scheduled-tasks.md) · [**자동화 개요**](guides/automation.md)
-- [**세션**](guides/sessions.md) · [**세션 내보내기**](guides/session-export.md)
+- [**세션**](guides/sessions.md) · [**세션 내보내기**](guides/session-export.md) · [**공유 PC 보안**](guides/shared-pc-security.md)
 - [**스킬**](guides/skills.md) · [**서브 에이전트**](guides/sub-agents.md)
 - [**Extensions (MCP 도구)**](guides/extensions.md) · [**커스텀 MCP**](guides/custom-mcp.md)
 - [**브라우저 자동화**](guides/browser-sidecar.md) · [**내장 도구**](guides/builtin-tools.md)
