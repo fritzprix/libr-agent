@@ -21,6 +21,10 @@ the dead worktree, commits its uncommitted changes as WIP on the branch, checks
 the branch out here with its local commits, and moves the claim and `current`
 to this slot. If any step fails, the slot is reported as orphaned again.
 
+Read-only, for the dispatcher: `busy_branches(worker)` returns the branches
+another slot holds checked out that `switch` would refuse, so a PR on an
+occupied branch is skipped instead of re-dispatched into the dead end (#3823).
+
 Prints one result line. Exit codes:
   0 - done: WT <path> | READY | RESET | RESCUED <stash> | SWITCHED <branch> | DETACHED <branch> | TOOK OVER <ref>
   2 - skip this item: BRANCH BUSY <path> | NOT ORPHANED <slot> | CLAIMED <ref> by <worker>
@@ -140,6 +144,33 @@ def _occupant_is_replaceable(occupant: Path, sibling_root: Path) -> bool:
     if slot in worker_slots.live_workers():
         return False
     return not worker_slots.get_current(slot)
+
+
+def busy_branches(worker: str) -> dict[str, str]:
+    """{branch: slot} another slot holds checked out and `switch` would refuse (#3823).
+
+    Read-only. A sibling slot worktree with `branch` checked out makes `switch`
+    return BRANCH BUSY while that slot is live or still holds `current` work
+    to resume — exactly `_occupant_is_replaceable` being False — so the
+    dispatcher skips such PRs instead of re-dispatching them into the dead end.
+    """
+    try:
+        own, main = default_worktree(worker)
+    except subprocess.CalledProcessError as e:
+        raise WorktreeError(f"git rev-parse failed; run inside the repository: {e}") from e
+    sibling_root = own.resolve().parent
+    busy: dict[str, str] = {}
+    path: Path | None = None
+    for line in git(main, "worktree", "list", "--porcelain").splitlines():
+        if line.startswith("worktree "):
+            path = Path(line[len("worktree "):])
+        elif line.startswith("branch refs/heads/") and path is not None:
+            slot = path.name
+            if (slot != worker and worker_slots.SLOT_NAME.match(slot)
+                    and path.parent.resolve() == sibling_root
+                    and not _occupant_is_replaceable(path, sibling_root)):
+                busy[line[len("branch refs/heads/"):]] = slot
+    return busy
 
 
 def _save_unpushed_commits(wt: Path, branch: str, remote_ref: str) -> str | None:

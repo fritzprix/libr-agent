@@ -540,5 +540,64 @@ class WorktreeIsolationTest(StateDirCase):
         self.assertTrue(report["workers"]["worker"]["orphaned"])
 
 
+class BusyBranchesTest(StateDirCase):
+    """`busy_branches` (#3823): the dispatcher's view of `switch`'s BRANCH BUSY rule."""
+
+    def setUp(self):
+        super().setUp()
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        self.remote = self.root / "remote.git"
+        _git(self.root, "init", "-q", "--bare", "-b", "main", str(self.remote))
+        self.main = self.root / "repo"
+        _git(self.root, "clone", "-q", str(self.remote), str(self.main))
+        _git(self.main, "config", "commit.gpgsign", "false")
+        (self.main / "file.txt").write_text("base\n")
+        _git(self.main, "add", "file.txt")
+        _git(self.main, "commit", "-qm", "base")
+        _git(self.main, "push", "-q", "origin", "HEAD:refs/heads/main")
+        _git(self.main, "push", "-q", "origin", "HEAD:refs/heads/fix/a-1")
+        _git(self.main, "fetch", "-q", "origin")
+        self.trees = self.root / "repo.worktrees"
+        for name in ("worker", "worker-2"):
+            _git(self.main, "worktree", "add", "-q", "--detach", str(self.trees / name), "origin/main")
+        # default_worktree resolves the repository from the cwd.
+        os.chdir(self.main)
+
+    def wt(self, name):
+        return self.trees / name
+
+    def checkout(self, name, branch):
+        _git(self.wt(name), "switch", "-q", "-c", branch, f"origin/{branch}")
+
+    def test_live_slots_branch_is_busy(self):
+        lease.acquire(anon("runner"), requested="worker-2")
+        self.checkout("worker-2", "fix/a-1")
+        self.assertEqual(worker_worktree.busy_branches("worker"), {"fix/a-1": "worker-2"})
+
+    def test_the_asking_slots_own_checkout_is_not_busy(self):
+        lease.acquire(anon("me"), requested="worker")
+        self.checkout("worker", "fix/a-1")
+        self.assertEqual(worker_worktree.busy_branches("worker"), {})
+
+    def test_a_dead_slot_without_current_frees_its_branch(self):
+        lease.acquire(anon("dead"), requested="worker-2")
+        self.checkout("worker-2", "fix/a-1")
+        self.age("worker-2", worker_state.LEASE_TTL_SECONDS + 60)
+        self.assertEqual(worker_worktree.busy_branches("worker"), {})
+
+    def test_a_dead_slot_with_current_still_holds_its_branch(self):
+        lease.acquire(anon("dead"), requested="worker-2")
+        self.checkout("worker-2", "fix/a-1")
+        self.set_state("worker-2", {"current": {"ref": "issue:1", "branch": "fix/a-1"}})
+        self.age("worker-2", worker_state.LEASE_TTL_SECONDS + 60)
+        self.assertEqual(worker_worktree.busy_branches("worker"), {"fix/a-1": "worker-2"})
+
+    def test_detached_and_non_slot_worktrees_are_not_busy(self):
+        lease.acquire(anon("live"), requested="worker-2")  # live, but detached
+        _git(self.main, "worktree", "add", "-q", "-b", "side", str(self.trees / "user-thing"), "origin/main")
+        self.assertEqual(worker_worktree.busy_branches("worker"), {})
+
+
 if __name__ == "__main__":
     unittest.main()

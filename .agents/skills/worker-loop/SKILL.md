@@ -8,7 +8,7 @@ description: 'Autonomous worker loop for LibrAgent. Each tick fixes open PRs tha
 `S` = `.agents/skills/worker-loop/scripts`. `L` = `.agents/skills/loop-shared/scripts`. `B` = `python3 $L/loop_base.py`. Run every `*.py` below as `python3 $S/<script>`.
 The base is the current branch of the main checkout. Comment markers: [../gatekeeper-loop/references/comment-format.md](../gatekeeper-loop/references/comment-format.md).
 `LR` = `python3 $S/lease_run.py --worker NAME --token TOKEN --`. Run long commands, commits, and pushes through `LR`.
-An expired lease is lost: nothing renews it. The heartbeat stops after at most 2 hours (`WORKER_LOOP_HEARTBEAT_MAX_SECONDS`), and a lease without a live session-bound PID expires 30 minutes (`LEASE_TTL_SECONDS`) after its last renewal. From then on every command with the old token reports `LEASE LOST` (exit 4). Split long work, and on exit 4 stop at once so the next tick resumes your `current` or takes the slot over.
+An expired lease is lost: nothing renews it. The heartbeat stops after at most 2 hours (`WORKER_LOOP_HEARTBEAT_MAX_SECONDS`), and a lease without a live session-bound PID expires 30 minutes (`LEASE_TTL_SECONDS`) after its last renewal. From then on every command with the old token reports `LEASE LOST` (exit 4). Split long work, and on exit 4 stop at once so the next tick resumes your `current` or takes the slot over. A tick that dies without unlocking keeps its slot leased while its heartbeat renews — worst case the slot turns takeover-eligible ≈ 2 h (heartbeat max-lifetime) + 30 min (`LEASE_TTL_SECONDS`) + 2 h (`ORPHAN_AFTER_SECONDS`) after the tick died. Until then `next_item.py` skips a PR whose head branch that slot holds checked out, instead of re-dispatching it (#3823).
 
 ## Procedure
 
@@ -29,6 +29,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
    If `current` is set (`worker_state.py status`), continue it. Else `worker_worktree.py reset --worker NAME --token TOKEN --wt $WT`.
 4. `python3 $S/next_item.py --worker NAME` prints the next item.
    Claim it: `worker_state.py claim --worker NAME --token TOKEN --ref pr:N` (or `issue:N`). Exit 1: run `next_item.py` again.
+   A PR whose head branch another slot holds checked out (`switch` would answer `BRANCH BUSY`) is skipped and listed under `skipped` with the reason — an occupied branch is not re-dispatched (#3823).
 5. Do the item (see below). Then go back to step 4. When an item ends in `worker_state.py release`, its output may include a `NEXT <json>` line plus a `HINT:` continuation line (#3809): claim that ref and continue at step 4 instead of unlocking. No `NEXT` line means the queue is empty or the lookup failed — either way, go to step 6.
 6. When `next_item.py` prints `{"kind": "none"}`: run `$B sync --allow-dirty` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
    Exit 4 or `LEASE LOST` from any command: stop at once. Do not push, comment, or unlock.
@@ -36,6 +37,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 ## Items
 
 - **PR** (`python3 $L/pr_state.py --pr N` has the details): `worker_worktree.py switch --worker NAME --token TOKEN --wt $WT --branch <head>`.
+  If `switch` still answers `BRANCH BUSY` (the branch went occupied between dispatch and switch), release the claim and take the next item; never force the worktree (#3823).
   - `fix-ci`: read `gh run view <id> --log-failed` for each check in `ciFailing` first (main CI, `UI snapshot`, or `Build check`) AND read the PR's recent comments (`gh pr view <N> --comments`) for owner guidance or root-cause diagnosis before deciding to re-run or patch (#3812). Fix the cause, run that check locally if you can, push, and add `worker:done`. The new head goes to the gatekeeper.
   - `address-gatekeeper`: read the owner comments after the verdict and follow them. Fix or decline each `G` item with a reason from the code. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`. Then add `worker:done`. A `response` marker at the current head is recognized as the answer too (#3540), but the label is the canonical signal; without it, the PR stays with you, also across further pushes that carry no new response.
   - `resolve-conflict`: bring the branch up to date (see **Base**) and add `worker:done`.
