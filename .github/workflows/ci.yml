@@ -217,6 +217,16 @@ jobs:
           CARGO_BUILD_JOBS: '2'
         run: pnpm rust:test:edit-file
 
+      # The edit-file integration tests live in the integration_tests monolith
+      # (#3808), which requires `gui` and is `#![cfg(not(windows))]` — run it
+      # with gui enabled on non-Windows only. The scoped edit-file script above
+      # no longer fans out to the unrelated root-level suite targets.
+      - name: Run edit-file integration tests (non-Windows)
+        if: runner.os != 'Windows'
+        env:
+          CARGO_BUILD_JOBS: '2'
+        run: pnpm rust:test:edit-file:integration
+
       # Code Quality Checks (PR only)
       - name: Install Clippy
         run: rustup component add clippy
