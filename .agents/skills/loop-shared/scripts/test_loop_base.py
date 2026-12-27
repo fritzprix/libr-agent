@@ -41,8 +41,16 @@ class LoopBaseTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def push_remote_commit(self, message="two"):
-        git(self.other, "commit", "-q", "--allow-empty", "-m", message)
+    def push_remote_commit(self, message="two", files=None):
+        if files:
+            for rel, content in files.items():
+                path = self.other / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            git(self.other, "add", *files.keys())
+            git(self.other, "commit", "-q", "-m", message)
+        else:
+            git(self.other, "commit", "-q", "--allow-empty", "-m", message)
         git(self.other, "push", "-q", "origin", "dev/1.0")
 
     def test_base_is_the_main_checkout_branch_from_any_worktree(self):
@@ -66,6 +74,68 @@ class LoopBaseTest(unittest.TestCase):
         with self.assertRaises(loop_base.SyncStopped):
             loop_base.sync(self.linked)
         self.assertEqual(git(self.main, "log", "-1", "--format=%s"), "local")
+
+    def test_sync_dirty_checkout_stops_by_default(self):
+        self.push_remote_commit("add pkg", files={"package.json": '{"version": "1"}\n'})
+        loop_base.sync(self.linked)
+        (self.main / "package.json").write_text('{"version": "dirty"}\n', encoding="utf-8")
+        self.push_remote_commit("bump pkg", files={"package.json": '{"version": "2"}\n'})
+        with self.assertRaises(loop_base.SyncStopped):
+            loop_base.sync(self.linked)
+
+    def test_sync_allow_dirty_continues_when_non_loop_skills_changed(self):
+        self.push_remote_commit("add pkg", files={"package.json": '{"version": "1"}\n'})
+        loop_base.sync(self.linked)
+        (self.main / "package.json").write_text('{"version": "dirty"}\n', encoding="utf-8")
+        self.push_remote_commit(
+            "bump pkg and non-loop skill",
+            files={
+                "package.json": '{"version": "2"}\n',
+                ".agents/skills/libragent-quality/SKILL.md": "updated\n",
+            },
+        )
+
+        out = loop_base.sync(self.linked, allow_dirty_checkout=True)
+        remote_sha = git(self.other, "rev-parse", "--short", "HEAD")
+        self.assertIn(f"BASE dev/1.0 {remote_sha}", out)
+        self.assertIn("main checkout dirty; continuing with origin/dev/1.0", out)
+        # Main checkout dirty file is never touched, while origin/dev/1.0 is fetched.
+        self.assertEqual((self.main / "package.json").read_text(encoding="utf-8"), '{"version": "dirty"}\n')
+        self.assertEqual(git(self.linked, "rev-parse", "--short", "origin/dev/1.0"), remote_sha)
+
+    def test_sync_allow_dirty_stops_when_loop_skills_changed(self):
+        self.push_remote_commit("add pkg", files={"package.json": '{"version": "1"}\n'})
+        loop_base.sync(self.linked)
+        (self.main / "package.json").write_text('{"version": "dirty"}\n', encoding="utf-8")
+        self.push_remote_commit(
+            "update loop skill",
+            files={
+                "package.json": '{"version": "2"}\n',
+                ".agents/skills/worker-loop/SKILL.md": "updated\n",
+            },
+        )
+        with self.assertRaises(loop_base.SyncStopped) as ctx:
+            loop_base.sync(self.linked, allow_dirty_checkout=True)
+        self.assertIn("loop skills changed on origin/dev/1.0", str(ctx.exception))
+
+    def test_sync_allow_dirty_stops_when_history_diverged(self):
+        git(self.main, "commit", "-q", "--allow-empty", "-m", "local")
+        self.push_remote_commit("remote")
+        with self.assertRaises(loop_base.SyncStopped):
+            loop_base.sync(self.linked, allow_dirty_checkout=True)
+
+    def test_cli_sync_allow_dirty_flag(self):
+        self.push_remote_commit("add pkg", files={"package.json": '{"version": "1"}\n'})
+        loop_base.sync(self.linked)
+        (self.main / "package.json").write_text('{"version": "dirty"}\n', encoding="utf-8")
+        self.push_remote_commit("bump pkg", files={"package.json": '{"version": "2"}\n'})
+        old = Path.cwd()
+        os.chdir(self.linked)
+        try:
+            self.assertEqual(loop_base.main(["sync"]), loop_base.EXIT_SYNC_STOPPED)
+            self.assertEqual(loop_base.main(["sync", "--allow-dirty"]), loop_base.EXIT_OK)
+        finally:
+            os.chdir(old)
 
     def test_detached_main_checkout_is_an_error(self):
         git(self.main, "switch", "-q", "--detach")

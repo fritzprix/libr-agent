@@ -7,9 +7,15 @@ the same base. `sync` fetches the base and fast-forwards the main checkout.
 It never merges, rebases, or resets. When the main checkout is on a detached
 HEAD, or cannot fast-forward, `sync` stops and the tick stops.
 
+With `--allow-dirty` (`allow_dirty_checkout=True`), when `HEAD` is an ancestor
+of `origin/<branch>` (no diverged history and no merge in progress) and
+`HEAD..origin/<branch>` does not touch loop skills (`.agents/skills/loop-shared`,
+`.agents/skills/*-loop`), a dirty main checkout warns and continues using
+`origin/<branch>` without touching the working tree.
+
 Usage:
-  loop_base.py show    # print the base branch
-  loop_base.py sync    # before and after work: prints `BASE <branch> <sha>`
+  loop_base.py show                  # print the base branch
+  loop_base.py sync [--allow-dirty]  # before and after work: prints `BASE <branch> <sha>`
 
 Exit codes: 0 OK, 3 error (not a repository, detached HEAD, git failure), 5 sync stopped.
 """
@@ -60,7 +66,30 @@ def base(cwd: Path | None = None) -> tuple[str, Path]:
     return branch.stdout.strip(), checkout
 
 
-def sync(cwd: Path | None = None) -> str:
+LOOP_SKILL_PATHS = (
+    ".agents/skills/loop-shared",
+    ":(glob).agents/skills/*-loop/**",
+)
+
+
+def _can_continue_dirty(checkout: Path, branch: str) -> tuple[bool, str | None]:
+    """Return (True, None) when a failed ff-only merge is only a dirty checkout with unchanged loop skills."""
+    if _git(checkout, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").returncode == 0:
+        return False, None
+    anc = _git(checkout, "merge-base", "--is-ancestor", "HEAD", f"origin/{branch}")
+    if anc.returncode == 1:
+        return False, None
+    if anc.returncode != 0:
+        raise BaseError(f"git merge-base failed in {checkout}: {anc.stderr.strip()}")
+    diff = _git(checkout, "diff", "--quiet", f"HEAD..origin/{branch}", "--", *LOOP_SKILL_PATHS)
+    if diff.returncode == 0:
+        return True, None
+    if diff.returncode == 1:
+        return False, f"loop skills changed on origin/{branch}"
+    raise BaseError(f"git diff loop skills failed in {checkout}: {diff.stderr.strip()}")
+
+
+def sync(cwd: Path | None = None, *, allow_dirty_checkout: bool = False) -> str:
     """Fetch the base and fast-forward the main checkout."""
     branch, checkout = base(cwd)
     fetch = _git(checkout, "fetch", "origin", branch, "--quiet")
@@ -68,16 +97,25 @@ def sync(cwd: Path | None = None) -> str:
         raise BaseError(f"git fetch origin {branch} failed: {fetch.stderr.strip()}")
     merge = _git(checkout, "merge", "--ff-only", "--quiet", f"origin/{branch}")
     if merge.returncode != 0:
-        raise SyncStopped(f"{branch} in {checkout.name} cannot fast-forward to origin/{branch}: {merge.stderr.strip()}")
+        reason = None
+        if allow_dirty_checkout:
+            ok, reason = _can_continue_dirty(checkout, branch)
+            if ok:
+                sha = _git(checkout, "rev-parse", "--short", f"origin/{branch}").stdout.strip()
+                return f"BASE {branch} {sha} (main checkout dirty; continuing with origin/{branch})"
+        detail = f" ({reason})" if reason else ""
+        raise SyncStopped(
+            f"{branch} in {checkout.name} cannot fast-forward to origin/{branch}{detail}: {merge.stderr.strip()}"
+        )
     sha = _git(checkout, "rev-parse", "--short", "HEAD").stdout.strip()
     return f"BASE {branch} {sha}"
 
 
-def gate_sync() -> int | None:
+def gate_sync(*, allow_dirty_checkout: bool = False) -> int | None:
     """Loop gate helper: None when the tick may go on, else the exit code."""
     if os.environ.get(SKIP_SYNC_ENV):
         return None
-    return _run(lambda: print(sync(), file=sys.stderr))
+    return _run(lambda: print(sync(allow_dirty_checkout=allow_dirty_checkout), file=sys.stderr))
 
 
 def _run(action) -> int | None:
@@ -95,8 +133,17 @@ def _run(action) -> int | None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=["show", "sync"])
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="sync only: warn and continue with origin/<base> when only dirty files block ff-only and skills are unchanged",
+    )
     args = parser.parse_args(argv)
-    action = (lambda: print(base()[0])) if args.command == "show" else (lambda: print(sync()))
+    action = (
+        (lambda: print(base()[0]))
+        if args.command == "show"
+        else (lambda: print(sync(allow_dirty_checkout=args.allow_dirty)))
+    )
     return _run(action) or EXIT_OK
 
 

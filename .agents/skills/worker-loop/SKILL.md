@@ -22,7 +22,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 
 1. Before you work, check that this loop is scheduled to run again. If not, schedule it.
 2. `python3 $S/tick_gate.py --lock`. It syncs the base, then prints `WORKER NAME` and `TOKEN TOKEN`. Pass both to every later command.
-   Exit 5 (`BASE SYNC STOPPED`): the base cannot fast-forward. Report the line to the owner and stop; do not merge, rebase, or reset the base.
+   Exit 5 (`BASE SYNC STOPPED`): the base history diverged, or loop skills (`.agents/skills/loop-shared`, `.agents/skills/*-loop`) changed on `origin/<base>` while the main checkout is dirty. Report the line to the owner and stop; do not merge, rebase, or reset the base. (A dirty main checkout with unchanged loop skills warns and continues using `origin/<base>`.)
    `BUSY`, `NOOP`, or another exit code: report the line and stop.
 3. `python3 $S/worker_worktree.py ensure --worker NAME --token TOKEN` prints `WT <path>`. Do all edits, tests, and commits in `$WT`.
    If the output has `ORPHANED <slot>`, run `worker_worktree.py takeover --worker NAME --token TOKEN --wt $WT --from <slot>` and continue that work.
@@ -30,7 +30,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 4. `python3 $S/next_item.py --worker NAME` prints the next item.
    Claim it: `worker_state.py claim --worker NAME --token TOKEN --ref pr:N` (or `issue:N`). Exit 1: run `next_item.py` again.
 5. Do the item (see below). Then go back to step 4.
-6. When `next_item.py` prints `{"kind": "none"}`: run `$B sync` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
+6. When `next_item.py` prints `{"kind": "none"}`: run `$B sync --allow-dirty` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
    Exit 4 or `LEASE LOST` from any command: stop at once. Do not push, comment, or unlock.
 
 ## Items

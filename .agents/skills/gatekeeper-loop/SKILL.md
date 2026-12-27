@@ -17,10 +17,10 @@ Run the gatekeeper in a different agent chat from the worker. The chat that wrot
 
 ## Tick
 
-1. `$B sync`. Exit 5: report the line and stop the tick (do not merge, rebase, or reset). Other non-zero exit: report and stop.
+1. `$B sync --allow-dirty`. Exit 5 (diverged base, or loop skills changed while the main checkout is dirty): report the line and stop the tick (do not merge, rebase, or reset). Other non-zero exit: report and stop.
 2. `python3 $S/next_item.py` prints the next item. Report each PR in `errors` (its lookup failed; the next tick tries again).
 3. Do the item (see below). Then go back to step 2.
-4. When it prints `{"kind": "none"}`: run `$B sync` again and report one line per PR from `python3 $L/pr_state.py` (`action`, `reason`) with links.
+4. When it prints `{"kind": "none"}`: run `$B sync --allow-dirty` again and report one line per PR from `python3 $L/pr_state.py` (`action`, `reason`) with links.
 
 ## Items
 
