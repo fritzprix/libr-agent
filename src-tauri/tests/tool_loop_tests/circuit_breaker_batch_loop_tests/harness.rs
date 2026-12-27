@@ -1,6 +1,6 @@
 // Shared imports, session builders, and cross-part wait-batch helpers
 // for the circuit_breaker_batch_loop_tests parts (#3444).
-pub use crate::circuit_breaker_fixtures::{mixed_batch, test_message, test_tool_call};
+pub use super::circuit_breaker_fixtures::{mixed_batch, test_message, test_tool_call};
 pub use std::collections::HashMap;
 pub use std::sync::{atomic::AtomicBool, Arc};
 pub use tauri_mcp_agent_lib::agent::context::registry::ContextRegistry;
