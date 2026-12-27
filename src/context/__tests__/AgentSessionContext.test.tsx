@@ -6,6 +6,17 @@ import {
     useAgentSessionState,
 } from '../AgentSessionContext';
 import { listen } from '@tauri-apps/api/event';
+
+// #3821 S1.1: the slow-getAssistant window needs getAssistant to be
+// controllable; every other export of the module stays real.
+const { getAssistantMock } = vi.hoisted(() => ({ getAssistantMock: vi.fn() }));
+
+vi.mock('@/lib/backend/assistants', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/backend/assistants')>();
+  return { ...actual, getAssistant: getAssistantMock };
+});
+
 describe('AgentSessionContext (Local)', () => {
   const mockUnlisten = vi.fn();
   const defaultWrapper = ({ children }: React.PropsWithChildren) => (
@@ -137,6 +148,96 @@ describe('AgentSessionContext (Local)', () => {
             });
         },
     );
+
+    it('keeps isSessionLoading true while getAssistant is pending after openAgentSession resolves (#3821 slow-assistant window)', async () => {
+        let eventHandler: ((event: unknown) => void) | undefined;
+        let resolveOpen:
+            | ((value: OpenAgentSessionResponse) => void)
+            | undefined;
+        let resolveAssistant: ((value: undefined) => void) | undefined;
+
+        listenMock.mockImplementation(async (_eventName, handler) => {
+            eventHandler = handler;
+            return mockUnlisten;
+        });
+        openAgentSessionMock.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    resolveOpen = resolve;
+                }),
+        );
+        getAssistantMock.mockImplementation(
+            () =>
+                new Promise((resolve) => {
+                    resolveAssistant = resolve;
+                }),
+        );
+
+        let latestState: AgentSessionStateSnapshot | undefined;
+        const currentState = () => {
+            if (!latestState) {
+                throw new Error('Expected session state snapshot');
+            }
+            return latestState;
+        };
+
+        render(
+            <SessionWrapper sessionId={TEST_SESSION_ID}>
+                <AgentSessionStateObserver
+                    onRender={(state) => {
+                        latestState = state;
+                    }}
+                />
+            </SessionWrapper>,
+        );
+
+        await waitFor(() => {
+            expect(eventHandler).toBeDefined();
+            expect(resolveOpen).toBeDefined();
+        });
+
+        // The open resolves with an assistantId: the hook now awaits
+        // getAssistant before applying the payload (the #3821 slow window).
+        await act(async () => {
+            resolveOpen?.(
+                createOpenSessionResponse(TEST_SESSION_ID, {
+                    session: { assistantId: 'assistant-slow' },
+                }),
+            );
+        });
+
+        await waitFor(() => {
+            expect(resolveAssistant).toBeDefined();
+        });
+
+        // A runtime event arrives while getAssistant is still pending: the
+        // session must stay in the loading state, not fail or settle early.
+        act(() => {
+            eventHandler?.({
+                payload: {
+                    type: 'sessionRuntimeStateUpdated',
+                    sessionId: TEST_SESSION_ID,
+                    runtimeState: createReadyRuntimeState({
+                        sequence: 2,
+                        phase: 'ready',
+                    }),
+                },
+            });
+        });
+
+        expect(currentState().session).toBeNull();
+        expect(currentState().isSessionLoading).toBe(true);
+
+        // The slow assistant lookup settles: hydration may now complete.
+        await act(async () => {
+            resolveAssistant?.(undefined);
+        });
+
+        await waitFor(() => {
+            expect(currentState().isSessionLoading).toBe(false);
+            expect(currentState().session?.id).toBe(TEST_SESSION_ID);
+        });
+    });
 
     it('clears isSessionLoading after openAgentSession rejects even if a runtime event already arrived', async () => {
         let eventHandler: ((event: unknown) => void) | undefined;
