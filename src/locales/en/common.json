@@ -2003,7 +2003,10 @@
       "promoteNamed": "Run next: {{preview}}",
       "demoteNamed": "Wait for idle: {{preview}}",
       "tierUpdateFailed": "Could not update when this prompt runs. Please try again.",
-      "more": "+{{count}} more"
+      "more": "+{{count}} more",
+      "attachmentCount_one": "{{count}} attachment",
+      "attachmentCount_other": "{{count}} attachments",
+      "queuedPrompt": "Queued prompt"
     },
     "bubble": {
       "toolError": "Tool call did not finish",

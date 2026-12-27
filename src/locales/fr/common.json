@@ -2003,7 +2003,10 @@
       "promoteNamed": "Lancer au tour suivant : {{preview}}",
       "demoteNamed": "Attendre la fin de la tâche en cours : {{preview}}",
       "tierUpdateFailed": "Impossible de modifier le moment d'exécution. Veuillez réessayer.",
-      "more": "+{{count}} de plus"
+      "more": "+{{count}} de plus",
+      "attachmentCount_one": "{{count}} pièce jointe",
+      "attachmentCount_other": "{{count}} pièces jointes",
+      "queuedPrompt": "Prompt en file d'attente"
     },
     "bubble": {
       "toolError": "L'appel d'outil n'est pas terminé",

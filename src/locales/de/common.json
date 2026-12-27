@@ -2003,7 +2003,10 @@
       "promoteNamed": "Nächsten Lauf: {{preview}}",
       "demoteNamed": "Bis zum Ende des aktuellen Laufs warten: {{preview}}",
       "tierUpdateFailed": "Der Ausführungszeitpunkt konnte nicht geändert werden. Bitte versuche es erneut.",
-      "more": "+{{count}} weitere"
+      "more": "+{{count}} weitere",
+      "attachmentCount_one": "{{count}} Anhang",
+      "attachmentCount_other": "{{count}} Anhänge",
+      "queuedPrompt": "Wartender Prompt"
     },
     "bubble": {
       "toolError": "Werkzeugaufruf wurde nicht abgeschlossen",

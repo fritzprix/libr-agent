@@ -2003,7 +2003,10 @@
       "promoteNamed": "改为下一轮运行: {{preview}}",
       "demoteNamed": "改为当前任务结束后运行: {{preview}}",
       "tierUpdateFailed": "无法更改运行时机。请稍后重试。",
-      "more": "还有 +{{count}} 个"
+      "more": "还有 +{{count}} 个",
+      "attachmentCount_one": "{{count}} 个附件",
+      "attachmentCount_other": "{{count}} 个附件",
+      "queuedPrompt": "排队提示词"
     },
     "bubble": {
       "toolError": "工具调用未完成",
