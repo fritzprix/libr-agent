@@ -49,6 +49,159 @@ describe('AgentSessionContext (Local)', () => {
         expect(mockRefreshCompactedRange).toHaveBeenCalledWith(TEST_SESSION_ID);
     });
 
+    it('keeps isSessionLoading true on the initial render before hydration effects run', async () => {
+        const renders: boolean[] = [];
+        render(
+            <SessionWrapper sessionId={TEST_SESSION_ID}>
+                <AgentSessionStateObserver
+                    onRender={(state) => {
+                        renders.push(state.isSessionLoading);
+                    }}
+                />
+            </SessionWrapper>,
+        );
+
+        expect(renders[0]).toBe(true);
+
+        await waitFor(() => {
+            expect(renders.at(-1)).toBe(false);
+        });
+    });
+
+    it.each(['initializing', 'ready'] as const)(
+        'keeps isSessionLoading true when sessionRuntimeStateUpdated (%s) arrives before openAgentSession settles',
+        async (phase) => {
+            let eventHandler: ((event: unknown) => void) | undefined;
+            let resolveOpen:
+                | ((value: OpenAgentSessionResponse) => void)
+                | undefined;
+
+            listenMock.mockImplementation(async (_eventName, handler) => {
+                eventHandler = handler;
+                return mockUnlisten;
+            });
+            openAgentSessionMock.mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        resolveOpen = resolve;
+                    }),
+            );
+
+            let latestState: AgentSessionStateSnapshot | undefined;
+            const currentState = () => {
+                if (!latestState) {
+                    throw new Error('Expected session state snapshot');
+                }
+                return latestState;
+            };
+
+            render(
+                <SessionWrapper sessionId={TEST_SESSION_ID}>
+                    <AgentSessionStateObserver
+                        onRender={(state) => {
+                            latestState = state;
+                        }}
+                    />
+                </SessionWrapper>,
+            );
+
+            await waitFor(() => {
+                expect(eventHandler).toBeDefined();
+                expect(resolveOpen).toBeDefined();
+            });
+
+            act(() => {
+                eventHandler?.({
+                    payload: {
+                        type: 'sessionRuntimeStateUpdated',
+                        sessionId: TEST_SESSION_ID,
+                        runtimeState: createReadyRuntimeState({
+                            sequence: 2,
+                            phase,
+                        }),
+                    },
+                });
+            });
+
+            expect(currentState().session).toBeNull();
+            expect(currentState().runtimeState.phase).toBe(phase);
+            expect(currentState().isSessionLoading).toBe(true);
+
+            await act(async () => {
+                resolveOpen?.(createOpenSessionResponse(TEST_SESSION_ID));
+            });
+
+            await waitFor(() => {
+                expect(currentState().isSessionLoading).toBe(false);
+                expect(currentState().session?.id).toBe(TEST_SESSION_ID);
+            });
+        },
+    );
+
+    it('clears isSessionLoading after openAgentSession rejects even if a runtime event already arrived', async () => {
+        let eventHandler: ((event: unknown) => void) | undefined;
+        let rejectOpen: ((reason?: unknown) => void) | undefined;
+
+        listenMock.mockImplementation(async (_eventName, handler) => {
+            eventHandler = handler;
+            return mockUnlisten;
+        });
+        openAgentSessionMock.mockImplementation(
+            () =>
+                new Promise((_, reject) => {
+                    rejectOpen = reject;
+                }),
+        );
+
+        let latestState: AgentSessionStateSnapshot | undefined;
+        const currentState = () => {
+            if (!latestState) {
+                throw new Error('Expected session state snapshot');
+            }
+            return latestState;
+        };
+
+        render(
+            <SessionWrapper sessionId={TEST_SESSION_ID}>
+                <AgentSessionStateObserver
+                    onRender={(state) => {
+                        latestState = state;
+                    }}
+                />
+            </SessionWrapper>,
+        );
+
+        await waitFor(() => {
+            expect(eventHandler).toBeDefined();
+            expect(rejectOpen).toBeDefined();
+        });
+
+        act(() => {
+            eventHandler?.({
+                payload: {
+                    type: 'sessionRuntimeStateUpdated',
+                    sessionId: TEST_SESSION_ID,
+                    runtimeState: createReadyRuntimeState({
+                        sequence: 2,
+                        phase: 'ready',
+                    }),
+                },
+            });
+        });
+
+        expect(currentState().isSessionLoading).toBe(true);
+        expect(currentState().session).toBeNull();
+
+        await act(async () => {
+            rejectOpen?.(new Error('Session open failed'));
+        });
+
+        await waitFor(() => {
+            expect(currentState().isSessionLoading).toBe(false);
+            expect(currentState().session).toBeNull();
+        });
+    });
+
     it('should register event listener for the session', async () => {
         renderHook(() => useAgentSessionState(), {
             wrapper: defaultWrapper,

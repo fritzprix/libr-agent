@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest';
 
 import { useAgentSessionState } from '../agent-session/useAgentSessionState';
 
+describe('useAgentSessionState hydration loading (#3821)', () => {
+  it('starts with isSessionLoading true before any runtime phase change', () => {
+    const { result } = renderHook(() => useAgentSessionState());
+
+    expect(result.current.state.session).toBeNull();
+    expect(result.current.state.runtimeState.phase).toBe('not_started');
+    expect(result.current.state.isSessionLoading).toBe(true);
+  });
+});
+
 describe('useAgentSessionState retryAfterModelChange (#3397)', () => {
   it('starts false and becomes true after markModelChangedSinceError', () => {
     const { result } = renderHook(() => useAgentSessionState());
