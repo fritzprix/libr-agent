@@ -3,7 +3,7 @@
 //! Keeps truncation coaching in the body while omitting edit-promotion
 //! `💡 Next:` hints that previously padded every successful read/list.
 
-#[path = "common/workspace_hint_assertions.rs"]
+#[path = "../common/workspace_hint_assertions.rs"]
 mod workspace_hint_assertions;
 
 use serde_json::json;

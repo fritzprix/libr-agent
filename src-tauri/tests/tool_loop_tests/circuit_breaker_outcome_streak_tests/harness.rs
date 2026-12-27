@@ -1,6 +1,6 @@
 // Shared imports, the evaluate helper, and the wait-group constants/builders
 // for the circuit_breaker_outcome_streak_tests parts (#3444).
-pub use crate::circuit_breaker_fixtures::{test_message, test_tool_call};
+pub use super::circuit_breaker_fixtures::{test_message, test_tool_call};
 pub use tauri_mcp_agent_lib::agent::llm::circuit_breaker::{
     build_tool_call_indices, evaluate_circuit_breaker_action,
     sanitize_circuit_breaker_log_tool_name, CircuitBreakerAction, WaitPreventionSettings,

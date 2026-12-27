@@ -9,7 +9,7 @@
 /// Sonner toasts instead of rejecting the send command.
 #[test]
 fn agent_send_message_must_not_hard_reject_unready_proxy() {
-    let src = include_str!("../src/commands/agent_commands/workflow_commands.rs");
+    let src = include_str!("../../src/commands/agent_commands/workflow_commands.rs");
     assert!(
         !src.contains("MCP proxy not ready"),
         "agent_send_message must not reject session start while MCP discovery is in progress; \

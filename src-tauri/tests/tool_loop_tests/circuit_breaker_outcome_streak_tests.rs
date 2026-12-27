@@ -5,11 +5,11 @@
 //! `#![cfg(not(windows))]` and only covers recovery/escalation paths).
 
 #[allow(dead_code)]
-#[path = "common/circuit_breaker_fixtures.rs"]
+#[path = "../common/circuit_breaker_fixtures.rs"]
 mod circuit_breaker_fixtures;
 
 // The 1332-line monolith was split into focused parts (#3444). The fixtures
-// module stays declared here so parts reach it as crate::circuit_breaker_fixtures.
+// module stays declared here so parts reach it as super::circuit_breaker_fixtures.
 
 #[path = "circuit_breaker_outcome_streak_tests/fast_wait_caps.rs"]
 mod fast_wait_caps;

@@ -14,10 +14,10 @@
 /// The stderr *logger* is optional; the stderr *pipe* is not.
 
 const CHANNEL_TRANSPORT_SOURCE: &str =
-    include_str!("../src/mcp/session_isolation/channel_transport.rs");
+    include_str!("../../src/mcp/session_isolation/channel_transport.rs");
 
 const LIFECYCLE_SOURCE: &str =
-    include_str!("../src/mcp/session_isolation/stdio_manager/lifecycle.rs");
+    include_str!("../../src/mcp/session_isolation/stdio_manager/lifecycle.rs");
 
 #[test]
 fn session_mcp_stdio_must_pipe_stderr_not_inherit() {
