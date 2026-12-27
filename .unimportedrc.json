@@ -38,8 +38,6 @@
     "@mcp-ui/server",
     "@radix-ui/react-alert-dialog",
     "@radix-ui/react-collapsible",
-    "@remote-dom/core",
-    "handlebars",
     "postcss",
     "punycode",
     "remark-gfm",
@@ -60,5 +58,5 @@
     "src/test/fixtures/settings.ts",
     "src/test/setup.ts"
   ],
-  "ignoreDependencies": ["handlebars", "punycode"]
+  "ignoreDependencies": ["punycode"]
 }
