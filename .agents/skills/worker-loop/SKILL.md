@@ -29,7 +29,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
    If `current` is set (`worker_state.py status`), continue it. Else `worker_worktree.py reset --worker NAME --token TOKEN --wt $WT`.
 4. `python3 $S/next_item.py --worker NAME` prints the next item.
    Claim it: `worker_state.py claim --worker NAME --token TOKEN --ref pr:N` (or `issue:N`). Exit 1: run `next_item.py` again.
-5. Do the item (see below). Then go back to step 4.
+5. Do the item (see below). Then go back to step 4. When an item ends in `worker_state.py release`, its output may include a `NEXT <json>` line plus a `HINT:` continuation line (#3809): claim that ref and continue at step 4 instead of unlocking. No `NEXT` line means the queue is empty or the lookup failed — either way, go to step 6.
 6. When `next_item.py` prints `{"kind": "none"}`: run `$B sync --allow-dirty` (exit 5: report it), report with links, run `LR git -C $WT switch --detach`, then `tick_gate.py --worker NAME --token TOKEN --unlock`.
    Exit 4 or `LEASE LOST` from any command: stop at once. Do not push, comment, or unlock.
 
@@ -44,7 +44,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
   - `git switch -c <type>/<slug>-N origin/$BASE`, then `worker_state.py set-current --worker NAME --token TOKEN --ref issue:N --branch <branch>`.
   - The issue is not an analysis. Before you write code, verify each claim in it (files, types, call paths, library behavior) in the source yourself. If a claim is wrong, follow the source and say so in the PR body.
   - Implement the whole issue in one PR. Change only the files it needs. Run the checks in [references/verification.md](references/verification.md).
-  - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan), and add `worker:done`. Then `worker_state.py clear-current --worker NAME --token TOKEN` and `worker_state.py release --worker NAME --token TOKEN --ref issue:N`.
+  - Push and open the PR against `$BASE` with the `create-pr` skill (`Fixes #N`, test plan), and add `worker:done`. Then `worker_state.py clear-current --worker NAME --token TOKEN` and `worker_state.py release --worker NAME --token TOKEN --ref issue:N`. `release` prints `NEXT`/`HINT` when another item is ready (#3809) — follow the hint instead of unlocking.
 - **Base**: rebase a branch onto its base only when the branch has a merge conflict with its base (the PR's `baseRefName`, or `$BASE` for an issue): `LR git fetch origin`, `LR git rebase origin/<base>`, fix the conflict, then push with `LR git push --force-with-lease`. A branch that is behind its base but has no conflict stays as it is. Never merge the base into the branch.
 - **Escalate**: post `<!-- worker-loop: needs-owner -->` with the question and options (a)/(b) and your pick. Add the `needs-owner` label. Release the claim (`worker_state.py release --worker NAME --token TOKEN --ref <ref>`), clear `current` (`worker_state.py clear-current --worker NAME --token TOKEN`) if it was this item, and go to step 4.
 
