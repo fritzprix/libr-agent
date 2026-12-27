@@ -9,12 +9,19 @@ const {
   featureGatedTargets,
   isTransientWindowsExecFailure,
   maxAttemptsFor,
+  runCargoTest,
   runCargoTestWithRetries,
   writeCapturedOutput,
+  cargoLabel,
+  targetTimeoutMs,
+  DEFAULT_TARGET_TIMEOUT_MS,
   MAX_ATTEMPTS_WINDOWS,
   RETRY_BASE_DELAY_MS,
 } = require('../run-rust-tests-sequential.cjs') as {
-  enabledFeatureSet: (passthrough: string[], featureMap: Record<string, string[]>) => Set<string>;
+  enabledFeatureSet: (
+    passthrough: string[],
+    featureMap: Record<string, string[]>,
+  ) => Set<string>;
   featureGatedTargets: (
     passthrough: string[],
     cargoTestTargets: Array<{ name: string; required_features?: string[] }>,
@@ -22,6 +29,25 @@ const {
   ) => Array<{ name: string; required: string[] }>;
   isTransientWindowsExecFailure: (output: string) => boolean;
   maxAttemptsFor: (platform: NodeJS.Platform) => number;
+  runCargoTest: (
+    cargoArgs: string[],
+    deps?: {
+      spawnSync?: (
+        cmd: string,
+        args: string[],
+        opts: Record<string, unknown>,
+      ) => {
+        status: number | null;
+        stdout?: string;
+        stderr?: string;
+        error?: Error & { code?: string };
+        pid?: number;
+      };
+      writeCapturedOutput?: (stdout: string, stderr: string) => void;
+      log?: (message: string) => void;
+      timeoutMs?: number;
+    },
+  ) => { status: number; output: string; timedOut?: boolean };
   runCargoTestWithRetries: (
     cargoArgs: string[],
     targetLabel: string,
@@ -29,6 +55,7 @@ const {
       runCargoTest?: (cargoArgs: string[]) => {
         status: number;
         output: string;
+        timedOut?: boolean;
       };
       sleepMs?: (ms: number) => void;
       maxAttempts?: number;
@@ -50,6 +77,9 @@ const {
       sleepMs?: (ms: number) => void;
     },
   ) => void;
+  cargoLabel: (cargoArgs: string[]) => string;
+  targetTimeoutMs: (env?: Record<string, string | undefined>) => number;
+  DEFAULT_TARGET_TIMEOUT_MS: number;
   MAX_ATTEMPTS_WINDOWS: number;
   RETRY_BASE_DELAY_MS: number;
 };
@@ -339,16 +369,191 @@ describe('rust-tests-sequential feature gating', () => {
   });
 
   it('keeps every target with --all-features', () => {
-    expect(featureGatedTargets(['--all-features'], TEST_TARGETS, FEATURE_MAP)).toEqual([]);
+    expect(
+      featureGatedTargets(['--all-features'], TEST_TARGETS, FEATURE_MAP),
+    ).toEqual([]);
   });
 
   it('reads the enabled feature set from the passthrough args', () => {
     expect(
-      [...enabledFeatureSet(['--no-default-features', '--features', 'workspace-edit-file'], FEATURE_MAP)].sort(),
+      [
+        ...enabledFeatureSet(
+          ['--no-default-features', '--features', 'workspace-edit-file'],
+          FEATURE_MAP,
+        ),
+      ].sort(),
     ).toEqual(['workspace-edit-file']);
     expect([...enabledFeatureSet([], FEATURE_MAP)].sort()).toEqual([
       'gui',
       'workspace-str-replace',
     ]);
+  });
+});
+describe('rust-tests-sequential per-target timeout (#3812)', () => {
+  describe('targetTimeoutMs', () => {
+    it('defaults to 10 minutes when the env override is missing', () => {
+      expect(targetTimeoutMs({})).toBe(DEFAULT_TARGET_TIMEOUT_MS);
+      expect(DEFAULT_TARGET_TIMEOUT_MS).toBe(600_000);
+    });
+
+    it('honors a valid RUST_TEST_TARGET_TIMEOUT_MS override', () => {
+      expect(targetTimeoutMs({ RUST_TEST_TARGET_TIMEOUT_MS: '1500' })).toBe(
+        1500,
+      );
+    });
+
+    it('falls back to the default for invalid, zero, or negative values', () => {
+      expect(targetTimeoutMs({ RUST_TEST_TARGET_TIMEOUT_MS: 'abc' })).toBe(
+        DEFAULT_TARGET_TIMEOUT_MS,
+      );
+      expect(targetTimeoutMs({ RUST_TEST_TARGET_TIMEOUT_MS: '' })).toBe(
+        DEFAULT_TARGET_TIMEOUT_MS,
+      );
+      expect(targetTimeoutMs({ RUST_TEST_TARGET_TIMEOUT_MS: '0' })).toBe(
+        DEFAULT_TARGET_TIMEOUT_MS,
+      );
+      expect(targetTimeoutMs({ RUST_TEST_TARGET_TIMEOUT_MS: '-5' })).toBe(
+        DEFAULT_TARGET_TIMEOUT_MS,
+      );
+    });
+  });
+
+  describe('cargoLabel', () => {
+    it('names the --test target', () => {
+      expect(
+        cargoLabel(['--test', 'persistence_query_tests', '--profile', 'ci']),
+      ).toBe('persistence_query_tests');
+    });
+
+    it('names the lib step and falls back to the joined args', () => {
+      expect(cargoLabel(['--lib', '--profile', 'ci'])).toBe('lib');
+      expect(cargoLabel(['-p', 'llm-client', '--lib'])).toBe('lib');
+      expect(cargoLabel(['--profile', 'ci'])).toBe('--profile ci');
+    });
+  });
+
+  describe('runCargoTest ETIMEDOUT handling', () => {
+    const timedOut = (): { status: number; output: string } =>
+      runCargoTest(['--test', 'hangy'], {
+        spawnSync: () => ({
+          status: null,
+          stdout: 'partial cargo stdout\n',
+          stderr: 'partial cargo stderr\n',
+          error: Object.assign(new Error('spawnSync ETIMEDOUT'), {
+            code: 'ETIMEDOUT',
+          }),
+        }),
+        writeCapturedOutput: () => {},
+        log: () => {},
+        timeoutMs: 1000,
+      });
+
+    it('flushes captured output, logs TIMED OUT naming the target, and fails non-zero', () => {
+      const flushed: Array<[string, string]> = [];
+      const logs: string[] = [];
+      const result = runCargoTest(['--test', 'hangy'], {
+        spawnSync: () => ({
+          status: null,
+          pid: 424242,
+          stdout: 'partial cargo stdout\n',
+          stderr: 'partial cargo stderr\n',
+          error: Object.assign(new Error('spawnSync ETIMEDOUT'), {
+            code: 'ETIMEDOUT',
+          }),
+        }),
+        writeCapturedOutput: (stdout, stderr) => flushed.push([stdout, stderr]),
+        log: (message) => logs.push(message),
+        timeoutMs: 1000,
+      });
+      expect(flushed).toEqual([
+        ['partial cargo stdout\n', 'partial cargo stderr\n'],
+      ]);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toContain(
+        '[rust-test-sequential] TIMED OUT after 1s on hangy',
+      );
+      expect(result.status).toBe(1);
+      expect(result.output).toContain('partial cargo stdout');
+    });
+
+    it('is not retryable: the timeout output never looks like a transient exec lock', () => {
+      expect(isTransientWindowsExecFailure(timedOut().output)).toBe(false);
+      // And the retry wrapper therefore stops after a single attempt.
+      let calls = 0;
+      const status = runCargoTestWithRetries(['--test', 'hangy'], 'hangy', {
+        runCargoTest: () => {
+          calls += 1;
+          return timedOut();
+        },
+        maxAttempts: MAX_ATTEMPTS_WINDOWS,
+      });
+      expect(calls).toBe(1);
+      expect(status).toBe(1);
+    });
+
+    it('does not retry a timeout whose flushed output contains an exec-lock phrase (#3812 G1.2)', () => {
+      // A hung Windows target can print `os error 32` before blocking; the
+      // output regex alone would retry the 10-minute hang four more times.
+      let calls = 0;
+      const status = runCargoTestWithRetries(['--test', 'hangy'], 'hangy', {
+        runCargoTest: () => {
+          calls += 1;
+          return {
+            status: 1,
+            timedOut: true,
+            output:
+              'error: os error 32: the process cannot access the file\n' +
+              'TIMED OUT after 600000ms on hangy',
+          };
+        },
+        maxAttempts: MAX_ATTEMPTS_WINDOWS,
+      });
+      expect(calls).toBe(1);
+      expect(status).toBe(1);
+    });
+
+    it('passes timeout and killSignal to spawnSync, defaulting from env', () => {
+      const saved = process.env.RUST_TEST_TARGET_TIMEOUT_MS;
+      delete process.env.RUST_TEST_TARGET_TIMEOUT_MS;
+      let captured: Record<string, unknown> = {};
+      try {
+        runCargoTest(['--lib'], {
+          spawnSync: (_cmd, _args, opts) => {
+            captured = opts;
+            return { status: 0, stdout: '', stderr: '' };
+          },
+        });
+        expect(captured.timeout).toBe(DEFAULT_TARGET_TIMEOUT_MS);
+        expect(captured.killSignal).toBe('SIGKILL');
+        // #3812 G1.1: process-group kill is POSIX-only; on Windows
+        // DETACHED_PROCESS would only cut the child off from its console.
+        expect(captured.detached).toBe(process.platform !== 'win32');
+      } finally {
+        if (saved !== undefined) {
+          process.env.RUST_TEST_TARGET_TIMEOUT_MS = saved;
+        }
+      }
+    });
+
+    it('honors the env override in the spawn options', () => {
+      const saved = process.env.RUST_TEST_TARGET_TIMEOUT_MS;
+      process.env.RUST_TEST_TARGET_TIMEOUT_MS = '1500';
+      let captured: Record<string, unknown> = {};
+      try {
+        runCargoTest(['--lib'], {
+          spawnSync: (_cmd, _args, opts) => {
+            captured = opts;
+            return { status: 0, stdout: '', stderr: '' };
+          },
+        });
+        expect(captured.timeout).toBe(1500);
+      } finally {
+        if (saved === undefined) {
+          delete process.env.RUST_TEST_TARGET_TIMEOUT_MS;
+        } else {
+          process.env.RUST_TEST_TARGET_TIMEOUT_MS = saved;
+        }
+      }
+    });
   });
 });

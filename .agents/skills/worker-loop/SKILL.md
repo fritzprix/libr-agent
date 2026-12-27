@@ -36,7 +36,7 @@ An expired lease is lost: nothing renews it. The heartbeat stops after at most 2
 ## Items
 
 - **PR** (`python3 $L/pr_state.py --pr N` has the details): `worker_worktree.py switch --worker NAME --token TOKEN --wt $WT --branch <head>`.
-  - `fix-ci`: read `gh run view <id> --log-failed` for each check in `ciFailing` first (main CI, `UI snapshot`, or `Build check`). Fix the cause, run that check locally if you can, push, and add `worker:done`. The new head goes to the gatekeeper.
+  - `fix-ci`: read `gh run view <id> --log-failed` for each check in `ciFailing` first (main CI, `UI snapshot`, or `Build check`) AND read the PR's recent comments (`gh pr view <N> --comments`) for owner guidance or root-cause diagnosis before deciding to re-run or patch (#3812). Fix the cause, run that check locally if you can, push, and add `worker:done`. The new head goes to the gatekeeper.
   - `address-gatekeeper`: read the owner comments after the verdict and follow them. Fix or decline each `G` item with a reason from the code. Push, then post one `<!-- worker-loop: response round=R head=SHA -->` with one line per item: `- **G1.1** fixed in <sha>` or `- **G1.1** declined — <reason>`. Then add `worker:done`. A `response` marker at the current head is recognized as the answer too (#3540), but the label is the canonical signal; without it, the PR stays with you, also across further pushes that carry no new response.
   - `resolve-conflict`: bring the branch up to date (see **Base**) and add `worker:done`.
 - **Issue**: `gh issue edit N --add-assignee @me`. If `ownerAnswer` is set, remove `needs-owner` and follow it.
