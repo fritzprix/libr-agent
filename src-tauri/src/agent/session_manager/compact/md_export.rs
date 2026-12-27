@@ -123,6 +123,17 @@ pub async fn write_compaction_markdown(
     .await
     .map_err(|e| format!("Failed to write via WorkspaceService: {}", e))?;
 
+    // #3790: pre-compaction transcripts are plaintext by design — context
+    // recall reads them back as ordinary workspace files. Their disk
+    // exposure is bounded by the epoch retention cap below plus
+    // owner-only permissions on the written epoch file.
+    let written_path = libragent_dir.join(&file_name);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&written_path, std::fs::Permissions::from_mode(0o600)).await;
+    }
+
     existing.push((next_epoch, libragent_dir.join(&file_name)));
     existing.sort_by_key(|k| k.0);
 
