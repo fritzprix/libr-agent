@@ -703,6 +703,9 @@ screens:
   # pending (ci-ui-snapshot.mjs:55-73 step vocabulary; llm: delayMs delays a
   # stream response, state: hold pins post-settle backend state only —
   # session_state.rs:52-60) — see #3825 for the runner-capability ask.
+  # The settled empty state is byte-identical to chat-session-not-found by
+  # design (same component, fixed cause string); the pair is whitelisted in
+  # SAME_STATE_PAIRS in ci-ui-snapshot.mjs.
   - name: chat-session-open-failure-empty-state
     steps:
       - fail: agent_open_session

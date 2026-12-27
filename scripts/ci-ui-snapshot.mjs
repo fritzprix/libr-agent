@@ -1101,6 +1101,16 @@ try {
     ]
       .sort()
       .join('=='),
+    // #3821 G1.1: the not-found dead end and the generic open-failure dead
+    // end render the same SessionFailureEmptyState with the fixed cause
+    // string `agent.chat.sessionNotFoundOrFailed` (AgentChatView.tsx:570-574),
+    // so their captures are byte-identical by design — observed on macOS at
+    // run 52135559018 (head 98d58a165). The ubuntu pass in that run was a
+    // recent-sessions sidebar race (the failed screen's session still listed
+    // in one capture), not a real difference.
+    ['chat-session-not-found', 'chat-session-open-failure-empty-state']
+      .sort()
+      .join('=='),
   ]);
 
   const seenHashes = new Map();
