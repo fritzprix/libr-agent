@@ -50,5 +50,5 @@ pub use workflow_commands::{
     agent_handle_llm_error, agent_handle_llm_response, agent_handle_tool_result,
     agent_inject_messages, agent_pause_workflow, agent_regenerate_last_turn,
     agent_report_llm_streaming_issue, agent_respond_tool_approval, agent_resume_workflow,
-    agent_send_message, agent_terminate_workflow,
+    agent_send_message, agent_set_pending_prompt_tier, agent_terminate_workflow,
 };

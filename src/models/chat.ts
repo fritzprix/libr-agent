@@ -462,3 +462,27 @@ export function messageToRustMessage(msg: Message): RustMessage {
     metadata: msg.metadata,
   };
 }
+/**
+ * Waiting tier of a queued user prompt (#3804). Mirrors the Rust
+ * `PendingTier` snake_case wire value: `idle` (Tier 1 — claimed when the
+ * current workflow finishes) or `immediate` (Tier 2 — claimed at the start
+ * of the next LLM turn).
+ */
+export type PendingQueueTier = 'idle' | 'immediate';
+
+/**
+ * Wire shape of one queued prompt as delivered by `agent_get_pending_queue`
+ * and the `pendingQueueUpdated` agent event (#3804).
+ */
+export interface PendingQueueItemWire {
+  message: RustMessage;
+  tier: PendingQueueTier;
+}
+
+/**
+ * App-level queued prompt: the mapped `Message` plus its waiting tier.
+ */
+export interface PendingQueueItem {
+  message: Message;
+  tier: PendingQueueTier;
+}

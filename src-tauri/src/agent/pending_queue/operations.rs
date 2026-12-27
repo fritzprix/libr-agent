@@ -1,6 +1,7 @@
 use crate::agent::events::{AgentEvent, AgentEventDispatcher};
-use crate::agent::state::AgentSession;
+use crate::agent::state::{AgentSession, ClaimScope, PendingEvent};
 use crate::models::chat::Message;
+use crate::models::pending::{PendingQueueItem, PendingTier};
 use crate::repositories::message_repository::MessageRepository as MessageRepositoryTrait;
 use crate::repositories::pending_queue_repository::PendingQueueRepository;
 use crate::state::{get_message_repository, get_pending_queue_repository};
@@ -56,41 +57,76 @@ pub(crate) async fn push_message_to_session_cache(
     }
 }
 
+/// Waiting queue snapshot in claim order (Tier 2 ahead of Tier 1, FIFO within
+/// a tier) with message bodies — the #3804 wire contract.
 pub async fn list_pending_messages(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
-) -> Result<Vec<Message>, String> {
-    let cached_ids = {
+) -> Result<Vec<PendingQueueItem>, String> {
+    // (id, tier) pairs in claim order: live manager first, durable index fallback.
+    let entries = {
         let sessions = active_sessions.read().await;
         if let Some(session) = sessions.get(session_id) {
-            let ids = session.pending_events.read().await.message_ids();
-            Some(ids)
+            session.pending_events.read().await.entries()
         } else {
-            None
-        }
-    };
-
-    let ids = match cached_ids {
-        Some(ids) => ids,
-        None => {
             // Session may not be active yet; fall back to durable index.
-            let entries = get_pending_queue_repository()
+            let db_entries = get_pending_queue_repository()
                 .list_by_session(session_id)
                 .await
                 .map_err(|e| e.to_string())?;
-            entries.into_iter().map(|e| e.message_id).collect()
+            db_entries
+                .into_iter()
+                .map(|e| (e.message_id, e.tier))
+                .collect()
         }
     };
 
-    load_messages_by_ids(ids).await
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let ids: Vec<String> = entries.iter().map(|(id, _)| id.clone()).collect();
+    let messages = load_messages_by_ids(ids).await?;
+    let mut messages_by_id: HashMap<String, Message> = messages
+        .into_iter()
+        .map(|message| (message.id.clone(), message))
+        .collect();
+
+    Ok(entries
+        .into_iter()
+        .filter_map(|(id, tier)| {
+            messages_by_id
+                .remove(&id)
+                .map(|message| PendingQueueItem { message, tier })
+        })
+        .collect())
 }
 
 /// Persist a waiting user prompt without touching the active LLM context cache.
+/// Default tier: Tier 1 (`Idle`, "When idle").
 pub async fn enqueue_pending_user_message(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
     user_message: &Message,
+) -> Result<(), String> {
+    enqueue_pending_user_message_with_tier(
+        active_sessions,
+        dispatcher,
+        session_id,
+        user_message,
+        PendingTier::Idle,
+    )
+    .await
+}
+
+/// Same as [`enqueue_pending_user_message`] with an explicit waiting tier (#3804).
+pub async fn enqueue_pending_user_message_with_tier(
+    active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+    dispatcher: &dyn AgentEventDispatcher,
+    session_id: &str,
+    user_message: &Message,
+    tier: PendingTier,
 ) -> Result<(), String> {
     {
         let sessions = active_sessions.read().await;
@@ -101,9 +137,10 @@ pub async fn enqueue_pending_user_message(
         if pending.contains_message(&user_message.id) {
             return Ok(());
         }
-        pending.add(crate::agent::state::PendingEvent::Message(
-            user_message.id.clone(),
-        ));
+        pending.add(crate::agent::state::PendingEvent::Message {
+            id: user_message.id.clone(),
+            tier,
+        });
     }
 
     let message_repo = get_message_repository();
@@ -113,7 +150,7 @@ pub async fn enqueue_pending_user_message(
         Ok(existing) => existing.into_iter().any(|row| row.id == user_message.id),
         Err(e) => {
             if let Some(session) = active_sessions.read().await.get(session_id) {
-                session
+                let _ = session
                     .pending_events
                     .write()
                     .await
@@ -125,7 +162,7 @@ pub async fn enqueue_pending_user_message(
 
     if let Err(e) = message_repo.insert(user_message).await {
         if let Some(session) = active_sessions.read().await.get(session_id) {
-            session
+            let _ = session
                 .pending_events
                 .write()
                 .await
@@ -135,7 +172,7 @@ pub async fn enqueue_pending_user_message(
     }
 
     if let Err(e) = get_pending_queue_repository()
-        .enqueue(session_id, &user_message.id, user_message.created_at)
+        .enqueue_with_tier(session_id, &user_message.id, user_message.created_at, tier)
         .await
     {
         if !body_already_existed {
@@ -147,7 +184,7 @@ pub async fn enqueue_pending_user_message(
             }
         }
         if let Some(session) = active_sessions.read().await.get(session_id) {
-            session
+            let _ = session
                 .pending_events
                 .write()
                 .await
@@ -156,6 +193,12 @@ pub async fn enqueue_pending_user_message(
         return Err(format!("Failed to persist pending queue index: {e}"));
     }
 
+    log::info!(
+        "Enqueued pending message {} for session {} (tier={:?})",
+        user_message.id,
+        session_id,
+        tier
+    );
     emit_pending_queue_updated(active_sessions, dispatcher, session_id).await?;
     Ok(())
 }
@@ -171,7 +214,7 @@ pub async fn cancel_pending_message(
     session_id: &str,
     message_id: &str,
 ) -> Result<bool, String> {
-    let owned = {
+    let owned_tier = {
         let sessions = active_sessions.read().await;
         let Some(session) = sessions.get(session_id) else {
             return Err(format!("Session not found: {session_id}"));
@@ -184,10 +227,10 @@ pub async fn cancel_pending_message(
         removed
     };
 
-    if !owned {
+    let Some(owned_tier) = owned_tier else {
         // Already claimed or cancelled — do not delete a promoted message.
         return Ok(false);
-    }
+    };
 
     match get_pending_queue_repository()
         .remove_index_and_message(message_id)
@@ -201,8 +244,15 @@ pub async fn cancel_pending_message(
             }
         }
         Err(e) => {
-            restore_front_pending_message(active_sessions, session_id, message_id.to_string())
-                .await;
+            restore_front_pending_message(
+                active_sessions,
+                session_id,
+                PendingEvent::Message {
+                    id: message_id.to_string(),
+                    tier: owned_tier,
+                },
+            )
+            .await;
             return Err(format!("Failed to delete cancelled pending message: {e}"));
         }
     }
@@ -215,71 +265,80 @@ pub async fn cancel_pending_message(
 /// deleting message bodies or promoting into the active cache.
 ///
 /// Only the provided IDs are removed; any waiters that arrived after the caller's
-/// snapshot stay queued. Callers that fail after this drain must restore via
-/// [`restore_pending_messages_after_take`].
+/// snapshot stay queued. Returns the taken events (id + original tier, #3804)
+/// so callers can rebuild bodies and restore with [`restore_pending_messages_after_take`].
 pub async fn take_pending_message_ids(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
     message_ids: &[String],
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<PendingEvent>, String> {
     if message_ids.is_empty() {
         return Ok(Vec::new());
     }
 
-    let taken_ids = {
+    let taken = {
         let sessions = active_sessions.read().await;
         let Some(session) = sessions.get(session_id) else {
             return Ok(Vec::new());
         };
         let mut pending = session.pending_events.write().await;
-        let mut taken = Vec::new();
+        let mut taken_events = Vec::new();
         for message_id in message_ids {
-            if pending.remove_message(message_id) {
-                taken.push(message_id.clone());
+            if let Some(tier) = pending.remove_message(message_id) {
+                taken_events.push(PendingEvent::Message {
+                    id: message_id.clone(),
+                    tier,
+                });
             }
         }
-        taken
+        taken_events
     };
 
-    if taken_ids.is_empty() {
+    if taken.is_empty() {
         return Ok(Vec::new());
     }
 
     let queue_repo = get_pending_queue_repository();
-    let mut removed_ok: Vec<String> = Vec::new();
-    for message_id in &taken_ids {
-        match queue_repo.remove(message_id).await {
-            Ok(()) => removed_ok.push(message_id.clone()),
+    let mut removed_ok: Vec<PendingEvent> = Vec::new();
+    for event in &taken {
+        match queue_repo.remove(event.message_id()).await {
+            Ok(()) => removed_ok.push(event.clone()),
             Err(error) => {
                 log::error!(
                     "Failed to clear pending_queue index for taken message {} (session {}): {}",
-                    message_id,
+                    event.message_id(),
                     session_id,
                     error
                 );
-                restore_front_pending_messages(active_sessions, session_id, &taken_ids).await;
+                restore_front_pending_messages(active_sessions, session_id, &taken).await;
                 let created_at = chrono::Utc::now().timestamp_millis();
-                for restored_id in &removed_ok {
+                for restored in &removed_ok {
                     if let Err(restore_error) = queue_repo
-                        .enqueue(session_id, restored_id, created_at)
+                        .enqueue_with_tier(
+                            session_id,
+                            restored.message_id(),
+                            created_at,
+                            restored.tier(),
+                        )
                         .await
                     {
                         log::error!(
                             "Failed to restore pending_queue index for {} (session {}) after take failure: {}",
-                            restored_id,
+                            restored.message_id(),
                             session_id,
                             restore_error
                         );
                     }
                 }
                 return Err(format!(
-                    "Failed to clear pending_queue index for {message_id}: {error}"
+                    "Failed to clear pending_queue index for {}: {error}",
+                    event.message_id()
                 ));
             }
         }
     }
 
-    Ok(taken_ids)
+    Ok(taken)
 }
 
 /// Take all waiting message IDs out of memory and the durable index without
@@ -291,7 +350,7 @@ pub async fn take_pending_message_ids(
 pub async fn take_all_pending_message_ids(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<PendingEvent>, String> {
     let message_ids = {
         let sessions = active_sessions.read().await;
         let Some(session) = sessions.get(session_id) else {
@@ -312,7 +371,11 @@ pub async fn discard_all_pending_messages(
     let (message_ids, protected_ids) = {
         let sessions = active_sessions.read().await;
         if let Some(session) = sessions.get(session_id) {
-            let pending_ids = session.pending_events.write().await.drain_messages();
+            let pending_ids = session
+                .pending_events
+                .write()
+                .await
+                .drain_messages(ClaimScope::All);
             // Promoted prompts may still linger in pending_queue after docker
             // drain/start_workflow. Never delete ids already in the active
             // transcript cache — that is the Session-API first-bubble loss bug.

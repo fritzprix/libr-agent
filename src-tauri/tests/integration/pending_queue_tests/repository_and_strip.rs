@@ -1,5 +1,6 @@
 use crate::common;
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
+use tauri_mcp_agent_lib::models::pending::PendingTier;
 use tauri_mcp_agent_lib::repositories::{
     MessageRepository, PendingQueueRepository, SessionRepository, SqliteMessageRepository,
     SqlitePendingQueueRepository, SqliteSessionRepository,
@@ -276,7 +277,7 @@ async fn strip_pending_queue_protects_active_stack_and_purges_stale_index() {
     let mut protect_ids = std::collections::HashSet::new();
     protect_ids.insert(promoted.id.clone());
 
-    let waiting_ids =
+    let waiting_entries =
         tauri_mcp_agent_lib::agent::pending_queue::strip_pending_queue_messages_with_protect(
             &session_id,
             &mut slice.items,
@@ -284,6 +285,10 @@ async fn strip_pending_queue_protects_active_stack_and_purges_stale_index() {
         )
         .await
         .expect("strip with protect should succeed");
+    let waiting_ids: Vec<String> = waiting_entries
+        .into_iter()
+        .map(|entry| entry.message_id)
+        .collect();
 
     assert_eq!(waiting_ids, vec!["msg-waiting".to_string()]);
     let filtered_ids: Vec<&str> = slice.items.iter().map(|m| m.id.as_str()).collect();
@@ -439,4 +444,96 @@ async fn strip_pending_queue_keeps_idle_incomplete_tip_via_protect() {
             .is_empty(),
         "stale tip index must be purged"
     );
+}
+#[tokio::test]
+async fn pending_queue_repository_tiers_order_and_update_persist() {
+    let db = common::setup_test_db_with_migrations().await;
+    let session_repo = SqliteSessionRepository::new(db.clone());
+    let message_repo = SqliteMessageRepository::new(db.clone());
+    let queue_repo = SqlitePendingQueueRepository::new(db);
+    let session_id = format!("pending-tier-{}", uuid::Uuid::new_v4());
+
+    session_repo
+        .upsert_session(&build_session_metadata(&session_id))
+        .await
+        .expect("session should be created");
+
+    // Enqueue msg-a (idle), msg-b (immediate), msg-c (idle) in that order.
+    let msg_a = build_user_message(&session_id, "msg-a", 1_000);
+    let msg_b = build_user_message(&session_id, "msg-b", 2_000);
+    let msg_c = build_user_message(&session_id, "msg-c", 3_000);
+    for (msg, tier) in [
+        (&msg_a, PendingTier::Idle),
+        (&msg_b, PendingTier::Immediate),
+        (&msg_c, PendingTier::Idle),
+    ] {
+        message_repo
+            .insert(msg)
+            .await
+            .expect("message should persist");
+        queue_repo
+            .enqueue_with_tier(&session_id, &msg.id, msg.created_at, tier)
+            .await
+            .expect("tiered enqueue should persist");
+    }
+
+    let listed = queue_repo
+        .list_by_session(&session_id)
+        .await
+        .expect("list should succeed");
+    let ids: Vec<&str> = listed.iter().map(|e| e.message_id.as_str()).collect();
+    let tiers: Vec<PendingTier> = listed.iter().map(|e| e.tier).collect();
+    // Tier 2 first; FIFO within each tier.
+    assert_eq!(ids, vec!["msg-b", "msg-a", "msg-c"]);
+    assert_eq!(
+        tiers,
+        vec![PendingTier::Immediate, PendingTier::Idle, PendingTier::Idle]
+    );
+
+    // Plain enqueue keeps the DB default tier (1 = idle).
+    let msg_d = build_user_message(&session_id, "msg-d", 4_000);
+    message_repo
+        .insert(&msg_d)
+        .await
+        .expect("message should persist");
+    queue_repo
+        .enqueue(&session_id, &msg_d.id, msg_d.created_at)
+        .await
+        .expect("plain enqueue should persist");
+    let entry_d = queue_repo
+        .get(&msg_d.id)
+        .await
+        .expect("get should succeed")
+        .expect("plain enqueue row exists");
+    assert_eq!(entry_d.tier, PendingTier::Idle);
+
+    // Promote msg-a: it leads Tier 2 by queue_seq and the change persists.
+    assert!(queue_repo
+        .update_tier(&msg_a.id, PendingTier::Immediate)
+        .await
+        .expect("update_tier should succeed"));
+    let listed = queue_repo
+        .list_by_session(&session_id)
+        .await
+        .expect("list after promote");
+    let ids: Vec<&str> = listed.iter().map(|e| e.message_id.as_str()).collect();
+    assert_eq!(ids, vec!["msg-a", "msg-b", "msg-c", "msg-d"]);
+
+    // Demote msg-a back: original FIFO order is restored.
+    assert!(queue_repo
+        .update_tier(&msg_a.id, PendingTier::Idle)
+        .await
+        .expect("update_tier should succeed"));
+    let listed = queue_repo
+        .list_by_session(&session_id)
+        .await
+        .expect("list after demote");
+    let ids: Vec<&str> = listed.iter().map(|e| e.message_id.as_str()).collect();
+    assert_eq!(ids, vec!["msg-b", "msg-a", "msg-c", "msg-d"]);
+
+    // Updating an unknown row reports false instead of failing.
+    assert!(!queue_repo
+        .update_tier("missing-message-id", PendingTier::Immediate)
+        .await
+        .expect("update_tier on missing row should succeed"));
 }

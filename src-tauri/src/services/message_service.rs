@@ -345,6 +345,25 @@ impl MessageService {
         .await
     }
 
+    /// Same as [`queue_user_message`] with an explicit waiting tier (#3804).
+    /// Used to re-queue taken prompts with their original tier.
+    pub async fn queue_user_message_with_tier(
+        active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        dispatcher: &dyn AgentEventDispatcher,
+        session_id: &str,
+        user_message: &Message,
+        tier: crate::models::pending::PendingTier,
+    ) -> Result<(), String> {
+        crate::agent::pending_queue::enqueue_pending_user_message_with_tier(
+            active_sessions,
+            dispatcher,
+            session_id,
+            user_message,
+            tier,
+        )
+        .await
+    }
+
     /// Appends a user message to the session cache and persists it to the database.
     /// This handles deduplication, caching, UI event emission, and DB persistence
     /// explicitly for the `start_workflow` execution path.

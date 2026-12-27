@@ -1,6 +1,6 @@
 use crate::agent::state::AgentSession;
 use crate::models::chat::Message;
-use crate::repositories::pending_queue_repository::PendingQueueRepository;
+use crate::repositories::pending_queue_repository::{PendingQueueEntry, PendingQueueRepository};
 use crate::repositories::{MessageRepository, SessionStatus};
 use crate::state::{get_message_repository, get_pending_queue_repository};
 use std::collections::HashSet;
@@ -17,8 +17,11 @@ pub fn incomplete_turn_user_id(messages: &[Message]) -> Option<&str> {
         .map(|m| m.id.as_str())
 }
 
-/// Load durable pending IDs that still resolve to real messages (FIFO).
-pub async fn load_valid_pending_message_ids(session_id: &str) -> Result<Vec<String>, String> {
+/// Load durable pending index entries that still resolve to real messages,
+/// in claim order (Tier 2 ahead of Tier 1, FIFO within a tier — #3804).
+pub async fn load_valid_pending_entries(
+    session_id: &str,
+) -> Result<Vec<PendingQueueEntry>, String> {
     let queue_repo = get_pending_queue_repository();
     if let Err(e) = queue_repo.delete_orphans_for_session(session_id).await {
         log::warn!("Failed to purge orphan pending_queue rows for {session_id}: {e}");
@@ -40,9 +43,9 @@ pub async fn load_valid_pending_message_ids(session_id: &str) -> Result<Vec<Stri
         .map_err(|e| e.to_string())?;
     let existing_ids: HashSet<String> = existing.into_iter().map(|m| m.id).collect();
 
-    Ok(pending_ids
+    Ok(entries
         .into_iter()
-        .filter(|id| existing_ids.contains(id))
+        .filter(|entry| existing_ids.contains(&entry.message_id))
         .collect())
 }
 
@@ -53,21 +56,25 @@ pub async fn load_valid_pending_message_ids(session_id: &str) -> Result<Vec<Stri
 /// not be re-queued into `pending_events`.
 struct PendingQueueClassification {
     /// True waiters: strip from transcript/cache; rebuild `pending_events`.
-    waiting_ids: Vec<String>,
+    waiting: Vec<PendingQueueEntry>,
     /// Stale linger: already answered or protected; keep in slice.
     stale_ids: Vec<String>,
 }
 
-/// Split durable pending IDs into true waiters vs stale linger rows.
+/// Split durable pending entries into true waiters vs stale linger rows.
 ///
 /// - A pending ID that already has a later non-recovery assistant reply is stale.
 /// - A pending ID listed in `protect_ids` (live stack / Idle incomplete tip) is stale.
-/// - Remaining pending IDs are true waiters (including IDs not present in the slice).
+/// - Remaining pending entries are true waiters (including IDs not present in the slice).
 fn classify_pending_queue_ids(
     messages: &[Message],
-    pending_ids: &[String],
+    pending_entries: &[PendingQueueEntry],
     protect_ids: &HashSet<String>,
 ) -> PendingQueueClassification {
+    let pending_ids: Vec<String> = pending_entries
+        .iter()
+        .map(|entry| entry.message_id.clone())
+        .collect();
     let pending_set: HashSet<&str> = pending_ids.iter().map(String::as_str).collect();
     let mut open_without_reply: HashSet<String> = HashSet::new();
     let mut stale: HashSet<String> = HashSet::new();
@@ -81,7 +88,7 @@ fn classify_pending_queue_ids(
         }
     }
 
-    for id in pending_ids {
+    for id in &pending_ids {
         if protect_ids.contains(id) {
             stale.insert(id.clone());
             open_without_reply.remove(id);
@@ -89,27 +96,24 @@ fn classify_pending_queue_ids(
     }
 
     let slice_ids: HashSet<&str> = messages.iter().map(|m| m.id.as_str()).collect();
-    let waiting_ids: Vec<String> = pending_ids
+    let waiting: Vec<PendingQueueEntry> = pending_entries
         .iter()
-        .filter(|id| {
-            if stale.contains(*id) {
+        .filter(|entry| {
+            let id = entry.message_id.as_str();
+            if stale.contains(id) {
                 return false;
             }
-            open_without_reply.contains(*id) || !slice_ids.contains(id.as_str())
+            open_without_reply.contains(id) || !slice_ids.contains(id)
         })
         .cloned()
         .collect();
 
     let stale_ids: Vec<String> = pending_ids
-        .iter()
-        .filter(|id| stale.contains(*id))
-        .cloned()
+        .into_iter()
+        .filter(|id| stale.contains(id))
         .collect();
 
-    PendingQueueClassification {
-        waiting_ids,
-        stale_ids,
-    }
+    PendingQueueClassification { waiting, stale_ids }
 }
 
 async fn purge_stale_pending_index_rows(session_id: &str, stale_ids: &[String]) {
@@ -136,11 +140,12 @@ async fn purge_stale_pending_index_rows(session_id: &str, stale_ids: &[String]) 
 /// Uses the durable `pending_queue` index. Never strips IDs in `protect_ids`
 /// (live active message stack / Idle incomplete tip).
 ///
-/// Returns the true waiting IDs (FIFO), suitable for rebuilding `pending_events`.
+/// Returns the true waiter index entries in claim order (tier, then FIFO —
+/// #3804), suitable for rebuilding `pending_events` with original tiers.
 pub async fn strip_pending_queue_messages(
     session_id: &str,
     messages: &mut Vec<Message>,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<PendingQueueEntry>, String> {
     strip_pending_queue_messages_with_protect(session_id, messages, &HashSet::new()).await
 }
 
@@ -149,26 +154,26 @@ pub async fn strip_pending_queue_messages_with_protect(
     session_id: &str,
     messages: &mut Vec<Message>,
     protect_ids: &HashSet<String>,
-) -> Result<Vec<String>, String> {
-    let valid_ids = load_valid_pending_message_ids(session_id).await?;
-    if valid_ids.is_empty() {
-        return Ok(valid_ids);
+) -> Result<Vec<PendingQueueEntry>, String> {
+    let valid_entries = load_valid_pending_entries(session_id).await?;
+    if valid_entries.is_empty() {
+        return Ok(valid_entries);
     }
 
-    let classification = classify_pending_queue_ids(messages, &valid_ids, protect_ids);
+    let classification = classify_pending_queue_ids(messages, &valid_entries, protect_ids);
     purge_stale_pending_index_rows(session_id, &classification.stale_ids).await;
 
-    if classification.waiting_ids.is_empty() {
-        return Ok(classification.waiting_ids);
+    if classification.waiting.is_empty() {
+        return Ok(classification.waiting);
     }
 
     let waiting_set: HashSet<&str> = classification
-        .waiting_ids
+        .waiting
         .iter()
-        .map(String::as_str)
+        .map(|entry| entry.message_id.as_str())
         .collect();
     messages.retain(|message| !waiting_set.contains(message.id.as_str()));
-    Ok(classification.waiting_ids)
+    Ok(classification.waiting)
 }
 
 /// Rebuild in-memory pending_events from true waiters and strip those rows from cache.
@@ -195,13 +200,16 @@ pub async fn hydrate_pending_queue_into_session(
         }
     }
 
-    let waiting_ids =
+    let waiting =
         strip_pending_queue_messages_with_protect(session_id, messages, &protect_ids).await?;
 
     let mut pending = session.pending_events.write().await;
     pending.clear();
-    for id in waiting_ids {
-        pending.add(crate::agent::state::PendingEvent::Message(id));
+    for entry in waiting {
+        pending.add(crate::agent::state::PendingEvent::Message {
+            id: entry.message_id,
+            tier: entry.tier,
+        });
     }
 
     Ok(())

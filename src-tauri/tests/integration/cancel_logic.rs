@@ -7,12 +7,13 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri_mcp_agent_lib::agent::state::{PendingEvent, PendingEventManager};
+use tauri_mcp_agent_lib::agent::state::{ClaimScope, PendingEvent, PendingEventManager};
 use tauri_mcp_agent_lib::agent::workflow::{
     classify_cancel_strategy, is_inactive_cancel_noop, should_consume_cancel_at_message_boundary,
     should_discard_workflow_before_continuation, stop_processes_with_cancel_marker, CancelStrategy,
 };
 use tauri_mcp_agent_lib::mcp::service_proxy_manager::MCPServiceProxyManager;
+use tauri_mcp_agent_lib::models::pending::PendingTier;
 use tauri_mcp_agent_lib::repositories::{SessionMetadata, SessionStatus};
 use tauri_mcp_agent_lib::session::SessionManager;
 use tempfile::TempDir;
@@ -223,11 +224,17 @@ fn test_cancel_pending_cleared_immediately_on_stop_immediately() {
 #[test]
 fn test_pending_events_drain_is_complete() {
     let mut manager = PendingEventManager::new();
-    manager.add(PendingEvent::Message("msg1".into()));
-    manager.add(PendingEvent::Message("msg2".into()));
+    manager.add(PendingEvent::Message {
+        id: "msg1".into(),
+        tier: PendingTier::Idle,
+    });
+    manager.add(PendingEvent::Message {
+        id: "msg2".into(),
+        tier: PendingTier::Idle,
+    });
     assert_eq!(manager.count(), 2);
 
-    let drained = manager.drain_messages();
+    let drained = manager.drain_messages(ClaimScope::All);
 
     assert_eq!(drained.len(), 2, "both pending messages must be discarded");
     assert_eq!(
@@ -242,10 +249,10 @@ fn test_pending_events_drain_is_complete() {
 fn test_discard_pending_events_is_idempotent() {
     let mut manager = PendingEventManager::new();
 
-    let first = manager.drain_messages();
+    let first = manager.drain_messages(ClaimScope::All);
     assert!(first.is_empty());
 
-    let second = manager.drain_messages();
+    let second = manager.drain_messages(ClaimScope::All);
     assert!(
         second.is_empty(),
         "double-discard must be a safe no-op (no panic, no stale state)"
@@ -265,13 +272,16 @@ fn test_stop_immediately_full_lifecycle() {
     let cancel_pending = Arc::new(AtomicBool::new(false));
     let mut manager = PendingEventManager::new();
 
-    manager.add(PendingEvent::Message("queued-msg".into()));
+    manager.add(PendingEvent::Message {
+        id: "queued-msg".into(),
+        tier: PendingTier::Idle,
+    });
 
     // --- cancel_workflow (StopImmediately) ---
     cancel_pending.store(true, Ordering::SeqCst);
     cancel_pending.store(false, Ordering::SeqCst); // cleared immediately
     token.cancel();
-    let _drained = manager.drain_messages();
+    let _drained = manager.drain_messages(ClaimScope::All);
 
     assert!(token.is_cancelled());
     assert!(!cancel_pending.load(Ordering::SeqCst));

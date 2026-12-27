@@ -1,4 +1,9 @@
-import type { Message, MessageError, RustMessage } from '@/models/chat';
+import type {
+  Message,
+  MessageError,
+  PendingQueueItemWire,
+  RustMessage,
+} from '@/models/chat';
 import type { AgentSession } from '@/models/agent';
 import type { ParsedStreamChunk } from '@/lib/ai-service/stream-events';
 import type {
@@ -124,7 +129,8 @@ export type AgentEventPayload =
   | {
       type: 'pendingQueueUpdated';
       sessionId: string;
-      messages: RustMessage[];
+      /** Tiered wire items in claim order (#3804). */
+      messages: PendingQueueItemWire[];
     }
   | {
       /** The primary model failed; the fallback model is being tried (#2961). */

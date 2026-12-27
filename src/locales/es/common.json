@@ -1996,6 +1996,13 @@
       "cancel": "Cancelar",
       "cancelNamed": "Cancelar indicación en cola: {{preview}}",
       "cancelFailed": "No se pudo cancelar la indicación en cola. Inténtalo de nuevo.",
+      "tierIdle": "Al terminar la tarea actual",
+      "tierImmediate": "En el siguiente turno",
+      "promote": "Ejecutar en el siguiente turno",
+      "demote": "Esperar a que termine la tarea actual",
+      "promoteNamed": "Ejecutar en el siguiente turno: {{preview}}",
+      "demoteNamed": "Esperar a que termine la tarea actual: {{preview}}",
+      "tierUpdateFailed": "No se pudo cambiar el momento de ejecución. Inténtalo de nuevo.",
       "more": "+{{count}} más"
     },
     "bubble": {

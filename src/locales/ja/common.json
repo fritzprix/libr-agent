@@ -1996,6 +1996,13 @@
       "cancel": "キャンセル",
       "cancelNamed": "待機中のプロンプトをキャンセル: {{preview}}",
       "cancelFailed": "待機中のプロンプトをキャンセルできませんでした。もう一度お試しください。",
+      "tierIdle": "現在の作業の後に実行",
+      "tierImmediate": "次のターンで実行",
+      "promote": "次のターンで実行にする",
+      "demote": "現在の作業の後に実行にする",
+      "promoteNamed": "次のターンで実行にする: {{preview}}",
+      "demoteNamed": "現在の作業の後に実行にする: {{preview}}",
+      "tierUpdateFailed": "実行タイミングを変更できませんでした。もう一度お試しください。",
       "more": "他 {{count}} 件"
     },
     "bubble": {

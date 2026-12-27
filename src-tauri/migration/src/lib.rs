@@ -64,6 +64,7 @@ mod m20261216_000058_add_tool_config_override_to_sessions;
 mod m20261223_000059_create_known_peers;
 mod m20261223_000060_add_remote_delegation_to_known_peers;
 mod m20261223_000061_add_remote_node_id_to_sessions;
+mod m20261227_000062_add_tier_to_pending_queue;
 
 pub struct Migrator;
 
@@ -132,6 +133,7 @@ impl MigratorTrait for Migrator {
             Box::new(m20261223_000059_create_known_peers::Migration),
             Box::new(m20261223_000060_add_remote_delegation_to_known_peers::Migration),
             Box::new(m20261223_000061_add_remote_node_id_to_sessions::Migration),
+            Box::new(m20261227_000062_add_tier_to_pending_queue::Migration),
         ]
     }
 }

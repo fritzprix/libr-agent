@@ -138,12 +138,14 @@ pub(super) async fn handle_non_productive_completion(
                 }
             }
 
+            // Tier2Only (#3804): a streaming-recovery retry is a fresh turn.
             request_llm_completion_with_recovery(
                 context.session_repo,
                 context.active_sessions,
                 context.proxy_manager,
                 context.dispatcher,
                 session_id.clone(),
+                crate::agent::state::ClaimScope::Tier2Only,
             )
             .await?;
 

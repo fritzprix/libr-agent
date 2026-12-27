@@ -7,7 +7,11 @@ import type {
   AgentOpenSessionResponse,
   StreamingIssueReport,
 } from '../../models/agent-ipc';
-import type { RustMessage } from '../../models/chat';
+import type {
+  PendingQueueItemWire,
+  PendingQueueTier,
+  RustMessage,
+} from '../../models/chat';
 import type { MCPResult } from '../mcp/protocol/response';
 import type { MCPTool } from '@/lib/mcp';
 import { createId } from '@paralleldrive/cuid2';
@@ -156,12 +160,29 @@ export async function getAgentSessionMetadata(
 
 export async function getAgentPendingQueue(
   sessionId: string,
-): Promise<RustMessage[]> {
-  const response = await safeInvoke<AgentResponse<RustMessage[]>>(
+): Promise<PendingQueueItemWire[]> {
+  const response = await safeInvoke<AgentResponse<PendingQueueItemWire[]>>(
     'agent_get_pending_queue',
     { sessionId },
   );
   return response.data ?? [];
+}
+
+/**
+ * Change the waiting tier of a queued prompt (#3804). `immediate` claims it
+ * at the start of the next LLM turn; `idle` defers it until the current
+ * workflow finishes.
+ */
+export async function setAgentPendingPromptTier(
+  sessionId: string,
+  messageId: string,
+  tier: PendingQueueTier,
+): Promise<boolean> {
+  const response = await safeInvoke<AgentResponse<{ updated: boolean }>>(
+    'agent_set_pending_prompt_tier',
+    { sessionId, messageId, tier },
+  );
+  return response.data?.updated ?? false;
 }
 
 export async function cancelAgentPendingPrompt(

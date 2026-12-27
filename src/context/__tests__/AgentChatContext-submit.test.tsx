@@ -216,7 +216,7 @@ describe('AgentChatContext', () => {
             payload: {
               type: 'pendingQueueUpdated',
               sessionId: 'test-session',
-              messages: [queuedRustMessage],
+              messages: [{ message: queuedRustMessage, tier: 'idle' }],
             },
           });
         }
@@ -224,7 +224,7 @@ describe('AgentChatContext', () => {
 
       await waitFor(() => {
         expect(result.current.pendingQueue).toHaveLength(1);
-        expect(result.current.pendingQueue[0]?.id).toBe('msg-pending-switch');
+        expect(result.current.pendingQueue[0]?.message.id).toBe('msg-pending-switch');
       });
 
       sessionState = {

@@ -12,7 +12,10 @@ mod pending;
 mod persist;
 mod stop_hook;
 
-pub use pending::{continue_workflow_if_pending_events, session_has_pending_events};
+pub use pending::{
+    continue_workflow_if_pending_events, session_has_pending_events,
+    session_has_tier2_pending_events,
+};
 pub use persist::{persist_terminal_assistant_sync, settle_before_terminal_transition};
 
 #[cfg(test)]
@@ -30,7 +33,7 @@ mod tests_subagent_matcher;
 
 use crate::agent::events::{AgentEvent, AgentEventDispatcher, WorkflowCompletionReason};
 use crate::agent::llm::types::{AgentRuntimeError, AgentRuntimeErrorType};
-use crate::agent::state::AgentSession;
+use crate::agent::state::{AgentSession, ClaimScope};
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::{SessionRepository, SessionStatus};
@@ -61,6 +64,8 @@ pub trait WorkflowRestart: Send + Sync {
         proxy_manager: &'a Arc<MCPServiceProxyManager>,
         dispatcher: &'a dyn AgentEventDispatcher,
         session_id: String,
+        // Which waiting tiers the restarted turn may claim at start (#3804).
+        scope: ClaimScope,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
 }
 
@@ -75,6 +80,7 @@ impl WorkflowRestart for LlmCompletionRestart {
         proxy_manager: &'a Arc<MCPServiceProxyManager>,
         dispatcher: &'a dyn AgentEventDispatcher,
         session_id: String,
+        scope: ClaimScope,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         Box::pin(async move {
             crate::agent::llm::request_llm_completion_with_recovery(
@@ -83,6 +89,7 @@ impl WorkflowRestart for LlmCompletionRestart {
                 proxy_manager,
                 dispatcher,
                 session_id,
+                scope,
             )
             .await
             .map_err(|error| error.to_string())

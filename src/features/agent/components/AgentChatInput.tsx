@@ -87,6 +87,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     cancel,
     resume,
     cancelPendingPrompt,
+    setPendingPromptTier,
     editUserMessage,
     exitMessageEdit,
   } = useAgentChatActions();
@@ -642,6 +643,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
       <LayeredPendingQueue
         items={pendingQueue}
         onCancel={cancelPendingPrompt}
+        onSetTier={setPendingPromptTier}
         disabled={isSessionLoading || !isProxyReady}
       />
       {isEditingMessage && (

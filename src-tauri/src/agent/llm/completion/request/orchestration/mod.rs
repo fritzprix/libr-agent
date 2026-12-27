@@ -1,7 +1,7 @@
 #![allow(clippy::result_large_err)]
 
 use crate::agent::events::AgentEventDispatcher;
-use crate::agent::state::AgentSession;
+use crate::agent::state::{AgentSession, ClaimScope};
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
 use crate::repositories::compact_context_repository::CompactContextRepository;
@@ -46,13 +46,15 @@ struct PromptTokenCounts {
 
 /// Request LLM completion from frontend
 ///
-/// Note: session_repo is passed through to handle_llm_response which uses it for status updates
+/// Note: session_repo is passed through to handle_llm_response which uses it for status updates.
+/// `scope` narrows which waiting tiers this turn claims at start (#3804).
 pub async fn request_llm_completion(
     _session_repo: &Arc<dyn crate::repositories::SessionRepository>,
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
     dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
+    scope: ClaimScope,
 ) -> Result<(), AgentRuntimeError> {
     // 1. Validate session status before mutating pending state
     match validate_session_status(active_sessions, &session_id).await? {
@@ -72,7 +74,7 @@ pub async fn request_llm_completion(
     }
 
     // 2. Drain pending messages only after the session is still eligible to run
-    process_pending_messages(active_sessions, dispatcher, &session_id).await?;
+    process_pending_messages(active_sessions, dispatcher, &session_id, scope).await?;
 
     // 3. Snapshot session config/messages after pending messages have been integrated
     let snapshot = snapshot_session(active_sessions, &session_id).await?;
@@ -330,11 +332,13 @@ async fn process_pending_messages(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     dispatcher: &dyn AgentEventDispatcher,
     session_id: &str,
+    scope: ClaimScope,
 ) -> Result<(), AgentRuntimeError> {
     match crate::agent::pending_queue::claim_all_pending_messages(
         active_sessions,
         dispatcher,
         session_id,
+        scope,
     )
     .await
     {

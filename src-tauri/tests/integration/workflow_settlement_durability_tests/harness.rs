@@ -23,7 +23,8 @@ pub use tauri_mcp_agent_lib::agent::llm::types::{AgentRuntimeError, AgentRuntime
 pub use tauri_mcp_agent_lib::agent::pending_queue::claim_all_pending_messages;
 pub use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 pub use tauri_mcp_agent_lib::agent::state::{
-    AgentSession, CompactionRuntimeState, PendingEvent, PendingEventManager, PendingToolExecution,
+    AgentSession, ClaimScope, CompactionRuntimeState, PendingEvent, PendingEventManager,
+    PendingToolExecution,
 };
 pub use tauri_mcp_agent_lib::agent::types::{ToolCall, ToolCallFunction};
 pub use tauri_mcp_agent_lib::agent::workflow::{
@@ -38,6 +39,7 @@ pub use tauri_mcp_agent_lib::mcp::builtin::agent::utils::{
 pub use tauri_mcp_agent_lib::mcp::service_proxy_manager::MCPServiceProxyManager;
 pub use tauri_mcp_agent_lib::mcp::types::MCPContent;
 pub use tauri_mcp_agent_lib::models::chat::Message;
+pub use tauri_mcp_agent_lib::models::pending::PendingTier;
 pub use tauri_mcp_agent_lib::repositories::{
     MessageRepository, PendingQueueRepository, SessionMetadata, SessionRepository, SessionStatus,
     SqliteMessageRepository, SqlitePendingQueueRepository, SqlitePlaybookRepository,
@@ -205,6 +207,7 @@ impl WorkflowRestart for PendingDrainRestart {
         _proxy_manager: &'a Arc<MCPServiceProxyManager>,
         _dispatcher: &'a dyn AgentEventDispatcher,
         session_id: String,
+        scope: ClaimScope,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         assert_eq!(
             session_id, self.expected_session,
@@ -214,7 +217,7 @@ impl WorkflowRestart for PendingDrainRestart {
         let session_repo = Arc::clone(&self.session_repo);
         let dispatcher = Arc::clone(&self.dispatcher);
         Box::pin(async move {
-            claim_all_pending_messages(&sessions, dispatcher.as_ref(), &session_id).await?;
+            claim_all_pending_messages(&sessions, dispatcher.as_ref(), &session_id, scope).await?;
             update_session_status_with_dispatcher(
                 &session_repo,
                 &sessions,
@@ -239,6 +242,7 @@ impl WorkflowRestart for NeverRestart {
         _proxy_manager: &'a Arc<MCPServiceProxyManager>,
         _dispatcher: &'a dyn AgentEventDispatcher,
         _session_id: String,
+        _scope: ClaimScope,
     ) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
         panic!("this settlement must not restart the workflow")
     }
@@ -381,7 +385,10 @@ impl SettlementHarness {
             .pending_events
             .write()
             .await
-            .add(PendingEvent::Message(message_id.to_string()));
+            .add(PendingEvent::Message {
+                id: message_id.to_string(),
+                tier: PendingTier::Idle,
+            });
     }
 }
 
