@@ -81,16 +81,18 @@ Each `tests/*.rs` file is a **separate Cargo test binary** (~600MB+ with Tauri).
 - **Iterate:** `pnpm rust:test --test <name>`.
 - **Never** run bare `cargo test` / `cargo test --tests` locally.
 - `scripts/run-rust-command.cjs test` **without** `--test <name>` auto-delegates to the sequential runner (refuses multi-target link).
-- Prefer adding modules under `tests/integration/` (single `integration_tests` binary on Linux/macOS) instead of new root-level `tests/foo.rs` crates.
-- Root-level crates remain for Windows-safe coverage; `integration_tests` is `#![cfg(not(windows))]`.
+- Windows-safe coverage lives in domain suites (#3807): each root-level `tests/<suite>.rs` entrypoint groups member crates under `tests/<suite>/`. Add a new Windows-safe test as a member file there plus a `#[path]` `mod` declaration in the suite entrypoint — not as a new root-level `tests/foo.rs` crate, so the root binary count (and Windows link time) stays low.
+- `integration_tests` remains `#![cfg(not(windows))]` for the full Tauri/WebView monolith; the gui-gated `e2e_*` targets stay separate root crates.
 - Optional: `pnpm rust:test:consolidate` merges root crates into `integration/` (merge-safe; does not replace Windows strategy).
 
 ```
 src-tauri/
 └── tests/
-    ├── integration_tests.rs   ← consolidated suite (Linux/macOS)
-    ├── integration/           ← modules for that suite
-    └── text_encoding_tests.rs ← example root-level Windows-safe target
+    ├── integration_tests.rs       ← consolidated suite (Linux/macOS)
+    ├── integration/               ← modules for that suite
+    ├── tool_loop_tests.rs         ← suite entrypoint (Windows-safe group)
+    ├── tool_loop_tests/           ← member crates of that suite
+    └── e2e_mock_keychain_tests.rs ← gui-gated root crate
 ```
 
 ### Integration Test Boilerplate

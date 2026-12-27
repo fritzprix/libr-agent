@@ -40,7 +40,7 @@ If the user **did** ask for tests: prefer touched `--test <target>` first; use f
 
 If you (or another agent) already started a raw `cargo test --tests` and the machine is thrashing: **stop it**; switch to `pnpm rust:test --test <name>`.
 
-**Target name** = basename of a root `src-tauri/tests/<name>.rs` (e.g. `text_encoding_tests`). Modules under `tests/integration/` are **not** their own Cargo targets — filter the monolith: `pnpm rust:test --test integration_tests -- workspace_skill_access_regression_tests` (Linux/macOS only; `integration_tests` skipped on Windows).
+**Target name** = basename of a root `src-tauri/tests/<name>.rs` (e.g. `workspace_shell_tests`; since #3807 Windows-safe crates are grouped into suites under `tests/<suite>/` — run one member via a test-name filter: `pnpm rust:test --test workspace_shell_tests -- text_encoding`). Modules under `tests/integration/` are **not** their own Cargo targets — filter the monolith: `pnpm rust:test --test integration_tests -- workspace_skill_access_regression_tests` (Linux/macOS only; `integration_tests` skipped on Windows).
 
 ---
 
@@ -89,7 +89,7 @@ Default review stays static (diff + checklist). Run commands only when the user 
   1. `pnpm rust:fmt:check`
   2. `pnpm rust:check`
   3. `pnpm rust:clippy` (when touching Rust)
-  4. Touched root targets: `pnpm rust:test --test <target>` (e.g. `text_encoding_tests`)
+  4. Touched root targets: `pnpm rust:test --test <target>` (e.g. `workspace_shell_tests`)
   5. Integration modules: `pnpm rust:test --test integration_tests -- <module_filter>`
   6. Full suite only when user asked: `pnpm rust:test` (sequential — OOM-safe)
 - **🚫 NEVER** raw `cargo test` / `cargo test --tests` / raw `cargo clippy|build|check`.

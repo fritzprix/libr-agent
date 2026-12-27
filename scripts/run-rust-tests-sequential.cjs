@@ -8,7 +8,7 @@
  *
  * Usage:
  *   node scripts/run-rust-tests-sequential.cjs --profile ci-test
- *   node scripts/run-rust-tests-sequential.cjs --profile ci-test --test text_encoding_tests
+ *   node scripts/run-rust-tests-sequential.cjs --profile ci-test --test workspace_shell_tests
  *   pnpm rust:test
  */
 
