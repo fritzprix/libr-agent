@@ -49,6 +49,7 @@ LibrAgent는 별도의 외부 도구 설치 없이도 코딩, 파일 조작, 웹
 
 - **화면 캡처**: 현재 모니터 화면을 캡처하여 오류 화면이나 UI 상태를 AI가 직접 확인합니다.
 - **마우스 & 키보드 시뮬레이션**: GUI 앱 조작 등 마우스 클릭과 단축키 입력을 직접 시뮬레이션합니다. _(Normal 모드에서는 사용자 승인이 필요하며, YOLO·Unsafe 모드에서는 승인 없이 실행됩니다)_
+- **Docker 가상 화면**: Docker 세션에 가상 디스플레이를 켠 경우 화면 캡처와 마우스·키보드 제어는 호스트가 아니라 컨테이너 내부의 가상 화면에서만 동작합니다. 가상 디스플레이가 없는 Docker 세션에서는 이 두 도구가 거부됩니다.
 
 ### 4. 계획 및 예약 작업
 
@@ -73,27 +74,29 @@ LibrAgent는 별도의 외부 도구 설치 없이도 코딩, 파일 조작, 웹
 
 파워 유저 및 프롬프트 작성을 위한 주요 내장 도구의 정확한 식별자 목록입니다:
 
-| 서버 그룹            | 도구 식별자                                                         | 설명                                                         | 기본 활성                                               |
-| -------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------- |
-| **`workspace`**      | `workspace__readFile`                                               | 파일 범위 읽기                                               | Core (기본)                                             |
-|                      | `workspace__writeFile`                                              | 새 파일 생성 또는 덮어쓰기                                   | Core (기본)                                             |
-|                      | `workspace__strReplace`                                             | 파일 내 문자열 정밀 치환                                     | Core (기본)                                             |
-|                      | `workspace__editObject`                                             | JSON 및 TOML 파일 구조화 편집                                | Core (기본)                                             |
-|                      | `workspace__listDirectory`                                          | 디렉토리 파일 목록 조회                                      | Core (기본)                                             |
-|                      | `workspace__runShell`                                               | 터미널 셸 명령어 실행 (비동기 지원, Unix 호스트·Docker)      | Core (기본)                                             |
-|                      | `workspace__runPowerShell` / `workspace__runInPersistentPowerShell` | PowerShell 명령어 실행 (영구 세션 포함, Windows 호스트 전용) | Core (기본)                                             |
-| **`browser`**        | `browser__navigateToUrl`                                            | 대상 웹페이지 URL 이동 및 로딩                               | Optional (선택)                                         |
-|                      | `browser__takeScreenshot`                                           | 웹 화면 PNG 스크린샷 캡처                                    | Optional (선택)                                         |
-|                      | `browser__getPageContent`                                           | 웹페이지 텍스트 및 DOM 구조 추출                             | Optional (선택)                                         |
-|                      | `browser__clickElement`                                             | 웹페이지 요소 클릭                                           | Optional (선택)                                         |
-| **`desktop`**        | `desktop__computerControl`                                          | 마우스 클릭/이동, 키보드 타이핑 OS 제어                      | Optional (Normal 모드 승인 필요, YOLO·Unsafe 자동 실행) |
-| **`media`**          | `media__captureScreen`                                              | 데스크톱 모니터 전체/영역 캡처                               | Optional (Normal 모드 승인 필요, YOLO·Unsafe 자동 실행) |
-|                      | `media__seeContent`                                                 | 이미지 파일 **시각** 분석                                    | Optional (선택)                                         |
-|                      | `media__listenContent`                                              | 오디오 파일 **청각** 분석                                    | Optional (선택)                                         |
-| **`planning`**       | `planning__createGoal`                                              | 다단계 목표 수립 및 Todo 관리                                | Optional (선택)                                         |
-|                      | `planning__updateGoal`                                              | 목표 진행 상태 갱신                                          | Optional (선택)                                         |
-| **`scheduled_task`** | `scheduled_task__createScheduledTask`                               | 백그라운드 예약 작업 등록                                    | Core (기본)                                             |
-|                      | `scheduled_task__listScheduledTasks`                                | 등록된 예약 작업 목록 조회                                   | Core (기본)                                             |
+| 서버 그룹            | 도구 식별자                                                         | 설명                                                                         | 기본 활성                                               |
+| -------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------- |
+| **`workspace`**      | `workspace__readFile`                                               | 파일 범위 읽기                                                               | Core (기본)                                             |
+|                      | `workspace__writeFile`                                              | 새 파일 생성 또는 덮어쓰기                                                   | Core (기본)                                             |
+|                      | `workspace__strReplace`                                             | 파일 내 문자열 정밀 치환                                                     | Core (기본)                                             |
+|                      | `workspace__editObject`                                             | JSON 및 TOML 파일 구조화 편집                                                | Core (기본)                                             |
+|                      | `workspace__listDirectory`                                          | 디렉토리 파일 목록 조회                                                      | Core (기본)                                             |
+|                      | `workspace__runShell`                                               | 터미널 셸 명령어 실행 (비동기 지원, Unix 호스트·Docker)                      | Core (기본)                                             |
+|                      | `workspace__runPowerShell` / `workspace__runInPersistentPowerShell` | PowerShell 명령어 실행 (영구 세션 포함, Windows 호스트 전용)                 | Core (기본)                                             |
+| **`browser`**        | `browser__navigateToUrl`                                            | 대상 웹페이지 URL 이동 및 로딩                                               | Optional (선택)                                         |
+|                      | `browser__takeScreenshot`                                           | 웹 화면 PNG 스크린샷 캡처                                                    | Optional (선택)                                         |
+|                      | `browser__getPageContent`                                           | 웹페이지 텍스트 및 DOM 구조 추출                                             | Optional (선택)                                         |
+|                      | `browser__clickElement`                                             | 웹페이지 요소 클릭                                                           | Optional (선택)                                         |
+| **`desktop`**        | `desktop__computerControl`                                          | 마우스 클릭/이동, 키보드 타이핑 OS 제어                                      | Optional (Normal 모드 승인 필요, YOLO·Unsafe 자동 실행) |
+| **`media`**          | `media__captureScreen`                                              | 데스크톱 모니터 전체/영역 캡처                                               | Optional (Normal 모드 승인 필요, YOLO·Unsafe 자동 실행) |
+|                      | `media__seeContent`                                                 | 이미지 파일 **시각** 분석                                                    | Optional (선택)                                         |
+|                      | `media__listenContent`                                              | 오디오 파일 **청각** 분석                                                    | Optional (선택)                                         |
+| **`planning`**       | `planning__createGoal`                                              | 다단계 목표 수립 및 Todo 관리                                                | Optional (선택)                                         |
+|                      | `planning__updateGoal`                                              | 목표 진행 상태 갱신                                                          | Optional (선택)                                         |
+| **`scheduled_task`** | `scheduled_task__createScheduledTask`                               | 백그라운드 예약 작업 등록                                                    | Core (기본)                                             |
+|                      | `scheduled_task__listScheduledTasks`                                | 등록된 예약 작업 목록 조회                                                   | Core (기본)                                             |
+| **`agent`**          | `agent__listDevices`                                                | 페어링된 기기와 실시간 온라인/오프라인 상태 조회 ([기기 가이드](devices.md)) | Core (기본)                                             |
+|                      | `agent__spawnSession`                                               | 새 하위 세션 실행 (`device` 지정 시 원격 기기에서 실행, `fork` 미지원)       | Core (기본)                                             |
 
 두 미디어 도구 모두 영상 파일은 받지 않습니다. 영상은 오디오 트랙을 추출해 `media__listenContent`에 넘기거나, 주요 장면을 이미지로 골라 `media__seeContent`에 넘기세요.
 
