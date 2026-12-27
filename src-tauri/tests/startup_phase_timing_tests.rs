@@ -3,6 +3,9 @@
 //! Optional: set `LIBRAGENT_STARTUP_BENCH_DB` to a SQLite DB path (or directory
 //! containing `libragent_v2.db`) to measure against a realistic copy.
 //! Without the env var, the test still measures a freshly migrated temp DB.
+//! A bench source DB encrypted with a different key needs `LIBRAGENT_DB_KEY`
+//! set to that key: `ensure_test_db_key` below only fills the env when it is
+//! unset, and the pinned fallback key opens only DBs it seeded itself.
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use sea_orm_migration::MigratorTrait;
