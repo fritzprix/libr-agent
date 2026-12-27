@@ -44,6 +44,12 @@ concurrency:
 jobs:
   test:
     name: Test
+    # Upper bound against runner/network/build hangs (#3812): without this a
+    # hung run stays IN_PROGRESS for GitHub Actions' 6h default while
+    # pr_state.py keeps the PR in wait-ci. Per-target caps live in
+    # scripts/run-rust-tests-sequential.cjs; tighten toward 60 once #3807/#3808
+    # land and real timings are measured.
+    timeout-minutes: 120
     # On PRs, run only for the gatekeeper:review-clean labeled event (see above).
     if: >
       github.event_name != 'pull_request'
@@ -227,6 +233,7 @@ jobs:
         run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> $GITHUB_ENV
 
       - name: Run Rust integration tests
+        timeout-minutes: 90
         env:
           # Honored by scripts/run-rust-tests-sequential.cjs (local default
           # stays 1); watch the first Windows run for LNK1102/OOM (#3296).
