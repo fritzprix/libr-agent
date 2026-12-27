@@ -60,6 +60,22 @@ jobs:
         shell: bash
         run: echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
 
+      - name: Install Strawberry Perl and nasm (Windows)
+        # Vendored OpenSSL (openssl-src, via libsqlite3-sys
+        # bundled-sqlcipher-vendored-openssl, #3789) configures with perl.
+        # The runner image's MSYS2 perl lacks Locale::Maketext::Simple and
+        # the win64 assembly routines need nasm; Strawberry Perl is a
+        # complete core Perl. Same pattern as ci.yml and build-check.yml;
+        # this workflow lacked it, so its windows builds died in perl
+        # Configure (#3828, runs 52073172192 and every PR since).
+        if: runner.os == 'Windows'
+        run: choco install strawberryperl nasm -y --no-progress
+
+      - name: Prepend Strawberry Perl to PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "C:\\Strawberry\\perl\\bin" >> "$GITHUB_PATH"
+
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
@@ -104,6 +120,13 @@ jobs:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
         run: |
+          # Vendored OpenSSL (openssl-src, #3789) resolves `perl` from PATH;
+          # Git-bash puts its MSYS2 perl (missing Locale::Maketext::Simple)
+          # ahead of GITHUB_PATH entries. Put Strawberry Perl first for this
+          # step's child processes (#3828, same guard as ci.yml:208).
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="/c/Strawberry/perl/bin:$PATH"
+          fi
           start=$(date +%s)
           pnpm tauri build --debug --no-bundle --config .github/cdp-port-overlay.json
           echo "Build took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
