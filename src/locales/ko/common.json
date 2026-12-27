@@ -444,6 +444,8 @@
     "saved": "설정이 저장되었습니다",
     "saving": "저장 중...",
     "saveFailed": "설정 저장에 실패했습니다",
+    "loadFailedTitle": "설정 불러오기 실패",
+    "loadFailedBody": "설정을 불러오지 못했습니다. 오류 세부 정보:",
     "savedRestartRequired": "설정이 저장되었습니다. 일부 설정은 앱을 다시 시작한 뒤 적용됩니다.",
     "applyChanges": "변경사항 적용",
     "language": {

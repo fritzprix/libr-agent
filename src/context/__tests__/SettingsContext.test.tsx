@@ -34,10 +34,20 @@ vi.mock('@/lib/performance/startup-metrics', () => ({
   markStartupMilestone: vi.fn(),
 }));
 
-const i18nMock = vi.hoisted(() => ({
-  language: 'ko',
-  changeLanguage: vi.fn().mockResolvedValue(undefined),
-}));
+const i18nMock = vi.hoisted(() => {
+  // #3831: `strings` simulates the active locale's translation table. Keys
+  // present return the translated value; everything else falls back to the
+  // component default so tests can tell i18n-routed strings from hardcoded
+  // English.
+  const strings: Record<string, string> = {};
+  return {
+    language: 'ko',
+    changeLanguage: vi.fn().mockResolvedValue(undefined),
+    strings,
+    t: (key: string, defaultValue?: string) =>
+      strings[key] ?? defaultValue ?? key,
+  };
+});
 
 vi.mock('@/lib/i18n', () => ({
   default: i18nMock,
@@ -47,6 +57,9 @@ describe('SettingsContext', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     i18nMock.language = 'ko';
+    for (const key of Object.keys(i18nMock.strings)) {
+      delete i18nMock.strings[key];
+    }
     __resetRustSettingsServiceCacheForTests();
   });
 
@@ -283,6 +296,28 @@ describe('SettingsContext', () => {
     expect((await screen.findByRole('alert')).textContent).toContain(
       'db unreadable',
     );
+    expect(screen.queryByText('app')).toBeNull();
+  });
+
+  it('localizes the load-failure screen (#3831)', async () => {
+    // i18nMock.language is 'ko'; these entries simulate the Korean locale
+    // table. If the screen hardcoded English, these strings could never show.
+    i18nMock.strings['settings.loadFailedTitle'] = '설정 불러오기 실패';
+    i18nMock.strings['settings.loadFailedBody'] =
+      '설정을 불러오지 못했습니다. 오류 세부 정보:';
+    vi.mocked(safeInvoke).mockRejectedValue(new Error('db unreadable'));
+
+    render(
+      <SettingsProvider>
+        <span>app</span>
+      </SettingsProvider>,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('설정 불러오기 실패');
+    expect(alert.textContent).toContain('설정을 불러오지 못했습니다.');
+    // The raw backend error message stays as-is.
+    expect(alert.textContent).toContain('db unreadable');
     expect(screen.queryByText('app')).toBeNull();
   });
 
