@@ -247,14 +247,20 @@ export function SessionLoadingOverlay({
 
   if (variant === 'blocking') {
     return (
-      <div className="flex h-full items-center justify-center p-4">
+      <div
+        className="flex h-full items-center justify-center p-4"
+        data-testid="session-loading-overlay"
+      >
         <div className="flex flex-col items-center gap-3">{content}</div>
       </div>
     );
   }
 
   return (
-    <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/60 backdrop-blur-[1px]">
+    <div
+      className="absolute inset-0 z-20 flex items-center justify-center bg-background/60 backdrop-blur-[1px]"
+      data-testid="session-loading-overlay"
+    >
       <div className="flex flex-col items-center gap-3 rounded-xl border border-border/60 bg-background/90 px-6 py-5 shadow-lg">
         {content}
       </div>

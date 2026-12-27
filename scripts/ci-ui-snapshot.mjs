@@ -73,6 +73,7 @@ const STEP_KINDS = new Set([
   'state',
   'fail',
   'respond',
+  'invokeDelay',
   'reload',
 ]);
 
@@ -775,6 +776,25 @@ try {
         response: value.response,
       });
     },
+    // #3825: hold the next N invokes of a named command pending for `ms`
+    // milliseconds so an in-flight window (the session hydration overlay)
+    // can be captured; safeInvoke waits before the real invoke.
+    invokeDelay: (value) => {
+      const command = value?.command;
+      const ms = value?.ms;
+      if (typeof command !== 'string' || !command.trim()) {
+        throw new Error('invokeDelay step requires a command name');
+      }
+      if (typeof ms !== 'number' || !(ms > 0)) {
+        throw new Error('invokeDelay step requires a positive ms');
+      }
+      const times = value.times;
+      return control('invoke-delay', {
+        command: command.trim(),
+        ms: Math.round(ms),
+        ...(times === undefined ? {} : { times }),
+      });
+    },
     // #3798: reload the webview page so the mount-time invokes re-fire and
     // consume the armed response; the following waitFor polls through the
     // reload. The `{}` body makes control() use POST — the route is
@@ -1095,6 +1115,13 @@ try {
         await control('ui/drag-drop', { type: 'leave' });
       } catch (error) {
         summary(`${name}: drag state reset failed: ${error.message}`);
+      }
+      // #3825: drop a delay armed by a previous screen likewise, so it cannot
+      // hold this screen's first invoke of the command pending.
+      try {
+        await control('invoke-delay', undefined, 'DELETE');
+      } catch (error) {
+        summary(`${name}: invoke-delay reset failed: ${error.message}`);
       }
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.

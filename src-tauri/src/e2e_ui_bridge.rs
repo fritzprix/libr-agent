@@ -167,6 +167,23 @@ pub fn e2e_take_invoke_response(command: String) -> Option<serde_json::Value> {
     }
 }
 
+/// Tauri command the frontend `safeInvoke` wrapper consults before the real
+/// invoke (#3825). Always registered so `tauri::generate_handler!` compiles
+/// in release builds; answers `null` in release builds or while nothing is
+/// armed.
+#[tauri::command]
+pub fn e2e_take_invoke_delay(command: String) -> Option<u64> {
+    #[cfg(all(debug_assertions, feature = "gui"))]
+    {
+        crate::server::e2e_control::take_invoke_delay(&command)
+    }
+    #[cfg(not(all(debug_assertions, feature = "gui")))]
+    {
+        let _ = command;
+        None
+    }
+}
+
 /// Report a request-scoped payload (inspect / target results) from the
 /// frontend back to the waiting control-plane handler.
 #[tauri::command]

@@ -56,6 +56,21 @@ export async function safeInvoke<T>(
       if (injected === true) {
         throw new Error(`E2E injected failure for ${cmd}`);
       }
+      // Debug-only invoke-delay injection (#3825): a running e2e run can arm
+      // a pending window for this exact command so in-flight states (the
+      // session hydration overlay) can be captured. The wait happens before
+      // the real invoke, so the caller's loading state stays visible.
+      let delayMs: number | null = null;
+      try {
+        delayMs = await invoke<number | null>('e2e_take_invoke_delay', {
+          command: cmd,
+        });
+      } catch {
+        // Platform without the debug command (e.g. plain browser dev): no injection.
+      }
+      if (delayMs !== null && delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
       // Debug-only canned invoke responses (#3798): a running e2e run can
       // arm a payload for this exact command so mount-time toasts (which
       // fire before any screen step can arm anything) can be captured after

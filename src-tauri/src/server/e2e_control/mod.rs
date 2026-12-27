@@ -12,6 +12,7 @@ mod devices_seed;
 mod fail_invoke;
 mod handlers;
 mod interactions;
+mod invoke_delay;
 mod respond_invoke;
 mod scheduled_tasks;
 mod session_state;
@@ -42,6 +43,13 @@ pub fn take_invoke_failure(command: &str) -> bool {
 /// debug builds.
 pub fn take_invoke_response(command: &str) -> Option<serde_json::Value> {
     respond_invoke::take(command)
+}
+
+/// Consume one armed invoke delay for `command` (#3825). Called by the
+/// always-compiled `e2e_ui_bridge::e2e_take_invoke_delay` Tauri command in
+/// debug builds.
+pub fn take_invoke_delay(command: &str) -> Option<u64> {
+    invoke_delay::take(command)
 }
 pub use handlers::{
     capability_guard, e2e_control_routes, e2e_control_routes_with_capability,

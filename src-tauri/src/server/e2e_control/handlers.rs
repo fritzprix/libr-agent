@@ -52,6 +52,7 @@ use super::fail_invoke::{handle_fail_invoke, handle_fail_invoke_clear};
 use super::interactions::{
     handle_circuit_break_resume, handle_get_interactions, handle_tool_approval, handle_user_prompt,
 };
+use super::invoke_delay::{handle_invoke_delay, handle_invoke_delay_clear};
 use super::respond_invoke::{handle_respond_invoke, handle_respond_invoke_clear};
 use super::scheduled_tasks::{handle_scheduled_task_create, handle_scheduled_task_delete};
 use super::session_state::{handle_session_state_hold, handle_session_state_release};
@@ -409,6 +410,24 @@ pub fn e2e_control_routes_with_capability(
         .and(warp::delete())
         .and_then(handle_respond_invoke_clear);
 
+    // POST /api/e2e-control/invoke-delay: hold the next N invokes of a named
+    // backend command pending so an in-flight window can be captured (#3825)
+    let invoke_delay = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("invoke-delay"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::post())
+        .and(super::super::routes::json_body())
+        .and_then(handle_invoke_delay);
+    let invoke_delay_clear = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("invoke-delay"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::delete())
+        .and_then(handle_invoke_delay_clear);
+
     // POST /api/e2e-control/devices/seed: insert known_peers rows so the
     // Devices tab renders per-device controls in the snapshot (#3768)
     let devices_seed = warp::path("api")
@@ -456,6 +475,8 @@ pub fn e2e_control_routes_with_capability(
         .or(fail_invoke_clear)
         .or(respond_invoke)
         .or(respond_invoke_clear)
+        .or(invoke_delay)
+        .or(invoke_delay_clear)
         .or(devices_seed)
         .or(settings_reset)
         .or(window)
