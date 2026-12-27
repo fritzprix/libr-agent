@@ -203,15 +203,36 @@ function runCargoTest(cargoArgs) {
   if (!env.CARGO_BUILD_JOBS) {
     env.CARGO_BUILD_JOBS = '1';
   }
+  // Defense in depth (#3803 G4.1): file-backed SQLite tests resolve their
+  // SQLCipher key via `resolve_db_key()`, which prefers LIBRAGENT_DB_KEY
+  // over the host OS keychain. Without a fallback, an un-isolated test
+  // would hang a headless macOS runner on an interactive keychain prompt
+  // (the Test (macos-15) hang the owner diagnosed on 2026-12-27). CI-only:
+  // local runs keep the real keychain behaviour. Tests that exercise
+  // missing/wrong keys override the env explicitly and stay unaffected.
+  if (env.CI && !env.LIBRAGENT_DB_KEY) {
+    env.LIBRAGENT_DB_KEY = '0123456789abcdef'.repeat(4);
+  }
   const result = spawnSync(process.execPath, [RUNNER, 'test', ...cargoArgs], {
     cwd: ROOT,
     encoding: 'utf8',
     stdio: ['inherit', 'pipe', 'pipe'],
+    // A target's full output (compile warnings, vendored openssl/nasm build
+    // logs, verbose test runs) can exceed Node's 1 MiB spawnSync default;
+    // exceeding it kills the child and surfaces as ENOBUFS instead of the
+    // test result (#3803 Test windows-latest). 64 MiB per stream is cheap
+    // next to the link memory this runner exists to save.
+    maxBuffer: 64 * 1024 * 1024,
     env,
   });
   if (result.error) {
     console.error(result.error.message);
-    return { status: 1, output: result.error.message };
+    // Keep whatever was captured before the failure so it stays diagnosable.
+    writeCapturedOutput(result.stdout ?? '', result.stderr ?? '');
+    return {
+      status: 1,
+      output: `${result.stdout ?? ''}${result.stderr ?? ''}${result.error.message}`,
+    };
   }
   const stdout = result.stdout ?? '';
   const stderr = result.stderr ?? '';

@@ -327,7 +327,7 @@ async fn inspect_session_degrades_on_legacy_schema_without_forked_from() {
     let db_path = db_dir.path().join("profile.db");
     profile_db_for_inspect(&db_path).await;
     {
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let conn = open_keyed(&db_path);
         conn.execute("ALTER TABLE sessions DROP COLUMN forked_from", [])
             .unwrap();
     }

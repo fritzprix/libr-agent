@@ -108,13 +108,48 @@ pub async fn connect_sqlite_with_app_pragmas(
     connect_sqlite_database(db_file_path, create_if_missing, SQLITE_POOL_MAX_CONNECTIONS).await
 }
 
+/// Open a file database with the app's runtime pragmas on a single pooled
+/// connection — the same connection shape `init_database` uses for startup
+/// migrations. Tests that run `Migrator::up` themselves need this: a
+/// table-rebuild migration's statements would hop across a multi-connection
+/// pool, and the transaction's connection would read the pre-drop schema at
+/// `ALTER TABLE ... RENAME TO` (#3798 CI: "there is already another table or
+/// index with this name: sessions").
+pub async fn connect_sqlite_single_connection(
+    db_file_path: &str,
+) -> DatabaseResult<DatabaseConnection> {
+    connect_sqlite_database(db_file_path, true, SQLITE_POOL_MIN_CONNECTIONS).await
+}
+
 async fn connect_sqlite_database(
     db_file_path: &str,
     create_if_missing: bool,
     max_connections: u32,
 ) -> DatabaseResult<DatabaseConnection> {
+    // SQLCipher at rest (#3789): the sqlite-vec auto-extension must be
+    // registered before any connection opens (init_database already calls it;
+    // doing it here too keeps every other caller safe, including the
+    // migration connection that recreates vec0 virtual tables).
+    register_sqlite_vec();
+
+    // In-memory databases have no on-disk content to protect; file databases
+    // get the resolved key on every pooled connection.
+    let db_key = if db_file_path.is_empty() || db_file_path == ":memory:" {
+        None
+    } else {
+        Some(super::db_crypto::resolve_db_key()?)
+    };
+
+    // One-time legacy migration: plaintext database → verified encrypted
+    // copy → atomic in-place swap. No-op for new or already-encrypted files.
+    if let Some(key) = &db_key {
+        if super::db_crypto::is_plaintext_sqlite_file(std::path::Path::new(db_file_path)) {
+            super::db_crypto::migrate_legacy_plaintext_to_encrypted(db_file_path, key).await?;
+        }
+    }
+
     let db_url_formatted = crate::utils::sqlite::format_sqlite_url(db_file_path);
-    let sqlite_opts = SqliteConnectOptions::from_str(&db_url_formatted)
+    let mut sqlite_opts = SqliteConnectOptions::from_str(&db_url_formatted)
         .map_err(|e| DatabaseError::ConnectionFailed(format!("Invalid SQLite path: {e}")))?
         .journal_mode(SqliteJournalMode::Wal)
         .busy_timeout(Duration::from_secs(5))
@@ -129,13 +164,21 @@ async fn connect_sqlite_database(
         .foreign_keys(true)
         .create_if_missing(create_if_missing);
 
+    if let Some(key) = &db_key {
+        // sqlx pre-orders the `key` pragma ahead of the other pragmas, so
+        // every pooled connection — including ones created lazily later —
+        // opens the database encrypted (spike #3784 REPORT.md, check 2). A
+        // wrong key fails closed through map_connect_error below.
+        sqlite_opts = sqlite_opts.pragma("key", key.pragma_value());
+    }
+
     let sqlx_pool = sea_orm::sqlx::sqlite::SqlitePoolOptions::new()
         .min_connections(SQLITE_POOL_MIN_CONNECTIONS)
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(SQLITE_POOL_ACQUIRE_TIMEOUT_SECS))
         .connect_with(sqlite_opts)
         .await
-        .map_err(|e| DatabaseError::ConnectionFailed(e.to_string()))?;
+        .map_err(|e| super::db_crypto::map_connect_error(db_file_path, e))?;
 
     Ok(SqlxSqliteConnector::from_sqlx_sqlite_pool(sqlx_pool))
 }

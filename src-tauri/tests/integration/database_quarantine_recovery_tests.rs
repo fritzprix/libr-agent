@@ -1,33 +1,45 @@
-use crate::common;
-
 use migration::MigratorTrait;
-use sea_orm::sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sea_orm::{ConnectionTrait, DatabaseBackend, SqlxSqliteConnector, Statement};
+use sea_orm::{ConnectionTrait, DatabaseBackend, Statement};
 use std::path::Path;
-use std::str::FromStr;
 use tauri_mcp_agent_lib::lifecycle::database::{
-    ensure_schema_not_from_future, init_database, inspect_user_data_summary,
-    maybe_restore_quarantined_database,
+    connect_sqlite_single_connection, ensure_schema_not_from_future, init_database,
+    inspect_user_data_summary, maybe_restore_quarantined_database,
 };
 use tauri_mcp_agent_lib::lifecycle::database_error::DatabaseError;
 use tauri_mcp_agent_lib::lifecycle::should_quarantine_on_init_failure;
 use tauri_mcp_agent_lib::migration::Migrator;
 use tauri_mcp_agent_lib::utils::sqlite::format_sqlite_url;
 
+/// SQLCipher at rest (#3789): every file-backed DB resolves its key through
+/// `db_crypto::resolve_db_key()`, which prefers `LIBRAGENT_DB_KEY` over the
+/// host OS keychain. Headless macOS CI runners block indefinitely on an
+/// interactive keychain prompt for unsigned test binaries, so file-backed
+/// tests pin a fixed key instead of touching the host keychain (owner
+/// diagnosis 2026-12-27T01:02:33Z; gatekeeper round 4 G4.1). Tests that
+/// exercise missing/wrong keys set the env explicitly and stay unaffected.
+const TEST_DB_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn ensure_test_db_key() {
+    let unset = std::env::var("LIBRAGENT_DB_KEY")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true);
+    if unset {
+        std::env::set_var("LIBRAGENT_DB_KEY", TEST_DB_KEY);
+    }
+}
+
 async fn open_file_db(path: &Path) -> sea_orm::DatabaseConnection {
-    common::register_sqlite_vec();
-    let url = format_sqlite_url(&path.to_string_lossy());
-    let options = SqliteConnectOptions::from_str(&url)
-        .expect("Invalid database URL")
-        .create_if_missing(true);
-
-    let pool = SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(options)
+    ensure_test_db_key();
+    // #3789: open through the app's factory so the file is keyed like every
+    // production connection, and a legacy plaintext file is migrated to
+    // encrypted once. A raw keyless pool fails with SQLITE_NOTADB ("file is
+    // not a database") against the encrypted file that init_database,
+    // maybe_restore_quarantined_database, or an earlier keyed open leaves
+    // behind. Single connection so the rebuild migrations below do not hop
+    // across pooled connections (see connect_sqlite_single_connection).
+    connect_sqlite_single_connection(&path.to_string_lossy())
         .await
-        .expect("Failed to create test pool");
-
-    SqlxSqliteConnector::from_sqlx_sqlite_pool(pool)
+        .expect("Failed to open test database with app pragmas")
 }
 
 async fn seed_session(db: &sea_orm::DatabaseConnection, session_id: &str) {
@@ -57,6 +69,15 @@ async fn restores_quarantined_database_when_active_db_is_empty() {
         .expect("Quarantined DB migrations should succeed");
 
     seed_session(&quarantined_db, "session-from-quarantine").await;
+
+    // The restore removes the active sidecars and copies the quarantined
+    // main file over the active one; in production this runs at startup with
+    // no other connection open (lifecycle/mod.rs:81). Close both connections
+    // and await their shutdown — `drop` skips the awaited worker close, so on
+    // Windows handles or WAL checkpoints may still be open when the restore
+    // copies the files (G2.1).
+    active_db.close().await.expect("close active db");
+    quarantined_db.close().await.expect("close quarantined db");
 
     let active_url = format_sqlite_url(&active_path.to_string_lossy());
     maybe_restore_quarantined_database(&active_url)
@@ -273,7 +294,9 @@ async fn aborts_startup_when_pre_migration_backup_fails() {
     ))
     .await
     .expect("Should forget one applied migration");
-    drop(db);
+    // Close (not `drop`) so the WAL checkpoint lands before init_database
+    // re-opens the file — the same Windows handle race as G2.1 above.
+    db.close().await.expect("close db before init_database");
 
     // Make the backup directory unwritable so VACUUM INTO cannot create a file.
     let backup_dir = db_path

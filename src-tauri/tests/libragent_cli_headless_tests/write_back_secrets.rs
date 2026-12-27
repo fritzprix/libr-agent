@@ -12,7 +12,7 @@ async fn write_back_redacts_profile_secrets_from_written_rows() {
     // snapshot exactly like a real user profile's would.
     let secret = "sk-REDACTME-0123456789abcdef";
     {
-        let conn = rusqlite::Connection::open(&src).unwrap();
+        let conn = open_keyed(&src);
         conn.execute(
             "INSERT INTO settings (key, value, created_at, updated_at) \
              VALUES ('serviceConfigs', ?1, 0, 0)",
@@ -28,7 +28,7 @@ async fn write_back_redacts_profile_secrets_from_written_rows() {
         .expect("bootstrap --session");
 
     {
-        let conn = rusqlite::Connection::open(&runtime.env.db_path).unwrap();
+        let conn = open_keyed(&runtime.env.db_path);
         conn.execute(
             "INSERT INTO messages (id, session_id, role, content, created_at, updated_at) \
              VALUES ('r-m-1', 's-cont', 'assistant', ?1, 900, 900)",
@@ -70,7 +70,7 @@ async fn write_back_failed_transaction_leaves_profile_unchanged() {
     // Pre-empt the run's session id so the transaction's first statement
     // fails on the primary key.
     {
-        let conn = rusqlite::Connection::open(&src).unwrap();
+        let conn = open_keyed(&src);
         conn.execute(
             "INSERT INTO sessions (id, status, model, provider, created_at, updated_at, \
              is_bookmarked, execution_mode, workspace_isolation) \
@@ -132,7 +132,7 @@ async fn write_back_fails_closed_when_the_secret_source_is_unreadable() {
     // cannot be built, so the write-back must abort rather than persist
     // rows that might be unredacted.
     {
-        let conn = rusqlite::Connection::open(&runtime.env.db_path).unwrap();
+        let conn = open_keyed(&runtime.env.db_path);
         conn.execute_batch("DROP TABLE settings;").unwrap();
     }
 
@@ -161,7 +161,7 @@ async fn write_back_leaves_short_values_under_secret_like_keys_intact() {
     // `maxTokens` matches the secret key heuristic but its value is an
     // ordinary short number; masking "4096" would corrupt history.
     {
-        let conn = rusqlite::Connection::open(&src).unwrap();
+        let conn = open_keyed(&src);
         conn.execute(
             "INSERT INTO settings (key, value, created_at, updated_at) \
              VALUES ('maxTokens', '4096', 0, 0)",
@@ -177,7 +177,7 @@ async fn write_back_leaves_short_values_under_secret_like_keys_intact() {
         .expect("bootstrap --session");
 
     {
-        let conn = rusqlite::Connection::open(&runtime.env.db_path).unwrap();
+        let conn = open_keyed(&runtime.env.db_path);
         conn.execute(
             "INSERT INTO messages (id, session_id, role, content, created_at, updated_at) \
              VALUES ('sv-m-1', 's-cont', 'assistant', ?1, 900, 900)",
@@ -357,7 +357,7 @@ async fn write_back_decides_fork_on_concurrent_writer_commit() {
     // A second connection (a GUI backend stand-in) holds the write lock.
     // The write-back's BEGIN IMMEDIATE must then wait (busy_timeout) and
     // decide after this writer commits its own message.
-    let writer = rusqlite::Connection::open(&src).unwrap();
+    let writer = open_keyed(&src);
     writer.execute_batch("BEGIN IMMEDIATE;").unwrap();
 
     let outcome = std::thread::scope(|scope| {

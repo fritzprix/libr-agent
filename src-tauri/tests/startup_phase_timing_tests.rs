@@ -3,13 +3,34 @@
 //! Optional: set `LIBRAGENT_STARTUP_BENCH_DB` to a SQLite DB path (or directory
 //! containing `libragent_v2.db`) to measure against a realistic copy.
 //! Without the env var, the test still measures a freshly migrated temp DB.
+//! A bench source DB encrypted with a different key needs `LIBRAGENT_DB_KEY`
+//! set to that key: `ensure_test_db_key` below only fills the env when it is
+//! unset, and the pinned fallback key opens only DBs it seeded itself.
 
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use sea_orm_migration::MigratorTrait;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-use tauri_mcp_agent_lib::lifecycle::database::init_database;
+use tauri_mcp_agent_lib::lifecycle::database::{connect_sqlite_single_connection, init_database};
 use tauri_mcp_agent_lib::migration::Migrator;
+
+/// SQLCipher at rest (#3789): every file-backed DB resolves its key through
+/// `db_crypto::resolve_db_key()`, which prefers `LIBRAGENT_DB_KEY` over the
+/// host OS keychain. Headless macOS CI runners block indefinitely on an
+/// interactive keychain prompt for unsigned test binaries, so file-backed
+/// tests pin a fixed key instead of touching the host keychain (owner
+/// diagnosis 2026-12-27T01:02:33Z; gatekeeper round 4 G4.1). Tests that
+/// exercise missing/wrong keys set the env explicitly and stay unaffected.
+const TEST_DB_KEY: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn ensure_test_db_key() {
+    let unset = std::env::var("LIBRAGENT_DB_KEY")
+        .map(|v| v.trim().is_empty())
+        .unwrap_or(true);
+    if unset {
+        std::env::set_var("LIBRAGENT_DB_KEY", TEST_DB_KEY);
+    }
+}
 
 fn resolve_bench_source_db() -> Option<PathBuf> {
     let raw = std::env::var("LIBRAGENT_STARTUP_BENCH_DB").ok()?;
@@ -36,8 +57,11 @@ fn copy_sqlite_tree(src: &Path, dest: &Path) {
 }
 
 async fn connect_file(path: &Path) -> DatabaseConnection {
-    let url = format!("sqlite://{}?mode=rwc", path.display());
-    sea_orm::Database::connect(&url)
+    // SQLCipher at rest (#3789): `init_database` seeded the file encrypted, so
+    // a bare `sqlite://` connect (no `PRAGMA key`) fails closed with
+    // SQLITE_NOTADB "file is not a database" on the first query — the
+    // `VACUUM INTO` below. Route through the app's keyed connection factory.
+    connect_sqlite_single_connection(&path.display().to_string())
         .await
         .expect("connect sqlite file")
 }
@@ -60,6 +84,7 @@ async fn time_migrator_up(db: &DatabaseConnection) -> u128 {
 
 #[tokio::test]
 async fn measure_startup_db_phases() {
+    ensure_test_db_key();
     let tmp = tempfile::tempdir().expect("tempdir");
     let work_db = tmp.path().join("bench.db");
 

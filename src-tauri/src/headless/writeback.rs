@@ -192,19 +192,25 @@ fn write_back_fresh_profile(
 }
 
 pub(super) fn open_read_only(path: &Path) -> Result<Connection, String> {
-    Connection::open_with_flags(
+    let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|e| format!("Failed to open database {path:?}: {e}"))
+    .map_err(|e| format!("Failed to open database {path:?}: {e}"))?;
+    // SQLCipher at rest (#3789): the profile database may be encrypted; a
+    // plaintext file (legacy, or a foreign SQLite file) stays keyless.
+    crate::lifecycle::db_crypto::apply_key_pragma_if_encrypted(&conn, path)?;
+    Ok(conn)
 }
 
 fn open_read_write(path: &Path) -> Result<Connection, String> {
-    Connection::open_with_flags(
+    let conn = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .map_err(|e| format!("Failed to open profile database {path:?}: {e}"))
+    .map_err(|e| format!("Failed to open profile database {path:?}: {e}"))?;
+    crate::lifecycle::db_crypto::apply_key_pragma_if_encrypted(&conn, path)?;
+    Ok(conn)
 }
 
 /// #3769 (item 5): ownership of `session_id` by the profile database, for the
