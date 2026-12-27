@@ -85,6 +85,7 @@ pnpm rust:test --test integration_tests -- workspace_skill_access_regression_tes
 
 # Run tests (edit-file-only build; anchor/editFile regression)
 pnpm rust:test:edit-file
+pnpm rust:test:edit-file:integration   # non-Windows only: the monolith is cfg(not(windows))
 
 # Complete Rust validation
 pnpm rust:validate
