@@ -391,9 +391,9 @@ describe('rust-tests-sequential feature gating', () => {
 });
 describe('rust-tests-sequential per-target timeout (#3812)', () => {
   describe('targetTimeoutMs', () => {
-    it('defaults to 10 minutes when the env override is missing', () => {
+    it('defaults to 20 minutes when the env override is missing', () => {
       expect(targetTimeoutMs({})).toBe(DEFAULT_TARGET_TIMEOUT_MS);
-      expect(DEFAULT_TARGET_TIMEOUT_MS).toBe(600_000);
+      expect(DEFAULT_TARGET_TIMEOUT_MS).toBe(1_200_000);
     });
 
     it('honors a valid RUST_TEST_TARGET_TIMEOUT_MS override', () => {
@@ -493,7 +493,7 @@ describe('rust-tests-sequential per-target timeout (#3812)', () => {
 
     it('does not retry a timeout whose flushed output contains an exec-lock phrase (#3812 G1.2)', () => {
       // A hung Windows target can print `os error 32` before blocking; the
-      // output regex alone would retry the 10-minute hang four more times.
+      // output regex alone would retry the 20-minute hang four more times.
       let calls = 0;
       const status = runCargoTestWithRetries(['--test', 'hangy'], 'hangy', {
         runCargoTest: () => {
@@ -503,7 +503,7 @@ describe('rust-tests-sequential per-target timeout (#3812)', () => {
             timedOut: true,
             output:
               'error: os error 32: the process cannot access the file\n' +
-              'TIMED OUT after 600000ms on hangy',
+              'TIMED OUT after 1200000ms on hangy',
           };
         },
         maxAttempts: MAX_ATTEMPTS_WINDOWS,

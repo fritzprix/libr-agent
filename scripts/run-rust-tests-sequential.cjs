@@ -154,10 +154,15 @@ const EAGAIN_RETRY_DELAY_MS = 10;
 /**
  * Per-target hang guard (#3812). A single blocked test target (the macOS
  * keychain GUI prompt on `persistence_query_tests`, #3803) used to stall the
- * whole runner for GitHub Actions' 6h default. 10 min per target is far above
- * any real target and far below the job cap.
+ * whole runner for GitHub Actions' 6h default.
+ *
+ * 20 min per target (#3820): the first 10-min default sat right on the
+ * slowest real target — the Windows `--lib` target measures ~602 s in a
+ * green run (run 52063995545) and failed deterministically at 600 s.
+ * 20 min keeps ~2x headroom there while the 90-min step cap and 120-min
+ * job cap in ci.yml remain the true hang bounds.
  */
-const DEFAULT_TARGET_TIMEOUT_MS = 600_000;
+const DEFAULT_TARGET_TIMEOUT_MS = 1_200_000;
 
 /** Reads `RUST_TEST_TARGET_TIMEOUT_MS`; falls back to the default when invalid. */
 function targetTimeoutMs(env = process.env) {
