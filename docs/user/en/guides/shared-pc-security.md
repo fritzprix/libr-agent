@@ -35,7 +35,7 @@ An unlocked idle PC makes account separation pointless. Require a **password aft
 
 Conversation data lives in files on the PC. **Full-disk encryption (FDE)** is what stops someone who steals or loses the whole machine from reading those files.
 
-- **macOS**: FileVault — System Settings → Privacy & Security (or Login Screen & menu) → "Turn On FileVault".
+- **macOS**: FileVault — System Settings → Privacy & Security → "Turn On FileVault".
 - **Windows**: BitLocker — Settings → Privacy & security → Device encryption / BitLocker drive encryption. On non-Pro Windows, device encryption covers the same ground.
 - **Linux**: encrypt the disk with LUKS during installation. On an installed PC without FDE, encrypt the **home directory** instead (for example eCryptfs).
 
@@ -51,7 +51,9 @@ LibrAgent encrypts conversations with no extra setup:
 - **The key is managed for you.** Each OS account gets a random 256-bit key generated on first launch and stored in the **OS keychain** (Windows Credential Manager, macOS Keychain, Linux Secret Service). The keychain entry is named `com.libr-agent.db`. You never pick a password or handle a key file.
 - **Hosts without a keychain** (Linux servers without Secret Service, containers) store the key in a 0600-permission file (owner read/write only) inside the app data folder.
 - **Old unencrypted databases migrate automatically.** Data created before encryption was introduced is converted to an encrypted file on first launch, with verification. If anything fails, the original file is left untouched — no data loss.
-- **Backups are encrypted.** Exporting (backing up) asks you to set a password, and only that password can restore the file. Keeping the backup file somewhere private remains your job.
+- **Automatic database backups are encrypted.** The app snapshots the conversation database into a `backups` folder inside its data folder (five most recent kept). Those snapshots carry the same SQLCipher encryption and the same automatically managed key — no password is involved — and are readable by the owner only.
+- **Settings and data exports ask for a password only with sensitive data.** The Migration export encrypts its archive with a password you set when "Include sensitive data" is on; with that option off the archive is a plain, unencrypted ZIP. Treat both as private files.
+- **Session exports are plain files.** Markdown and ATIF exports contain the conversation text unencrypted. Keep them where only you can reach them.
 - **Where data is stored** depends on the OS account:
   - Windows: `C:\Users\<account>\AppData\Roaming\com.fritzprix.libragent`
   - macOS: `~/Library/Application Support/com.fritzprix.libragent`
@@ -61,14 +63,15 @@ LibrAgent encrypts conversations with no extra setup:
 
 ## 5. Who protects what
 
-| Protected thing                                 | Provided by                 | Threat it covers                               |
-| ----------------------------------------------- | --------------------------- | ---------------------------------------------- |
-| Conversations and settings separated per person | OS account separation       | Someone opening LibrAgent from another account |
-| The screen while you are away                   | OS screen lock              | A passing glance                               |
-| Files on a lost or stolen PC                    | OS full-disk encryption     | Someone taking the whole machine               |
-| The conversation database file                  | LibrAgent (SQLCipher)       | Someone copying the database file directly     |
-| An exported backup file                         | The backup password you set | Someone taking the backup file away            |
-| Conversations in active use (memory, local API) | Nothing — not protectable   | Someone signed in to the same account          |
+| Protected thing                                 | Provided by                                                           | Threat it covers                               |
+| ----------------------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------- |
+| Conversations and settings separated per person | OS account separation                                                 | Someone opening LibrAgent from another account |
+| The screen while you are away                   | OS screen lock                                                        | A passing glance                               |
+| Files on a lost or stolen PC                    | OS full-disk encryption                                               | Someone taking the whole machine               |
+| The conversation database file                  | LibrAgent (SQLCipher)                                                 | Someone copying the database file directly     |
+| Conversation database snapshots (`backups/`)    | LibrAgent (same SQLCipher key)                                        | Someone copying a snapshot file                |
+| Exported archives and session files             | The user: a password on sensitive-data exports; plain files otherwise | Someone taking the exported file away          |
+| Conversations in active use (memory, local API) | Nothing — not protectable                                             | Someone signed in to the same account          |
 
 ---
 
@@ -76,7 +79,7 @@ LibrAgent encrypts conversations with no extra setup:
 
 - **Workspace files stay unencrypted.** Agents work with code, documents, and images directly, so those files cannot be encrypted by the app. Folder-level protection belongs to the OS (folder permissions, home-directory encryption).
 - **Active conversations are a blind spot.** Someone signed in to the same account can inspect memory or call the local API and read conversations while the app runs. At-rest encryption stops people who take the file away — not people who sit down at the account.
-- **A forgotten backup password** means the backup file can never be opened again.
+- **A forgotten export password** (used only on sensitive-data exports) means that archive can never be opened again. Plain session exports and plain archives are readable by whoever holds the file.
 - The table above only holds while screen lock, FDE, and account separation are all on. The weakest one sets the limit.
 
 ---
@@ -87,4 +90,4 @@ LibrAgent encrypts conversations with no extra setup:
 2. [ ] Screen lock with password re-authentication after sleep is on.
 3. [ ] FileVault / BitLocker / LUKS (or home-directory encryption) is on.
 4. [ ] LibrAgent encrypts conversations with no setup (keychain entry: `com.libr-agent.db`).
-5. [ ] Backups (exports) use a password, and backup files are kept somewhere private.
+5. [ ] Automatic database snapshots are encrypted and owner-only; sensitive-data exports use a password; all exported files are kept somewhere private.
