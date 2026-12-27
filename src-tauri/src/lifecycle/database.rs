@@ -148,6 +148,23 @@ async fn connect_sqlite_database(
         }
     }
 
+    // #3790: legacy plaintext database backups must not stay readable on
+    // disk. Re-encrypt them in place; a failure warns but never blocks boot.
+    if let Some(key) = &db_key {
+        match super::database_backup::BackupManager::new(db_file_path)
+            .sanitize_legacy_backups(key)
+            .await
+        {
+            Ok(count) if count > 0 => {
+                info!("🔐 Re-encrypted {count} legacy plaintext backup(s)");
+            }
+            Ok(_) => {}
+            Err(err) => {
+                warn!("⚠️ Legacy backup sanitize skipped: {err}");
+            }
+        }
+    }
+
     let db_url_formatted = crate::utils::sqlite::format_sqlite_url(db_file_path);
     let mut sqlite_opts = SqliteConnectOptions::from_str(&db_url_formatted)
         .map_err(|e| DatabaseError::ConnectionFailed(format!("Invalid SQLite path: {e}")))?

@@ -156,8 +156,8 @@ pub async fn agent_handle_llm_response(
             .unwrap_or(0),
         assistant_message.content.len()
     );
-
-    log::debug!("📥 Full message received: {:#?}", assistant_message);
+    // #3790 G1.4: the old `{:#?}` debug dump wrote the raw conversation
+    // body into logs/*.log; the metadata line above carries the safe fields.
 
     manager
         .handle_llm_response(session_id.clone(), assistant_message)

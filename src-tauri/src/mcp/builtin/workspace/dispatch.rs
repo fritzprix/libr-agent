@@ -21,6 +21,8 @@ const REDACTED_ARG_KEYS: &[&str] = &[
     "script",
     "input",
     "env",
+    // #3790: agent__messageToSession and friends carry conversation bodies.
+    "message",
 ];
 
 fn summarize_redacted_value(value: &Value) -> Value {
@@ -365,5 +367,24 @@ mod tests {
         let pattern_logged = logged["pattern"].as_str().expect("string summary");
         assert!(pattern_logged.ends_with("... (180 bytes)"));
         assert!(pattern_logged.len() < long_pattern.len());
+    }
+
+    #[test]
+    fn logged_args_redacts_conversation_bodies_under_content_keys() {
+        // #3790: conversation text reaching a tool call (write_file content,
+        // message payloads) must not land in logs/*.log even in fragments.
+        let body =
+            "Dear diary, the whole conversation body that must not reach the log. ".repeat(10);
+        let args = json!({
+            "path": "notes.md",
+            "content": body.clone(),
+            "message": body.clone(),
+        });
+        let serialized = logged_args(&args, &SecretMap::default()).to_string();
+
+        assert!(!serialized.contains("Dear diary"), "{serialized}");
+        assert!(serialized.contains("<redacted:"), "{serialized}");
+        // Non-content keys stay useful for debugging.
+        assert!(serialized.contains("notes.md"), "{serialized}");
     }
 }
