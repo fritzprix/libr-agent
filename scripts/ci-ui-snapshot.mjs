@@ -1090,6 +1090,18 @@ try {
       }
       await sleep(400);
     }
+    // #3825: dump the testids present (with visibility) so a settle failure
+    // distinguishes "element unmounted early" from "rendered hidden" from
+    // "bridge returned nothing" without a local repro.
+    try {
+      const all = await elements('[data-testid]');
+      const present = all.elements
+        .map((e) => `${e.testId || '(no id)'}${e.visible ? '' : ':hidden'}`)
+        .join(', ');
+      summary(`settle diag ${selector}: ${present || '(none)'}`);
+    } catch {
+      /* best effort */
+    }
     throw new Error(
       `settle timed out for ${selector}: ${lastNote}, last rect ${JSON.stringify(lastRect)}`,
     );
