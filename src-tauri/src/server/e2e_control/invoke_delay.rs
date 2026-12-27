@@ -92,6 +92,9 @@ pub(crate) async fn handle_invoke_delay(
         Err((status, error)) => return Ok(json_error(status, error)),
     };
     arm(&command, ms, times);
+    // #3825: trace arm/clear so a runner timeout can be diagnosed from
+    // app.log (was the delay armed at all, and when did it vanish?).
+    log::info!("[e2e-control] invoke-delay armed: {command} {ms}ms x{times}");
     Ok(json_ok(&serde_json::json!({
         "armed": { "command": command, "ms": ms, "times": times }
     })))
@@ -102,6 +105,9 @@ pub(crate) async fn handle_invoke_delay(
 /// screen that never reached its capture cannot leak into the next one.
 pub(crate) async fn handle_invoke_delay_clear() -> Result<JsonReply, warp::Rejection> {
     clear();
+    // #3825: see the arm trace above — a clear right after an arm explains a
+    // delay that never reaches its invoke.
+    log::info!("[e2e-control] invoke-delay cleared");
     Ok(json_ok(&serde_json::json!({ "cleared": true })))
 }
 

@@ -701,7 +701,21 @@ try {
     waitFor: (selector) =>
       poll(`visible ${selector}`, WAIT_FOR_POLL_ATTEMPTS, async () =>
         (await elements(selector)).elements.some((element) => element.visible),
-      ),
+      ).catch(async (error) => {
+        // #3825: on timeout, dump the testids present with their visibility
+        // so the job log distinguishes "never rendered" from "rendered
+        // hidden" without a local repro.
+        try {
+          const all = await elements('[data-testid]');
+          const present = all.elements
+            .map((e) => `${e.testId || '(no id)'}${e.visible ? '' : ':hidden'}`)
+            .join(', ');
+          summary(`waitFor diag ${selector}: ${present || '(none)'}`);
+        } catch {
+          /* best effort */
+        }
+        throw error;
+      }),
     // #3589: absence assertion — the inverse of waitFor with the same poll
     // budget, so a screen can end on "the element is gone" (post-action PNG).
     waitGone: (selector) =>

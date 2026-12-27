@@ -49,7 +49,18 @@ pub fn take_invoke_response(command: &str) -> Option<serde_json::Value> {
 /// always-compiled `e2e_ui_bridge::e2e_take_invoke_delay` Tauri command in
 /// debug builds.
 pub fn take_invoke_delay(command: &str) -> Option<u64> {
-    invoke_delay::take(command)
+    let delay = invoke_delay::take(command);
+    // #3825: trace every probe outcome so a runner timeout can be told apart
+    // from "delay never consumed" in app.log (the frontend probes bypass the
+    // RustBackendClient invoke log).
+    log::debug!(
+        "[e2e-control] invoke-delay take {command}: {}",
+        match delay {
+            Some(ms) => format!("{ms}ms consumed"),
+            None => "nothing armed".to_string(),
+        }
+    );
+    delay
 }
 pub use handlers::{
     capability_guard, e2e_control_routes, e2e_control_routes_with_capability,
