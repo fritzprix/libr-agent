@@ -1,6 +1,7 @@
 use super::AgentSessionManager;
 use crate::agent::events::AgentEventDispatcher;
 use crate::models::chat::Message;
+use crate::repositories::pending_queue_repository::PendingQueueRepository;
 use crate::repositories::SessionStatus;
 use std::sync::Arc;
 
@@ -453,13 +454,14 @@ pub async fn inject_messages(
                 return;
             }
 
-            // Trigger LLM to pick up where it left off
+            // Trigger LLM to pick up where it left off. Tier2Only (#3804).
             if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
                 &session_repo,
                 &active_sessions,
                 &proxy_manager,
                 events.as_ref(),
                 session_id_clone.clone(),
+                crate::agent::state::ClaimScope::Tier2Only,
             )
             .await
             {
@@ -516,7 +518,10 @@ impl AgentSessionManager {
         .await
     }
 
-    pub async fn get_pending_queue(&self, session_id: &str) -> Result<Vec<Message>, String> {
+    pub async fn get_pending_queue(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<crate::models::pending::PendingQueueItem>, String> {
         self.ensure_session_active(session_id).await?;
         crate::agent::pending_queue::list_pending_messages(&self.active_sessions, session_id).await
     }
@@ -534,6 +539,82 @@ impl AgentSessionManager {
             message_id,
         )
         .await
+    }
+
+    /// Promote or demote a waiting prompt between tiers (#3804).
+    ///
+    /// Updates the in-memory manager and the durable index, then re-emits
+    /// `PendingQueueUpdated` so every listener sees the new claim order.
+    /// Returns `false` when the prompt was already claimed or cancelled.
+    pub async fn set_pending_prompt_tier(
+        &self,
+        session_id: &str,
+        message_id: &str,
+        tier: crate::models::pending::PendingTier,
+    ) -> Result<bool, String> {
+        self.ensure_session_active(session_id).await?;
+        let owned = {
+            let sessions = self.active_sessions.read().await;
+            let Some(session) = sessions.get(session_id) else {
+                return Err(format!("Session not found: {session_id}"));
+            };
+            let owned_result = session
+                .pending_events
+                .write()
+                .await
+                .set_tier(message_id, tier);
+            owned_result
+        };
+        if !owned {
+            return Ok(false);
+        }
+
+        match crate::state::get_pending_queue_repository()
+            .update_tier(message_id, tier)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                // Index row vanished between the memory write and this update —
+                // a concurrent claim/cancel owns the prompt now; nothing to fix.
+                log::warn!(
+                    "Tier update for pending prompt {} (session {}) found no index row; it was claimed or cancelled concurrently",
+                    message_id,
+                    session_id
+                );
+            }
+            Err(error) => {
+                // Roll the in-memory change back so UI and index cannot diverge.
+                let previous = if tier == crate::models::pending::PendingTier::Immediate {
+                    crate::models::pending::PendingTier::Idle
+                } else {
+                    crate::models::pending::PendingTier::Immediate
+                };
+                let sessions = self.active_sessions.read().await;
+                if let Some(session) = sessions.get(session_id) {
+                    session
+                        .pending_events
+                        .write()
+                        .await
+                        .set_tier(message_id, previous);
+                }
+                return Err(format!("Failed to persist pending prompt tier: {error}"));
+            }
+        }
+
+        log::info!(
+            "Pending prompt {} for session {} re-tiered to {:?} (#3804)",
+            message_id,
+            session_id,
+            tier
+        );
+        crate::agent::pending_queue::emit_pending_queue_updated(
+            &self.active_sessions,
+            self.events.as_ref(),
+            session_id,
+        )
+        .await?;
+        Ok(true)
     }
 
     /// Remove a message from the in-memory cache.

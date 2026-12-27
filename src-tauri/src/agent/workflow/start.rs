@@ -305,13 +305,15 @@ pub async fn start_workflow(
             return;
         }
 
-        // Request LLM completion with cached messages
+        // Request LLM completion with cached messages. Tier2Only (#3804):
+        // Tier 1 waiters stay for the finish continuation of this turn.
         if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
             &session_repo,
             &active_sessions,
             &proxy_manager,
             dispatcher.as_ref(),
             session_id_clone.clone(),
+            crate::agent::state::ClaimScope::Tier2Only,
         )
         .await
         {

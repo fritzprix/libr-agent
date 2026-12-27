@@ -75,10 +75,12 @@ pub async fn resume_workflow(
         let active = active_sessions.read().await;
         if let Some(session) = active.get(&session_id) {
             // Issue #2898: resuming an Idle session whose transcript already
-            // ends with a completed assistant turn has nothing to continue.
+            // ends with a completed assistant turn has nothing to continue —
+            // unless waiters are queued (#3804): they still need a turn.
             if session.metadata.status == SessionStatus::Idle
                 && session.pending_approvals.read().await.is_empty()
                 && has_completed_assistant_tail(&session.messages.read().await)
+                && !session.pending_events.read().await.has_pending()
             {
                 log::info!(
                     "Nothing to resume for session {}: idle with a completed assistant turn; staying Idle",
@@ -211,13 +213,15 @@ pub async fn resume_workflow(
             return;
         }
 
-        // Trigger LLM to pick up where it left off
+        // Trigger LLM to pick up where it left off. All (#3804): a resumed
+        // workflow continues on the same session and may claim every tier.
         if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
             &session_repo,
             &active_sessions,
             &proxy_manager,
             dispatcher.as_ref(),
             session_id_clone.clone(),
+            crate::agent::state::ClaimScope::All,
         )
         .await
         {

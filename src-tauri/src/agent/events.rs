@@ -3,6 +3,7 @@ use crate::agent::llm::types::{
 };
 use crate::agent::runtime_state::SessionRuntimeState;
 use crate::models::chat::Message;
+use crate::models::pending::PendingQueueItem;
 use crate::repositories::SessionStatus;
 use serde::{Deserialize, Serialize};
 
@@ -226,10 +227,11 @@ pub enum AgentEvent {
     },
 
     /// Waiting user prompts that are not yet part of the active turn.
+    /// Each item carries its waiting tier (#3804).
     #[serde(rename_all = "camelCase")]
     PendingQueueUpdated {
         session_id: String,
-        messages: Vec<Message>,
+        messages: Vec<PendingQueueItem>,
     },
 
     /// A live piece of a turn the Rust LLM executor is answering (#2786).

@@ -303,13 +303,15 @@ pub async fn continue_workflow_after_tool(
                     return Ok(());
                 }
 
-                // Request next LLM completion
+                // Request next LLM completion. Tier2Only (#3804): a
+                // PostToolBatch restart is a fresh turn, not a finish drain.
                 if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
                     session_repo,
                     active_sessions,
                     proxy_manager,
                     dispatcher,
                     session_id,
+                    crate::agent::state::ClaimScope::Tier2Only,
                 )
                 .await
                 {

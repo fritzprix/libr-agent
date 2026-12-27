@@ -66,8 +66,9 @@ use commands::agent_commands::{
     agent_pause_workflow, agent_regenerate_last_turn, agent_report_llm_streaming_issue,
     agent_reset_session_tool_override, agent_respond_channel_permission,
     agent_respond_tool_approval, agent_resume_session, agent_resume_workflow, agent_send_message,
-    agent_set_execution_mode, agent_submit_user_prompt, agent_terminate_workflow,
-    agent_toggle_session_bookmark, agent_update_session_config, agent_update_session_name,
+    agent_set_execution_mode, agent_set_pending_prompt_tier, agent_submit_user_prompt,
+    agent_terminate_workflow, agent_toggle_session_bookmark, agent_update_session_config,
+    agent_update_session_name,
 };
 #[cfg(feature = "gui")]
 use commands::assistant_crud_commands::{
@@ -386,6 +387,7 @@ pub(crate) fn configure_tauri_builder(
             agent_append_tool_messages,
             agent_get_pending_queue,
             agent_cancel_pending_prompt,
+            agent_set_pending_prompt_tier,
             agent_inject_channel_message,
             agent_inject_channel_message_auto,
             agent_respond_channel_permission,

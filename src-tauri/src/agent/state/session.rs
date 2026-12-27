@@ -334,6 +334,7 @@ pub(crate) fn build_test_session(session_id: &str) -> AgentSession {
 mod tests {
     use super::*;
     use crate::agent::state::{CompactionKind, CompactionPhase, PendingApprovalKind, PendingEvent};
+    use crate::models::pending::PendingTier;
     use std::collections::HashSet;
 
     #[tokio::test]
@@ -398,7 +399,10 @@ mod tests {
             .pending_events
             .write()
             .await
-            .add(PendingEvent::Message("event-1".to_string()));
+            .add(PendingEvent::Message {
+                id: "event-1".to_string(),
+                tier: PendingTier::Idle,
+            });
 
         // Run compaction active work (change phase to something non-Idle)
         session

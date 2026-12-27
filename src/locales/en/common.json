@@ -1996,6 +1996,13 @@
       "cancel": "Cancel queued prompt",
       "cancelNamed": "Cancel queued prompt: {{preview}}",
       "cancelFailed": "Could not cancel the queued prompt. Please try again.",
+      "tierIdle": "When idle",
+      "tierImmediate": "Next turn",
+      "promote": "Run next",
+      "demote": "Wait for idle",
+      "promoteNamed": "Run next: {{preview}}",
+      "demoteNamed": "Wait for idle: {{preview}}",
+      "tierUpdateFailed": "Could not update when this prompt runs. Please try again.",
       "more": "+{{count}} more"
     },
     "bubble": {

@@ -1996,6 +1996,13 @@
       "cancel": "Abbrechen",
       "cancelNamed": "Wartenden Prompt abbrechen: {{preview}}",
       "cancelFailed": "Der wartende Prompt konnte nicht abgebrochen werden. Bitte versuche es erneut.",
+      "tierIdle": "Nach dem aktuellen Lauf",
+      "tierImmediate": "Im nächsten Durchlauf",
+      "promote": "Nächsten Lauf",
+      "demote": "Bis zum Ende des aktuellen Laufs warten",
+      "promoteNamed": "Nächsten Lauf: {{preview}}",
+      "demoteNamed": "Bis zum Ende des aktuellen Laufs warten: {{preview}}",
+      "tierUpdateFailed": "Der Ausführungszeitpunkt konnte nicht geändert werden. Bitte versuche es erneut.",
       "more": "+{{count}} weitere"
     },
     "bubble": {

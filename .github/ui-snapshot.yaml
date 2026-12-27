@@ -625,6 +625,22 @@ screens:
       - llm: { text: 'Held until released.', hold: true }
       - send: Tell me something that stays in flight.
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3804: tiered waiting prompts. The held turn keeps the session Busy, so a
+  # second send lands in the pending queue: the front card carries the Tier 1
+  # badge (Clock, "When idle") and the promote button (Zap, "Run next").
+  # Clicking promote re-tiers the card to Tier 2 (data-tier="immediate",
+  # Zap "Next turn"); that post-action frame is the capture target.
+  - name: chat-session-pending-queue-tiers
+    steps:
+      - session: queue-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: Follow-up that waits in the queue.
+      - waitFor: '[data-pending-card]'
+      - click: '[data-pending-card][data-front="true"] [data-testid="pending-tier-button"]'
+      - waitFor: '[data-pending-card][data-tier="immediate"]'
   # #3601: the blocking loader's failed state. Production keeps it for one
   # round trip: the provisioning failure flips the session status to Error
   # right after the failed runtime state lands, swapping the loader out.

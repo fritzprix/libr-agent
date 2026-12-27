@@ -16,8 +16,8 @@ use tauri_mcp_agent_lib::agent::llm::types::{
 };
 use tauri_mcp_agent_lib::agent::session_bus::SessionBus;
 use tauri_mcp_agent_lib::agent::state::{
-    AgentSession, CompactionKind, CompactionPhase, CompactionResumeAction, CompactionRuntimeState,
-    InFlightCompaction, PendingEvent, PendingEventManager,
+    AgentSession, ClaimScope, CompactionKind, CompactionPhase, CompactionResumeAction,
+    CompactionRuntimeState, InFlightCompaction, PendingEvent, PendingEventManager,
 };
 use tauri_mcp_agent_lib::agent::workflow::{
     compact_pending_continue_kind, CompactPendingContinueKind,
@@ -25,6 +25,7 @@ use tauri_mcp_agent_lib::agent::workflow::{
 use tauri_mcp_agent_lib::agent::ExecutionMode;
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
 use tauri_mcp_agent_lib::models::chat::Message;
+use tauri_mcp_agent_lib::models::pending::PendingTier;
 use tauri_mcp_agent_lib::repositories::{
     InMemorySessionRepository, MessageRepository, PendingQueueRepository, SessionMetadata,
     SessionRepository, SessionStatus, SqliteMessageRepository, SqlitePendingQueueRepository,
@@ -618,6 +619,7 @@ async fn preflight_pending_is_claimed_on_resumed_turn() {
         &active_sessions,
         &NoopDispatcher,
         &session_id,
+        ClaimScope::All,
     )
     .await
     .expect("claim after resume");
@@ -673,6 +675,7 @@ async fn race_enqueue_after_claim_leaves_remainder_for_next_turn() {
         &active_sessions,
         &NoopDispatcher,
         &session_id,
+        ClaimScope::All,
     )
     .await
     .expect("claim first batch");
@@ -729,7 +732,10 @@ async fn blocking_compact_failure_preserves_pending_queue() {
         .pending_events
         .write()
         .await
-        .add(PendingEvent::Message("survivor".to_string()));
+        .add(PendingEvent::Message {
+            id: "survivor".to_string(),
+            tier: PendingTier::Idle,
+        });
 
     let active_sessions = Arc::new(RwLock::new(HashMap::from([(
         session_id.to_string(),

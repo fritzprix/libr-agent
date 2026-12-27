@@ -1996,6 +1996,13 @@
       "cancel": "Cancelar",
       "cancelNamed": "Cancelar prompt na fila: {{preview}}",
       "cancelFailed": "Não foi possível cancelar o prompt na fila. Tente novamente.",
+      "tierIdle": "Ao terminar a tarefa atual",
+      "tierImmediate": "No próximo turno",
+      "promote": "Executar no próximo turno",
+      "demote": "Esperar a tarefa atual terminar",
+      "promoteNamed": "Executar no próximo turno: {{preview}}",
+      "demoteNamed": "Esperar a tarefa atual terminar: {{preview}}",
+      "tierUpdateFailed": "Não foi possível alterar o momento de execução. Tente novamente.",
       "more": "+{{count}} mais"
     },
     "bubble": {

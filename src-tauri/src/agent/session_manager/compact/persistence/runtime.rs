@@ -84,12 +84,14 @@ pub(in super::super) fn spawn_resume_completion(
     let resume_session_id = session_id.to_string();
 
     tokio::spawn(async move {
+        // Tier2Only (#3804): post-compaction resume is a fresh turn.
         if let Err(error) = crate::agent::llm::request_llm_completion_with_recovery(
             &session_repo,
             &active_sessions,
             &proxy_manager,
             event_dispatcher.as_ref(),
             resume_session_id.clone(),
+            crate::agent::state::ClaimScope::Tier2Only,
         )
         .await
         {

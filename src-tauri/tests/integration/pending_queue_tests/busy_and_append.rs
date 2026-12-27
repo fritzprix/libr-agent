@@ -142,7 +142,7 @@ async fn inject_messages_to_session_during_busy_splits_user_and_non_user() {
     .await
     .expect("list pending");
     assert_eq!(pending.len(), 1, "only user message in pending queue");
-    assert_eq!(pending[0].id, "user-busy");
+    assert_eq!(pending[0].message.id, "user-busy");
 
     // 2. Session cache should immediately contain tool-busy (bypassed pending queue)
     {
@@ -229,7 +229,11 @@ async fn take_pending_message_ids_leaves_arrivals_after_snapshot() {
     )
     .await
     .expect("take snapshot ids");
-    assert_eq!(taken, vec!["snap-first".to_string()]);
+    let taken_ids: Vec<String> = taken
+        .into_iter()
+        .map(|event| event.message_id().to_string())
+        .collect();
+    assert_eq!(taken_ids, vec!["snap-first".to_string()]);
 
     let remaining = {
         let sessions = active_sessions.read().await;

@@ -8,6 +8,8 @@ pub struct Model {
     pub session_id: String,
     pub created_at: i64,
     pub queue_seq: i64,
+    /// Waiting tier (#3804): 1 = idle follow-up, 2 = immediate next-turn.
+    pub tier: i32,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

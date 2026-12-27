@@ -2,7 +2,7 @@
 
 use super::WorkflowRestart;
 use crate::agent::events::AgentEventDispatcher;
-use crate::agent::state::AgentSession;
+use crate::agent::state::{AgentSession, ClaimScope};
 use crate::mcp::MCPServiceProxyManager;
 use crate::repositories::SessionRepository;
 use std::collections::HashMap;
@@ -181,6 +181,9 @@ pub(super) async fn maybe_continue_from_stop_hook(
 
     let transition = evaluate_stop_hook_outcome(session_id, event, outcome);
     if transition == StopHookTransition::Continue {
+        // A hook-continued turn is still part of the current workflow: it may
+        // claim only Tier 2 prompts (#3804). Tier 1 waiters stay for the
+        // finish continuation (`continue_workflow_if_pending_events`).
         restart
             .restart(
                 session_repo,
@@ -188,6 +191,7 @@ pub(super) async fn maybe_continue_from_stop_hook(
                 proxy_manager,
                 dispatcher,
                 session_id.to_string(),
+                ClaimScope::Tier2Only,
             )
             .await?;
     }

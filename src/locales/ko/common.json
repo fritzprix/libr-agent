@@ -1986,6 +1986,13 @@
       "cancel": "대기 중인 프롬프트 취소",
       "cancelNamed": "대기 중인 프롬프트 취소: {{preview}}",
       "cancelFailed": "대기 중인 프롬프트를 취소하지 못했습니다. 다시 시도해 주세요.",
+      "tierIdle": "현재 작업이 끝난 후",
+      "tierImmediate": "다음 턴에 실행",
+      "promote": "다음 턴으로 올리기",
+      "demote": "현재 작업이 끝난 후로 내리기",
+      "promoteNamed": "다음 턴으로 올리기: {{preview}}",
+      "demoteNamed": "현재 작업이 끝난 후로 내리기: {{preview}}",
+      "tierUpdateFailed": "실행 시점을 변경하지 못했습니다. 다시 시도해 주세요.",
       "more": "+{{count}}개 더"
     },
     "bubble": {

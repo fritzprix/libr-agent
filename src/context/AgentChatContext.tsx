@@ -2,6 +2,7 @@ import { safeInvoke } from '@/lib/backend/core';
 import {
   cancelAgentPendingPrompt,
   getAgentPendingQueue,
+  setAgentPendingPromptTier,
 } from '@/lib/backend/agent-commands';
 import React, {
   createContext,
@@ -28,7 +29,14 @@ import type {
   InjectMessagesRequest,
   SessionWorkflowStatus,
 } from '@/models/agent-ipc';
-import type { Message, MessageError, RustMessage } from '@/models/chat';
+import type {
+  Message,
+  MessageError,
+  PendingQueueItem,
+  PendingQueueItemWire,
+  PendingQueueTier,
+  RustMessage,
+} from '@/models/chat';
 import { rustMessageToMessage } from '@/models/chat';
 import type { ServiceContext } from '@/models/service-context';
 import { isValidMessage } from '@/models/validation';
@@ -62,8 +70,8 @@ export type { SessionWorkflowStatus } from '@/models/agent-ipc';
 interface AgentChatStateContextValue {
   isSessionLoading: boolean;
   isProxyReady: boolean;
-  /** Waiting prompts (FIFO) shown above the input — not in the message list. */
-  pendingQueue: Message[];
+  /** Waiting prompts (tiered claim order) shown above the input — not in the message list (#3804). */
+  pendingQueue: PendingQueueItem[];
   error: MessageError | null;
   llmError: MessageError | null;
   /** #3397: true when the model changed while an error was showing. */
@@ -134,6 +142,16 @@ interface AgentChatActionsContextValue {
    * Cancel a single waiting prompt without aborting the active turn.
    */
   cancelPendingPrompt: (messageId: string) => Promise<void>;
+
+  /**
+   * Change the waiting tier of a queued prompt (#3804): `immediate` claims
+   * it at the start of the next LLM turn, `idle` defers it until the current
+   * workflow finishes. Rethrows on backend failure so the caller can toast.
+   */
+  setPendingPromptTier: (
+    messageId: string,
+    tier: PendingQueueTier,
+  ) => Promise<void>;
 
   /**
    * Retry the last failed message
@@ -210,8 +228,11 @@ interface AgentChatProviderProps {
   children: React.ReactNode;
 }
 
-function mapPendingQueue(messages: RustMessage[]): Message[] {
-  return messages.map(rustMessageToMessage);
+function mapPendingQueue(items: PendingQueueItemWire[]): PendingQueueItem[] {
+  return items.map((item) => ({
+    message: rustMessageToMessage(item.message),
+    tier: item.tier,
+  }));
 }
 
 /**
@@ -242,7 +263,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     Record<string, ServiceContext>
   >({});
 
-  const [pendingQueue, setPendingQueue] = useState<Message[]>([]);
+  const [pendingQueue, setPendingQueue] = useState<PendingQueueItem[]>([]);
   const [modelPickerOpenRequest, setModelPickerOpenRequest] = useState(0);
   const [composerPrefill, setComposerPrefill] = useState<{
     seq: number;
@@ -599,6 +620,25 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     [session?.id, setError],
   );
 
+  const setPendingPromptTier = useCallback(
+    async (messageId: string, tier: PendingQueueTier) => {
+      if (!session?.id) {
+        logger.error('Cannot update pending prompt tier: no active session');
+        return;
+      }
+
+      try {
+        await setAgentPendingPromptTier(session.id, messageId, tier);
+      } catch (err) {
+        // Rethrow so LayeredPendingQueue can toast; the backend re-emits
+        // PendingQueueUpdated on success, which refreshes this state.
+        logger.error('Failed to update pending prompt tier', err);
+        throw err;
+      }
+    },
+    [session?.id],
+  );
+
   const retryMessage = useCallback(async () => {
     if (!session?.id) {
       logger.error('Cannot retry: no active session');
@@ -767,6 +807,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       submit,
       cancel,
       cancelPendingPrompt,
+      setPendingPromptTier,
       retryMessage,
       regenerateLastTurn: regenerateLastTurnAction,
       editUserMessage: editUserMessageAction,
@@ -782,6 +823,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       submit,
       cancel,
       cancelPendingPrompt,
+      setPendingPromptTier,
       retryMessage,
       regenerateLastTurnAction,
       editUserMessageAction,

@@ -1996,6 +1996,13 @@
       "cancel": "Annuler",
       "cancelNamed": "Annuler le prompt en attente : {{preview}}",
       "cancelFailed": "Impossible d'annuler le prompt en attente. Veuillez réessayer.",
+      "tierIdle": "À la fin de la tâche en cours",
+      "tierImmediate": "Au tour suivant",
+      "promote": "Lancer au tour suivant",
+      "demote": "Attendre la fin de la tâche en cours",
+      "promoteNamed": "Lancer au tour suivant : {{preview}}",
+      "demoteNamed": "Attendre la fin de la tâche en cours : {{preview}}",
+      "tierUpdateFailed": "Impossible de modifier le moment d'exécution. Veuillez réessayer.",
       "more": "+{{count}} de plus"
     },
     "bubble": {
