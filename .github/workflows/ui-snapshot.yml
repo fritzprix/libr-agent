@@ -180,16 +180,10 @@ jobs:
 
       - name: Launch in an isolated profile and capture UI
         if: steps.screens.outputs.skip != 'true'
-        # #3499: the step limit, not a retry loop, bounds a real failure. The
-        # runner catches each screen's error and keeps going, so both a passing
-        # capture and a broken screen run before the final `screens not
-        # captured` throw prints the report. One failing `waitFor` at 75 poll
-        # attempts costs ~185 s, so the bounded case the gatekeeper named —
-        # two broken screens at once — lands ~6 min over a passing suite.
-        # 20 min keeps the report-with-slack property on full runs; targeted
-        # PR runs finish in a few minutes. A dead app still aborts at once via
-        # `alive()`, and a truly hung runner is capped by timeout-minutes: 60.
-        timeout-minutes: 20
+        # No step-level wall-clock timeout (#3851): per-step `waitFor` polls
+        # are already bounded (75 attempts), a dead app aborts immediately via
+        # `alive()`, and the job-level `timeout-minutes: 60` caps a truly hung
+        # runner without flaking full-suite runs on slower macOS/Windows days.
         env:
           UI_SNAPSHOT_SCREENS: ${{ steps.screens.outputs.list }}
         run: node scripts/ci-ui-snapshot.mjs "${{ runner.temp }}/ui-snapshot"
