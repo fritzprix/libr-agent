@@ -193,6 +193,95 @@ pub fn strip_multimodal_from_messages(messages: &[Message]) -> Vec<Message> {
         .collect()
 }
 
+/// Index of the last `assistant` message, if the thread has one.
+fn last_assistant_index(messages: &[Message]) -> Option<usize> {
+    messages.iter().rposition(|m| m.role == "assistant")
+}
+
+/// True when the thread already proved multimodal success (#3858): a
+/// multimodal part sits before the last assistant message, so an earlier
+/// media-bearing request completed and the route does handle media.
+pub fn has_prior_multimodal_success(messages: &[Message]) -> bool {
+    let Some(last_assistant) = last_assistant_index(messages) else {
+        return false;
+    };
+    messages[..last_assistant]
+        .iter()
+        .any(|m| m.content.iter().any(is_multimodal_part))
+}
+
+/// True when the latest turn — the messages after the last assistant message —
+/// carries multimodal parts (#3858).
+pub fn latest_turn_has_multimodal_parts(messages: &[Message]) -> bool {
+    let start = last_assistant_index(messages).map(|i| i + 1).unwrap_or(0);
+    messages[start..]
+        .iter()
+        .any(|m| m.content.iter().any(is_multimodal_part))
+}
+
+/// True when a rejection can be treated as per-turn instead of route-wide
+/// (#3858): the thread proved multimodal success earlier, and the latest turn
+/// carries new media that alone may have caused the rejection (a WebP saved
+/// as `.jpg`, a corrupt file). Only that turn's media is then redacted and
+/// the route memory stays untouched, instead of pre-stripping every later
+/// image on the route.
+pub fn selective_redaction_applies(messages: &[Message]) -> bool {
+    has_prior_multimodal_success(messages) && latest_turn_has_multimodal_parts(messages)
+}
+
+/// Placeholder for the latest turn's redacted media (#3858). Unlike the
+/// route-wide placeholder it does not claim the model lacks vision — earlier
+/// media in the same thread was accepted.
+pub fn build_latest_turn_placeholder(stripped: StrippedModalities) -> String {
+    let mut kinds = Vec::new();
+    if stripped.audio {
+        kinds.push("audio");
+    }
+    if stripped.image {
+        kinds.push("image");
+    }
+    if stripped.video {
+        kinds.push("video");
+    }
+    let kind_list = if kinds.is_empty() {
+        "media".to_string()
+    } else {
+        kinds.join("/")
+    };
+    format!(
+        "[media-assist] The {kind_list} media in the latest turn was removed because the provider rejected this request. Earlier media in this conversation was accepted, so this model does handle media — do not conclude vision is unavailable and do not strip future images. Re-encode or re-send the rejected file (e.g. convert a WebP mislabeled as .jpg, or sample frames with ffmpeg/OCR), then continue the task."
+    )
+}
+
+/// Redact only the latest turn's multimodal parts (#3858). Messages after the
+/// last assistant message lose their media parts and gain a per-turn
+/// placeholder; everything up to and including the last assistant message —
+/// the provider KV-cache prefix — is preserved untouched.
+pub fn redact_latest_turn_media(messages: &[Message]) -> Vec<Message> {
+    let start = last_assistant_index(messages).map(|i| i + 1).unwrap_or(0);
+    messages
+        .iter()
+        .enumerate()
+        .map(|(idx, message)| {
+            if idx < start || !message.content.iter().any(is_multimodal_part) {
+                return message.clone();
+            }
+            let stripped = collect_stripped_modalities(&message.content);
+            let mut next = message.clone();
+            next.content = message
+                .content
+                .iter()
+                .filter(|part| !is_multimodal_part(part))
+                .cloned()
+                .chain(std::iter::once(MCPContent::Text {
+                    text: build_latest_turn_placeholder(stripped),
+                }))
+                .collect();
+            next
+        })
+        .collect()
+}
+
 pub fn should_attempt_media_assist_fallback(error: &LlmError, messages: &[Message]) -> bool {
     if !messages_have_multimodal_parts(messages) {
         return false;
@@ -692,8 +781,11 @@ printf '{"ok":true,"text":"modality=%s path=%s"}\n' "$modality" "$path"
         ));
     }
 
-    #[test]
-    fn route_memory_persists_for_same_route_and_clears_on_change() {
+    #[tokio::test]
+    async fn route_memory_persists_for_same_route_and_clears_on_change() {
+        // The route memory is process-wide; hold the global test lock so
+        // tests that assert on it (#3858 completion.rs) do not race.
+        let _lock = crate::state::lock_test_global_state().await;
         clear_strip_route_memory();
         assert!(!should_strip_for_route("openai", "gpt-4o-mini"));
 
@@ -702,6 +794,91 @@ printf '{"ok":true,"text":"modality=%s path=%s"}\n' "$modality" "$path"
         assert!(!should_strip_for_route("openai", "gpt-4o"));
         // Changing route cleared memory
         assert!(!should_strip_for_route("openai", "gpt-4o-mini"));
+    }
+
+    fn assistant_msg(text: &str) -> Message {
+        let mut message = msg_with_content(vec![MCPContent::Text {
+            text: text.to_string(),
+        }]);
+        message.role = "assistant".to_string();
+        message
+    }
+
+    /// #3858: per-turn redaction needs BOTH a proven multimodal success
+    /// earlier in the thread and new media in the latest turn.
+    #[test]
+    fn selective_redaction_requires_prior_success_and_new_latest_media() {
+        let prior_image = image_msg();
+        let assistant = assistant_msg("done");
+        let latest_image = msg_with_content(vec![
+            MCPContent::Text {
+                text: "describe again".to_string(),
+            },
+            MCPContent::Image {
+                data: Some("BBBB".to_string()),
+                uri: None,
+                mime_type: "image/png".to_string(),
+            },
+        ]);
+
+        // Prior success + new media in the latest turn -> per-turn redaction.
+        assert!(selective_redaction_applies(&[
+            prior_image.clone(),
+            assistant.clone(),
+            latest_image.clone()
+        ]));
+        // No assistant reply yet -> nothing proved; stay route-wide (#3090).
+        assert!(!selective_redaction_applies(&[latest_image.clone()]));
+        // Prior success but the latest turn is text-only -> route-wide.
+        assert!(!selective_redaction_applies(&[
+            prior_image.clone(),
+            assistant.clone()
+        ]));
+        // Media only after the assistant (no prior success) -> route-wide.
+        assert!(!selective_redaction_applies(&[
+            assistant_msg("hi"),
+            latest_image.clone(),
+        ]));
+    }
+
+    /// #3858: redaction preserves the KV-cache prefix (everything up to and
+    /// including the last assistant message) and replaces only the latest
+    /// turn's media with the per-turn placeholder.
+    #[test]
+    fn redact_latest_turn_keeps_earlier_media_and_marks_the_turn() {
+        let messages = vec![
+            image_msg(),
+            assistant_msg("done"),
+            msg_with_content(vec![
+                MCPContent::Text {
+                    text: "describe again".to_string(),
+                },
+                MCPContent::Image {
+                    data: Some("BBBB".to_string()),
+                    uri: None,
+                    mime_type: "image/png".to_string(),
+                },
+            ]),
+        ];
+        let redacted = redact_latest_turn_media(&messages);
+        assert_eq!(redacted.len(), 3);
+
+        // Prefix untouched: the earlier image and the assistant reply survive.
+        assert!(matches!(redacted[0].content[1], MCPContent::Image { .. }));
+        assert_eq!(redacted[1].role, "assistant");
+
+        // Latest turn: media redacted, text kept, per-turn placeholder added.
+        assert!(!redacted[2].content.iter().any(is_multimodal_part));
+        assert!(text_parts(&redacted[2..])
+            .iter()
+            .any(|t| t == "describe again"));
+        assert!(text_parts(&redacted[2..])
+            .iter()
+            .any(|t| t.contains("latest turn")));
+        // The route-wide placeholder wording is not used here.
+        assert!(!text_parts(&redacted[2..])
+            .iter()
+            .any(|t| t.contains("this model/runtime rejected it")));
     }
 
     #[test]
