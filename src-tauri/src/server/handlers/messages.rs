@@ -110,7 +110,9 @@ pub async fn send_message(
         &manager,
         &id,
         body.content,
-        body.attachments,
+        // Wrap the validated array back into the JSON Value that
+        // `Message.attachments` stores (#3850 G1.1).
+        body.attachments.map(serde_json::Value::Array),
         body.source.or(Some(MessageSource::Api)),
         false,
     )
@@ -160,5 +162,49 @@ mod tests {
 
         let (status, _) = resolve_messages_limit(Some(u64::MAX)).unwrap_err();
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    /// #3850 G1.2: `SendMessageRequest.attachments` is typed as a sequence,
+    /// so the HTTP endpoint rejects non-array payloads at deserialization
+    /// instead of persisting them onto `message.attachments` (the frontend
+    /// maps over it unconditionally — AgentMessageBubble.tsx:277).
+    #[test]
+    fn send_message_request_attachments_accepts_arrays_and_rejects_non_arrays() {
+        let ok: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "attachments": [{ "name": "a.png" }, { "name": "b.png" }],
+        }))
+        .expect("array attachments deserialize");
+        assert_eq!(ok.attachments.as_ref().map(Vec::len), Some(2));
+        // The handler wraps the validated array back into the stored Value.
+        let stored = ok.attachments.map(serde_json::Value::Array).unwrap();
+        assert!(stored.is_array());
+
+        let none: SendMessageRequest =
+            serde_json::from_value(serde_json::json!({ "content": "hi" }))
+                .expect("missing attachments deserialize");
+        assert!(none.attachments.is_none());
+
+        let empty: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "attachments": [],
+        }))
+        .expect("empty array deserializes");
+        assert_eq!(empty.attachments.as_ref().map(Vec::len), Some(0));
+
+        for bad in [
+            serde_json::json!("not-an-array"),
+            serde_json::json!(42),
+            serde_json::json!({ "name": "a.png" }),
+        ] {
+            let result = serde_json::from_value::<SendMessageRequest>(serde_json::json!({
+                "content": "hi",
+                "attachments": bad,
+            }));
+            assert!(
+                result.is_err(),
+                "non-array attachments must be rejected, got {result:?}"
+            );
+        }
     }
 }

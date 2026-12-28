@@ -187,6 +187,16 @@ function validateScreens(screens) {
           // `attachments` array, so attachment-only and empty-prompt
           // pending-queue items are capturable.
           const hasText = typeof value?.text === 'string';
+          // #3850 S1.1: reject a non-array `attachments` here instead of
+          // letting the executor below silently drop it.
+          if (
+            value?.attachments !== undefined &&
+            !Array.isArray(value.attachments)
+          ) {
+            throw new Error(
+              `screen "${screen.name}" send step attachments must be an array`,
+            );
+          }
           const hasAttachments =
             Array.isArray(value?.attachments) && value.attachments.length > 0;
           if (!hasText && !hasAttachments) {
@@ -903,12 +913,18 @@ try {
       }
       const text = typeof value === 'string' ? value : value?.text;
       const attachments =
-        typeof value === 'object' && value !== null ? value.attachments : undefined;
+        typeof value === 'object' && value !== null
+          ? value.attachments
+          : undefined;
       const body = { content: typeof text === 'string' ? text : '' };
       if (Array.isArray(attachments) && attachments.length > 0) {
         body.attachments = attachments;
       }
-      await api('POST', `sessions/${encodeURIComponent(sessionId)}/messages`, body);
+      await api(
+        'POST',
+        `sessions/${encodeURIComponent(sessionId)}/messages`,
+        body,
+      );
     },
     // #3470: force coarse-pointer media evaluation so hover-gated UI
     // (@media(hover:hover)_and_(pointer:fine), AgentMessageBubble.tsx:345)
