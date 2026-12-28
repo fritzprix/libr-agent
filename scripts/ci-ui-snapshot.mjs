@@ -22,7 +22,9 @@
 //   the screen navigates, so the Devices tab captures its per-device controls
 //   instead of only the empty state. Seeded peers have no addresses and show
 //   the offline badge by design.
-// Usage: node <this> <output-dir>
+// Usage: node <this> <output-dir> [--screens name1,name2|all]
+//        node <this> --validate-only [--screens name1,name2|all]
+//        node <this> --diff-base <git-ref>
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
@@ -121,10 +123,15 @@ function validateScreens(screens) {
   if (!Array.isArray(screens) || !screens.length) {
     throw new Error('ui-snapshot.yaml must define a non-empty screens list');
   }
+  const seenNames = new Set();
   for (const screen of screens) {
     if (!screen || typeof screen.name !== 'string' || !screen.name.trim()) {
       throw new Error('every screen must have a non-empty name');
     }
+    if (seenNames.has(screen.name)) {
+      throw new Error(`duplicate screen name "${screen.name}"`);
+    }
+    seenNames.add(screen.name);
     if (!Array.isArray(screen.steps) || !screen.steps.length) {
       throw new Error(
         `screen "${screen.name}" must have a non-empty steps list`,
@@ -288,11 +295,101 @@ function validateScreens(screens) {
   }
 }
 
+function parseCliArgs(argv) {
+  let outDir = null;
+  let screensArg = null;
+  let validateOnly = false;
+  let diffBase = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--validate-only') {
+      validateOnly = true;
+    } else if (arg === '--screens') {
+      screensArg = argv[++i] ?? '';
+    } else if (arg.startsWith('--screens=')) {
+      screensArg = arg.slice('--screens='.length);
+    } else if (arg === '--diff-base') {
+      diffBase = argv[++i] ?? '';
+    } else if (arg.startsWith('--diff-base=')) {
+      diffBase = arg.slice('--diff-base='.length);
+    } else if (arg.startsWith('-')) {
+      throw new Error(`unknown option: ${arg}`);
+    } else if (!outDir) {
+      outDir = arg;
+    } else {
+      throw new Error(`unexpected argument: ${arg}`);
+    }
+  }
+  return { outDir, screensArg, validateOnly, diffBase };
+}
+
+function selectScreens(allScreens, rawFilter) {
+  const trimmed = (rawFilter ?? '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'all') return allScreens;
+  const requested = Array.from(
+    new Set(
+      trimmed
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
+  if (!requested.length) return allScreens;
+  const byName = new Map(allScreens.map((s) => [s.name, s]));
+  const unknown = requested.filter((name) => !byName.has(name));
+  if (unknown.length) {
+    throw new Error(
+      `unknown screen name(s): ${unknown.join(', ')} (not found in .github/ui-snapshot.yaml)`,
+    );
+  }
+  return requested.map((name) => byName.get(name));
+}
+
+function changedScreensSince(baseRef, currentScreens) {
+  let previousScreens = [];
+  try {
+    const prevRaw = execFileSync(
+      'git',
+      ['show', `${baseRef}:.github/ui-snapshot.yaml`],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    const parsed = parse(prevRaw);
+    if (Array.isArray(parsed?.screens)) {
+      previousScreens = parsed.screens;
+    }
+  } catch {
+    // Base ref did not have ui-snapshot.yaml; every current screen is new.
+  }
+  const prevByName = new Map(
+    previousScreens.map((s) => [s.name, JSON.stringify(s)]),
+  );
+  return currentScreens
+    .filter((s) => prevByName.get(s.name) !== JSON.stringify(s))
+    .map((s) => s.name);
+}
+
 // Screens to capture come from .github/ui-snapshot.yaml.
-const { screens: SCREENS } = parse(
+const { screens: ALL_SCREENS } = parse(
   fs.readFileSync('.github/ui-snapshot.yaml', 'utf8'),
 );
-validateScreens(SCREENS);
+validateScreens(ALL_SCREENS);
+
+const cli = parseCliArgs(process.argv.slice(2));
+if (cli.diffBase) {
+  console.log(changedScreensSince(cli.diffBase, ALL_SCREENS).join(','));
+  process.exit(0);
+}
+
+const SCREENS = selectScreens(
+  ALL_SCREENS,
+  cli.screensArg ?? process.env.UI_SNAPSHOT_SCREENS ?? '',
+);
+if (cli.validateOnly) {
+  console.log(
+    `Validated ${ALL_SCREENS.length} screen(s); selected ${SCREENS.length}: ${SCREENS.map((s) => s.name).join(', ')}`,
+  );
+  process.exit(0);
+}
 
 // Logical pixels. The default 800x600 window cuts off most of a settings
 // section; the OS may clamp this to the runner's screen.
@@ -324,10 +421,12 @@ const mockMcpServerPath = fileURLToPath(
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 
-if (!process.env.CI || !process.argv[2]) {
-  throw new Error('usage (CI only): ci-ui-snapshot.mjs <output-dir>');
+if (!process.env.CI || !cli.outDir) {
+  throw new Error(
+    'usage (CI only): ci-ui-snapshot.mjs <output-dir> [--screens name1,name2|all]',
+  );
 }
-const out = path.resolve(process.argv[2]);
+const out = path.resolve(cli.outDir);
 fs.mkdirSync(out, { recursive: true });
 const root = fs.mkdtempSync(
   path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'iso.'),
@@ -990,6 +1089,13 @@ try {
       } catch (error) {
         summary(`${name}: respond-invoke reset failed: ${error.message}`);
       }
+      // #3851: clear any drag hover state left by a previous screen so
+      // partial runs and full runs see the same clean composer state.
+      try {
+        await control('ui/drag-drop', { type: 'leave' });
+      } catch (error) {
+        summary(`${name}: drag state reset failed: ${error.message}`);
+      }
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.
       // Closing the held CDP sessions reverts the overrides — Emulation.*
@@ -1073,6 +1179,26 @@ try {
               `${name}: cleanup delete session ${sessionId} failed: ${error.message}`,
             );
           }
+        }
+        // #3851: if this screen persisted UI settings (theme, locale,
+        // context budget, etc.), delete non-seeded keys and reload with
+        // localStorage cleared so later screens see the same default state
+        // as an isolated `--screens` run.
+        try {
+          const reset = await control('settings', undefined, 'DELETE');
+          if (Array.isArray(reset?.deleted) && reset.deleted.length > 0) {
+            summary(
+              `${name}: reset persisted settings (${reset.deleted.join(', ')}) and reloading`,
+            );
+            await control('ui/reload?clearStorage=true', undefined, 'POST');
+            await poll(
+              'UI elements after settings reset',
+              60,
+              async () => (await elements()).elements.length,
+            );
+          }
+        } catch (error) {
+          summary(`${name}: cleanup settings reset failed: ${error.message}`);
         }
       }
     }

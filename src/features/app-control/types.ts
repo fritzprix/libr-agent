@@ -27,6 +27,7 @@ export type AppControlFocusSession = {
 
 export type AppControlReload = {
   op: 'reload';
+  clearStorage?: boolean;
 };
 
 export type AppControlPayload =
