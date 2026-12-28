@@ -67,6 +67,38 @@ fn spawn_startup_maintenance_tasks(
     session_manager: crate::session::SessionManager,
     search_index_frequency_minutes: u64,
 ) {
+    // Legacy-backup re-encryption (#3790, moved by #3853): re-encrypt
+    // pre-SQLCipher plaintext backup copies in the background so the first
+    // window is not delayed by a full backup scan. Warn-only, same contract
+    // as the former in-`connect_sqlite_database` call site.
+    tauri::async_runtime::spawn(async move {
+        let Some(db_url) = state::get_sqlite_db_url() else {
+            return;
+        };
+        let db_url = db_url.clone();
+        let Some(db_file) = crate::lifecycle::database::extract_db_file_path(&db_url) else {
+            return;
+        };
+        if db_file.is_empty() || db_file == ":memory:" {
+            return;
+        }
+        let key = match crate::lifecycle::db_crypto::resolve_db_key() {
+            Ok(key) => key,
+            Err(err) => {
+                log::warn!("⚠️ Could not resolve DB key for backup sanitization — skipping: {err}");
+                return;
+            }
+        };
+        match crate::lifecycle::database_backup::BackupManager::new(db_file)
+            .sanitize_legacy_backups(&key)
+            .await
+        {
+            Ok(count) if count > 0 => info!("🔐 Re-encrypted {count} legacy plaintext backup(s)"),
+            Ok(_) => {}
+            Err(err) => log::warn!("⚠️ Legacy backup sanitize skipped: {err}"),
+        }
+    });
+
     // Sweep MCP secrets pending deletes if any exist from a keychain outage (#2588).
     tauri::async_runtime::spawn(async move {
         crate::mcp::secret_fallback::sweep_pending_deletes_at_startup().await;
@@ -196,6 +228,40 @@ fn should_sweep_stale_containers(data_dir_override: Option<&std::ffi::OsStr>) ->
 }
 
 pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
+    // Window-first GUI startup (#3853): the Tauri window already exists when
+    // this hook runs. Publish phase transitions to the frontend startup gate
+    // FIRST, then run the database bootstrap, so heavy SQLCipher migration
+    // work happens after the window is up — the gate shows progress instead
+    // of a blank window. The hidden-WebView TUI path (#2761) already ran the
+    // same bootstrap synchronously before window creation; skip it there.
+    if !crate::lifecycle::startup_status::pre_window_init_done() {
+        let handle = app.handle().clone();
+        crate::lifecycle::startup_status::register_emitter(move |status| {
+            let _ = handle.emit("startup-phase", &status);
+        });
+
+        let db_url = state::get_sqlite_db_url()
+            .cloned()
+            .ok_or("SQLite database URL missing at startup")?;
+        if let Err(fatal) =
+            tauri::async_runtime::block_on(crate::lifecycle::initialize_backend_database(&db_url))
+        {
+            log::error!(
+                "❌ Database startup failed: {} — {}",
+                fatal.title,
+                fatal.error
+            );
+            crate::lifecycle::startup_status::set_error(
+                fatal.title,
+                fatal.guidance,
+                fatal.error.to_string(),
+            );
+            // Keep the app alive on the gate's error view instead of exiting:
+            // the user can read the guidance without the window vanishing.
+            return Ok(());
+        }
+    }
+
     // Setup custom file logger FIRST (before any log calls).
     // Each process writes `libragent.<pid>.log`, so rotation never touches
     // another backend's open file (#2858).

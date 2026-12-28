@@ -3,7 +3,15 @@
   "startup": {
     "pathWarningTitle": "App-Daten liegen an einem freigegebenen Ort",
     "reasonOutsideHome": "außerhalb Ihres Home-Ordners",
-    "reasonSharedWritable": "für andere Benutzer beschreibbar"
+    "reasonSharedWritable": "für andere Benutzer beschreibbar",
+    "gate": {
+      "phasePending": "Wird gestartet…",
+      "phaseEncryptingDb": "Ihre Datenbank wird verschlüsselt…",
+      "phaseBackingUp": "Ihre Datenbank wird gesichert…",
+      "phaseMigrating": "Ihre Datenbank wird migriert…",
+      "errorTitleFallback": "Start abgebrochen",
+      "errorDetails": "Technische Details"
+    }
   },
   "assistant": {
     "nameLabel": "Name des Assistenten *",

@@ -3,7 +3,15 @@
   "startup": {
     "pathWarningTitle": "Les données de l'app se trouvent dans un emplacement partagé",
     "reasonOutsideHome": "hors de votre dossier d'accueil",
-    "reasonSharedWritable": "modifiable par d'autres utilisateurs"
+    "reasonSharedWritable": "modifiable par d'autres utilisateurs",
+    "gate": {
+      "phasePending": "Démarrage…",
+      "phaseEncryptingDb": "Chiffrement de votre base de données…",
+      "phaseBackingUp": "Sauvegarde de votre base de données…",
+      "phaseMigrating": "Migration de votre base de données…",
+      "errorTitleFallback": "Démarrage interrompu",
+      "errorDetails": "Détails techniques"
+    }
   },
   "assistant": {
     "nameLabel": "Nom de l'assistant *",

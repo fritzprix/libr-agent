@@ -12,6 +12,8 @@ import ErrorBoundary from '@/components/common/ErrorBoundary';
 import { SettingsProvider } from '@/context/SettingsContext';
 import { E2eUiBridge } from '@/lib/e2e-ui-bridge';
 import { applyUiScale, readCachedUiScale } from '@/lib/ui-scale';
+import { E2eUiBridge } from '@/lib/e2e-ui-bridge';
+import { StartupGate } from './startup-gate';
 
 markStartupMilestone('bootstrap-script-start');
 
@@ -40,7 +42,15 @@ ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
       <ThemeProvider attribute="class" defaultTheme="dark">
         <SettingsProvider>
           <ErrorBoundary>
-            <App />
+            {/* The e2e bridge stays mounted while the startup gate holds the
+                app shell (#3853): the UI-snapshot runner inspects and
+                navigates through it even when the gate is showing. It only
+                needs the router context, hence this location outside the
+                gate (moved out of App.tsx). */}
+            <E2eUiBridge />
+            <StartupGate>
+              <App />
+            </StartupGate>
           </ErrorBoundary>
         </SettingsProvider>
       </ThemeProvider>

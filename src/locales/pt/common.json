@@ -3,7 +3,15 @@
   "startup": {
     "pathWarningTitle": "Os dados do app estão em um local compartilhado",
     "reasonOutsideHome": "fora da sua pasta inicial",
-    "reasonSharedWritable": "gravável por outros usuários"
+    "reasonSharedWritable": "gravável por outros usuários",
+    "gate": {
+      "phasePending": "Iniciando…",
+      "phaseEncryptingDb": "Criptografando seu banco de dados…",
+      "phaseBackingUp": "Fazendo backup do seu banco de dados…",
+      "phaseMigrating": "Migrando seu banco de dados…",
+      "errorTitleFallback": "Inicialização interrompida",
+      "errorDetails": "Detalhes técnicos"
+    }
   },
   "assistant": {
     "nameLabel": "Nome do Assistente *",
