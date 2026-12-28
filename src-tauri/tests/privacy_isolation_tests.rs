@@ -618,7 +618,18 @@ async fn single_user_smoke_session_search_backup_restore() {
         );
         db.close().await.expect("close");
 
-        std::fs::remove_file(&db_path).expect("remove db for restore");
+        // Windows releases db handles with a lag (repository pool idle
+        // release, indexer/AV scans): a transient sharing violation (code 32)
+        // is not a real failure. Retry briefly before giving up (#3832 family).
+        for attempt in 0..20 {
+            match std::fs::remove_file(&db_path) {
+                Ok(()) => break,
+                Err(error) if attempt == 19 => {
+                    panic!("remove db for restore: {error:?}")
+                }
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
         BackupManager::new(&db_path)
             .restore_from_backup(&backup)
             .expect("restore from backup");
