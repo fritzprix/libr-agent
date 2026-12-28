@@ -10,6 +10,7 @@ import { logUtils } from '@/lib/logger';
 import { markStartupMilestone } from '@/lib/performance/startup-metrics';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
 import { SettingsProvider } from '@/context/SettingsContext';
+import { E2eUiBridge } from '@/lib/e2e-ui-bridge';
 import { applyUiScale, readCachedUiScale } from '@/lib/ui-scale';
 
 markStartupMilestone('bootstrap-script-start');
@@ -29,6 +30,13 @@ markStartupMilestone('root-render-start');
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
     <BrowserRouter>
+      {/* #3836 G1.1: the e2e UI bridge must survive every app state —
+          including the fatal settings load-failure alert, where
+          SettingsProvider replaces its children (src/context/SettingsContext.tsx).
+          Mounted under the provider it unmounted with them and stopped
+          answering ui/elements, blinding the runner for exactly the screen
+          that captures the alert. It renders null and needs only the router. */}
+      <E2eUiBridge />
       <ThemeProvider attribute="class" defaultTheme="dark">
         <SettingsProvider>
           <ErrorBoundary>
