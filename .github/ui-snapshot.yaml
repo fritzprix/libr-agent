@@ -698,11 +698,9 @@ screens:
   # (every invoke probes e2e_take_invoke_failure first, core.ts:37-62), so
   # the frontend's post-navigate open throws, the catch branch
   # (useAgentSessionEvents.ts:680-700) renders the empty state, and it
-  # persists until Retry. The in-flight hydration overlay window itself is
-  # not producible on this runner: no primitive holds an arbitrary invoke
-  # pending (ci-ui-snapshot.mjs:55-73 step vocabulary; llm: delayMs delays a
-  # stream response, state: hold pins post-settle backend state only —
-  # session_state.rs:52-60) — see #3825 for the runner-capability ask.
+  # persists until Retry. The in-flight hydration overlay window was not
+  # producible on this runner until #3829 added the invokeDelay: step; the
+  # in-flight half is captured by chat-session-hydration-overlay below.
   # The settled empty state is byte-identical to chat-session-not-found by
   # design (same component, fixed cause string); the pair is whitelisted in
   # SAME_STATE_PAIRS in ci-ui-snapshot.mjs.
@@ -711,6 +709,30 @@ screens:
       - fail: agent_open_session
       - session: open-failure-demo
       - waitFor: '[data-testid="session-failure-empty-state"]'
+  # #3825: the in-flight half of the hydration contract — the blocking loader
+  # while openAgentSession is still pending. The invokeDelay: step arms a
+  # pending window for agent_open_session (safeInvoke waits before the real
+  # invoke, src/lib/backend/core.ts), so the overlay stays visible long
+  # enough to capture instead of flashing between mount and settle. The
+  # overlay testid sits on the content wrapper: WebKit collapses the h-full
+  # root to a zero box on macOS (run 52149647363). The wrapper is also the
+  # settle anchor: the label testid inside it never becomes visible to the
+  # macOS bridge even while mounted (runs 52164559093, 52168037577: every
+  # probe answered, the label never visible, the wrapper matched 3/3), so
+  # anchoring settle on the label wasted the 150s budget and failed the
+  # screen. settleOnScreen now treats a single uncontradicted observation
+  # as settled when the bridge then goes blind. 45s, not 20s: run 52187821401
+  # timed out the wrapper waitFor on windows-latest and macos-15 (the diag
+  # at timeout showed a settled chat, no overlay among the visible testids)
+  # while ubuntu-latest captured it — the 20s window can close before the
+  # slower bridges complete their screen-start match lag; 45s keeps the
+  # overlay observable well past the lag while the 8s settle plus capture
+  # still land before openAgentSession resolves.
+  - name: chat-session-hydration-overlay
+    steps:
+      - invokeDelay: { command: agent_open_session, ms: 45000 }
+      - session: hydration-demo
+      - waitFor: '[data-testid="session-loading-overlay"]'
   # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
   # stack (AgentChatInput.tsx), directly under ComposerBusyTipStrip
   # (AgentChatView.tsx:197-199 render order). This screen clicks YOLO in the

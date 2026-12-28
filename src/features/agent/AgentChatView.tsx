@@ -518,6 +518,10 @@ function AgentChatViewContent({
     (session?.status === 'error' ? session.statusReason : undefined) ??
     null;
   const isProxyReady = optionalSessionState.isProxyReady;
+  // #3825 hydration contract: the blocking loader shows while
+  // openAgentSession is still pending. `isSessionLoading` is the single
+  // decider (#3821/#3822 SSOT) — it stays true for the whole pending-open
+  // window (isHydratingSession), so no second flag is needed.
   const shouldShowBlockingLoader =
     (!session || runtimeState.phase === 'failed') && isSessionLoading;
   useMcpDiscoveryToasts({

@@ -73,6 +73,7 @@ const STEP_KINDS = new Set([
   'state',
   'fail',
   'respond',
+  'invokeDelay',
   'reload',
 ]);
 
@@ -700,7 +701,21 @@ try {
     waitFor: (selector) =>
       poll(`visible ${selector}`, WAIT_FOR_POLL_ATTEMPTS, async () =>
         (await elements(selector)).elements.some((element) => element.visible),
-      ),
+      ).catch(async (error) => {
+        // #3825: on timeout, dump the testids present with their visibility
+        // so the job log distinguishes "never rendered" from "rendered
+        // hidden" without a local repro.
+        try {
+          const all = await elements('[data-testid]');
+          const present = all.elements
+            .map((e) => `${e.testId || '(no id)'}${e.visible ? '' : ':hidden'}`)
+            .join(', ');
+          summary(`waitFor diag ${selector}: ${present || '(none)'}`);
+        } catch {
+          /* best effort */
+        }
+        throw error;
+      }),
     // #3589: absence assertion — the inverse of waitFor with the same poll
     // budget, so a screen can end on "the element is gone" (post-action PNG).
     waitGone: (selector) =>
@@ -773,6 +788,25 @@ try {
       return control('respond-invoke', {
         command: command.trim(),
         response: value.response,
+      });
+    },
+    // #3825: hold the next N invokes of a named command pending for `ms`
+    // milliseconds so an in-flight window (the session hydration overlay)
+    // can be captured; safeInvoke waits before the real invoke.
+    invokeDelay: (value) => {
+      const command = value?.command;
+      const ms = value?.ms;
+      if (typeof command !== 'string' || !command.trim()) {
+        throw new Error('invokeDelay step requires a command name');
+      }
+      if (typeof ms !== 'number' || !(ms > 0)) {
+        throw new Error('invokeDelay step requires a positive ms');
+      }
+      const times = value.times;
+      return control('invoke-delay', {
+        command: command.trim(),
+        ms: Math.round(ms),
+        ...(times === undefined ? {} : { times }),
       });
     },
     // #3798: reload the webview page so the mount-time invokes re-fire and
@@ -1016,6 +1050,7 @@ try {
     if (!selector) return;
     const deadline = Date.now() + 8000;
     let previousKey = '';
+    let contradicted = false;
     let lastRect = null;
     let lastNote = 'no visible element yet';
     while (Date.now() < deadline) {
@@ -1024,6 +1059,7 @@ try {
         reply = await elements(selector);
       } catch (error) {
         previousKey = '';
+        contradicted = false;
         lastNote = `inspect failed: ${error.message}`;
         await sleep(400);
         continue;
@@ -1034,8 +1070,13 @@ try {
           ? lastWindowWidth / reply.scaleFactor
           : null;
       if (!match) {
-        previousKey = '';
-        lastNote = 'no visible element';
+        // #3825: a blind poll is "no new evidence", not a reset. The
+        // WKWebView bridge can miss a mounted element for the entire
+        // settle window after a navigate (runs 52161233871, 52168037577).
+        // Only a changed rect or an inspect failure invalidates the key.
+        lastNote = previousKey
+          ? 'stable element unobserved (bridge blind)'
+          : 'no visible element';
       } else {
         const rect = match.rect;
         lastRect = rect;
@@ -1044,17 +1085,37 @@ try {
           (rect.x >= -1 && rect.x + rect.width <= viewport + 1);
         if (!inside) {
           previousKey = '';
+          contradicted = false;
           lastNote = `outside viewport (viewport css width ${viewport})`;
         } else {
           const key = [rect.x, rect.y, rect.width, rect.height]
             .map((value) => Math.round(value * 2))
             .join(',');
           if (key === previousKey) return;
+          if (previousKey) contradicted = true;
           previousKey = key;
           lastNote = `still moving (rect ${key})`;
         }
       }
       await sleep(400);
+    }
+    // #3825: a key observed once and never contradicted by a changed rect
+    // counts as settled even when the bridge then goes blind for the rest
+    // of the window: macOS can match the overlay once and stay blind for
+    // the whole settle (run 52168037577). A key that kept changing still
+    // fails — the element was moving at the deadline.
+    if (previousKey && !contradicted) return;
+    // #3825: dump the testids present (with visibility) so a settle failure
+    // distinguishes "element unmounted early" from "rendered hidden" from
+    // "bridge returned nothing" without a local repro.
+    try {
+      const all = await elements('[data-testid]');
+      const present = all.elements
+        .map((e) => `${e.testId || '(no id)'}${e.visible ? '' : ':hidden'}`)
+        .join(', ');
+      summary(`settle diag ${selector}: ${present || '(none)'}`);
+    } catch {
+      /* best effort */
     }
     throw new Error(
       `settle timed out for ${selector}: ${lastNote}, last rect ${JSON.stringify(lastRect)}`,
@@ -1095,6 +1156,13 @@ try {
         await control('ui/drag-drop', { type: 'leave' });
       } catch (error) {
         summary(`${name}: drag state reset failed: ${error.message}`);
+      }
+      // #3825: drop a delay armed by a previous screen likewise, so it cannot
+      // hold this screen's first invoke of the command pending.
+      try {
+        await control('invoke-delay', undefined, 'DELETE');
+      } catch (error) {
+        summary(`${name}: invoke-delay reset failed: ${error.message}`);
       }
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.
