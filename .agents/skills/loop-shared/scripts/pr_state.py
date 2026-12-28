@@ -32,6 +32,7 @@ the canonical signal.
                                   has not commented on.
   resolve-conflict    worker      The PR has a merge conflict.
   fix-ci              worker      A CI check failed on the head.
+  wait-worker         -           A new head without `worker:done` is younger than 30 minutes.
   wait-ci             -           CI runs on the head, or the last verdict is `clean`.
   wait-owner          -           `needs-owner` without an owner answer, or an `escalate` verdict.
   wait-human          -           Approved at the head. A human merges.
@@ -58,8 +59,9 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 
-from ci_checks import check_state, effective_checks, per_target_checks
+from ci_checks import aux_checks_for_sha, check_state, effective_checks, per_target_checks
 from comment_markers import NEEDS_OWNER_LABEL, WORKER_DONE_LABEL, owner_answer, owner_comments, parse_markers
 from issue_deps import DepsError, pr_blockers
 
@@ -74,7 +76,7 @@ WAIT_AFTER = {
     "escalate": ("wait-owner", "escalated; the owner answers in a comment"),
 }
 PR_FIELDS = ("number,title,url,headRefName,headRefOid,baseRefName,isDraft,mergeable,"
-             "statusCheckRollup,comments,labels,body")
+             "statusCheckRollup,comments,labels,body,commits")
 CI_WORKFLOW = "LibrAgent CI/CD"        # `name:` in .github/workflows/ci.yml
 SNAPSHOT_WORKFLOW = "UI snapshot"      # `name:` in .github/workflows/ui-snapshot.yml
 BUILD_CHECK_WORKFLOW = "Build check"   # `name:` in .github/workflows/build-check.yml
@@ -118,9 +120,16 @@ def head_checks(pr: dict) -> list[dict]:
     counts, so one OS cannot shadow another.
     """
     rollup = pr.get("statusCheckRollup") or []
+    # The Actions API list (auxChecks, loaded by summarize) has every run of the auxiliary
+    # workflows, including the pull_request runs that the rollup lists. Use it when loaded,
+    # so a run listed in both is not counted twice. Fall back to the rollup only when absent.
+    if "auxChecks" in pr:
+        aux = list(pr.get("auxChecks") or [])
+    else:
+        aux = [c for c in rollup if c.get("workflowName") in (SNAPSHOT_WORKFLOW, BUILD_CHECK_WORKFLOW)]
     return (ci_checks(pr)
-            + effective_checks([c for c in rollup if c.get("workflowName") == SNAPSHOT_WORKFLOW])
-            + per_target_checks([c for c in rollup if c.get("workflowName") == BUILD_CHECK_WORKFLOW]))
+            + effective_checks([c for c in aux if c.get("workflowName") == SNAPSHOT_WORKFLOW])
+            + per_target_checks([c for c in aux if c.get("workflowName") == BUILD_CHECK_WORKFLOW]))
 
 
 def failed(checks: list[dict]) -> list[str]:
@@ -161,7 +170,39 @@ def has_response_for_head(worker: list[dict], last: dict | None, pr: dict) -> bo
     return False
 
 
-def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
+WORKER_GRACE_SECONDS = 30 * 60
+
+
+def _head_committed_at(pr: dict) -> datetime | None:
+    # gh pr view --json commits returns at most the first 100 commits, so commits[-1]
+    # is not the head on a longer PR. Use the commit whose oid is headRefOid.
+    head = pr.get("headRefOid") or ""
+    match = next((c for c in pr.get("commits") or [] if head and c.get("oid") == head), None)
+    if match is None:
+        return None
+    raw = match.get("committedDate") or ""
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def waiting_for_worker(pr: dict, labels: set[str], now: datetime | None = None) -> bool:
+    """True while a head without worker:done is younger than WORKER_GRACE_SECONDS.
+
+    The worker adds worker:done through pr_finish.py after its checks. A PR that never gets
+    worker:done (opened by a human or a cloud agent) becomes reviewable when the grace ends.
+    """
+    if WORKER_DONE_LABEL in labels:
+        return False
+    committed = _head_committed_at(pr)
+    if committed is None:
+        return False
+    now = now or datetime.now(timezone.utc)
+    return (now - committed).total_seconds() < WORKER_GRACE_SECONDS
+
+
+def decide(pr: dict, me: str, open_blockers: list[int], now: datetime | None = None) -> tuple[str, str]:
     """Return (action, reason) for one PR. See the module docstring."""
     comments = pr.get("comments") or []
     labels = {label["name"] for label in pr.get("labels") or []}
@@ -190,12 +231,15 @@ def decide(pr: dict, me: str, open_blockers: list[int]) -> tuple[str, str]:
     running = [_name(c) for c in checks if check_state(c) not in DONE]
     if running:
         return "wait-ci", f"CI runs on the head ({', '.join(running)})"
+    if last is not None and owner_comments(comments, me, last["createdAt"]):
+        return "review", "owner comment after the last verdict"
+    fresh_head = last is None or last.get("head") != pr["headRefOid"]
+    if fresh_head and not answered and waiting_for_worker(pr, labels, now):
+        return "wait-worker", "head has no worker:done yet; the worker may still be finishing"
     if last is None:
         return "review", "not reviewed yet"
     if last.get("head") != pr["headRefOid"]:
         return "review", "new head after the last verdict"
-    if owner_comments(comments, me, last["createdAt"]):
-        return "review", "owner comment after the last verdict"
     if answered:
         escalated = max((v["createdAt"] for v in verdicts if v["verdict"] == "escalate"), default="")
         declined = declined_twice([w["body"] for w in worker
@@ -227,6 +271,7 @@ def summarize(
             sleep(unknown_delay)
             pr = json.loads(gh("pr", "view", str(number), "--json", PR_FIELDS, sleep=sleep))
         blockers = pr_blockers(pr, run_gh=gh)
+        pr["auxChecks"] = aux_checks_for_sha(pr.get("headRefOid") or "", gh)
     except (GhError, DepsError, json.JSONDecodeError) as e:
         return {"number": number, "action": "error", "reason": str(e)}
     action, reason = decide(pr, me, [b["number"] for b in blockers if b["state"] == "open"])
