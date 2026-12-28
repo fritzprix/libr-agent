@@ -9,9 +9,7 @@ use super::media_assist_fallback::{
     prepare_messages_for_media_assist_retry, remember_strip_for_route,
     should_attempt_media_assist_fallback, should_strip_for_route,
 };
-use super::media_hydration::{
-    cap_media_items_to_budget, cap_oversized_video_parts, hydrate_messages_media,
-};
+use super::media_hydration::{cap_oversized_video_parts, hydrate_messages_media};
 use super::settings::{
     chat_is_empty, generation_settings, provider_for, read_fallback_model, runtime_error,
     GenerationSettings,
@@ -136,6 +134,40 @@ async fn strip_media_after_rejection(
     prepared
 }
 
+/// The one outbound media pipeline shared by normal completions and
+/// compaction (#3855): convert Anthropic video when this route is not already
+/// remembered for pre-strip (#3758), strip media for a route the provider
+/// already rejected (#3090), cap oversized videos before hydration reads their
+/// bytes (#3758), then hydrate workspace `file://` media back to base64
+/// (#3316). Both request kinds must run the exact same steps: the compaction
+/// path's old media cap (#3500) replaced the oldest media message in the
+/// prefix with a placeholder, which broke the provider prompt cache at that
+/// point and forced a full chunked re-prefill. Provider payload limits are
+/// recovered reactively instead — a 413 or image-count rejection classifies
+/// as a context overflow (`llm-client`), which steps the compaction ladder.
+/// `context` names the caller in the log line only; it never changes the
+/// result.
+async fn prepare_outbound_media_messages(
+    provider_id: &str,
+    model: &str,
+    messages: &[Message],
+    session_id: &str,
+    context: &str,
+) -> Vec<Message> {
+    let mut active_messages =
+        if is_anthropic(provider_id) && !should_strip_for_route(provider_id, model) {
+            convert_video_parts_to_text(messages, session_id).await
+        } else {
+            messages.to_vec()
+        };
+    active_messages =
+        strip_media_for_known_route(provider_id, model, &active_messages, session_id, context)
+            .await;
+    active_messages = cap_oversized_video_parts(&active_messages, session_id).await;
+    active_messages = hydrate_messages_media(&active_messages, session_id).await;
+    active_messages
+}
+
 /// One provider call for `request`: stream it live, and settle it.
 ///
 /// `provider_id` is the provider actually answering, so the #3089 retry
@@ -154,28 +186,15 @@ async fn complete_once(
     tools: &[MCPTool],
 ) -> Result<CompletedChat, Box<AgentRuntimeError>> {
     let provider = provider_for(provider_id, config).await?;
-    // Anthropic serializes video as a text placeholder and never rejects it,
-    // so the media-assist fallback never runs for its video (#3758). Convert
-    // video to text before send when this route is not already remembered
-    // for pre-strip; the remembered-route pipeline converts video too.
-    let mut active_messages =
-        if is_anthropic(provider_id) && !should_strip_for_route(provider_id, model) {
-            convert_video_parts_to_text(&request.messages, &request.session_id).await
-        } else {
-            request.messages.clone()
-        };
-    active_messages = strip_media_for_known_route(
+    // The one outbound media pipeline, shared with compaction (#3855).
+    let mut active_messages = prepare_outbound_media_messages(
         provider_id,
         model,
-        &active_messages,
+        &request.messages,
         &request.session_id,
         "",
     )
     .await;
-    // Videos over the inline cap become text before hydration reads their
-    // bytes (#3758).
-    active_messages = cap_oversized_video_parts(&active_messages, &request.session_id).await;
-    active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let build_chat_request = |messages: &[Message]| {
         convert::chat_request(
@@ -467,37 +486,20 @@ pub(super) async fn run_compaction(
         options.thinking_effort = ThinkingEffort::Off;
     }
 
-    // Same video conversion as completions (#3758): Anthropic never rejects
-    // video, so the summary must convert it before send when this route is
-    // not already remembered for pre-strip.
-    let mut active_messages =
-        if is_anthropic(provider_id) && !should_strip_for_route(provider_id, model) {
-            convert_video_parts_to_text(&request.messages, &request.session_id).await
-        } else {
-            request.messages.clone()
-        };
-    // Same media recovery as completions (#3090): a history with rejected
-    // media must not fail compaction on the Rust path.
-    active_messages = strip_media_for_known_route(
+    // The one outbound media pipeline, shared with normal completions
+    // (#3855): video conversion, remembered-route strip, oversized-video cap,
+    // hydration. The old compaction-only media cap (#3500) is gone — replacing
+    // the oldest media message mutated the cached prompt prefix mid-conversation;
+    // provider payload limits are recovered reactively instead (a 413 or
+    // image-count rejection classifies as a context overflow, `llm-client`).
+    let mut active_messages = prepare_outbound_media_messages(
         provider_id,
         model,
-        &active_messages,
+        &request.messages,
         &request.session_id,
         " during compaction",
     )
     .await;
-    // Bound media in the throwaway summary request (#3500): token preflight
-    // counts media as a fixed placeholder, so a media-heavy history could
-    // otherwise make the compaction call itself exceed provider media limits
-    // with no recovery. Older media becomes a text placeholder before
-    // hydration (no file reads for retired items); the summary keeps the most
-    // recent items live. Stored messages and the normal outbound prefix are
-    // untouched.
-    active_messages = cap_media_items_to_budget(&active_messages);
-    // Oversized videos become text before hydration reads their bytes
-    // (#3758).
-    active_messages = cap_oversized_video_parts(&active_messages, &request.session_id).await;
-    active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let provider = provider_for(provider_id, config).await?;
     // The parent tool declarations ride along so the provider's prompt-cache
@@ -548,4 +550,113 @@ pub(super) async fn run_compaction(
         cached_prompt_tokens: usage.and_then(|usage| usage.cached_prompt_tokens),
     };
     Ok((chat.content, meta))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lazy_image(i: usize) -> MCPContent {
+        MCPContent::Image {
+            data: None,
+            uri: Some(format!(
+                "file:///ws/.libragent/tool-results/media/img-{i}.png"
+            )),
+            mime_type: "image/png".to_string(),
+        }
+    }
+
+    fn tool_message(id: &str, content: Vec<MCPContent>) -> Message {
+        Message {
+            id: id.to_string(),
+            session_id: "s3855".to_string(),
+            role: "tool".to_string(),
+            content,
+            tool_calls: None,
+            tool_call_id: Some(format!("call-{id}")),
+            is_streaming: None,
+            thinking: None,
+            thinking_signature: None,
+            assistant_id: None,
+            attachments: None,
+            tool_use: None,
+            usage: None,
+            prompt_tokens: None,
+            created_at: 0,
+            updated_at: 0,
+            source: None,
+            error: None,
+            metadata: None,
+        }
+    }
+
+    fn media_count(messages: &[Message]) -> usize {
+        messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .filter(|part| {
+                matches!(
+                    part,
+                    MCPContent::Image { .. } | MCPContent::Audio { .. } | MCPContent::Video { .. }
+                )
+            })
+            .count()
+    }
+
+    fn cap_placeholder_count(messages: &[Message]) -> usize {
+        messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .filter(|part| {
+                matches!(
+                    part,
+                    MCPContent::Text { text } if text.contains("Historical media omitted")
+                )
+            })
+            .count()
+    }
+
+    /// #3855: normal completions and compaction share one outbound media
+    /// pipeline. The `context` argument is a log-line label only, so both call
+    /// sites must get byte-identical messages from the same history — and no
+    /// step retires the oldest media anymore (the removed #3500 cap replaced
+    /// them with placeholders on the compaction path only, which mutated the
+    /// cached prompt prefix mid-conversation).
+    #[tokio::test]
+    async fn shared_media_pipeline_is_identical_for_normal_and_compaction() {
+        // 17 media items — more than the removed #3500 budget of 16. The
+        // lazy (`data: None`, `uri: Some`) form stays untouched when the
+        // workspace is unavailable in a unit test, which keeps both runs
+        // deterministic.
+        let messages: Vec<Message> = (0..17)
+            .map(|i| tool_message(&format!("m{i}"), vec![lazy_image(i)]))
+            .collect();
+        // A provider id no route memory knows, so the strip step is inert.
+        let normal = prepare_outbound_media_messages(
+            "route-3855-unit",
+            "mock-model",
+            &messages,
+            "s3855",
+            "",
+        )
+        .await;
+        let compaction = prepare_outbound_media_messages(
+            "route-3855-unit",
+            "mock-model",
+            &messages,
+            "s3855",
+            " during compaction",
+        )
+        .await;
+
+        assert_eq!(
+            serde_json::to_string(&normal).unwrap(),
+            serde_json::to_string(&compaction).unwrap(),
+            "normal and compaction outbound media must be identical"
+        );
+        assert_eq!(media_count(&normal), 17);
+        assert_eq!(media_count(&compaction), 17);
+        assert_eq!(cap_placeholder_count(&normal), 0);
+        assert_eq!(cap_placeholder_count(&compaction), 0);
+    }
 }

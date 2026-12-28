@@ -27,32 +27,11 @@ pub(super) async fn check_token_limit(
     compaction_parent_request: Option<CompactionParentRequest>,
     measured_output_tokens_reserve: usize,
 ) -> Result<Vec<Message>, AgentRuntimeError> {
-    let live_media_items =
-        crate::agent::llm::rust_executor::media_hydration::count_media_items(&final_messages);
-    let max_live_media_items =
-        crate::agent::llm::rust_executor::media_hydration::MAX_LIVE_MEDIA_ITEMS;
-    let media_over_budget = live_media_items > max_live_media_items;
-
     if !uses_compaction_strategy(&context_settings.context_strategy) {
-        // The media budget holds under every context strategy (#3500 round 2):
-        // the sliding-window strategy ("window") runs no compaction, so an
-        // over-budget selection is capped directly before send instead of
-        // leaving provider count/size rejections without a recovery path.
-        if media_over_budget {
-            log::info!(
-                "🖼️ Rust preflight media budget exceeded under '{}' strategy: session={}, live_media_items={}, max_live_media_items={}, selected_message_count={} — capping outbound media",
-                context_settings.context_strategy,
-                session_id,
-                live_media_items,
-                max_live_media_items,
-                final_messages.len()
-            );
-            return Ok(
-                crate::agent::llm::rust_executor::media_hydration::cap_media_items_to_budget(
-                    &final_messages,
-                ),
-            );
-        }
+        // The sliding-window strategy ("window") runs no compaction: the
+        // selection is sent as-is. Provider payload-limit rejections (413,
+        // image-count 400) are recovered reactively as context overflows
+        // (#3855) instead of being capped against a proactive media budget.
         return Ok(final_messages);
     }
 
@@ -114,7 +93,7 @@ pub(super) async fn check_token_limit(
 
     let tokens_over_budget = total_budget_tokens >= safe_input_token_limit;
 
-    if !tokens_over_budget && !media_over_budget {
+    if !tokens_over_budget {
         return Ok(final_messages);
     }
 
@@ -134,65 +113,11 @@ pub(super) async fn check_token_limit(
         .saturating_sub(tools_tokens)
         .saturating_sub(1500); // 1500 tokens for summary safety margin
 
-    // Media-budget overflow while tokens still fit (#3500): token preflight
-    // counts media as a fixed placeholder, so a media-heavy history can exceed
-    // provider image-count / payload limits without ever tripping the token
-    // gate — and those rejections (413, "too many images" 400) are not context
-    // overflows and have no media-assist recovery. Recover here instead:
-    // best-effort compaction folds older media into the summary; when
-    // compaction cannot run or cannot reduce the media (no resume-fit target,
-    // same-tail decline, or compaction failure), the outbound is capped to the
-    // budget so the send itself can never exceed it.
-    if media_over_budget && !tokens_over_budget {
-        log::info!(
-            "🖼️ Rust preflight media budget exceeded: session={}, live_media_items={}, max_live_media_items={}, selected_message_count={}, compact_summary_injected={} — attempting best-effort compaction (capped send otherwise)",
-            session_id,
-            live_media_items,
-            max_live_media_items,
-            final_messages.len(),
-            compact_summary_injected
-        );
-        let has_compaction_target =
-            crate::agent::llm::completion::compaction::has_prompt_checkpoint_compaction_target(
-                normalized_messages,
-                compact_context_record.as_ref(),
-                compaction_limit,
-            );
-        if has_compaction_target {
-            match trigger_preflight_compaction_for_messages_or_error(
-                active_sessions,
-                dispatcher,
-                session_id,
-                session_name,
-                normalized_messages,
-                compaction_parent_request.clone(),
-                measured_output_tokens_reserve,
-            )
-            .await
-            {
-                Ok(true) => {
-                    return Err(AgentRuntimeError::new(
-                        AgentRuntimeErrorType::AiServiceError,
-                        "Compaction triggered",
-                    )
-                    .with_code("COMPACTION_TRIGGERED_OK"));
-                }
-                Ok(false) => {}
-                Err(error) => log::warn!(
-                    "Rust preflight media compaction unavailable for session {}: {}; sending capped request",
-                    session_id,
-                    error
-                ),
-            }
-        }
-        // Bounded-send guarantee: compaction ran, was declined, or failed —
-        // the budget must hold on the wire, so cap whatever media remains.
-        return Ok(
-            crate::agent::llm::rust_executor::media_hydration::cap_media_items_to_budget(
-                &final_messages,
-            ),
-        );
-    }
+    // Media-budget overflow while tokens still fit was recovered here (#3500);
+    // the proactive cap is gone (#3855): the token gate alone governs
+    // compaction, and provider payload-limit rejections (413, image-count 400)
+    // classify as context overflows at the provider boundary and step the same
+    // ladder reactively.
 
     let selected_message_breakdown =
         crate::agent::llm::token_utils::summarize_message_token_breakdown(&final_messages);
@@ -305,13 +230,28 @@ mod tests {
     use super::*;
     use crate::agent::events::AgentEvent;
     use crate::agent::lifecycle::creation::test_support::init_isolated_test_env;
-    use crate::agent::llm::rust_executor::media_hydration::{
-        count_media_items, MAX_LIVE_MEDIA_ITEMS,
-    };
     use crate::agent::llm::types::{CompactStateEvent, CompletionCancelRequest};
     use crate::agent::state::{build_test_session, CompactionKind};
     use crate::mcp::types::MCPContent;
     use crate::models::chat::MessageSource;
+
+    /// The removed #3500 proactive media budget (`MAX_LIVE_MEDIA_ITEMS = 16`).
+    /// Kept as a fixture anchor so these tests still speak "over the old
+    /// budget" (#3855).
+    const OLD_MEDIA_BUDGET: usize = 16;
+
+    fn count_media(messages: &[Message]) -> usize {
+        messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .filter(|part| {
+                matches!(
+                    part,
+                    MCPContent::Image { .. } | MCPContent::Audio { .. } | MCPContent::Video { .. }
+                )
+            })
+            .count()
+    }
 
     struct NoOpDispatcher;
 
@@ -352,7 +292,7 @@ mod tests {
     }
 
     /// Lazy (`data: None`, `uri: Some`) image part — the pre-hydration form
-    /// preflight sees, and counted by `count_media_items` alike.
+    /// preflight sees, and counted by `count_media` alike.
     fn image_part(n: usize) -> MCPContent {
         MCPContent::Image {
             data: None,
@@ -428,28 +368,18 @@ mod tests {
         .await
     }
 
+    /// #3855: the proactive media cap is gone. Under the sliding-window
+    /// strategy an over-budget selection (17 items > the removed #3500 budget
+    /// of 16) is sent as-is: byte-identical pass-through, and the oldest media
+    /// is no longer replaced with a placeholder before send.
     #[tokio::test]
-    async fn window_strategy_caps_over_budget_media_before_send() {
-        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS + 1);
-        let result = run_preflight("window", messages, &[]).await.unwrap();
-
-        // The budget holds on the wire: capped send, not unbounded pass-through.
-        assert_eq!(count_media_items(&result), MAX_LIVE_MEDIA_ITEMS);
-        assert_eq!(placeholder_count(&result), 1);
-        // Message order and ids survive; only media parts were retired.
-        assert_eq!(result.len(), 3);
-        assert_eq!(result[0].id, "m0");
-        assert_eq!(result[2].id, "m2");
-    }
-
-    #[tokio::test]
-    async fn window_strategy_passes_through_within_budget() {
-        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS);
+    async fn window_strategy_passes_over_budget_media_through_unchanged() {
+        let messages = media_messages(OLD_MEDIA_BUDGET + 1);
         let result = run_preflight("window", messages.clone(), &[])
             .await
             .unwrap();
 
-        assert_eq!(count_media_items(&result), MAX_LIVE_MEDIA_ITEMS);
+        assert_eq!(count_media(&result), OLD_MEDIA_BUDGET + 1);
         assert_eq!(placeholder_count(&result), 0);
         // Untouched pass-through: byte-identical selection.
         assert_eq!(
@@ -458,34 +388,24 @@ mod tests {
         );
     }
 
+    /// #3855: media over the old budget no longer triggers the media-budget
+    /// compaction or the capped send while tokens fit. 18 media items under a
+    /// 1M input limit pass through byte-identical — and a resume-fit target
+    /// existing changes nothing, because only the token gate can trigger
+    /// preflight compaction now.
     #[tokio::test]
-    async fn compact_strategy_caps_when_no_compaction_target() {
-        // Over media budget with tokens fitting (1M input limit vs ~18 media
-        // placeholders). Production no-target is near-unreachable (resume-fit
-        // almost always finds a split), so the empty-normalized seam is the
-        // practical way to exercise the declined path: no target exists, the
-        // trigger is skipped, and the send must still be capped.
-        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS + 2);
-        let result = run_preflight("compact", messages, &[]).await.unwrap();
-
-        assert_eq!(count_media_items(&result), MAX_LIVE_MEDIA_ITEMS);
-        assert_eq!(placeholder_count(&result), 2);
-    }
-
-    #[tokio::test]
-    async fn compact_strategy_caps_when_compaction_trigger_fails() {
-        // Non-empty normalized messages: a resume-fit target exists, so the
-        // trigger runs — and fails cleanly because the session is not live
-        // (offline test). The failure is swallowed and the send is capped.
-        let messages = media_messages(MAX_LIVE_MEDIA_ITEMS + 2);
+    async fn compact_strategy_sends_over_budget_media_when_tokens_fit() {
+        let messages = media_messages(OLD_MEDIA_BUDGET + 2);
         let result = run_preflight("compact", messages.clone(), &messages)
             .await
             .unwrap();
 
-        assert_eq!(count_media_items(&result), MAX_LIVE_MEDIA_ITEMS);
-        assert_eq!(placeholder_count(&result), 2);
-        // Capping must not drop or reorder messages.
-        assert_eq!(result.len(), messages.len());
+        assert_eq!(count_media(&result), OLD_MEDIA_BUDGET + 2);
+        assert_eq!(placeholder_count(&result), 0);
+        assert_eq!(
+            serde_json::to_string(&result).unwrap(),
+            serde_json::to_string(&messages).unwrap()
+        );
     }
 
     /// Realistic conversation with an over-budget media load: a Ui user
@@ -502,8 +422,7 @@ mod tests {
                 text: "analyze these screenshots".to_string(),
             }],
         );
-        u1.content
-            .extend((0..MAX_LIVE_MEDIA_ITEMS + 2).map(image_part));
+        u1.content.extend((0..OLD_MEDIA_BUDGET + 2).map(image_part));
         u1.source = Some(MessageSource::Ui);
         let mut a1 = make_message(
             "a1",
@@ -526,13 +445,15 @@ mod tests {
 
     #[tokio::test]
     async fn compact_strategy_signals_triggered_when_compaction_is_in_flight() {
-        // Success branch of the media-triggered compaction: a live session
-        // whose compaction state is already in flight makes the preflight
-        // trigger take the reuse path (Ok(true)) without dispatching an LLM
-        // compaction, so check_token_limit surfaces COMPACTION_TRIGGERED_OK
-        // for the orchestration retry instead of sending. Global state
-        // (settings/hooks repos) is isolated like the
-        // session_manager/compact/persistence.rs tests.
+        // Success branch of the token-gated preflight compaction (#3855: the
+        // media-budget trigger is gone; the same reuse path is now reached
+        // through the token gate): a live session whose compaction state is
+        // already in flight makes the preflight trigger take the reuse path
+        // (Ok(true)) without dispatching an LLM compaction, so
+        // check_token_limit surfaces COMPACTION_TRIGGERED_OK for the
+        // orchestration retry instead of sending. Global state (settings /
+        // hooks repos) is isolated like the session_manager/compact/
+        // persistence.rs tests.
         let _lock = crate::state::lock_test_global_state().await;
         let _env = init_isolated_test_env().await;
 
@@ -552,7 +473,34 @@ mod tests {
             HashMap::from([(session_id.to_string(), session)]),
         ));
 
-        let messages = conversation_with_media_over_budget();
+        let mut messages = conversation_with_media_over_budget();
+        // Drive the token gate deterministically (#3855): the removed media
+        // branch triggered on the item count alone; the gate now fires only
+        // when the conservative estimate reaches the limit. Derive the limit
+        // from the same estimator the gate uses instead of guessing a magic
+        // number. A media item costs a ~1000-space placeholder that BPE
+        // compresses to ~9 tokens, so the 18-item fixture alone estimates at
+        // ~166 — below the 1500-token summary placeholder the resume-fit
+        // target check projects. Insert a large text message before the
+        // trailing user message: the gate then fires at `limit == estimate`,
+        // and the deepest ownership-safe split keeps the small trailing
+        // message as its resume tail.
+        let big_text = std::iter::repeat("alpha")
+            .take(3_000)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut big = make_message("u-big", "user", vec![MCPContent::Text { text: big_text }]);
+        big.source = Some(MessageSource::Ui);
+        messages.insert(messages.len() - 1, big);
+
+        let conservative =
+            crate::agent::llm::token_utils::calculate_conservative_preflight_prompt_tokens(
+                &messages, 0, 0, None,
+            );
+        assert!(
+            conservative > 1_500,
+            "the fixture must estimate above the summary placeholder, got {conservative}"
+        );
         let dispatcher = NoOpDispatcher;
         let result = check_token_limit(
             messages.clone(),
@@ -563,7 +511,10 @@ mod tests {
             &ContextManagementSettings {
                 context_strategy: "compact".to_string(),
                 window_size: 50,
-                max_input_context: 1_000_000,
+                // The gate is `total_budget_tokens >= safe_input_token_limit`
+                // with a zero output reserve, so the estimate itself fires it
+                // at equality.
+                max_input_context: conservative,
                 tool_call_group_visible_count: 5,
             },
             0,
@@ -587,7 +538,7 @@ mod tests {
             ),
             Ok(sent) => panic!(
                 "expected COMPACTION_TRIGGERED_OK, but the request was sent with {} media items",
-                count_media_items(&sent)
+                count_media(&sent)
             ),
         }
     }
