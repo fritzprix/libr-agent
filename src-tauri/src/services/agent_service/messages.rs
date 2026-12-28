@@ -10,6 +10,25 @@ impl AgentService {
         source: Option<MessageSource>,
         reset: bool,
     ) -> Result<SendSessionMessageResponse, String> {
+        Self::send_message_to_session_with_attachments(
+            manager, session_id, content, None, source, reset,
+        )
+        .await
+    }
+
+    /// `send_message_to_session` plus caller-supplied message attachments
+    /// (JSON array of attachment references, `None` when the sender has
+    /// none). The HTTP `POST /api/sessions/:id/messages` path uses this so
+    /// the UI-snapshot runner can queue attachment-only pending items
+    /// (#3849).
+    pub async fn send_message_to_session_with_attachments(
+        manager: &crate::agent::AgentSessionManager,
+        session_id: &str,
+        content: String,
+        attachments: Option<serde_json::Value>,
+        source: Option<MessageSource>,
+        reset: bool,
+    ) -> Result<SendSessionMessageResponse, String> {
         // First verify that the session exists in the database
         let exists = manager.get_session(session_id).await?.is_some();
         if !exists {
@@ -22,12 +41,13 @@ impl AgentService {
 
         let session = load_or_resume_session(manager, session_id).await?;
 
-        let message = Message::new_user_message(
+        let mut message = Message::new_user_message(
             session_id.to_string(),
             content,
             source,
             crate::agent::extract_assistant_id_from_session(&session),
         );
+        message.attachments = attachments;
         let message_id = message.id.clone();
 
         let outcome = manager

@@ -24,6 +24,10 @@ pub struct HealthResponse {
 #[derive(Debug, Deserialize)]
 pub struct SendMessageRequest {
     pub content: String,
+    /// Optional message attachments: a JSON array of attachment references
+    /// (the frontend `AttachmentReference` shape). Lets external senders
+    /// (e.g. the UI-snapshot runner) queue attachment-only messages (#3849).
+    pub attachments: Option<serde_json::Value>,
     pub source: Option<MessageSource>,
 }
 

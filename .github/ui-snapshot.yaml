@@ -681,6 +681,45 @@ screens:
       - fail: agent_set_pending_prompt_tier
       - click: '[data-pending-card][data-front="true"] [data-testid="pending-tier-button"]'
       - waitFor: '[data-sonner-toast]'
+  # #3849: the attachment-count fallback preview. `send:` in object form queues
+  # an attachment-only message (empty text), so the front pending card renders
+  # the localized "N attachments" fallback instead of raw prompt text.
+  - name: chat-session-pending-queue-attachment-preview
+    steps:
+      - session: queue-attachment-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send:
+          text: ''
+          attachments:
+            - sessionId: queue-attachment-demo
+              filename: notes.txt
+              mimeType: text/plain
+              size: 42
+              lineCount: 1
+              preview: held
+              uploadedAt: '2026-12-28T00:00:00.000Z'
+            - sessionId: queue-attachment-demo
+              filename: plan.md
+              mimeType: text/markdown
+              size: 7
+              lineCount: 1
+              preview: held
+              uploadedAt: '2026-12-28T00:00:00.000Z'
+      - waitFor: '[data-pending-card]'
+  # #3849: the empty-prompt fallback preview — a queued message with no text
+  # and no attachments renders the localized "Queued prompt" fallback.
+  - name: chat-session-pending-queue-empty-preview
+    steps:
+      - session: queue-empty-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: { text: '' }
+      - waitFor: '[data-pending-card]'
   # #3601: the blocking loader's failed state. Production keeps it for one
   # round trip: the provisioning failure flips the session status to Error
   # right after the failed runtime state lands, swapping the loader out.

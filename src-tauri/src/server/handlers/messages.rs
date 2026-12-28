@@ -106,10 +106,11 @@ pub async fn send_message(
         Err(refusal) => return Ok(refusal),
     };
 
-    match crate::services::AgentService::send_message_to_session(
+    match crate::services::AgentService::send_message_to_session_with_attachments(
         &manager,
         &id,
         body.content,
+        body.attachments,
         body.source.or(Some(MessageSource::Api)),
         false,
     )

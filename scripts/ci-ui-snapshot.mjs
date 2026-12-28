@@ -178,9 +178,22 @@ function validateScreens(screens) {
         }
       }
       if (kind === 'send') {
-        const text = typeof value === 'string' ? value : value?.text;
-        if (typeof text !== 'string' || !text.trim()) {
-          throw new Error(`screen "${screen.name}" send step requires text`);
+        if (typeof value === 'string') {
+          if (!value.trim()) {
+            throw new Error(`screen "${screen.name}" send step requires text`);
+          }
+        } else {
+          // Object form (#3849): `text` (may be empty) and/or a non-empty
+          // `attachments` array, so attachment-only and empty-prompt
+          // pending-queue items are capturable.
+          const hasText = typeof value?.text === 'string';
+          const hasAttachments =
+            Array.isArray(value?.attachments) && value.attachments.length > 0;
+          if (!hasText && !hasAttachments) {
+            throw new Error(
+              `screen "${screen.name}" send step requires text or a non-empty attachments array`,
+            );
+          }
         }
       }
       if (kind === 'emulate' && value !== 'coarse-pointer') {
@@ -889,9 +902,13 @@ try {
         );
       }
       const text = typeof value === 'string' ? value : value?.text;
-      await api('POST', `sessions/${encodeURIComponent(sessionId)}/messages`, {
-        content: text,
-      });
+      const attachments =
+        typeof value === 'object' && value !== null ? value.attachments : undefined;
+      const body = { content: typeof text === 'string' ? text : '' };
+      if (Array.isArray(attachments) && attachments.length > 0) {
+        body.attachments = attachments;
+      }
+      await api('POST', `sessions/${encodeURIComponent(sessionId)}/messages`, body);
     },
     // #3470: force coarse-pointer media evaluation so hover-gated UI
     // (@media(hover:hover)_and_(pointer:fine), AgentMessageBubble.tsx:345)
