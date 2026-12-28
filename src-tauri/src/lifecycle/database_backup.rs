@@ -466,6 +466,12 @@ mod tests {
         let manager = BackupManager::new(&db_path);
         let backup = manager.create_backup(&conn).await.expect("backup");
 
+        // #3833 G1.1: release the open handles before planting the stale
+        // sidecars and restoring — on Windows an open SQLite handle locks
+        // the db and its -wal/-shm, so overwriting them (or restoring over
+        // the live path) would fail with a sharing violation.
+        conn.close().await.expect("close");
+
         // Simulate the #3832 stale state: a -wal/-shm pair left next to the
         // live path by an earlier process, which SQLite would otherwise
         // replay over the restored file.
