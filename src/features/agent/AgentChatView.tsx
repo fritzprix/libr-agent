@@ -451,6 +451,7 @@ function SessionFailureEmptyState({
       <div
         className="flex max-w-sm flex-col items-center gap-3 text-center"
         role="alert"
+        data-testid="session-failure-empty-state"
       >
         <MonitorX className="size-8 text-muted-foreground" aria-hidden="true" />
         <p className="text-sm text-muted-foreground">{cause}</p>

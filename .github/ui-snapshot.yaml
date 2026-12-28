@@ -692,6 +692,25 @@ screens:
       - state:
           hold: { error: 'Mock provisioning failure for the loader snapshot.' }
       - waitFor: '[data-testid="session-loading-failure"]'
+  # #3821 G1.1: the settled-failure half of the hydration contract —
+  # SessionFailureEmptyState may only appear after openAgentSession has
+  # settled in failure. The fail: step arms one reject of agent_open_session
+  # (every invoke probes e2e_take_invoke_failure first, core.ts:37-62), so
+  # the frontend's post-navigate open throws, the catch branch
+  # (useAgentSessionEvents.ts:680-700) renders the empty state, and it
+  # persists until Retry. The in-flight hydration overlay window itself is
+  # not producible on this runner: no primitive holds an arbitrary invoke
+  # pending (ci-ui-snapshot.mjs:55-73 step vocabulary; llm: delayMs delays a
+  # stream response, state: hold pins post-settle backend state only —
+  # session_state.rs:52-60) — see #3825 for the runner-capability ask.
+  # The settled empty state is byte-identical to chat-session-not-found by
+  # design (same component, fixed cause string); the pair is whitelisted in
+  # SAME_STATE_PAIRS in ci-ui-snapshot.mjs.
+  - name: chat-session-open-failure-empty-state
+    steps:
+      - fail: agent_open_session
+      - session: open-failure-demo
+      - waitFor: '[data-testid="session-failure-empty-state"]'
   # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
   # stack (AgentChatInput.tsx), directly under ComposerBusyTipStrip
   # (AgentChatView.tsx:197-199 render order). This screen clicks YOLO in the

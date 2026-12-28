@@ -53,6 +53,9 @@ export function useAgentSessionState() {
   const [runtimeState, setRuntimeState] = useState<SessionRuntimeState>(
     DEFAULT_RUNTIME_STATE,
   );
+  // Frontend hydration is independent of backend MCP/runtime phase (#3821).
+  // Start true so the first mount frame stays in the loading state.
+  const [isHydratingSession, setIsHydratingSession] = useState(true);
   const [preflightTokenMetrics, setPreflightTokenMetrics] =
     useState<PreflightTokenMetrics | null>(null);
   const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>(
@@ -161,6 +164,7 @@ export function useAgentSessionState() {
       setWorkflowStatus,
       setWorkflowPhase,
       setRuntimeState,
+      setIsHydratingSession,
       setPreflightTokenMetrics,
       setPendingApprovals,
       setPendingUserPrompt,
@@ -184,6 +188,7 @@ export function useAgentSessionState() {
       setWorkflowStatus,
       setWorkflowPhase,
       setRuntimeState,
+      setIsHydratingSession,
       setPreflightTokenMetrics,
       setPendingApprovals,
       setPendingUserPrompt,
@@ -220,7 +225,10 @@ export function useAgentSessionState() {
       messages,
       // MCP `initializing` is not session loading — show the chat once open returns;
       // proxy readiness / discovery toasts gate send and MCP progress separately.
+      // `isHydratingSession` keeps loading true while openAgentSession/getAssistant
+      // are in flight, even if runtime events already left the hydrating phase (#3821).
       isSessionLoading:
+        isHydratingSession ||
         runtimeState.phase === 'hydrating' ||
         session?.status === 'provisioning',
       isProxyReady,
