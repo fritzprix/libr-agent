@@ -1232,3 +1232,37 @@ screens:
       - send: Follow-up that waits in the queue.
       - waitFor: '[data-pending-card]'
       - waitFor: '[role="status"][aria-label="대기 중인 프롬프트"]'
+  # #3831 G1.1 (#3836): the localized fatal settings load-failure screen. The
+  # language Select + Save persists ko to localStorage (src/lib/i18n.ts:44-46,
+  # caches: ['localStorage']); `fail: list_settings` then arms one reject of
+  # the next list_settings probe (src/lib/services/rust-settings-service.ts:202)
+  # and `reload: true` re-mounts the webview so the mount-time load() consumes
+  # it (#3798, scripts/ci-ui-snapshot.mjs:679-683). SettingsContext.tsx renders
+  # the alert with the Korean title/body plus the raw backend error message.
+  # Appended last so the saved Korean locale cannot leak into other screens'
+  # captures.
+  - name: settings-load-failure-ko
+    steps:
+      - goto: /settings
+      - waitFor: '#settings-language'
+      - click: '#settings-language'
+      # The ko option is the second LANGUAGE_OPTIONS entry (en, ko, ...);
+      # the viewport's only children are the eight role="option" items.
+      - waitFor: '[data-radix-select-viewport]'
+      # Keyboard select, not a pointer click: radix SelectItem coordinates
+      # pointerType between pointerdown/pointerup/click and the dispatched
+      # synthetic sequence does not register a selection in the app webview
+      # (#3835 8a2206591). Enter reaches the item's own onKeyDown directly.
+      - input:
+          {
+            action: key,
+            selector: '[data-radix-select-viewport] [role="option"]:nth-child(2)',
+            key: Enter,
+          }
+      # The save button renders always but is disabled until the form is
+      # dirty; waiting for :not([disabled]) proves the selection registered.
+      - waitFor: '[data-testid="settings-save-changes"]:not([disabled])'
+      - click: '[data-testid="settings-save-changes"]'
+      - fail: list_settings
+      - reload: true
+      - waitFor: '[data-testid="settings-load-failure"]'

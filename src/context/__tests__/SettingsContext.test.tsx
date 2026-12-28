@@ -16,6 +16,12 @@ import {
   TEST_EXPERIMENTAL_SETTINGS,
   TEST_SYSTEM_SETTINGS,
 } from '@/test/fixtures/settings';
+import koCommon from '@/locales/ko/common.json';
+
+// #3836 S1.1: back the i18n mock with the real Korean locale table so a key
+// mismatch between SettingsContext.tsx and the locale files fails the
+// localization test instead of silently rendering the English fallback.
+const koSettings = koCommon.settings as unknown as Record<string, string>;
 
 vi.mock('@/lib/backend/core', () => ({
   safeInvoke: vi.fn(),
@@ -300,11 +306,11 @@ describe('SettingsContext', () => {
   });
 
   it('localizes the load-failure screen (#3831)', async () => {
-    // i18nMock.language is 'ko'; these entries simulate the Korean locale
-    // table. If the screen hardcoded English, these strings could never show.
-    i18nMock.strings['settings.loadFailedTitle'] = '설정 불러오기 실패';
-    i18nMock.strings['settings.loadFailedBody'] =
-      '설정을 불러오지 못했습니다. 오류 세부 정보:';
+    // i18nMock.language is 'ko'; the mock is backed by the real Korean
+    // locale file (#3836 S1.1). If the screen hardcoded English, these
+    // values could never show.
+    i18nMock.strings['settings.loadFailedTitle'] = koSettings.loadFailedTitle;
+    i18nMock.strings['settings.loadFailedBody'] = koSettings.loadFailedBody;
     vi.mocked(safeInvoke).mockRejectedValue(new Error('db unreadable'));
 
     render(
@@ -314,8 +320,8 @@ describe('SettingsContext', () => {
     );
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('설정 불러오기 실패');
-    expect(alert.textContent).toContain('설정을 불러오지 못했습니다.');
+    expect(alert.textContent).toContain(koSettings.loadFailedTitle);
+    expect(alert.textContent).toContain(koSettings.loadFailedBody);
     // The raw backend error message stays as-is.
     expect(alert.textContent).toContain('db unreadable');
     expect(screen.queryByText('app')).toBeNull();

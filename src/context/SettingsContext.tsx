@@ -158,7 +158,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   if (!contextValue) {
     // Only when the settings DB cannot be read; there is no default to fall back to.
     return error ? (
-      <div role="alert">
+      <div role="alert" data-testid="settings-load-failure">
         <p>{i18n.t('settings.loadFailedTitle', 'Failed to load settings')}</p>
         <p>
           {i18n.t(

@@ -444,7 +444,7 @@
     "saved": "Einstellungen erfolgreich gespeichert",
     "saving": "Speichervorgang...",
     "saveFailed": "Einstellungen konnten nicht gespeichert werden",
-    "loadFailedTitle": "Settings konnten nicht geladen werden",
+    "loadFailedTitle": "Einstellungen konnten nicht geladen werden",
     "loadFailedBody": "Einstellungen konnten nicht gelesen werden. Fehlerdetails:",
     "savedRestartRequired": "Einstellungen gespeichert. Einige Einstellungen werden erst nach einem Neustart der App wirksam.",
     "applyChanges": "Änderungen übernehmen",
