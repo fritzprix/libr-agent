@@ -1201,10 +1201,20 @@ screens:
       # The ko option is the second LANGUAGE_OPTIONS entry (en, ko, ...);
       # the viewport's only children are the eight role="option" items.
       - waitFor: '[data-radix-select-viewport]'
-      - click: '[data-radix-select-viewport] [role="option"]:nth-child(2)'
-      # The save bar renders only while the form is dirty; its appearance
-      # also proves the selection registered.
-      - waitFor: '[data-testid="settings-save-changes"]'
+      # Select with the keyboard, not a pointer click: radix SelectItem
+      # coordinates pointerType between pointerdown/pointerup/click, and the
+      # dispatched synthetic sequence does not register a selection in the
+      # app webview (the trigger stays on the old value). Enter reaches the
+      # item's own onKeyDown (SELECTION_KEYS -> handleSelect) directly.
+      - input:
+          {
+            action: key,
+            selector: '[data-radix-select-viewport] [role="option"]:nth-child(2)',
+            key: Enter,
+          }
+      # The save button renders always but is disabled until the form is
+      # dirty; waiting for :not([disabled]) proves the selection registered.
+      - waitFor: '[data-testid="settings-save-changes"]:not([disabled])'
       - click: '[data-testid="settings-save-changes"]'
       - session: queue-ko-demo
       - waitFor: '[data-testid="agent-chat-body"]'
