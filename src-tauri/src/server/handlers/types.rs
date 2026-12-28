@@ -24,6 +24,13 @@ pub struct HealthResponse {
 #[derive(Debug, Deserialize)]
 pub struct SendMessageRequest {
     pub content: String,
+    /// Optional message attachments: a JSON array of attachment references
+    /// (the frontend `AttachmentReference` shape). Lets external senders
+    /// (e.g. the UI-snapshot runner) queue attachment-only messages (#3849).
+    /// Typed as a sequence so non-array payloads (string, number, object)
+    /// are rejected at deserialization — the frontend calls
+    /// `msg.attachments.map(...)` unconditionally (AgentMessageBubble.tsx).
+    pub attachments: Option<Vec<serde_json::Value>>,
     pub source: Option<MessageSource>,
 }
 
