@@ -1232,15 +1232,28 @@ screens:
       - send: Follow-up that waits in the queue.
       - waitFor: '[data-pending-card]'
       - waitFor: '[role="status"][aria-label="대기 중인 프롬프트"]'
-  # #3831 G1.1 (#3836): the localized fatal settings load-failure screen. The
-  # language Select + Save persists ko to localStorage (src/lib/i18n.ts:44-46,
-  # caches: ['localStorage']); `fail: list_settings` then arms one reject of
-  # the next list_settings probe (src/lib/services/rust-settings-service.ts:202)
-  # and `reload: true` re-mounts the webview so the mount-time load() consumes
-  # it (#3798, scripts/ci-ui-snapshot.mjs:679-683). SettingsContext.tsx renders
-  # the alert with the Korean title/body plus the raw backend error message.
-  # Appended last so the saved Korean locale cannot leak into other screens'
-  # captures.
+  # #3831 G1.1 (#3836): the localized fatal settings load-failure screen.
+  # The language Select + Save persists ko to localStorage (src/lib/i18n.ts:44-46,
+  # caches: ['localStorage']). Re-selecting ko alone cannot dirty the form —
+  # useSettingsForm.updateFormStore nulls a draft equal to the saved state —
+  # so when the preceding chat-session-pending-queue-ko screen already saved
+  # ko (full-suite runs), the save button stays disabled forever; that was
+  # the d237f2ec2 CI failure (all 3 OSes timed out on :not([disabled])).
+  # Per-screen PR runs (#3851) instead start from the default locale (en)
+  # and need the select. This screen must work in both regimes: select ko
+  # (dirty only from en; harmless from ko), then always-dirty the form with
+  # the 1st max-input-context chip (8192), which differs from the saved
+  # default 49152 (4th chip, restored by the pending-queue screen) in every
+  # run order that reaches this screen. `fail: list_settings` arms one
+  # reject of the next list_settings probe (src/lib/services/
+  # rust-settings-service.ts:202) and `reload: true` re-mounts the webview
+  # so the mount-time load() consumes it (#3798, ci-ui-snapshot.mjs:679-683).
+  # The toast + [disabled] waits are the proven wedge guard from the
+  # original screen (save-flow dirty-state commit lands before fail+reload;
+  # the beforeunload confirm cannot stall the reload). SettingsContext.tsx
+  # renders the alert with the Korean title/body plus the raw backend error
+  # message. Appended last so the saved Korean locale cannot leak into other
+  # screens' captures.
   - name: settings-load-failure-ko
     steps:
       - goto: /settings
@@ -1259,28 +1272,23 @@ screens:
             selector: '[data-radix-select-viewport] [role="option"]:nth-child(2)',
             key: Enter,
           }
+      # Always-dirty the form regardless of the starting locale (see above):
+      # the 1st chip (8192) differs from the saved default 49152 both in the
+      # full-suite order (the pending-queue screen restores 49152) and in a
+      # per-screen PR run (fresh default). Mirrors that screen's chip step.
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="settings-max-input-context-presets"]'
+      - click: '[data-testid="settings-max-input-context-presets"] button:nth-child(1)'
       # The save button renders always but is disabled until the form is
-      # dirty; waiting for :not([disabled]) proves the selection registered.
+      # dirty; waiting for :not([disabled]) proves the dirtying registered.
       - waitFor: '[data-testid="settings-save-changes"]:not([disabled])'
       - click: '[data-testid="settings-save-changes"]'
-      # #3836 G1.1: let the save flow finish before arming and reloading.
-      # handleSave runs changeLanguage -> save -> invalidateModelCaches ->
-      # toast; the toast is its last step, and the armed reject then lands on
-      # the reloaded boot's first list_settings — the state this screen
-      # captures.
-      # #3836 wedge root cause (2026-12-28 bisect, WebKitGTK): a `reload:`
-      # fired right after the save toast raced the save's dirty-state commit
-      # — isDirtyRef synced in a passive effect lagged the commit, the
-      # beforeunload handler saw a stale `true`, raised the native confirm
-      # dialog, and the dialog stalled the reload under xvfb (no bridge ping,
-      # ui/elements 504, no second document). Fixed in the app: the ref now
-      # syncs in a layout effect (useSettingsPageController.ts), correct by
-      # the time any later task can navigate.
-      # Belt-and-suspenders: waiting for the save button's [disabled] state
-      # proves the clean-state commit landed before fail+reload, and makes a
-      # future re-dirty regression fail here loudly instead of wedging the
-      # reload silently. If a runner still 504s after both, the screen needs
-      # a save-flow-free ko persistence path (backend seed) instead.
+      # Let the save flow finish before arming and reloading: handleSave runs
+      # changeLanguage -> save -> invalidateModelCaches -> toast; the toast is
+      # its last step, and the [disabled] wait proves the clean-state commit
+      # landed, so the armed reject lands on the reloaded boot's first
+      # list_settings — the state this screen captures — without the
+      # beforeunload confirm racing the reload.
       - waitFor: '[data-sonner-toast]'
       - waitFor: '[data-testid="settings-save-changes"][disabled]'
       - fail: list_settings
