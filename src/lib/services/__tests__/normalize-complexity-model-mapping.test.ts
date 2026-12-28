@@ -21,4 +21,15 @@ describe('normalizeComplexityModelMapping', () => {
       high: null,
     });
   });
+
+  it('folds an all-null mapping back to {} (#3836)', () => {
+    // "No override" has one representation: {}. A save round-trip used to
+    // persist {low:null,normal:null,high:null}, which then compared unequal
+    // to the untouched draft and re-dirtied the form after every save.
+    expect(
+      normalizeComplexityModelMapping({ low: null, normal: null, high: null }),
+    ).toEqual({});
+    expect(normalizeComplexityModelMapping({})).toEqual({});
+    expect(normalizeComplexityModelMapping({ low: null })).toEqual({});
+  });
 });

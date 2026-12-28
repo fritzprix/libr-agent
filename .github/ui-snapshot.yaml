@@ -1265,19 +1265,24 @@ screens:
       - click: '[data-testid="settings-save-changes"]'
       # #3836 G1.1: let the save flow finish before arming and reloading.
       # handleSave runs changeLanguage -> save -> invalidateModelCaches ->
-      # toast; the toast is its last step, so waiting for it proves the page
-      # is idle before fail+reload, and the armed reject then lands on the
-      # reloaded boot's first list_settings — the state this screen captures.
-      # Note (#3836 local bisect, WebKitGTK): a `reload:` that follows the
-      # save flow can leave the reloaded document unmounted (no bridge ping,
-      # ui/elements 504) even after the save settled — bisect runs 2026-12-28
-      # showed the wedge correlates with the save flow, not with a mid-flight
-      # reload, an armed failure, or the saved language itself (a fresh boot
-      # with the same persisted ko renders fine). The bridge move above
-      # SettingsProvider (5c7d43e29) covers the alert-state mount; if a
-      # runner still 504s here on some engine, the screen needs a
-      # save-flow-free ko persistence path (backend seed) instead.
+      # toast; the toast is its last step, and the armed reject then lands on
+      # the reloaded boot's first list_settings — the state this screen
+      # captures.
+      # #3836 wedge root cause (2026-12-28 bisect, WebKitGTK): a `reload:`
+      # fired right after the save toast raced the save's dirty-state commit
+      # — isDirtyRef synced in a passive effect lagged the commit, the
+      # beforeunload handler saw a stale `true`, raised the native confirm
+      # dialog, and the dialog stalled the reload under xvfb (no bridge ping,
+      # ui/elements 504, no second document). Fixed in the app: the ref now
+      # syncs in a layout effect (useSettingsPageController.ts), correct by
+      # the time any later task can navigate.
+      # Belt-and-suspenders: waiting for the save button's [disabled] state
+      # proves the clean-state commit landed before fail+reload, and makes a
+      # future re-dirty regression fail here loudly instead of wedging the
+      # reload silently. If a runner still 504s after both, the screen needs
+      # a save-flow-free ko persistence path (backend seed) instead.
       - waitFor: '[data-sonner-toast]'
+      - waitFor: '[data-testid="settings-save-changes"][disabled]'
       - fail: list_settings
       - reload: true
       - waitFor: '[data-testid="settings-load-failure"]'
