@@ -1212,6 +1212,14 @@ screens:
             selector: '[data-radix-select-viewport] [role="option"]:nth-child(2)',
             key: Enter,
           }
+      # An earlier suite screen (chat-session-context-gauge-warning) saves
+      # maxInputContext=8192 app-wide; a 8K budget blocks the preflight of
+      # the turn below (system+tools alone exceed it), so the error bubble
+      # replaces the busy state. Pick the 49152 chip (4th preset) and let
+      # this screen's save restore the default for every later screen.
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="settings-max-input-context-presets"]'
+      - click: '[data-testid="settings-max-input-context-presets"] button:nth-child(4)'
       # The save button renders always but is disabled until the form is
       # dirty; waiting for :not([disabled]) proves the selection registered.
       - waitFor: '[data-testid="settings-save-changes"]:not([disabled])'
