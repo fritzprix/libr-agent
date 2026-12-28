@@ -99,16 +99,14 @@ describe('AgentChatView session states', () => {
     expect(screen.queryByText('mock-messages')).not.toBeInTheDocument();
   });
 
-  // #3829: a warm session's creation burst can emit Initializing/Ready
-  // events faster than openAgentSession returns, so the runtime phase is
-  // already settled while the open is still pending. The blocking loader
-  // must stay mounted for the whole pending-open window — the
-  // hydration-overlay snapshot screen timed out on windows-latest/macos-15
-  // when the phase flip unmounted it between mount and settle.
+  // #3829/#3825: the blocking loader must stay mounted for the whole
+  // pending-open window even when the backend's creation burst already
+  // settled the runtime phase. `isSessionLoading` is the single decider
+  // (#3821/#3822 SSOT): it stays true while openAgentSession is pending
+  // (isHydratingSession), independently of the phase.
   it('keeps the blocking loader while the open is in flight after the runtime phase settled', () => {
     mocks.agentSessionState = createSessionState({
-      isSessionLoading: false,
-      isSessionOpening: true,
+      isSessionLoading: true,
       runtimeState: {
         ...createBaseRuntimeState(),
         phase: 'ready',

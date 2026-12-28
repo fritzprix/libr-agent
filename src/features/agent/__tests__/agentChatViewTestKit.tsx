@@ -51,7 +51,6 @@ function createBaseSessionState(): AgentSessionStateContextValue {
     session: null,
     messages: [],
     isSessionLoading: false,
-    isSessionOpening: false,
     isProxyReady: true,
     isLoadingOlderMessages: false,
     hasOlderMessages: false,

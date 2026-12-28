@@ -231,11 +231,6 @@ export interface AgentSessionStateContextValue {
   session: AgentSession | null;
   messages: Message[];
   isSessionLoading: boolean;
-  /** #3829: true while the `agent_open_session` invoke is in flight, so the
-   * blocking loader tracks the pending open itself. The backend's creation
-   * burst can settle the runtime phase faster than the open returns (warm
-   * sessions), which would otherwise unmount the loader mid-open (#3825). */
-  isSessionOpening: boolean;
   isProxyReady: boolean;
   isLoadingOlderMessages: boolean;
   hasOlderMessages: boolean;

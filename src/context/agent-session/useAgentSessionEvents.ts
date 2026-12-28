@@ -626,19 +626,7 @@ export function useAgentSessionEvents(
         unlisten = unlistenFn;
 
         const mutationEpochAtOpen = liveMutationEpoch;
-        // #3829: flag the pending open so the blocking loader stays mounted
-        // for the whole window. The backend's creation burst can emit
-        // Initializing/Ready events faster than this invoke returns on warm
-        // sessions; without the flag the phase flip unmounts the loader
-        // between mount and settle (the hydration-overlay snapshot screen
-        // timed out on windows-latest/macos-15, runs 52187821401/52192850995).
-        setters.setIsSessionOpening(true);
-        let response;
-        try {
-          response = await openAgentSession(sessionId);
-        } finally {
-          if (isMounted) setters.setIsSessionOpening(false);
-        }
+        const response = await openAgentSession(sessionId);
         if (!isMounted) return;
 
         // Prefer the session id returned by open (should match the route).
