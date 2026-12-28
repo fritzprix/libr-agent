@@ -1242,6 +1242,29 @@ screens:
       # height existing screens already prove on macOS.
       - window: 900x650
       - waitFor: '[data-slot="sidebar-content"]'
+  # #3854 G1.1: the mobile Sheet (< 768px) must ignore the persisted desktop
+  # sidebar state. Reproduces the user flow: collapse the desktop sidebar
+  # with the header trigger (state 'collapsed'), resize to mobile width,
+  # create a session, then open the Sheet with the same trigger. The capture
+  # must show the Sheet's full labels (header app name, footer Settings +
+  # version) and the Recent Sessions entry; before the fix the Sheet
+  # inherited the desktop 'collapsed' state and rendered icon-only with no
+  # Recent Sessions group, so the final waitFor fails red on the old code.
+  # The session step after the resize mirrors
+  # chat-session-side-panel-portrait: it lets the matchMedia/React re-render
+  # settle before the trigger click.
+  - name: sidebar-mobile-sheet-collapsed-desktop
+    steps:
+      - waitFor: '[data-app-scroll-root] button'
+      - click: 'button[data-slot="sidebar-trigger"]'
+      - waitFor: '[data-slot="sidebar"][data-state="collapsed"]'
+      - window: 500x680
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[data-slot="sidebar-trigger"]'
+      - waitFor: '[data-mobile="true"] [data-slot="sidebar-content"]'
+      - reveal: '[data-mobile="true"] a[href^="/agent/"]'
+      - waitFor: '[data-mobile="true"] a[href^="/agent/"]'
   # #3835 G1.1: the localized pending-queue card. The settings language
   # Select only applies through its Save button (the controller changes
   # the locale inside handleSave), so the screen switches to Korean,
