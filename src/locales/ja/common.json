@@ -2003,7 +2003,10 @@
       "promoteNamed": "次のターンで実行にする: {{preview}}",
       "demoteNamed": "現在の作業の後に実行にする: {{preview}}",
       "tierUpdateFailed": "実行タイミングを変更できませんでした。もう一度お試しください。",
-      "more": "他 {{count}} 件"
+      "more": "他 {{count}} 件",
+      "attachmentCount_one": "{{count}} 件の添付ファイル",
+      "attachmentCount_other": "{{count}} 件の添付ファイル",
+      "queuedPrompt": "キュー内のプロンプト"
     },
     "bubble": {
       "toolError": "ツール呼び出しが完了しませんでした",

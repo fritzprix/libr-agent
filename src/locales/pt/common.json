@@ -2003,7 +2003,10 @@
       "promoteNamed": "Executar no próximo turno: {{preview}}",
       "demoteNamed": "Esperar a tarefa atual terminar: {{preview}}",
       "tierUpdateFailed": "Não foi possível alterar o momento de execução. Tente novamente.",
-      "more": "+{{count}} mais"
+      "more": "+{{count}} mais",
+      "attachmentCount_one": "{{count}} anexo",
+      "attachmentCount_other": "{{count}} anexos",
+      "queuedPrompt": "Prompt na fila"
     },
     "bubble": {
       "toolError": "A chamada de ferramenta não foi concluída",

@@ -1181,3 +1181,54 @@ screens:
       # height existing screens already prove on macOS.
       - window: 900x650
       - waitFor: '[data-slot="sidebar-content"]'
+  # #3835 G1.1: the localized pending-queue card. The settings language
+  # Select only applies through its Save button (the controller changes
+  # the locale inside handleSave), so the screen switches to Korean,
+  # saves, then reproduces the #3804 held-busy queue. The capture must
+  # show the card chrome in Korean — the tier badge is the visible
+  # evidence, and the final waitFor asserts the translated status
+  # aria-label. The two fallback preview strings (attachmentCount /
+  # queuedPrompt) still cannot be captured: they need an attachment-only
+  # or empty-prompt queued item, and `send:` posts content text only and
+  # rejects empty text (scripts/ci-ui-snapshot.mjs:173-176,785-795) —
+  # #3849 tracks that seeding capability. Appended last so the saved
+  # Korean locale cannot leak into other screens' captures.
+  - name: chat-session-pending-queue-ko
+    steps:
+      - goto: /settings
+      - waitFor: '#settings-language'
+      - click: '#settings-language'
+      # The ko option is the second LANGUAGE_OPTIONS entry (en, ko, ...);
+      # the viewport's only children are the eight role="option" items.
+      - waitFor: '[data-radix-select-viewport]'
+      # Select with the keyboard, not a pointer click: radix SelectItem
+      # coordinates pointerType between pointerdown/pointerup/click, and the
+      # dispatched synthetic sequence does not register a selection in the
+      # app webview (the trigger stays on the old value). Enter reaches the
+      # item's own onKeyDown (SELECTION_KEYS -> handleSelect) directly.
+      - input:
+          {
+            action: key,
+            selector: '[data-radix-select-viewport] [role="option"]:nth-child(2)',
+            key: Enter,
+          }
+      # An earlier suite screen (chat-session-context-gauge-warning) saves
+      # maxInputContext=8192 app-wide; a 8K budget blocks the preflight of
+      # the turn below (system+tools alone exceed it), so the error bubble
+      # replaces the busy state. Pick the 49152 chip (4th preset) and let
+      # this screen's save restore the default for every later screen.
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="settings-max-input-context-presets"]'
+      - click: '[data-testid="settings-max-input-context-presets"] button:nth-child(4)'
+      # The save button renders always but is disabled until the form is
+      # dirty; waiting for :not([disabled]) proves the selection registered.
+      - waitFor: '[data-testid="settings-save-changes"]:not([disabled])'
+      - click: '[data-testid="settings-save-changes"]'
+      - session: queue-ko-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: Follow-up that waits in the queue.
+      - waitFor: '[data-pending-card]'
+      - waitFor: '[role="status"][aria-label="대기 중인 프롬프트"]'

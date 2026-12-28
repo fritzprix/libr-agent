@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Clock, Loader2, Undo2, X, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { getLogger } from '@/lib/logger';
@@ -28,16 +29,18 @@ interface LayeredPendingQueueProps {
   disabled?: boolean;
 }
 
-function previewText(message: Message): string {
+function previewText(message: Message, t: TFunction): string {
   const text = extractTextContent(message).trim();
   if (text.length > 0) {
     return text;
   }
   const attachmentCount = message.attachments?.length ?? 0;
   if (attachmentCount > 0) {
-    return `${attachmentCount} attachment${attachmentCount === 1 ? '' : 's'}`;
+    return t('agent.pendingQueue.attachmentCount', '{{count}} attachments', {
+      count: attachmentCount,
+    });
   }
-  return 'Queued prompt';
+  return t('agent.pendingQueue.queuedPrompt', 'Queued prompt');
 }
 
 /**
@@ -136,7 +139,7 @@ export function LayeredPendingQueue({
           const isImmediate = tier === 'immediate';
           const isCancelling = cancellingId === message.id;
           const isTierUpdating = tierUpdatingId === message.id;
-          const preview = previewText(message);
+          const preview = previewText(message, t);
 
           return (
             <div
