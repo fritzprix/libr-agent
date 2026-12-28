@@ -12,7 +12,6 @@ import ErrorBoundary from '@/components/common/ErrorBoundary';
 import { SettingsProvider } from '@/context/SettingsContext';
 import { E2eUiBridge } from '@/lib/e2e-ui-bridge';
 import { applyUiScale, readCachedUiScale } from '@/lib/ui-scale';
-import { E2eUiBridge } from '@/lib/e2e-ui-bridge';
 import { StartupGate } from './startup-gate';
 
 markStartupMilestone('bootstrap-script-start');
@@ -32,27 +31,29 @@ markStartupMilestone('root-render-start');
 ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
   <React.StrictMode>
     <BrowserRouter>
-      {/* #3836 G1.1: the e2e UI bridge must survive every app state —
-          including the fatal settings load-failure alert, where
-          SettingsProvider replaces its children (src/context/SettingsContext.tsx).
-          Mounted under the provider it unmounted with them and stopped
-          answering ui/elements, blinding the runner for exactly the screen
-          that captures the alert. It renders null and needs only the router. */}
+      {/* The e2e UI bridge stays mounted through every app state.
+          #3836 G1.1: it must survive the fatal settings load-failure alert,
+          where SettingsProvider replaces its children — a provider-mounted
+          bridge unmounts with them and stops answering ui/elements, blinding
+          the runner for exactly the screen that captures the alert.
+          #3853/#3856 G1.2: it must also stay mounted while the startup gate
+          holds the app shell, so the UI-snapshot runner can inspect and
+          navigate through it when the gate is showing. It renders null and
+          needs only the router context, hence this location directly inside
+          <BrowserRouter> — outside both the gate and SettingsProvider. */}
       <E2eUiBridge />
       <ThemeProvider attribute="class" defaultTheme="dark">
-        <SettingsProvider>
-          <ErrorBoundary>
-            {/* The e2e bridge stays mounted while the startup gate holds the
-                app shell (#3853): the UI-snapshot runner inspects and
-                navigates through it even when the gate is showing. It only
-                needs the router context, hence this location outside the
-                gate (moved out of App.tsx). */}
-            <E2eUiBridge />
-            <StartupGate>
+        <ErrorBoundary>
+          {/* Window-first startup gate (#3853): the app shell — including
+              SettingsProvider, whose mount-time `list_settings` would hit
+              the uninitialized repositories OnceLock on a fatal DB error
+              (#3856 G1.2) — mounts only after the backend reports `ready`. */}
+          <StartupGate>
+            <SettingsProvider>
               <App />
-            </StartupGate>
-          </ErrorBoundary>
-        </SettingsProvider>
+            </SettingsProvider>
+          </StartupGate>
+        </ErrorBoundary>
       </ThemeProvider>
     </BrowserRouter>
   </React.StrictMode>,

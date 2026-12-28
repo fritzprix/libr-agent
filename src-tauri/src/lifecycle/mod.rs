@@ -127,7 +127,9 @@ pub struct FatalDatabaseStartup {
 /// Preserves the #2618 strategy: non-quarantinable failures (SchemaTooNew,
 /// BackupFailed, …) are fatal immediately; structural failures quarantine the
 /// bad DB as `*.incompatible` and retry with a fresh DB. On success,
-/// repositories and env seeding run and the `ready` phase is published.
+/// repositories and env seeding run; the `ready` phase is published by the
+/// caller (`setup_app::finish_app_setup`) only after the remaining
+/// DB-dependent setup completes (#3856 G1.1).
 #[cfg(feature = "gui")]
 pub async fn initialize_backend_database(db_url: &str) -> Result<(), Box<FatalDatabaseStartup>> {
     let backend_init_start = std::time::Instant::now();
@@ -238,7 +240,10 @@ pub async fn initialize_backend_database(db_url: &str) -> Result<(), Box<FatalDa
         Some(backend_init_start.elapsed().as_millis()),
     );
 
-    // #3853: database + repositories are up — release the frontend gate.
-    startup_status::set_phase(startup_status::StartupPhase::Ready);
+    // #3856 G1.1: repositories are up, but the DB-dependent setup (managed
+    // state, HTTP host, listeners) has not run yet. The caller
+    // (`app_setup::finish_app_setup`) publishes `ready` only after all of it
+    // completes, so the frontend gate cannot release into uninitialized
+    // managed state.
     Ok(())
 }

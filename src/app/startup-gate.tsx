@@ -134,13 +134,19 @@ export function StartupGate({ children }: { children: ReactNode }) {
     };
   }, [holding]);
 
-  if (status !== null && status.phase === 'ready') {
+  // S1.1 (#3856): stay blank until the first status lands. Rendering the
+  // pending spinner here flashes on warm starts where the pull resolves
+  // straight to `ready`. Children never mount before `ready` either way.
+  if (status === null) {
+    return null;
+  }
+  if (status.phase === 'ready') {
     return <>{children}</>;
   }
-  if (status !== null && status.phase === 'error') {
+  if (status.phase === 'error') {
     return <StartupGateError error={status.error} />;
   }
-  return <StartupGateProgress phase={status?.phase ?? 'pending'} />;
+  return <StartupGateProgress phase={status.phase} />;
 }
 
 function StartupGateProgress({ phase }: { phase: StartupPhase }) {

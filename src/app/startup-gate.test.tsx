@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom';
+import { useEffect } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -183,5 +184,96 @@ describe('StartupGate', () => {
     } finally {
       Object.defineProperty(window, 'location', descriptor!);
     }
+  });
+
+  // #3856 G1.2: children invoke on mount — SettingsProvider's `list_settings`
+  // hits the repositories OnceLock that a fatal DB error never initializes.
+  // While the gate holds in any non-ready phase, children must not mount.
+  it('does not mount the children while the gate holds (pending, migrating, error)', async () => {
+    const mounts: string[] = [];
+    function ChildThatInvokesOnMount() {
+      useEffect(() => {
+        mounts.push('mount');
+        void h.safeInvoke('list_settings');
+        return () => {
+          mounts.push('unmount');
+        };
+      }, []);
+      return <div data-testid="app-children">app</div>;
+    }
+
+    // Hold the pull unsettled: with `status === null` the gate renders
+    // nothing (S1.1) and no child mounts.
+    let settle: ((value: { phase: string; error: null }) => void) | null = null;
+    h.safeInvoke.mockImplementation(
+      () =>
+        new Promise<{ phase: string; error: null }>((resolve) => {
+          settle = resolve;
+        }),
+    );
+
+    render(
+      <StartupGate>
+        <ChildThatInvokesOnMount />
+      </StartupGate>,
+    );
+
+    await vi.waitFor(() => expect(settle).not.toBeNull());
+    expect(screen.queryByTestId('app-children')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('startup-gate-progress')).not.toBeInTheDocument();
+
+    // Advancing to `migrating` keeps the child unmounted.
+    act(() => {
+      settle!({ phase: 'migrating', error: null });
+    });
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('startup-gate-progress')).toBeInTheDocument(),
+    );
+    expect(screen.queryByTestId('app-children')).not.toBeInTheDocument();
+
+    // The terminal `error` phase keeps the child unmounted too.
+    act(() => {
+      capturedListener()({
+        payload: { phase: 'error', error: { title: 'T', guidance: 'G', detail: 'D' } },
+      });
+    });
+    expect(screen.getByTestId('startup-gate-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('app-children')).not.toBeInTheDocument();
+    expect(mounts).toEqual([]);
+    // The only invoke the gate made is its own status pull — the child's
+    // mount-time `list_settings` never fired.
+    expect(h.safeInvoke.mock.calls.map((call) => call[0])).toEqual([
+      'get_startup_status',
+    ]);
+  });
+
+  // #3856 G1.2: once the backend reports `ready` the children mount — and
+  // their mount-time invokes now run against initialized repositories.
+  it('mounts the children after ready and their mount-time invoke fires', async () => {
+    const mounts: string[] = [];
+    function ChildThatInvokesOnMount() {
+      useEffect(() => {
+        mounts.push('mount');
+        void h.safeInvoke('list_settings');
+        return () => {
+          mounts.push('unmount');
+        };
+      }, []);
+      return <div data-testid="app-children">app</div>;
+    }
+
+    h.safeInvoke.mockResolvedValue({ phase: 'ready', error: null });
+
+    render(
+      <StartupGate>
+        <ChildThatInvokesOnMount />
+      </StartupGate>,
+    );
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('app-children')).toBeInTheDocument(),
+    );
+    expect(mounts).toEqual(['mount']);
+    expect(h.safeInvoke.mock.calls.map((call) => call[0])).toContain('list_settings');
   });
 });
