@@ -24,7 +24,7 @@ mod resampling;
 mod turns_and_compaction;
 
 pub use harness::{
-    config, deliver_to, install_settings, message, mock_provider, request, text_of, text_reply,
-    tool_call_reply, wait_for, RecordingSink, PROVIDER, TEST_GUARD,
+    compact_request, config, deliver_to, install_settings, message, mock_provider, request,
+    text_of, text_reply, tool_call_reply, wait_for, RecordingSink, PROVIDER, TEST_GUARD,
 };
 pub use media_fallback::{body_has_media, fail_body_then_sse};

@@ -14,22 +14,21 @@
 //! byte-identical across turns and the provider prompt cache survives. Media
 //! leaves the prompt only when compaction rebuilds the prefix (summary +
 //! retained tail) — the single intentional cache-invalidation point.
+//! #3855 removed the #3500 proactive media-item budget: the item count no
+//! longer caps the live prompt; token-gated compaction and reactive media
+//! rejection handle over-budget media instead.
 //!
 //! Split by concern (issue #3672):
 //!
-//! - [`budget`] — counting and capping outbound media parts to
-//!   [`MAX_LIVE_MEDIA_ITEMS`] (#3500)
 //! - [`data_uri`] — RFC 2397 `data:` URI base64 payload extraction
 //! - [`hydration`] — reading `file://` and `data:` URIs back into inline base64
 //! - [`video_cap`] — converting or stripping oversized video parts before
 //!   hydration reads their bytes (#3758)
 //! - [`test_support`] — shared message fixture builder for the tests
 
-pub(crate) use budget::{cap_media_items_to_budget, count_media_items, MAX_LIVE_MEDIA_ITEMS};
 pub(super) use hydration::hydrate_messages_media;
 pub(super) use video_cap::cap_oversized_video_parts;
 
-mod budget;
 mod data_uri;
 mod hydration;
 #[cfg(test)]

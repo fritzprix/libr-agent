@@ -156,18 +156,29 @@ pub fn is_effort_rejection(error: &LlmError) -> bool {
 }
 
 /// True when the provider rejected the request because the prompt does not fit
-/// the context window (#3377). Same detection contract as
-/// [`is_effort_rejection`]: matched on the parsed body fields and the raw
-/// body, never on the wrapped client message.
+/// the context window (#3377, media-overflow extension #3855). Same detection
+/// contract as [`is_effort_rejection`]: matched on the parsed body fields and
+/// the raw body, never on the wrapped client message.
 ///
-/// Shape: HTTP 400 or 413, and either `type` `exceed_context_size_error`
-/// (llama.cpp), the string `code` `context_length_exceeded` (OpenAI), or a
-/// message — the parsed provider message, or the raw body when nothing
-/// parsed — that contains `exceeds the available context size`,
-/// `maximum context length`, or `prompt is too long` (Anthropic and others).
+/// Shapes:
+/// - HTTP 413: always — the outbound body, media included, exceeded what the
+///   provider accepts, so reactive recovery (compaction / media drop) is the
+///   only way forward (#3855).
+/// - HTTP 400 with `type` `exceed_context_size_error` (llama.cpp), the string
+///   `code` `context_length_exceeded` (OpenAI), or a message — the parsed
+///   provider message, or the raw body when nothing parsed — that contains
+///   `exceeds the available context size`, `maximum context length`,
+///   `prompt is too long` (Anthropic and others), or a media-overflow phrase:
+///   `too many images`, `maximum number of images`, `limit-mm-per-prompt`
+///   (vLLM image-count cap), or `at most` together with `images`.
 pub fn is_context_overflow(error: &LlmError, body: &str) -> bool {
     if !matches!(error.status, Some(400) | Some(413)) {
         return false;
+    }
+    // #3855: 413 is a payload-size rejection — media-heavy prompts included —
+    // so it always maps to context overflow for reactive recovery.
+    if error.status == Some(413) {
+        return true;
     }
     if let Some(provider) = error.provider_error.as_ref() {
         if provider.error_type.as_deref() == Some("exceed_context_size_error")
@@ -185,6 +196,10 @@ pub fn is_context_overflow(error: &LlmError, body: &str) -> bool {
     text.contains("exceeds the available context size")
         || text.contains("maximum context length")
         || text.contains("prompt is too long")
+        || text.contains("too many images")
+        || text.contains("maximum number of images")
+        || text.contains("limit-mm-per-prompt")
+        || (text.contains("at most") && text.contains("images"))
 }
 
 /// True when the provider refused the request because the account's spending

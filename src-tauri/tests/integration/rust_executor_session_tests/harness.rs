@@ -314,7 +314,7 @@ pub fn deliver_to(sink: &Arc<RecordingSink>) -> impl FnOnce() -> Option<Arc<dyn 
     move || Some(sink)
 }
 
-pub(super) fn compact_request(session_id: &str) -> CompactRequest {
+pub fn compact_request(session_id: &str) -> CompactRequest {
     CompactRequest {
         session_id: session_id.to_string(),
         session_name: "test session".to_string(),
