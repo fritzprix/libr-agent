@@ -129,4 +129,59 @@ describe('StartupGate', () => {
 
     expect(screen.getByText('startup.gate.phaseBackingUp#0')).toBeInTheDocument();
   });
+
+  // #3853: the app-control bridge that applies `op: reload` lives in the app
+  // shell, so it is unmounted while the gate holds the window. The gate must
+  // handle the reload op itself, or a `ui/reload` step issued from a gate
+  // view (e.g. the error-gate snapshot screen) never reloads the page.
+  it('handles the app-control reload op while the gate holds the view', async () => {
+    h.safeInvoke.mockResolvedValue({ phase: 'migrating', error: null });
+
+    // jsdom's location.reload is non-configurable, so the whole location
+    // object is swapped for a prototype-chained stub (same pattern as
+    // AgentChatViewSessionStates.test.tsx).
+    const reload = vi.fn();
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'location');
+    const stub = Object.create(window.location);
+    Object.defineProperty(stub, 'reload', {
+      value: reload,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    });
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      writable: true,
+      value: stub,
+    });
+
+    try {
+      window.localStorage.setItem('stale-key', 'stale');
+      renderGate();
+
+      await vi.waitFor(() =>
+        expect(screen.getByTestId('startup-gate-progress')).toBeInTheDocument(),
+      );
+
+      const call = h.listen.mock.calls.find(
+        (entry) => entry[0] === 'libragent:app-control',
+      );
+      expect(call).toBeDefined();
+      const appControlListener = call![1] as Listener;
+
+      // A non-reload op must not reload the page.
+      act(() => {
+        appControlListener({ payload: { op: 'navigate', path: '/agent' } });
+      });
+      expect(reload).not.toHaveBeenCalled();
+
+      act(() => {
+        appControlListener({ payload: { op: 'reload', clearStorage: true } });
+      });
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(window.localStorage.getItem('stale-key')).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'location', descriptor!);
+    }
+  });
 });

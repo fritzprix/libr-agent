@@ -2,6 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { listen } from '@tauri-apps/api/event';
 import { safeInvoke } from '@/lib/backend/core';
+import {
+  isAppControlPayload,
+  type AppControlPayload,
+} from '@/features/app-control/types';
+import {
+  applyAppControlReload,
+  EVENT_NAME as APP_CONTROL_EVENT_NAME,
+} from '@/features/app-control/useAppControlBridge';
 
 // Coarse GUI startup phases published by the backend (#3853). Wire names
 // match `StartupPhase` in `src-tauri/src/lifecycle/startup_status.rs`.
@@ -96,6 +104,35 @@ export function StartupGate({ children }: { children: ReactNode }) {
       dispose?.();
     };
   }, []);
+
+  // The app-control bridge that normally applies `op: reload` mounts inside
+  // the app shell (AppControlBridge in App.tsx), so it is unmounted while
+  // this gate holds the window. Handle the reload op for as long as the gate
+  // holds, so a `ui/reload` control step re-mounts the gate from any gate
+  // view — otherwise the emitted event has no listener and the page never
+  // reloads (the UI-snapshot error-gate screen hangs on this, #3853).
+  const holding = !(status !== null && status.phase === 'ready');
+  useEffect(() => {
+    if (!holding) return;
+    let cancelled = false;
+    let unlisten: (() => void) | undefined;
+    void listen<AppControlPayload>(APP_CONTROL_EVENT_NAME, (event) => {
+      const payload = event.payload;
+      if (!isAppControlPayload(payload) || payload.op !== 'reload') return;
+      applyAppControlReload(payload.clearStorage);
+    })
+      .then((dispose) => {
+        if (cancelled) dispose();
+        else unlisten = dispose;
+      })
+      .catch(() => {
+        // Non-Tauri environment: nothing emits app-control events here.
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, [holding]);
 
   if (status !== null && status.phase === 'ready') {
     return <>{children}</>;
