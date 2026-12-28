@@ -88,7 +88,10 @@ do not hold the turn in `waitForProcess`. `runShell` / `spawnProcess` export
    via `workspace__spawnProcess`.
 2. Tell the user it is running, then **end the turn**.
 3. You are woken by a `[wake callback]` message (see "Wake message"). Read the log and
-   continue. If the session is busy, the callback is queued, not dropped.
+   continue. If the session is busy, the callback is queued, not dropped — it lands in
+   the immediate tier (Tier 2) by default and is claimed at the start of the next LLM
+   turn, not after the whole workflow. POST `{"tier": "idle"}` in the body only when
+   the signal should wait for the workflow to finish.
 
 - Never `echo` / print `$LIBRAGENT_WAKE_URL` or paste its value into files or replies.
 - No `curl` in the image: POST with an HTTP client it has (for example `python3`).

@@ -439,13 +439,39 @@ impl MessageService {
     }
 
     /// Injects messages into a session cache, optionally triggering events immediately
-    /// or queueing them for a running workflow.
+    /// or queueing them for a running workflow. Messages deferred into the
+    /// busy session's pending queue wait in Tier 1 (`idle`, the non-intrusive
+    /// default); use [`inject_messages_to_session_with_tier`] for another
+    /// tier (#3859).
     pub async fn inject_messages_to_session(
+        active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        dispatcher: &dyn AgentEventDispatcher,
+        session_id: &str,
+        messages: Vec<Message>,
+        emit_events_immediately: bool,
+    ) -> Result<(), String> {
+        Self::inject_messages_to_session_with_tier(
+            active_sessions,
+            dispatcher,
+            session_id,
+            messages,
+            emit_events_immediately,
+            crate::models::pending::PendingTier::Idle,
+        )
+        .await
+    }
+
+    /// Same as [`inject_messages_to_session`], with an explicit waiting tier
+    /// for messages deferred into a busy session's pending queue (#3859):
+    /// `PendingTier::Immediate` (Tier 2) is claimed at the start of the next
+    /// LLM turn ahead of Tier 1 prompts.
+    pub async fn inject_messages_to_session_with_tier(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
         dispatcher: &dyn AgentEventDispatcher,
         session_id: &str,
         mut messages: Vec<Message>,
         emit_events_immediately: bool,
+        tier: crate::models::pending::PendingTier,
     ) -> Result<(), String> {
         crate::agent::lifecycle::ensure_cache_initialized(active_sessions, session_id).await?;
 
@@ -469,11 +495,12 @@ impl MessageService {
             }
 
             for msg in user_messages {
-                crate::agent::pending_queue::enqueue_pending_user_message(
+                crate::agent::pending_queue::enqueue_pending_user_message_with_tier(
                     active_sessions,
                     dispatcher,
                     session_id,
                     &msg,
+                    tier,
                 )
                 .await?;
             }

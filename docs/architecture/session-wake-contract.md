@@ -25,8 +25,13 @@ POST /api/sessions/:id/wake/:token
   credential the route checks.
 - Body is optional JSON; every field is optional, so a bodyless `POST` wakes the
   session: `status` (`success` / `failure`, else derived from `exitCode`),
-  `exitCode`, `summary`, `logPath`.
+  `exitCode`, `summary`, `logPath`, `tier`.
 - The session receives a `[wake callback]` message. A busy session queues it.
+- **Waiting tier**: a wake callback defaults to Tier 2 (`immediate`) — it is a
+  process-completion signal, so it is claimed at the start of the next LLM turn
+  instead of waiting for the whole workflow to finish. A body may override this
+  with `{"tier": "idle"}` (Tier 1 — claimed when the running workflow finishes).
+  Any other `tier` value is rejected with `400`.
 - Responses: `200` accepted, `400` invalid payload, `401` invalid or expired token,
   `410` session has ended.
 

@@ -20,7 +20,9 @@ impl AgentService {
     /// (JSON array of attachment references, `None` when the sender has
     /// none). The HTTP `POST /api/sessions/:id/messages` path uses this so
     /// the UI-snapshot runner can queue attachment-only pending items
-    /// (#3849).
+    /// (#3849). Messages deferred into a busy session wait in Tier 1
+    /// (`idle`); [`send_message_to_session_with_attachments_and_tier`]
+    /// selects another tier (#3859).
     pub async fn send_message_to_session_with_attachments(
         manager: &crate::agent::AgentSessionManager,
         session_id: &str,
@@ -28,6 +30,30 @@ impl AgentService {
         attachments: Option<serde_json::Value>,
         source: Option<MessageSource>,
         reset: bool,
+    ) -> Result<SendSessionMessageResponse, String> {
+        Self::send_message_to_session_with_attachments_and_tier(
+            manager,
+            session_id,
+            content,
+            attachments,
+            source,
+            reset,
+            crate::models::pending::PendingTier::Idle,
+        )
+        .await
+    }
+
+    /// [`send_message_to_session_with_attachments`] with an explicit waiting
+    /// tier for the busy-session pending queue (#3859): `PendingTier::Immediate`
+    /// (Tier 2) is claimed at the start of the next LLM turn ahead of Tier 1.
+    pub async fn send_message_to_session_with_attachments_and_tier(
+        manager: &crate::agent::AgentSessionManager,
+        session_id: &str,
+        content: String,
+        attachments: Option<serde_json::Value>,
+        source: Option<MessageSource>,
+        reset: bool,
+        tier: crate::models::pending::PendingTier,
     ) -> Result<SendSessionMessageResponse, String> {
         // First verify that the session exists in the database
         let exists = manager.get_session(session_id).await?.is_some();
@@ -51,7 +77,7 @@ impl AgentService {
         let message_id = message.id.clone();
 
         let outcome = manager
-            .inject_messages(session_id.to_string(), vec![message])
+            .inject_messages_with_tier(session_id.to_string(), vec![message], tier)
             .await?;
         let status = if outcome.workflow_started {
             "processed"

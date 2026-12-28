@@ -13,5 +13,6 @@ mod claim_and_merge;
 mod concurrency;
 mod event_manager_units;
 mod harness;
+mod http_tier_plumbing;
 mod repository_and_strip;
 mod tool_duration;

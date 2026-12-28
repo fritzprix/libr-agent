@@ -144,6 +144,10 @@ pub struct WakePayload {
     pub exit_code: Option<i64>,
     pub summary: Option<String>,
     pub log_path: Option<String>,
+    /// Waiting-tier override for a busy session (#3859): `"idle"` opts back
+    /// into Tier 1 (claimed when the running workflow finishes). Omitted or
+    /// absent means Tier 2 — see [`WakePayload::resolved_tier`].
+    pub tier: Option<crate::models::pending::PendingTier>,
 }
 
 fn truncate_chars(value: &str, max: usize) -> String {
@@ -157,6 +161,15 @@ fn truncate_chars(value: &str, max: usize) -> String {
 }
 
 impl WakePayload {
+    /// The waiting tier this wake resolves to (#3859): the explicit override,
+    /// else Tier 2 (`immediate`) — a wake callback is a process-completion
+    /// signal and must land at the start of the next LLM turn, not wait for
+    /// the whole workflow to finish.
+    pub fn resolved_tier(&self) -> crate::models::pending::PendingTier {
+        self.tier
+            .unwrap_or(crate::models::pending::PendingTier::Immediate)
+    }
+
     /// `success` / `failure` from `status`, else derived from `exitCode`.
     fn resolved_status(&self) -> &str {
         match self.status.as_deref().map(str::trim) {

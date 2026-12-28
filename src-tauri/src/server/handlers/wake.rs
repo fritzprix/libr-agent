@@ -61,12 +61,18 @@ pub async fn wake_session(
         }
     }
 
-    match crate::services::AgentService::send_message_to_session(
+    match crate::services::AgentService::send_message_to_session_with_attachments_and_tier(
         &manager,
         &id,
         payload.to_message(),
+        None,
         Some(MessageSource::Api),
         false,
+        // #3859: wake callbacks default to Tier 2 (`immediate`) so the
+        // completion signal lands at the start of the next LLM turn instead
+        // of waiting for the whole workflow; `{"tier": "idle"}` opts back
+        // into Tier 1.
+        payload.resolved_tier(),
     )
     .await
     {
@@ -119,6 +125,39 @@ mod tests {
 
         let (status, _) = authorize_wake(id, &token, b"{oops").unwrap_err();
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        revoke_wake_token(id);
+    }
+
+    /// #3859: wake tier resolution — empty body and omitted `tier` default
+    /// to Tier 2 (`immediate`); `{"tier": "idle"}` opts into Tier 1; an
+    /// invalid `tier` fails with 400; an invalid token stays 401 even when
+    /// the payload is also invalid (auth runs before deserialization).
+    #[test]
+    fn wake_payload_tier_defaults_to_immediate_with_idle_override() {
+        use crate::models::pending::PendingTier;
+
+        let id = "wake-handler-test-tier";
+        let token = wake_token_for(id);
+
+        let empty = authorize_wake(id, &token, b"").unwrap();
+        assert_eq!(empty.resolved_tier(), PendingTier::Immediate);
+
+        let omitted = authorize_wake(id, &token, br#"{"exitCode":0}"#).unwrap();
+        assert_eq!(omitted.resolved_tier(), PendingTier::Immediate);
+
+        let idle = authorize_wake(id, &token, br#"{"tier":"idle"}"#).unwrap();
+        assert_eq!(idle.resolved_tier(), PendingTier::Idle);
+
+        let immediate = authorize_wake(id, &token, br#"{"tier":"immediate"}"#).unwrap();
+        assert_eq!(immediate.resolved_tier(), PendingTier::Immediate);
+
+        let (status, _) = authorize_wake(id, &token, br#"{"tier":"urgent"}"#).unwrap_err();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Auth order: invalid token + invalid tier must still be 401.
+        let (status, _) = authorize_wake(id, "not-the-token", br#"{"tier":"urgent"}"#).unwrap_err();
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+
         revoke_wake_token(id);
     }
 }

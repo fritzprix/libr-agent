@@ -58,6 +58,9 @@ missing or belongs to another backend/profile.
    `POST $BASE/api/sessions` (include `request` or create idle). See
    `references/session-api.md` (preferred file recipe + empty-body guard)
 5. If idle — `POST $BASE/api/sessions/:id/messages` with `{"content":"..."}`
+   (add `"tier":"immediate"` to queue at Tier 2 — claimed at the start of the
+   next LLM turn of a busy session instead of after its workflow; default
+   `"tier":"idle"`)
 6. Poll — `GET $BASE/api/sessions/:id` until terminal (prefer
    `scripts/poll-until-done.sh`)
 7. Read result — `GET $BASE/api/sessions/:id/messages`
@@ -138,7 +141,9 @@ status=$(curl -sS -H "Authorization: Bearer $KEY" "$BASE/api/sessions/$SID" \
 case "$status" in idle|error|paused) break ;; esac
 ```
 
-Follow-ups: another `POST …/messages` (queued if still `busy`).
+Follow-ups: another `POST …/messages` (queued if still `busy`; `"tier":"immediate"`
+claims it at the start of the next LLM turn, the default `"idle"` waits for the
+workflow to finish).
 
 ## Isolation (critical)
 

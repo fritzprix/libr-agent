@@ -97,6 +97,10 @@ fn injection_start_decision(
 /// guards, persists/enqueues the messages, and (when starting a workflow)
 /// resets execution state, bumps the per-session workflow-execution id,
 /// transitions to `Queued`, and emits `WorkflowStarted`.
+///
+/// Messages deferred into a busy session's pending queue wait in Tier 1
+/// (`idle`); [`inject_messages_with_dispatcher_and_tier`] selects another
+/// tier (#3859).
 pub async fn inject_messages_with_dispatcher(
     session_repo: &Arc<dyn crate::repositories::SessionRepository>,
     active_sessions: &Arc<
@@ -106,6 +110,33 @@ pub async fn inject_messages_with_dispatcher(
     dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     messages: Vec<Message>,
+) -> Result<MessageInjectionOutcome, String> {
+    inject_messages_with_dispatcher_and_tier(
+        session_repo,
+        active_sessions,
+        proxy_manager,
+        dispatcher,
+        session_id,
+        messages,
+        crate::models::pending::PendingTier::Idle,
+    )
+    .await
+}
+
+/// [`inject_messages_with_dispatcher`] with an explicit waiting tier for
+/// messages deferred into a busy session's pending queue (#3859):
+/// `PendingTier::Immediate` (Tier 2) is claimed at the start of the next LLM
+/// turn ahead of Tier 1 prompts.
+pub async fn inject_messages_with_dispatcher_and_tier(
+    session_repo: &Arc<dyn crate::repositories::SessionRepository>,
+    active_sessions: &Arc<
+        tokio::sync::RwLock<std::collections::HashMap<String, crate::agent::state::AgentSession>>,
+    >,
+    proxy_manager: &Arc<crate::mcp::MCPServiceProxyManager>,
+    dispatcher: &dyn AgentEventDispatcher,
+    session_id: String,
+    messages: Vec<Message>,
+    tier: crate::models::pending::PendingTier,
 ) -> Result<MessageInjectionOutcome, String> {
     // Read the multi-backend rule outside the session lock (#3210).
     let repair_allowed = crate::agent::lifecycle::stale_busy_repair_allowed();
@@ -210,12 +241,13 @@ pub async fn inject_messages_with_dispatcher(
 
     // Delegate message persistence, caching, and event emission to MessageService
     // On error the guard releases the claim on the way out (#3276 G2.1).
-    crate::services::MessageService::inject_messages_to_session(
+    crate::services::MessageService::inject_messages_to_session_with_tier(
         active_sessions,
         dispatcher,
         &session_id,
         messages,
         should_start_workflow,
+        tier,
     )
     .await?;
 
@@ -346,14 +378,33 @@ pub async fn inject_messages(
     session_id: String,
     messages: Vec<Message>,
 ) -> Result<MessageInjectionOutcome, String> {
+    inject_messages_with_tier(
+        manager,
+        session_id,
+        messages,
+        crate::models::pending::PendingTier::Idle,
+    )
+    .await
+}
+
+/// [`inject_messages`] with an explicit waiting tier for messages deferred
+/// into a busy session's pending queue (#3859): `PendingTier::Immediate`
+/// (Tier 2) is claimed at the start of the next LLM turn ahead of Tier 1.
+pub async fn inject_messages_with_tier(
+    manager: &AgentSessionManager,
+    session_id: String,
+    messages: Vec<Message>,
+    tier: crate::models::pending::PendingTier,
+) -> Result<MessageInjectionOutcome, String> {
     let dispatcher = manager.event_dispatcher();
-    let outcome = inject_messages_with_dispatcher(
+    let outcome = inject_messages_with_dispatcher_and_tier(
         &manager.session_repo,
         &manager.active_sessions,
         &manager.proxy_manager,
         dispatcher.as_ref(),
         session_id.clone(),
         messages,
+        tier,
     )
     .await?;
 
@@ -500,6 +551,18 @@ impl AgentSessionManager {
     ) -> Result<MessageInjectionOutcome, String> {
         self.ensure_session_active(&session_id).await?;
         inject_messages(self, session_id, messages).await
+    }
+
+    /// Inject messages with an explicit waiting tier for the busy-session
+    /// pending queue (#3859). See [`inject_messages_with_tier`].
+    pub async fn inject_messages_with_tier(
+        &self,
+        session_id: String,
+        messages: Vec<Message>,
+        tier: crate::models::pending::PendingTier,
+    ) -> Result<MessageInjectionOutcome, String> {
+        self.ensure_session_active(&session_id).await?;
+        inject_messages_with_tier(self, session_id, messages, tier).await
     }
 
     /// Append messages into session history without triggering a workflow or touching pending_queue
