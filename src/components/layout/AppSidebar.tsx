@@ -51,9 +51,11 @@ const logger = getLogger('AppSidebar');
 
 export default function AppSidebar() {
   const { t } = useTranslation();
-  const { state } = useSidebar();
+  const { state, isMobile } = useSidebar();
   const location = useLocation();
-  const isCollapsed = state === 'collapsed';
+  // Mobile viewports always render the sidebar as a full-width Sheet overlay,
+  // even if the persisted desktop sidebar state is 'collapsed'.
+  const isCollapsed = !isMobile && state === 'collapsed';
   const { status: updateStatus } = useUpdateContext();
   const hasUpdate = updateStatus === 'available';
 

@@ -4,7 +4,7 @@
  * every navigation item stays reachable on short viewports in both expanded
  * and collapsed icon mode.
  */
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,8 +21,9 @@ vi.mock('@/lib/logger', () => ({
   }),
 }));
 
+const useIsMobileMock = vi.hoisted(() => vi.fn(() => false));
 vi.mock('@/hooks/use-mobile', () => ({
-  useIsMobile: () => false,
+  useIsMobile: useIsMobileMock,
 }));
 
 vi.mock('@/context/AgentSessionListContext', () => ({
@@ -66,13 +67,14 @@ vi.mock('@/features/scheduled-tasks/hooks/useScheduledTasks', () => ({
   useScheduledTasks: () => ({ tasks: [] }),
 }));
 
-import { SidebarProvider } from '@/components/ui/sidebar';
+import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import AppSidebar from '../AppSidebar';
 
-function renderSidebar() {
+function renderSidebar(options?: { defaultOpen?: boolean }) {
   return render(
     <MemoryRouter initialEntries={['/']}>
-      <SidebarProvider>
+      <SidebarProvider defaultOpen={options?.defaultOpen}>
+        <SidebarTrigger />
         <AppSidebar />
       </SidebarProvider>
     </MemoryRouter>,
@@ -88,6 +90,7 @@ function sidebarContent(): HTMLElement {
 describe('AppSidebar single scroll surface (#3779)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useIsMobileMock.mockReturnValue(false);
   });
 
   it('SidebarContent scrolls vertically in expanded and icon modes', () => {
@@ -139,5 +142,30 @@ describe('AppSidebar single scroll surface (#3779)', () => {
     for (const group of groups) {
       expect(group.className).toContain('shrink-0');
     }
+  });
+
+  it('shows Recent Sessions and labels in the mobile Sheet even when desktop state is collapsed', () => {
+    useIsMobileMock.mockReturnValue(true);
+    renderSidebar({ defaultOpen: false });
+
+    const trigger = document.querySelector<HTMLButtonElement>(
+      '[data-slot="sidebar-trigger"]',
+    );
+    expect(trigger).not.toBeNull();
+    fireEvent.click(trigger!);
+
+    const content = sidebarContent();
+    expect(content.textContent).toContain('Alpha session');
+
+    const footer = document.querySelector('[data-slot="sidebar-footer"]');
+    expect(footer?.textContent).toContain('Settings');
+  });
+
+  it('still hides Recent Sessions when desktop sidebar is collapsed to icon mode', () => {
+    useIsMobileMock.mockReturnValue(false);
+    renderSidebar({ defaultOpen: false });
+
+    const content = sidebarContent();
+    expect(content.textContent).not.toContain('Alpha session');
   });
 });
