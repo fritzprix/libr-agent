@@ -33,9 +33,7 @@ pub(crate) fn arm(command: &str, ms: u64, times: u32) {
 /// Consume one armed delay for `command`; `None` when nothing is armed.
 pub(crate) fn take(command: &str) -> Option<u64> {
     let mut counts = store().lock().unwrap();
-    let Some((ms, remaining)) = counts.get_mut(command) else {
-        return None;
-    };
+    let (ms, remaining) = counts.get_mut(command)?;
     if *remaining == 0 {
         return None;
     }
