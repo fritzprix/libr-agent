@@ -262,6 +262,25 @@ impl BackupManager {
             error: e.to_string(),
         })?;
 
+        // #3832: a stale -wal/-shm pair next to the live path survives the
+        // copy above, and SQLite replays those old frames over the restored
+        // file — intermittently "malformed database schema" (code 11) on
+        // reopen. Drop the sidecars so the restored file opens clean.
+        for suffix in ["-wal", "-shm"] {
+            let mut sidecar = self.db_path.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            let sidecar = PathBuf::from(sidecar);
+            match fs::remove_file(&sidecar) {
+                Ok(()) => info!("🧹 Removed stale sidecar: {}", sidecar.display()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => warn!(
+                    "⚠️ Failed to remove stale sidecar {}: {}",
+                    sidecar.display(),
+                    e
+                ),
+            }
+        }
+
         info!("✅ Database restored successfully");
 
         Ok(())
@@ -431,6 +450,43 @@ mod tests {
             .restore_from_backup(&backup)
             .expect("restore");
         let restored = connect(&other, true).await;
+        assert_eq!(row_count(&restored).await, 3);
+    }
+
+    #[tokio::test]
+    async fn restore_clears_stale_wal_and_shm_sidecars() {
+        let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _env = EnvGuard::set(&[("LIBRAGENT_DB_KEY", Some(VALID_KEY))]);
+        let dir = tempfile::tempdir().expect("temp dir");
+        let db_path = dir.path().join("test.db");
+
+        let conn = connect(&db_path, true).await;
+        seed(&conn).await;
+
+        let manager = BackupManager::new(&db_path);
+        let backup = manager.create_backup(&conn).await.expect("backup");
+
+        // #3833 G1.1: release the open handles before planting the stale
+        // sidecars and restoring — on Windows an open SQLite handle locks
+        // the db and its -wal/-shm, so overwriting them (or restoring over
+        // the live path) would fail with a sharing violation.
+        conn.close().await.expect("close");
+
+        // Simulate the #3832 stale state: a -wal/-shm pair left next to the
+        // live path by an earlier process, which SQLite would otherwise
+        // replay over the restored file.
+        let wal = dir.path().join("test.db-wal");
+        let shm = dir.path().join("test.db-shm");
+        std::fs::write(&wal, b"stale wal frames").expect("write stale wal");
+        std::fs::write(&shm, b"stale shm").expect("write stale shm");
+
+        manager.restore_from_backup(&backup).expect("restore");
+
+        assert!(!wal.exists(), "restore must remove the stale -wal");
+        assert!(!shm.exists(), "restore must remove the stale -shm");
+
+        // The restored file opens clean with the backup contents.
+        let restored = connect(&db_path, true).await;
         assert_eq!(row_count(&restored).await, 3);
     }
 

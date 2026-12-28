@@ -28,3 +28,9 @@ website/dist/
 
 # Handlebars templates (preserve formatting and doctype)
 *.hbs
+
+# E2E mockup template: intentional `<placeholder>` pseudo-tags that the
+# prettier HTML parser rejects ("Unexpected closing tag"), e.g.
+# `<strong>Option A — <approach name></strong>`. The agent fills the
+# placeholders when authoring a mockup; the asset itself stays as-is.
+.agents/skills/feature-interview/assets/mockup-option-template.html
