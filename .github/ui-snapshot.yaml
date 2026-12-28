@@ -1181,3 +1181,36 @@ screens:
       # height existing screens already prove on macOS.
       - window: 900x650
       - waitFor: '[data-slot="sidebar-content"]'
+  # #3835 G1.1: the localized pending-queue card. The settings language
+  # Select only applies through its Save button (the controller changes
+  # the locale inside handleSave), so the screen switches to Korean,
+  # saves, then reproduces the #3804 held-busy queue. The capture must
+  # show the card chrome in Korean — the tier badge is the visible
+  # evidence, and the final waitFor asserts the translated status
+  # aria-label. The two fallback preview strings (attachmentCount /
+  # queuedPrompt) still cannot be captured: they need an attachment-only
+  # or empty-prompt queued item, and `send:` posts content text only and
+  # rejects empty text (scripts/ci-ui-snapshot.mjs:173-176,785-795) —
+  # #3849 tracks that seeding capability. Appended last so the saved
+  # Korean locale cannot leak into other screens' captures.
+  - name: chat-session-pending-queue-ko
+    steps:
+      - goto: /settings
+      - waitFor: '#settings-language'
+      - click: '#settings-language'
+      # The ko option is the second LANGUAGE_OPTIONS entry (en, ko, ...);
+      # the viewport's only children are the eight role="option" items.
+      - waitFor: '[data-radix-select-viewport]'
+      - click: '[data-radix-select-viewport] [role="option"]:nth-child(2)'
+      # The save bar renders only while the form is dirty; its appearance
+      # also proves the selection registered.
+      - waitFor: '[data-testid="settings-save-changes"]'
+      - click: '[data-testid="settings-save-changes"]'
+      - session: queue-ko-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: Follow-up that waits in the queue.
+      - waitFor: '[data-pending-card]'
+      - waitFor: '[role="status"][aria-label="대기 중인 프롬프트"]'
