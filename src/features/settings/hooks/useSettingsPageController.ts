@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { mutate } from 'swr';
 import { useTranslation } from 'react-i18next';
@@ -138,7 +145,17 @@ export function useSettingsPageController() {
     });
   }, [t]);
 
-  useEffect(() => {
+  // Sync the ref in a layout effect, not a passive one: layout effects run
+  // synchronously as part of the commit, before the browser can deliver any
+  // other task — including the E2E control-plane reload event and the
+  // beforeunload handler that consults this ref. With a passive effect the
+  // ref lagged the dirty-state commit by one paint, and a navigation
+  // starting inside that window (an E2E `reload:` fired right after the
+  // save toast, or a user clicking "leave page" immediately after saving)
+  // saw a stale `true`, raised the native confirm dialog, and — under
+  // headless WebKitGTK — stalled the reload until the bridge ping timed
+  // out (#3836 UI-snapshot wedge: no second document, ui/elements 504).
+  useLayoutEffect(() => {
     isDirtyRef.current = isDirty;
   }, [isDirty]);
 

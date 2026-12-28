@@ -16,6 +16,12 @@ import {
   TEST_EXPERIMENTAL_SETTINGS,
   TEST_SYSTEM_SETTINGS,
 } from '@/test/fixtures/settings';
+import koCommon from '@/locales/ko/common.json';
+
+// #3836 S1.1: back the i18n mock with the real Korean locale table so a key
+// mismatch between SettingsContext.tsx and the locale files fails the
+// localization test instead of silently rendering the English fallback.
+const koSettings = koCommon.settings as unknown as Record<string, string>;
 
 vi.mock('@/lib/backend/core', () => ({
   safeInvoke: vi.fn(),
@@ -34,10 +40,20 @@ vi.mock('@/lib/performance/startup-metrics', () => ({
   markStartupMilestone: vi.fn(),
 }));
 
-const i18nMock = vi.hoisted(() => ({
-  language: 'ko',
-  changeLanguage: vi.fn().mockResolvedValue(undefined),
-}));
+const i18nMock = vi.hoisted(() => {
+  // #3831: `strings` simulates the active locale's translation table. Keys
+  // present return the translated value; everything else falls back to the
+  // component default so tests can tell i18n-routed strings from hardcoded
+  // English.
+  const strings: Record<string, string> = {};
+  return {
+    language: 'ko',
+    changeLanguage: vi.fn().mockResolvedValue(undefined),
+    strings,
+    t: (key: string, defaultValue?: string) =>
+      strings[key] ?? defaultValue ?? key,
+  };
+});
 
 vi.mock('@/lib/i18n', () => ({
   default: i18nMock,
@@ -47,6 +63,9 @@ describe('SettingsContext', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     i18nMock.language = 'ko';
+    for (const key of Object.keys(i18nMock.strings)) {
+      delete i18nMock.strings[key];
+    }
     __resetRustSettingsServiceCacheForTests();
   });
 
@@ -283,6 +302,28 @@ describe('SettingsContext', () => {
     expect((await screen.findByRole('alert')).textContent).toContain(
       'db unreadable',
     );
+    expect(screen.queryByText('app')).toBeNull();
+  });
+
+  it('localizes the load-failure screen (#3831)', async () => {
+    // i18nMock.language is 'ko'; the mock is backed by the real Korean
+    // locale file (#3836 S1.1). If the screen hardcoded English, these
+    // values could never show.
+    i18nMock.strings['settings.loadFailedTitle'] = koSettings.loadFailedTitle;
+    i18nMock.strings['settings.loadFailedBody'] = koSettings.loadFailedBody;
+    vi.mocked(safeInvoke).mockRejectedValue(new Error('db unreadable'));
+
+    render(
+      <SettingsProvider>
+        <span>app</span>
+      </SettingsProvider>,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain(koSettings.loadFailedTitle);
+    expect(alert.textContent).toContain(koSettings.loadFailedBody);
+    // The raw backend error message stays as-is.
+    expect(alert.textContent).toContain('db unreadable');
     expect(screen.queryByText('app')).toBeNull();
   });
 

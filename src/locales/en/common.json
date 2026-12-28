@@ -444,6 +444,8 @@
     "saved": "Settings saved successfully",
     "saving": "Saving...",
     "saveFailed": "Failed to save settings",
+    "loadFailedTitle": "Failed to load settings",
+    "loadFailedBody": "Settings could not be read from storage. Error details:",
     "savedRestartRequired": "Settings saved. Some settings are applied after restarting the app.",
     "applyChanges": "Apply Changes",
     "language": {

@@ -444,6 +444,8 @@
     "saved": "Configuración guardada correctamente",
     "saving": "Guardando...",
     "saveFailed": "Error al guardar la configuración",
+    "loadFailedTitle": "Error al cargar la configuración",
+    "loadFailedBody": "No se pudo leer la configuración. Detalles del error:",
     "savedRestartRequired": "Configuración guardada. Algunos ajustes se aplican después de reiniciar la aplicación.",
     "applyChanges": "Aplicar cambios",
     "language": {

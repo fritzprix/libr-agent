@@ -444,6 +444,8 @@
     "saved": "Configurações salvas com sucesso",
     "saving": "Salvando...",
     "saveFailed": "Falha ao salvar configurações",
+    "loadFailedTitle": "Falha ao carregar as configurações",
+    "loadFailedBody": "Não foi possível ler as configurações. Detalhes do erro:",
     "savedRestartRequired": "Configurações salvas. Algumas configurações são aplicadas após reiniciar o aplicativo.",
     "applyChanges": "Aplicar Alterações",
     "language": {
