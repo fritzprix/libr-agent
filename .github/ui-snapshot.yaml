@@ -721,13 +721,16 @@ screens:
   # probe answered, the label never visible, the wrapper matched 3/3), so
   # anchoring settle on the label wasted the 150s budget and failed the
   # screen. settleOnScreen now treats a single uncontradicted observation
-  # as settled when the bridge then goes blind. 20s, not 15s: the wrapper
-  # match itself can lag several seconds after a navigate (bridge blindness
-  # at screen start), and the 8s settle plus capture must still land before
-  # openAgentSession resolves.
+  # as settled when the bridge then goes blind. 45s, not 20s: run 52187821401
+  # timed out the wrapper waitFor on windows-latest and macos-15 (the diag
+  # at timeout showed a settled chat, no overlay among the visible testids)
+  # while ubuntu-latest captured it — the 20s window can close before the
+  # slower bridges complete their screen-start match lag; 45s keeps the
+  # overlay observable well past the lag while the 8s settle plus capture
+  # still land before openAgentSession resolves.
   - name: chat-session-hydration-overlay
     steps:
-      - invokeDelay: { command: agent_open_session, ms: 20000 }
+      - invokeDelay: { command: agent_open_session, ms: 45000 }
       - session: hydration-demo
       - waitFor: '[data-testid="session-loading-overlay"]'
   # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
