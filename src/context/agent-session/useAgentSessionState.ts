@@ -34,6 +34,10 @@ const DEFAULT_RUNTIME_STATE: SessionRuntimeState = {
 
 export function useAgentSessionState() {
   const [session, setSession] = useState<AgentSession | null>(null);
+  // #3829: the blocking loader must stay mounted for the whole pending-open
+  // window — runtime phase events can settle faster than the open invoke
+  // returns on warm sessions.
+  const [isSessionOpening, setIsSessionOpening] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoadingOlderMessages, setIsLoadingOlderMessages] = useState(false);
   const [hasOlderMessages, setHasOlderMessages] = useState(false);
@@ -153,6 +157,7 @@ export function useAgentSessionState() {
   const setters = useMemo(
     () => ({
       setSession,
+      setIsSessionOpening,
       setMessages,
       setIsLoadingOlderMessages,
       setHasOlderMessages,
@@ -177,6 +182,7 @@ export function useAgentSessionState() {
     }),
     [
       setSession,
+      setIsSessionOpening,
       setMessages,
       setIsLoadingOlderMessages,
       setHasOlderMessages,
@@ -231,6 +237,7 @@ export function useAgentSessionState() {
         isHydratingSession ||
         runtimeState.phase === 'hydrating' ||
         session?.status === 'provisioning',
+      isSessionOpening,
       isProxyReady,
       isLoadingOlderMessages,
       hasOlderMessages,

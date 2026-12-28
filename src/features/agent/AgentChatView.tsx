@@ -486,7 +486,7 @@ function AgentChatViewContent({
   routeSessionId?: string;
 }) {
   const { t } = useTranslation();
-  const { session, isSessionLoading } = optionalSessionState;
+  const { session, isSessionLoading, isSessionOpening } = optionalSessionState;
   const runtimeState = optionalSessionState.runtimeState;
   const attachmentSessionId = session?.id ?? routeSessionId ?? '';
   const isStartingSession =
@@ -518,8 +518,15 @@ function AgentChatViewContent({
     (session?.status === 'error' ? session.statusReason : undefined) ??
     null;
   const isProxyReady = optionalSessionState.isProxyReady;
+  // #3829: the blocking loader covers the whole pending-open window.
+  // `isSessionOpening` keeps it mounted while the open invoke is in flight
+  // even when backend runtime events already settled the phase — a warm
+  // session's creation burst otherwise flips the phase between mount and
+  // open-resolve and unmounts the loader mid-window (#3825 hydration
+  // contract: the loader shows while openAgentSession is still pending).
   const shouldShowBlockingLoader =
-    (!session || runtimeState.phase === 'failed') && isSessionLoading;
+    (!session || runtimeState.phase === 'failed') &&
+    (isSessionLoading || isSessionOpening);
   useMcpDiscoveryToasts({
     hasSession: Boolean(session),
     isProxyReady,

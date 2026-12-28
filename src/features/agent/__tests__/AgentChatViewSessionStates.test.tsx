@@ -99,6 +99,28 @@ describe('AgentChatView session states', () => {
     expect(screen.queryByText('mock-messages')).not.toBeInTheDocument();
   });
 
+  // #3829: a warm session's creation burst can emit Initializing/Ready
+  // events faster than openAgentSession returns, so the runtime phase is
+  // already settled while the open is still pending. The blocking loader
+  // must stay mounted for the whole pending-open window — the
+  // hydration-overlay snapshot screen timed out on windows-latest/macos-15
+  // when the phase flip unmounted it between mount and settle.
+  it('keeps the blocking loader while the open is in flight after the runtime phase settled', () => {
+    mocks.agentSessionState = createSessionState({
+      isSessionLoading: false,
+      isSessionOpening: true,
+      runtimeState: {
+        ...createBaseRuntimeState(),
+        phase: 'ready',
+      },
+    });
+
+    render(<AgentChatView />);
+
+    expect(screen.getAllByText('Loading session...')).not.toHaveLength(0);
+    expect(screen.queryByText('mock-messages')).not.toBeInTheDocument();
+  });
+
   // #3587 B-15: the lazy dialog chunk loads as soon as a prompt becomes
   // pending, so the first open cannot show a frame with no dialog while the
   // Suspense fallback (null) waits for the chunk.
