@@ -24,9 +24,11 @@ Delete the `<!-- -->` guidance comments in the final document.
 ## 3. Goals / Non-Goals
 
 **Goals**
+
 - <outcome-level goal>
 
 **Non-Goals**
+
 - <explicitly excluded scope>
 
 ## 4. Requirements
@@ -60,15 +62,15 @@ Delete the `<!-- -->` guidance comments in the final document.
 
 <!-- Ordered, independently implementable tasks. -->
 
-| # | Task | Scope | Acceptance Criteria | Depends On | Area / Files |
-|---|------|-------|---------------------|------------|--------------|
-| 1 | <task> | <what changes> | <verifiable criterion> | — | <paths> |
+| #   | Task   | Scope          | Acceptance Criteria    | Depends On | Area / Files |
+| --- | ------ | -------------- | ---------------------- | ---------- | ------------ |
+| 1   | <task> | <what changes> | <verifiable criterion> | —          | <paths>      |
 
 ## 9. Decision Log
 
-| # | Decision | Options Considered | Choice | Rationale | Mockups | Date |
-|---|----------|--------------------|--------|-----------|---------|------|
-| 1 | <decision> | <a / b / c> | <choice> | <why> | <files or "—"> | <date> |
+| #   | Decision   | Options Considered | Choice   | Rationale | Mockups        | Date   |
+| --- | ---------- | ------------------ | -------- | --------- | -------------- | ------ |
+| 1   | <decision> | <a / b / c>        | <choice> | <why>     | <files or "—"> | <date> |
 
 ## 10. Change Log
 

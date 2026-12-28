@@ -47,7 +47,7 @@ Read four things from the output:
 2. **Phase gaps** — median / p90 / max for open→first review, clean→approve, approve→merge,
    each with its worst offenders.
 3. **TTFR vs queue depth** — if latency rises with the number of open PRs, the constraint is
-   review *capacity*, not review quality.
+   review _capacity_, not review quality.
 4. **Friction-tag validation** — the gatekeeper verdict transitions and the count of truly
    adjacent `changes-requested` pairs. Quote this number, never the raw streak.
 
@@ -109,8 +109,7 @@ usually have different causes, and a single fix rarely serves both.
 Produce **exactly three** enhancements unless the data supports only two. Rank by
 `frequency × time cost × fix leverage`. Each entry needs a lens (`CI` / `Dev Tools` /
 `Workflow`), evidence with `file:line`, the root-cause mechanism, a concrete KISS proposal
-naming the files to change, and a measurable expected impact tied to a number from Step 1 or
-2.
+naming the files to change, and a measurable expected impact tied to a number from Step 1 or 2.
 
 Close with a measurement-caveats section naming any signal in your own tooling that
 over- or under-reports.

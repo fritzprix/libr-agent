@@ -33,16 +33,19 @@ Read its `references/interpretation-rules.md` before drawing conclusions.
 Run `scripts/collect_pr_metrics.py` to scan all merged and open PRs since the latest `vX.Y.Z` tag (ignoring `nightly-*`).
 
 Bash:
+
 ```bash
 python3 .agents/skills/postmortem/scripts/collect_pr_metrics.py --top 8
 ```
 
 PowerShell:
+
 ```powershell
 python3 .agents/skills/postmortem/scripts/collect_pr_metrics.py --top 8
 ```
 
 Useful flags:
+
 - `--since-tag v0.9.34` or `--since-date 2026-12-01` — override the release window
 - `--top 10` — expand the ranked long-thread / delayed tables
 - `--include-closed` — include closed-unmerged PRs (helpful for detecting abandoned/superseded work)
@@ -72,6 +75,7 @@ Select the top 5–8 PRs covering both **longest threads** and **longest lead ti
 Read [references/analysis-rubric.md](references/analysis-rubric.md) for the CI / Dev Tools / Workflow taxonomy, anti-patterns, prioritization criteria, and report template.
 
 Follow these strict synthesis rules:
+
 - **Evidence over intuition**: Back every claim with PR numbers (`#N`), counts/durations from Step 1–2, and exact `file:line` citations in workflows, scripts, or loop skills.
 - **Systemic, not narrow**: Reject single-PR tweaks or vague advice. Group recurring friction across multiple PRs into root-cause mechanisms.
 - **Exactly Top 3 Priorities** (unless the data clearly supports only 2): Rank by `frequency × time/round cost × fix leverage`, keep each proposal KISS-aligned, and name the exact files/workflows/scripts to change and the measurable expected impact.
