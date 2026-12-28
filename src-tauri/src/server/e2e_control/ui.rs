@@ -656,7 +656,13 @@ const RELOAD_PING_TIMEOUT: Duration = Duration::from_secs(15);
 /// short toast window). Bounded by `RELOAD_PING_TIMEOUT`; when the page
 /// never pings back we answer anyway and let the caller's poll budget cover
 /// a very late mount.
-async fn handle_reload() -> Result<JsonReply, Infallible> {
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReloadQuery {
+    clear_storage: Option<bool>,
+}
+
+async fn handle_reload(query: ReloadQuery) -> Result<JsonReply, Infallible> {
     let Some(app) = get_app_handle() else {
         return Ok(json_error(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -665,7 +671,13 @@ async fn handle_reload() -> Result<JsonReply, Infallible> {
     };
     let pings_before = bridge_ping_count();
     super::respond_invoke::rearm_all();
-    let _ = app.emit(APP_CONTROL_EVENT, json!({ "op": "reload" }));
+    let _ = app.emit(
+        APP_CONTROL_EVENT,
+        json!({
+            "op": "reload",
+            "clearStorage": query.clear_storage.unwrap_or(false),
+        }),
+    );
     let deadline = Instant::now() + RELOAD_PING_TIMEOUT;
     while Instant::now() < deadline {
         if bridge_ping_count() > pings_before {
@@ -849,6 +861,7 @@ pub fn ui_routes(
         .and(warp::path::end())
         .and(guarded.clone())
         .and(warp::post())
+        .and(warp::query::<ReloadQuery>())
         .and_then(handle_reload);
 
     // POST /api/e2e-control/ui/drag-drop

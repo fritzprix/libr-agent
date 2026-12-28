@@ -19,6 +19,11 @@ on:
       - '.github/workflows/ui-snapshot.yml'
       - 'scripts/ci-ui-snapshot.mjs'
   workflow_dispatch:
+    inputs:
+      screens:
+        description: 'Comma-separated screen names to capture, or "all" for the full suite'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -52,6 +57,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Pull request checkouts are merge commits (HEAD^1 = base, HEAD^2 = PR head).
+          # Depth 2 lets the screen-filter step diff only this PR's changed screens.
+          fetch-depth: 2
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -95,6 +104,42 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Resolve target screens
+        id: screens
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SCREENS: ${{ inputs.screens }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            target=$(printf '%s' "$INPUT_SCREENS" | tr -d '[:space:]')
+            if [ -z "$target" ]; then
+              echo "::error::workflow_dispatch requires 'screens' (comma-separated screen names or 'all')"
+              exit 1
+            fi
+          elif [ "$EVENT_NAME" = "pull_request" ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            if printf '%s\n' "$changed" | grep -Eq '^(scripts/ci-ui-snapshot\.mjs|scripts/ci-mock-llm-server\.mjs|scripts/cdp-media-emulation\.mjs|\.github/workflows/ui-snapshot\.yml)$'; then
+              target="all"
+            else
+              target=$(node scripts/ci-ui-snapshot.mjs --diff-base HEAD^1)
+              if [ -z "$target" ]; then
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                echo "No added or modified screen entries in .github/ui-snapshot.yaml; skipping capture." | tee -a "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
+          else
+            target="all"
+          fi
+          echo "list=$target" >> "$GITHUB_OUTPUT"
+          echo "Target screens: ${target:-NONE (skipped)}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate snapshot definitions
+        shell: bash
+        env:
+          UI_SNAPSHOT_SCREENS: ${{ steps.screens.outputs.list }}
+        run: node scripts/ci-ui-snapshot.mjs --validate-only
+
       - name: Install Tauri and Xvfb packages
         if: runner.os == 'Linux'
         run: |
@@ -115,6 +160,7 @@ jobs:
       # non-empty CARGO*-prefixed env vars into its cache key, and job-level
       # values here would split the shared key from ci.yml/build-check.yml.
       - name: Build Tauri app (debug, no bundle)
+        if: steps.screens.outputs.skip != 'true'
         shell: bash
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
@@ -133,23 +179,17 @@ jobs:
           df -h .
 
       - name: Launch in an isolated profile and capture UI
-        # #3499: the step limit, not a retry loop, bounds a real failure. The
-        # runner catches each screen's error and keeps going, so both a passing
-        # capture and a broken screen run before the final `screens not
-        # captured` throw prints the report. One failing `waitFor` at 75 poll
-        # attempts costs ~185 s, so the bounded case the gatekeeper named —
-        # two broken screens at once — lands ~6 min over a passing suite.
-        # The suite has grown from 38 to 81 screens: base macos-15 finished
-        # 80 screens close to the old 15 min cap (run 52203691517) and adding
-        # one screen tipped it over (run 52212360332, 72 captured at the cap).
-        # 20 min keeps the report-with-slack property on the current suite;
-        # a dead app still aborts at once via `alive()`, and a truly hung
-        # runner is capped by the job-level timeout-minutes: 60.
-        timeout-minutes: 20
+        if: steps.screens.outputs.skip != 'true'
+        # No step-level wall-clock timeout (#3851): per-step `waitFor` polls
+        # are already bounded (75 attempts), a dead app aborts immediately via
+        # `alive()`, and the job-level `timeout-minutes: 60` caps a truly hung
+        # runner without flaking full-suite runs on slower macOS/Windows days.
+        env:
+          UI_SNAPSHOT_SCREENS: ${{ steps.screens.outputs.list }}
         run: node scripts/ci-ui-snapshot.mjs "${{ runner.temp }}/ui-snapshot"
 
       - name: Upload snapshot
-        if: always()
+        if: always() && steps.screens.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: libragent-ui-snapshot-${{ matrix.os }}

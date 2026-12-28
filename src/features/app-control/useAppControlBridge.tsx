@@ -69,6 +69,11 @@ export function AppControlBridge(): null {
                 case 'reload': {
                   // #3798: reload the page so mount-time invokes re-fire
                   // after a `respond:` step armed a canned payload.
+                  // #3851: clearStorage drops cached i18next/UI keys when
+                  // resetting persisted settings between snapshot screens.
+                  if (payload.clearStorage) {
+                    window.localStorage.clear();
+                  }
                   window.location.reload();
                   break;
                 }

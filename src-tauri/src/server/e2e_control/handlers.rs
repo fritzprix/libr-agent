@@ -43,6 +43,7 @@ use warp::http::StatusCode;
 use warp::{Filter, Rejection, Reply};
 
 use crate::agent::AgentSessionManager;
+use crate::repositories::settings_repository::SettingsRepository;
 use crate::server::access_guard::AccessDenied;
 use crate::server::e2e_control::token::{capability_token, header_matches};
 
@@ -175,6 +176,47 @@ async fn handle_picker(body: PickerBody) -> Result<JsonReply, Infallible> {
 async fn handle_picker_take() -> Result<JsonReply, Infallible> {
     let override_ = crate::e2e_picker::take_picker_override();
     Ok(json_ok(&serde_json::json!({ "override": override_ })))
+}
+
+/// Settings keys seeded by `lifecycle::llm_env_seed` that must survive
+/// per-screen UI settings resets in the snapshot runner (#3851).
+const SEEDED_SETTING_KEYS: &[&str] = &["serviceConfigs", "preferredModel"];
+
+/// DELETE /api/e2e-control/settings: remove persisted non-seeded UI settings
+/// so a screen that saves display/locale/context preferences cannot leak into
+/// later snapshot captures (#3851).
+async fn handle_settings_reset() -> Result<JsonReply, Infallible> {
+    let Some(repo) = crate::state::try_get_settings_repository() else {
+        return Ok(json_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "settings repository is not initialized",
+        ));
+    };
+    let all = match repo.list().await {
+        Ok(rows) => rows,
+        Err(error) => {
+            return Ok(json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("failed to list settings: {error}"),
+            ));
+        }
+    };
+    let mut deleted = Vec::new();
+    for row in all {
+        if SEEDED_SETTING_KEYS.contains(&row.key.as_str()) {
+            continue;
+        }
+        if let Err(error) = repo.delete(&row.key).await {
+            return Ok(json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("failed to delete setting '{}': {error}", row.key),
+            ));
+        }
+        deleted.push(row.key);
+    }
+    Ok(json_ok(
+        &serde_json::json!({ "ok": true, "deleted": deleted }),
+    ))
 }
 
 /// Routes for the E2E control plane, using this process's capability token.
@@ -379,6 +421,16 @@ pub fn e2e_control_routes_with_capability(
         .and(super::super::routes::json_body())
         .and_then(handle_devices_seed);
 
+    // DELETE /api/e2e-control/settings: clear non-seeded UI settings between
+    // snapshot screens so saved preferences cannot leak (#3851)
+    let settings_reset = warp::path("api")
+        .and(warp::path("e2e-control"))
+        .and(warp::path("settings"))
+        .and(warp::path::end())
+        .and(guarded.clone())
+        .and(warp::delete())
+        .and_then(handle_settings_reset);
+
     // POST /api/e2e-control/window (no agent manager: show/hide + resize the main window, #2903)
     let window = warp::path("api")
         .and(warp::path("e2e-control"))
@@ -405,6 +457,7 @@ pub fn e2e_control_routes_with_capability(
         .or(respond_invoke)
         .or(respond_invoke_clear)
         .or(devices_seed)
+        .or(settings_reset)
         .or(window)
         .or(ui)
 }
