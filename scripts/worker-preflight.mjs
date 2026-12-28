@@ -299,19 +299,59 @@ export function parseArgs(argv) {
 }
 
 /**
+ * List merge commits in `<base>..HEAD` (two-dot, matching gatekeeper-loop).
  * @param {string} base
  * @returns {string[]}
  */
-export function listChangedFiles(base) {
+export function listMergeCommits(base) {
+  const result = spawnSync('git', ['rev-list', '--merges', `${base}..HEAD`], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    shell: false,
+  });
+  if (result.status !== 0) {
+    const err = (result.stderr || result.stdout || '').trim();
+    throw new Error(
+      `git rev-list --merges ${base}..HEAD failed (exit ${result.status}): ${err}`,
+    );
+  }
+  return result.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/**
+ * List tracked files with uncommitted modifications (staged or unstaged).
+ * @returns {string[]}
+ */
+export function listDirtyTrackedFiles() {
   const result = spawnSync(
     'git',
-    ['diff', '--name-only', `${base}...HEAD`],
+    ['status', '--porcelain', '--untracked-files=no'],
     {
       cwd: ROOT,
       encoding: 'utf8',
       shell: false,
     },
   );
+  if (result.status !== 0) return [];
+  return result.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/**
+ * @param {string} base
+ * @returns {string[]}
+ */
+export function listChangedFiles(base) {
+  const result = spawnSync('git', ['diff', '--name-only', `${base}...HEAD`], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    shell: false,
+  });
   if (result.status !== 0) {
     const err = (result.stderr || result.stdout || '').trim();
     throw new Error(
@@ -394,6 +434,8 @@ export function formatCheckCommand(check, platform = process.platform) {
  * @param {string[]} argv
  * @param {{
  *   listFiles?: (base: string) => string[],
+ *   listMergeCommits?: (base: string) => string[],
+ *   listDirtyTrackedFiles?: () => string[],
  *   runCheck?: (check: { id: string, runner: 'pnpm' | 'python', argv: string[] }) => number,
  *   platform?: string,
  *   exists?: (rel: string) => boolean,
@@ -408,6 +450,33 @@ export function main(argv = process.argv.slice(2), deps = {}) {
 
   const platform = deps.platform ?? process.platform;
   const base = args.base || defaultBase(platform);
+
+  const checkMerges =
+    deps.listMergeCommits ?? (args.files ? null : listMergeCommits);
+  if (checkMerges) {
+    const merges = checkMerges(base);
+    if (merges.length) {
+      console.error(
+        `worker-preflight: branch contains ${merges.length} merge commit(s) vs ${base}: ${merges.join(', ')}`,
+      );
+      console.error(
+        `worker-preflight: never merge the base into the branch; rebase onto ${base} instead.`,
+      );
+      return 1;
+    }
+  }
+
+  const checkDirty =
+    deps.listDirtyTrackedFiles ?? (args.files ? null : listDirtyTrackedFiles);
+  if (checkDirty) {
+    const dirty = checkDirty();
+    if (dirty.length) {
+      console.warn(
+        `worker-preflight: warning: ${dirty.length} uncommitted tracked change(s) in working tree (git diff checks committed HEAD only).`,
+      );
+    }
+  }
+
   const files =
     args.files ??
     (deps.listFiles ? deps.listFiles(base) : listChangedFiles(base));

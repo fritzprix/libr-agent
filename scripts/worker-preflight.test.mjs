@@ -42,10 +42,9 @@ describe('resolvePython', () => {
 describe('filterExisting', () => {
   it('drops deleted paths while keeping present ones', () => {
     const exists = (rel) => rel === 'src/alive.ts';
-    assert.deepEqual(
-      filterExisting(['src/alive.ts', 'src/gone.ts'], exists),
-      ['src/alive.ts'],
-    );
+    assert.deepEqual(filterExisting(['src/alive.ts', 'src/gone.ts'], exists), [
+      'src/alive.ts',
+    ]);
   });
 });
 
@@ -145,14 +144,8 @@ describe('planChecks', () => {
     assert.equal(loop.length, 4);
     assert.ok(loop.every((c) => c.runner === 'python'));
     assert.ok(loop.every((c) => !c.argv.includes('python3')));
-    assert.equal(
-      formatCheckCommand(loop[0], 'win32').split(' ')[0],
-      'python',
-    );
-    assert.equal(
-      formatCheckCommand(loop[0], 'linux').split(' ')[0],
-      'python3',
-    );
+    assert.equal(formatCheckCommand(loop[0], 'win32').split(' ')[0], 'python');
+    assert.equal(formatCheckCommand(loop[0], 'linux').split(' ')[0], 'python3');
   });
 
   it('plans i18n and skills audits when those trees change', () => {
@@ -196,5 +189,37 @@ describe('main dry-run', () => {
       runCheck: (check) => (check.id === 'lint' ? 7 : 0),
     });
     assert.equal(code, 7);
+  });
+
+  it('fails fast with exit 1 when merge commits exist vs base', () => {
+    let called = false;
+    const code = main(['--base', 'origin/dev/0.9.x'], {
+      listMergeCommits: () => ['deadbeef1234'],
+      listDirtyTrackedFiles: () => [],
+      listFiles: () => ['src/a.ts'],
+      exists: () => true,
+      runCheck: () => {
+        called = true;
+        return 0;
+      },
+    });
+    assert.equal(code, 1);
+    assert.equal(called, false);
+  });
+
+  it('continues with a warning when dirty tracked files exist and no merge commits', () => {
+    const ran = [];
+    const code = main(['--base', 'origin/dev/0.9.x'], {
+      listMergeCommits: () => [],
+      listDirtyTrackedFiles: () => ['M src/a.ts'],
+      listFiles: () => ['src/a.ts'],
+      exists: () => true,
+      runCheck: (check) => {
+        ran.push(check.id);
+        return 0;
+      },
+    });
+    assert.equal(code, 0);
+    assert.ok(ran.includes('lint'));
   });
 });
