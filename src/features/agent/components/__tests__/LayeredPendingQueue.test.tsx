@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import koCommon from '@/locales/ko/common.json';
 import { LayeredPendingQueue } from '../LayeredPendingQueue';
 import type {
   AttachmentReference,
@@ -220,11 +221,18 @@ describe('LayeredPendingQueue', () => {
   });
 
   it('localizes the preview, tooltip, and aria-label (#3830)', () => {
-    // Simulate a non-English locale: the dictionary stands in for the locale
-    // files. If previewText bypassed t(), these strings could never appear.
+    // #3835 gatekeeper S1.1: back the dictionary with the real ko locale
+    // file instead of a hand-written stand-in, and cover both plural forms,
+    // so a key mismatch between the component and src/locales/ko/common.json
+    // fails here instead of silently rendering the English fallback. If
+    // previewText bypassed t(), these strings could never appear.
+    const ko = koCommon.agent.pendingQueue;
     localeDict.current = {
-      'agent.pendingQueue.attachmentCount_other': '{{count}} 件の添付ファイル',
-      'agent.pendingQueue.queuedPrompt': '保留中のプロンプト',
+      'agent.pendingQueue.attachmentCount_one': ko.attachmentCount_one,
+      'agent.pendingQueue.attachmentCount_other': ko.attachmentCount_other,
+      'agent.pendingQueue.queuedPrompt': ko.queuedPrompt,
+      'agent.pendingQueue.cancelNamed': ko.cancelNamed,
+      'agent.pendingQueue.label': ko.label,
     };
 
     const attachment = (filename: string): AttachmentReference => ({
@@ -241,6 +249,17 @@ describe('LayeredPendingQueue', () => {
     render(
       <LayeredPendingQueue
         items={[
+          {
+            message: {
+              id: 'one-file',
+              sessionId: 'session',
+              threadId: 'session',
+              role: 'user',
+              content: [],
+              attachments: [attachment('a.png')],
+            },
+            tier: 'idle',
+          },
           {
             message: {
               id: 'with-files',
@@ -267,20 +286,37 @@ describe('LayeredPendingQueue', () => {
       />,
     );
 
-    // Attachment-count preview: the translated string reaches the card text
+    const cards = document.querySelectorAll('[data-pending-card]');
+    expect(cards).toHaveLength(3);
+
+    // count: 1 resolves attachmentCount_one and count: 2 resolves
+    // attachmentCount_other. The translated string reaches the card text
     // and its tooltip (title attribute).
-    const frontPreview = card(true).querySelector('p[title]');
-    expect(frontPreview).toHaveTextContent('2 件の添付ファイル');
-    expect(frontPreview).toHaveAttribute('title', '2 件の添付ファイル');
+    const onePreview = cards[0].querySelector('p[title]');
+    expect(onePreview).toHaveTextContent('1개 첨부파일');
+    expect(onePreview).toHaveAttribute('title', '1개 첨부파일');
+
+    const twoPreview = cards[1].querySelector('p[title]');
+    expect(twoPreview).toHaveTextContent('2개 첨부파일');
+    expect(twoPreview).toHaveAttribute('title', '2개 첨부파일');
 
     // The empty-prompt fallback is translated too.
-    const backPreview = card(false).querySelector('p[title]');
-    expect(backPreview).toHaveTextContent('保留中のプロンプト');
-    expect(backPreview).toHaveAttribute('title', '保留中のプロンプト');
+    const emptyPreview = cards[2].querySelector('p[title]');
+    expect(emptyPreview).toHaveTextContent('대기 중인 프롬프트');
+    expect(emptyPreview).toHaveAttribute('title', '대기 중인 프롬프트');
 
-    // The screen-reader label interpolates the translated preview.
+    // The status container carries the translated label.
+    expect(screen.getByRole('status')).toHaveAttribute(
+      'aria-label',
+      '대기 중인 프롬프트',
+    );
+
+    // The cancel button's screen-reader label interpolates the translated
+    // preview through the real cancelNamed template.
     expect(
-      screen.getByRole('button', { name: /2 件の添付ファイル/ }),
+      screen.getByRole('button', {
+        name: '대기 중인 프롬프트 취소: 2개 첨부파일',
+      }),
     ).toBeInTheDocument();
   });
 });
