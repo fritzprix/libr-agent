@@ -1,3 +1,33 @@
+## [0.9.41-rc.1] - 2026-12-29
+
+Release candidate for 0.9.41 — built to validate the release pipeline. The final 0.9.41 release will follow.
+
+### 🚀 Features & Capabilities
+
+- **Run sessions on your other devices (P2P)**. A new **Devices** tab pairs computers over P2P (one-time pairing, per-peer permissions) and lists online peers. New sessions can be routed to a paired device, and the model settings of a just-paired device can be imported. Remote sessions use an idempotent Session API with parent-lineage tracking.
+- **Window-first startup**. The app window now appears first, with a localized progress gate while the database bootstraps and settings mount.
+- **Two-tier pending queue with promote/demote**. Queued messages carry an explicit tier; a **Promote** action (or **Ctrl+Enter**) moves a message to the front of the queue. The Session API accepts a pending tier, and wake requests default to tier 2.
+- **Encrypted at rest**. The session database is encrypted with SQLCipher, automatic backups are encrypted, and legacy backups are sanitized on restore. The localhost Session API requires Bearer authentication by default.
+- **Video support in the media pipeline**. Video files can be attached and are carried through the agent pipeline as video content parts; the media-assist fallback converts or strips them.
+- **Desktop sessions in Docker**. An opt-in `virtualDisplay` config runs desktop sessions on the container's virtual display, and `computerControl` and `captureScreen` route to it.
+
+### 🐛 Fixes & Hardening
+
+- **Media resilience**: a single failing media no longer poisons the vision route, media-assist redaction is scoped per MIME type with probe-then-confirm, and the proactive media budget is replaced with reactive recovery.
+- **Session loading stays honest**: the loading overlay is kept until hydration settles, and the settings load-failure screen is localized in all locales and reloads cleanly.
+- **Sidebar and layout**: Recent Sessions and labels stay visible in the mobile sheet, the sidebar is a single vertical scroll surface, and Tailwind breakpoints are pinned to px so WebKitGTK zoom no longer shifts them.
+- **Database restore**: stale `-wal`/`-shm` sidecars are cleared on restore, DB permissions hardening is shared across code paths, and log redaction is hardened.
+- **Search**: the rebuilt BM25 engine is published into the index cache, and message indices stay in memory instead of plaintext `.idx` files.
+- **Compaction**: the compact record id is persisted on upsert, the prompt snapshot is kept on unchanged resume, and cached prompt/tools are frozen until compaction in compaction mode.
+- **Security warnings and permissions**: shared or outside-home data dir overrides warn, data dir state gets owner-only permissions, and per-user `/tmp` fallbacks.
+
+### 🔧 Internal
+
+- **CI/E2E**: UI-snapshot reliability work (invoke-delay primitive, localized captures, Windows runner deps), and the Windows-safe Rust integration tests grouped into 6 suites with per-target timeouts.
+- **Loops**: worker-loop merge-commit/handoff gates, head-branch slot conflict skipping, and a next-runnable suggestion in release output.
+- **Skills & docs**: new `docs-sync` skill; user docs gained a devices guide, pending-queue and tool updates, and a family shared-PC security guide (ko/en).
+- **Dependencies**: dropped unused `handlebars` and redundant `@remote-dom/core`.
+
 ## [0.9.40] - 2026-12-21
 
 ### 🚀 Features & Capabilities
