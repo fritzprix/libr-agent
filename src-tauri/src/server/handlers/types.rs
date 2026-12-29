@@ -32,6 +32,12 @@ pub struct SendMessageRequest {
     /// `msg.attachments.map(...)` unconditionally (AgentMessageBubble.tsx).
     pub attachments: Option<Vec<serde_json::Value>>,
     pub source: Option<MessageSource>,
+    /// Waiting tier for a busy session's pending queue (#3859): `"idle"`
+    /// (Tier 1, the default — claimed when the running workflow finishes) or
+    /// `"immediate"` (Tier 2 — claimed at the start of the next LLM turn).
+    /// Omitted or `null` keeps the #3813 non-intrusive default. Invalid
+    /// values fail deserialization with HTTP 400.
+    pub tier: Option<crate::models::pending::PendingTier>,
 }
 
 #[derive(Debug, Deserialize)]

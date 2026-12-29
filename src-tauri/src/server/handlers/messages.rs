@@ -106,7 +106,7 @@ pub async fn send_message(
         Err(refusal) => return Ok(refusal),
     };
 
-    match crate::services::AgentService::send_message_to_session_with_attachments(
+    match crate::services::AgentService::send_message_to_session_with_attachments_and_tier(
         &manager,
         &id,
         body.content,
@@ -115,6 +115,9 @@ pub async fn send_message(
         body.attachments.map(serde_json::Value::Array),
         body.source.or(Some(MessageSource::Api)),
         false,
+        // #3859: omitted/null keeps the #3813 non-intrusive Tier 1 default.
+        body.tier
+            .unwrap_or(crate::models::pending::PendingTier::Idle),
     )
     .await
     {
@@ -204,6 +207,56 @@ mod tests {
             assert!(
                 result.is_err(),
                 "non-array attachments must be rejected, got {result:?}"
+            );
+        }
+    }
+
+    /// #3859: `SendMessageRequest.tier` accepts `"idle"` / `"immediate"`
+    /// (and omitted / `null`), and rejects anything else at deserialization —
+    /// the warp JSON extractor turns that into HTTP 400.
+    #[test]
+    fn send_message_request_tier_accepts_valid_values_and_rejects_invalid() {
+        let omitted: SendMessageRequest =
+            serde_json::from_value(serde_json::json!({ "content": "hi" }))
+                .expect("omitted tier deserializes");
+        assert!(omitted.tier.is_none());
+
+        let null: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "tier": null,
+        }))
+        .expect("null tier deserializes");
+        assert!(null.tier.is_none());
+
+        let idle: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "tier": "idle",
+        }))
+        .expect("\"idle\" deserializes");
+        assert_eq!(idle.tier, Some(crate::models::pending::PendingTier::Idle));
+
+        let immediate: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "tier": "immediate",
+        }))
+        .expect("\"immediate\" deserializes");
+        assert_eq!(
+            immediate.tier,
+            Some(crate::models::pending::PendingTier::Immediate)
+        );
+
+        for bad in [
+            serde_json::json!("urgent"),
+            serde_json::json!(2),
+            serde_json::json!(true),
+        ] {
+            let result = serde_json::from_value::<SendMessageRequest>(serde_json::json!({
+                "content": "hi",
+                "tier": bad,
+            }));
+            assert!(
+                result.is_err(),
+                "invalid tier {bad:?} must be rejected, got {result:?}"
             );
         }
     }

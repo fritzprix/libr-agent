@@ -419,13 +419,18 @@ Sends a new user message to an existing session.
 - **Behavior**:
   - If session is **Idle**: Starts a new workflow immediately.
   - If session is **Busy**: Queues the message for sequential processing.
+  - If session is **Busy**, the optional `tier` field selects the waiting
+    tier: `"idle"` (Tier 1, the default — claimed when the running workflow
+    finishes) or `"immediate"` (Tier 2 — claimed at the start of the next LLM
+    turn, ahead of Tier 1 prompts). Any other value is rejected with `400`.
 
 #### Request Body
 
 ```json
 {
   "content": "New message text",
-  "source": "api" // Optional message source (defaults to "api")
+  "source": "api", // Optional message source (defaults to "api")
+  "tier": "idle" // Optional: "idle" (default) | "immediate" — busy-session waiting tier
 }
 ```
 
