@@ -411,7 +411,7 @@ mod tests {
     #[tokio::test]
     async fn compaction_clears_remembered_strip_route() {
         use crate::agent::llm::rust_executor::media_assist_fallback::{
-            clear_strip_route_memory, remember_strip_for_route, should_strip_for_route,
+            clear_strip_route_memory, confirm_strip_mimes_for_route, should_strip_for_route,
         };
         let _lock = crate::state::lock_test_global_state().await;
         let env = init_isolated_test_env().await;
@@ -435,7 +435,7 @@ mod tests {
         )])));
 
         clear_strip_route_memory();
-        remember_strip_for_route("p3858", "m3858");
+        confirm_strip_mimes_for_route("p3858", "m3858", &["image/png".to_string()]);
         assert!(should_strip_for_route("p3858", "m3858"));
 
         let runtime = RecordingCompactRuntime::default();
