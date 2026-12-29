@@ -1,17 +1,17 @@
 //! Session-context placement tests (#3680): where the synthetic
 //! `<session-context>` block lands per provider rule, tail placement when
-//! rule four falls through, and how non-synthetic providers merge context
-//! into the last user message or fall back to the system prompt. Extracted
-//! from the `request_layout_checkpoint_tests` root unchanged.
+//! rule four falls through, and the #3866 unified layout — every provider
+//! (including formerly non-synthetic ones) gets epoch-frozen blocks instead
+//! of a merge into the last user message. Extracted from the
+//! `request_layout_checkpoint_tests` root.
 
 use super::fixtures::{
     epoch_sections, make_assistant_message, make_tool_message, make_user_message, text_at,
 };
 use tauri_mcp_agent_lib::agent::llm::{
     build_request_layout, build_request_layout_with_epoch_state,
-    is_custom_openai_compatible_provider, provider_uses_synthetic_session_context,
-    select_last_submitted_input_message_id, synthetic_session_context_insert_index,
-    SessionContextLayoutInput,
+    is_custom_openai_compatible_provider, select_last_submitted_input_message_id,
+    synthetic_session_context_insert_index, SessionContextLayoutInput,
 };
 use tauri_mcp_agent_lib::models::chat::MessageSource;
 
@@ -20,7 +20,6 @@ fn custom_openai_compatible_provider_uses_synthetic_session_context() {
     assert!(is_custom_openai_compatible_provider("custom:local-vllm"));
     assert!(!is_custom_openai_compatible_provider("custom:"));
     assert!(!is_custom_openai_compatible_provider("openai"));
-    assert!(provider_uses_synthetic_session_context("custom:local-vllm"));
 
     let layout = build_request_layout(
         "custom:local-vllm",
@@ -255,8 +254,47 @@ fn anthropic_includes_disclaimer_without_xml_wrapper() {
     assert!(text.contains("background context"));
 }
 
+/// #3866: block-id prefixes cover the OpenAI-compatible providers that the
+/// legacy whitelist omitted (groq, cerebras); unknown providers keep the
+/// generic `session-context` fallback.
 #[test]
-fn non_synthetic_provider_merges_context_into_last_user_message() {
+fn every_provider_gets_its_own_session_context_id_prefix() {
+    for (provider, prefix) in [
+        ("openai", "openai-session-context"),
+        ("groq", "groq-session-context"),
+        ("cerebras", "cerebras-session-context"),
+        ("together", "session-context"),
+    ] {
+        let layout = build_request_layout(
+            provider,
+            "session-1",
+            Some("system".to_string()),
+            Some("background context".to_string()),
+            vec![make_user_message("real-user", Some(MessageSource::Ui))],
+        );
+
+        assert_eq!(layout.messages.len(), 2, "{provider}");
+        assert!(
+            layout.messages[0].is_request_layout_scaffolding_message(),
+            "{provider}"
+        );
+        assert!(
+            layout.messages[0]
+                .id
+                .starts_with(&format!("{prefix}-real-user-")),
+            "{provider}: expected a {prefix} block id, got {}",
+            layout.messages[0].id
+        );
+        assert_eq!(layout.messages[1].id, "real-user", "{provider}");
+    }
+}
+
+/// #3866: a provider outside the legacy whitelist ("together") no longer
+/// merges the SC into the last user message — it gets the same frozen
+/// synthetic block as every other provider, and the system prompt is not
+/// rewritten.
+#[test]
+fn unified_path_gives_unknown_provider_a_frozen_block() {
     let layout = build_request_layout(
         "together",
         "session-1",
@@ -265,21 +303,25 @@ fn non_synthetic_provider_merges_context_into_last_user_message() {
         vec![make_user_message("real-user", Some(MessageSource::Ui))],
     );
 
-    // System prompt should remain unchanged
+    // System prompt stays unchanged; the SC is a synthetic block.
     assert_eq!(layout.system_prompt.as_deref(), Some("system prompt"));
-
-    // The user message's content should now contain the volatile context
-    assert_eq!(layout.messages.len(), 1);
-    let content = &layout.messages[0].content;
-    assert!(content.len() > 1); // contains merged context + original text
+    assert_eq!(layout.messages.len(), 2);
+    assert!(layout.messages[0].is_request_layout_scaffolding_message());
+    assert!(layout.messages[0]
+        .id
+        .starts_with("session-context-real-user-"));
+    assert_eq!(layout.messages[1].id, "real-user");
     let text = text_at(&layout.messages[0], 0);
     assert!(text.contains("<session-context>"));
     assert!(text.contains("not a user request"));
     assert!(text.contains("volatile context"));
 }
 
+/// #3866: with no real message at all, the unified path leads with the
+/// block (the "system" anchor case) instead of appending the SC to the
+/// system prompt.
 #[test]
-fn non_synthetic_provider_falls_back_to_system_prompt_when_no_user_message() {
+fn unified_path_leads_with_the_block_when_there_is_no_message() {
     let layout = build_request_layout(
         "together",
         "session-1",
@@ -288,10 +330,11 @@ fn non_synthetic_provider_falls_back_to_system_prompt_when_no_user_message() {
         vec![],
     );
 
-    let system = layout.system_prompt.expect("system prompt");
-    assert!(system.starts_with("system prompt\n\n"));
-    assert!(system.contains("<session-context>"));
-    assert!(system.contains("not a user request"));
-    assert!(system.contains("volatile context"));
-    assert_eq!(layout.messages.len(), 0);
+    assert_eq!(layout.system_prompt.as_deref(), Some("system prompt"));
+    assert_eq!(layout.messages.len(), 1);
+    assert!(layout.messages[0].is_request_layout_scaffolding_message());
+    assert!(layout.messages[0].id.starts_with("session-context-system-"));
+    let text = text_at(&layout.messages[0], 0);
+    assert!(text.contains("<session-context>"));
+    assert!(text.contains("volatile context"));
 }

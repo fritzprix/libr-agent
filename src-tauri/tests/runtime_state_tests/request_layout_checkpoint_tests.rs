@@ -10,7 +10,7 @@
 //!
 //! - [`fixtures`] — message builders and #3384 epoch section/block helpers.
 //! - [`placement`] — synthetic-context insertion index, tail placement, and
-//!   non-synthetic merge/fallback behaviour.
+//!   the #3866 unified layout for formerly non-synthetic providers.
 //! - [`epoch`] — epoch-frozen full/delta blocks and epoch invalidation.
 
 // Integration-test crate roots resolve bare `mod x;` against `tests/`, so the

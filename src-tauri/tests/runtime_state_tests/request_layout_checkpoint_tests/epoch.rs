@@ -12,7 +12,7 @@ use super::fixtures::{
     make_user_message, text_at,
 };
 use tauri_mcp_agent_lib::agent::llm::{
-    build_request_layout_with_epoch_state, SessionContextEpochState, SessionContextLayoutInput,
+    build_request_layout_with_epoch_state, SessionContextLayoutInput,
 };
 use tauri_mcp_agent_lib::models::chat::MessageSource;
 
@@ -407,11 +407,12 @@ fn missing_block_anchor_starts_a_new_epoch() {
     );
 }
 
-/// #3384 acceptance 10: a non-synthetic provider merges the full current
-/// session context into the last user message on every request (no lag) and
-/// never stores blocks.
+/// #3866 acceptance: a provider outside the legacy whitelist ("together")
+/// now shares the epoch-frozen path — the stored frozen block survives and
+/// changed sections arrive as one delta block instead of a full-SC merge
+/// into the last user message.
 #[test]
-fn non_synthetic_provider_merges_full_current_context_and_stores_no_blocks() {
+fn previously_non_synthetic_provider_uses_frozen_delta_blocks() {
     let epoch = frozen_epoch(vec![frozen_block("frozen-0", "real-user")]);
     let (layout, outcome) = build_request_layout_with_epoch_state(
         "together",
@@ -426,34 +427,42 @@ fn non_synthetic_provider_merges_full_current_context_and_stores_no_blocks() {
                 Some("hook-now"),
             ),
             compact_record_id: None,
-            epoch: Some(epoch.clone()),
+            epoch: Some(epoch),
         },
         vec![make_user_message("real-user", Some(MessageSource::Ui))],
     );
 
-    assert_eq!(outcome.block_count, 0);
-    assert_eq!(outcome.sc_tokens_total, 0);
-    assert_eq!(outcome.sc_tokens_added, 0);
+    // Same epoch (compact record id unchanged, anchor present): one delta
+    // block with the changed sections + hook; the frozen block is
+    // re-inserted byte-identically.
     assert!(!outcome.new_epoch);
+    assert_eq!(outcome.block_count, 2);
+    assert_eq!(layout.messages.len(), 3);
+    assert_eq!(layout.messages[0].id, "frozen-0");
     assert_eq!(
-        outcome.next_state,
-        SessionContextEpochState::default(),
-        "the non-synthetic path drops synthetic epoch state so stale frozen blocks cannot survive a provider switch"
+        text_at(&layout.messages[0], 0),
+        "<session-context>FROZEN-frozen-0</session-context>",
+        "the frozen block is re-inserted byte-identically"
     );
-    assert_eq!(layout.messages.len(), 1);
-    assert!(!layout.messages[0].is_request_layout_scaffolding_message());
-    assert_eq!(layout.system_prompt.as_deref(), Some("system prompt"));
-    let merged = text_at(&layout.messages[0], 0);
-    for expected in ["plan-v2", "repo-a", "browser-idle", "11:00", "hook-now"] {
+    assert_eq!(layout.messages[1].id, "session-context-real-user-1");
+    let delta = text_at(&layout.messages[1], 0);
+    for expected in ["plan-v2", "11:00", "hook-now"] {
         assert!(
-            merged.contains(expected),
-            "the full current SC (no lag) must contain {expected}"
+            delta.contains(expected),
+            "the delta must contain {expected}"
         );
     }
-    assert!(merged.contains("<session-context>"));
+    assert!(!delta.contains("plan-v1"));
+    assert!(delta.contains("<session-context>"));
+    assert_eq!(layout.messages[2].id, "real-user");
+    assert_eq!(
+        layout.system_prompt.as_deref(),
+        Some("system prompt"),
+        "the system prompt is no longer rewritten with the full SC"
+    );
 
-    // Next request with different sections merges the new current context —
-    // still no lag from any stored state.
+    // The next request diffs against the advanced baseline: only the new
+    // planning change is re-sent, as another delta block.
     let (layout2, outcome2) = build_request_layout_with_epoch_state(
         "together",
         "session-1",
@@ -471,8 +480,11 @@ fn non_synthetic_provider_merges_full_current_context_and_stores_no_blocks() {
         },
         vec![make_user_message("real-user", Some(MessageSource::Ui))],
     );
-    assert_eq!(outcome2.block_count, 0);
-    let merged2 = text_at(&layout2.messages[0], 0);
-    assert!(merged2.contains("plan-v3"));
-    assert!(!merged2.contains("plan-v2"));
+    assert!(!outcome2.new_epoch);
+    assert_eq!(outcome2.block_count, 3);
+    assert_eq!(layout2.messages.len(), 4);
+    assert_eq!(layout2.messages[2].id, "session-context-real-user-2");
+    let delta2 = text_at(&layout2.messages[2], 0);
+    assert!(delta2.contains("plan-v3"));
+    assert!(!delta2.contains("plan-v2"));
 }
