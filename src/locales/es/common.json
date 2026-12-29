@@ -2500,6 +2500,16 @@
     "waitLine": "Consejo · {{title}}",
     "waitOpenHint": "Abrir: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "Ejecuta sesiones en tus otros dispositivos",
+        "body": "Empareja tus ordenadores en la pestaña Devices y luego inicia sesiones nuevas en un dispositivo emparejado en lugar de en este.",
+        "cta": "Abrir Devices"
+      },
+      "pendingQueuePromote": {
+        "title": "Ejecuta primero un mensaje en cola",
+        "body": "Los mensajes que envíes mientras el agente está ocupado quedan en cola. Elige Run next en un mensaje en cola para ejecutarlo antes que el resto.",
+        "cta": "Abrir chat"
+      },
       "starterTasks": {
         "title": "Empieza con plantillas de tareas programadas",
         "body": "Daily Standup, monitoreo de noticias y más automatizaciones con un clic están en Scheduled Tasks.",

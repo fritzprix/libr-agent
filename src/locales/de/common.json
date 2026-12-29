@@ -2500,6 +2500,16 @@
     "waitLine": "Tipp · {{title}}",
     "waitOpenHint": "Öffnen: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "Sitzungen auf anderen Geräten starten",
+        "body": "Verbinde deine Computer im Bereich Geräte und starte neue Sitzungen auf einem verbundenen Gerät statt auf diesem.",
+        "cta": "Geräte öffnen"
+      },
+      "pendingQueuePromote": {
+        "title": "Eine eingereihte Nachricht zuerst ausführen",
+        "body": "Nachrichten, die du sendest, während der Agent beschäftigt ist, warten in der Warteschlange. Wähle Run next auf einer wartenden Nachricht, um sie zuerst auszuführen.",
+        "cta": "Chat öffnen"
+      },
       "starterTasks": {
         "title": "Mit Vorlagen für geplante Aufgaben starten",
         "body": "Daily Standup, News-Monitoring und weitere Ein-Klick-Automationen finden Sie unter Scheduled Tasks.",

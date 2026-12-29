@@ -1,6 +1,4 @@
-## [0.9.41-rc.1] - 2026-12-29
-
-Release candidate for 0.9.41 — built to validate the release pipeline. The final 0.9.41 release will follow.
+## [0.9.41] - 2026-12-29
 
 ### 🚀 Features & Capabilities
 

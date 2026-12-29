@@ -2500,6 +2500,16 @@
     "waitLine": "提示 · {{title}}",
     "waitOpenHint": "打开：{{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "在另一台设备上运行会话",
+        "body": "在 Devices 页面配对计算机后，可以在配对设备上启动新会话，而不必使用本机。",
+        "cta": "打开 Devices"
+      },
+      "pendingQueuePromote": {
+        "title": "优先运行排队消息",
+        "body": "智能体忙碌时发送的消息会进入排队。在排队消息上选择 Run next，即可让它优先于其余消息运行。",
+        "cta": "打开聊天"
+      },
       "starterTasks": {
         "title": "用定时任务模板快速开始",
         "body": "Daily Standup、新闻监控等一键自动化模板已在 Scheduled Tasks 中准备好。",

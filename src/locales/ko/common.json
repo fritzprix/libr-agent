@@ -2490,6 +2490,16 @@
     "waitLine": "팁 · {{title}}",
     "waitOpenHint": "열기: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "다른 기기에서 세션을 실행해요",
+        "body": "기기 화면에서 컴퓨터를 페어링한 뒤, 새 세션을 이 기기 대신 페어링된 기기에서 실행할 수 있어요.",
+        "cta": "기기 열기"
+      },
+      "pendingQueuePromote": {
+        "title": "대기 중인 메시지를 먼저 실행해요",
+        "body": "에이전트가 작업 중일 때 보낸 메시지는 대기 중인 프롬프트에 쌓여요. 다음 턴으로 올리기 버튼으로 순서를 앞당길 수 있어요.",
+        "cta": "채팅 열기"
+      },
       "starterTasks": {
         "title": "예약 작업 템플릿으로 시작해요",
         "body": "Daily Standup, 뉴스 모니터링 등 원클릭 자동화 템플릿이 Scheduled Tasks에 준비되어 있어요.",

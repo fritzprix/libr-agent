@@ -2500,6 +2500,16 @@
     "waitLine": "Dica · {{title}}",
     "waitOpenHint": "Abrir: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "Execute sessões nos seus outros dispositivos",
+        "body": "Emparelhe seus computadores na aba Devices e inicie novas sessões em um dispositivo emparelhado em vez deste.",
+        "cta": "Abrir Devices"
+      },
+      "pendingQueuePromote": {
+        "title": "Execute primeiro uma mensagem na fila",
+        "body": "Mensagens enviadas enquanto o agente está ocupado ficam na fila. Escolha Run next em uma mensagem na fila para executá-la antes das outras.",
+        "cta": "Abrir chat"
+      },
       "starterTasks": {
         "title": "Comece com modelos de tarefas agendadas",
         "body": "Daily Standup, monitoramento de notícias e outras automações com um clique estão em Scheduled Tasks.",

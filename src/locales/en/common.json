@@ -2500,6 +2500,16 @@
     "waitLine": "Tip · {{title}}",
     "waitOpenHint": "Open: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "Run sessions on your other devices",
+        "body": "Pair your computers in the Devices tab, then start new sessions on a paired device instead of this one.",
+        "cta": "Open Devices"
+      },
+      "pendingQueuePromote": {
+        "title": "Run a queued message next",
+        "body": "Messages you send while the agent is busy wait in the queue. Choose Run next on a queued message to run it ahead of the rest.",
+        "cta": "Open chat"
+      },
       "starterTasks": {
         "title": "Start with scheduled task templates",
         "body": "Daily standup, news monitoring, and more one-click automation starters are ready under Scheduled Tasks.",
