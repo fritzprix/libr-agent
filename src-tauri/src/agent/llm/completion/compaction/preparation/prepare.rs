@@ -19,7 +19,6 @@ use super::session_context::restore_frozen_session_context_blocks;
 use super::types::{
     should_noop_empty_compaction_delta, PrepareCompactionRequestInput, PreparedCompactionRequest,
 };
-use crate::agent::llm::provider_uses_synthetic_session_context;
 use crate::agent::llm::types::CompactRequest;
 use crate::agent::state::{AgentSession, CompactionRecoveryPhase};
 use crate::models::chat::Message;
@@ -131,14 +130,13 @@ pub(super) async fn prepare_compaction_request(
     // Cache alignment (#3300, #3384): the compaction request must reuse the
     // provider-cached prefix from the previous completion turn byte-for-byte.
     // Re-running the request layout here would inject a fresh volatile
-    // `<session-context>` into the middle of the compacted prefix (synthetic
-    // SC providers) or prepend it to an earlier real user message in place
-    // (Groq/Cerebras), breaking the cached prefix at that point. The
-    // compaction instruction never references session context, so the
-    // summarizer does not need it: keep the parent's system prompt and the
-    // compacted messages as the payload builder produced them, and restore
-    // only the epoch-frozen session-context blocks below so the prefix that
-    // the provider cached on the previous turn survives untouched.
+    // `<session-context>` into the middle of the compacted prefix, breaking
+    // the cached prefix at that point. The compaction instruction never
+    // references session context, so the summarizer does not need it: keep
+    // the parent's system prompt and the compacted messages as the payload
+    // builder produced them, and restore only the epoch-frozen
+    // session-context blocks below so the prefix that the provider cached on
+    // the previous turn survives untouched.
     let final_compact_messages = base_compact_messages.clone();
     let final_parent_request = resolved_parent_request;
     let final_parent_request = match (recovery_phase, final_parent_request) {
@@ -164,15 +162,11 @@ pub(super) async fn prepare_compaction_request(
     // blocks whose anchors survived in the payload, byte-identical to the
     // last normal request, so the provider's cached prefix does not break
     // where a block used to sit. Blocks whose anchor message the payload
-    // dropped are skipped. Groq/Cerebras prepend the real session context
-    // into a user message instead of frozen blocks, so their payload stays
-    // untouched.
-    let final_compact_messages = if provider_uses_synthetic_session_context(provider_id) {
+    // dropped are skipped. #3866: every provider shares this path — the
+    // legacy merge branch no longer exists, so there is no provider guard.
+    let final_compact_messages =
         restore_frozen_session_context_blocks(active_sessions, session_id, final_compact_messages)
-            .await
-    } else {
-        final_compact_messages
-    };
+            .await;
     let compact_messages = fit_compaction_messages_for_phase(
         &final_compact_messages,
         provider_id,
@@ -295,8 +289,7 @@ mod tests {
     use super::{prepare_compaction_request, PrepareCompactionRequestInput};
     use crate::agent::llm::types::CompactionParentRequest;
     use crate::agent::llm::{
-        frozen_session_context_block_message, provider_uses_synthetic_session_context,
-        SessionContextBlock, SessionContextEpochState,
+        frozen_session_context_block_message, SessionContextBlock, SessionContextEpochState,
     };
     use crate::agent::state::{build_test_session, CompactionRecoveryPhase};
     use crate::mcp::types::MCPContent;
@@ -342,9 +335,8 @@ mod tests {
 
     // #3300: the compaction request must reuse the provider-cached prefix
     // byte-for-byte. A fresh volatile `<session-context>` may not be spliced
-    // into the compacted prefix (synthetic SC providers) nor prepended to an
-    // earlier real user message in place (Groq/Cerebras), and the parent's
-    // system prompt must stay untouched.
+    // into the compacted prefix nor prepended to an earlier real user message
+    // in place, and the parent's system prompt must stay untouched.
     #[tokio::test]
     async fn compaction_prepare_never_injects_fresh_session_context() {
         let _guard = crate::state::lock_test_global_state().await;
@@ -420,8 +412,9 @@ mod tests {
 
     // #3384 acceptance 9: the epoch-frozen session-context blocks inside the
     // compacted range stay in the payload at the same places, byte-identical
-    // to the last normal request, and no fresh SC is added. Non-synthetic
-    // providers (Groq/Cerebras) keep a block-free payload.
+    // to the last normal request, and no fresh SC is added. #3866: every
+    // provider — including the formerly non-synthetic Groq/Cerebras —
+    // restores the frozen blocks uniformly.
     #[tokio::test]
     async fn compaction_prepare_restores_frozen_session_context_blocks_in_place() {
         let _guard = crate::state::lock_test_global_state().await;
@@ -487,35 +480,27 @@ mod tests {
                 .filter(|(_, message)| prepare_test_text(message).contains("FROZEN-BLOCK-TEXT"))
                 .map(|(index, _)| index)
                 .collect();
-            if provider_uses_synthetic_session_context(provider) {
-                assert_eq!(
-                    frozen_positions.len(),
-                    1,
-                    "{provider}: exactly one frozen block in the payload"
-                );
-                let idx = frozen_positions[0];
-                assert_eq!(
-                    compact[idx + 1].id,
-                    "a1",
-                    "{provider}: the frozen block sits right before its anchor"
-                );
-                let expected =
-                    frozen_session_context_block_message("cache-aligned-session", &block);
-                assert_eq!(
-                    compact[idx].id, expected.id,
-                    "{provider}: the block keeps its frozen id"
-                );
-                assert_eq!(
-                    prepare_test_text(&compact[idx]),
-                    prepare_test_text(&expected),
-                    "{provider}: the block text is byte-identical to the normal request's"
-                );
-            } else {
-                assert!(
-                    frozen_positions.is_empty(),
-                    "{provider}: non-synthetic providers keep a block-free payload"
-                );
-            }
+            assert_eq!(
+                frozen_positions.len(),
+                1,
+                "{provider}: exactly one frozen block in the payload"
+            );
+            let idx = frozen_positions[0];
+            assert_eq!(
+                compact[idx + 1].id,
+                "a1",
+                "{provider}: the frozen block sits right before its anchor"
+            );
+            let expected = frozen_session_context_block_message("cache-aligned-session", &block);
+            assert_eq!(
+                compact[idx].id, expected.id,
+                "{provider}: the block keeps its frozen id"
+            );
+            assert_eq!(
+                prepare_test_text(&compact[idx]),
+                prepare_test_text(&expected),
+                "{provider}: the block text is byte-identical to the normal request's"
+            );
             assert!(compact.last().unwrap().is_compaction_overlay_message());
             assert_eq!(prepared.compact_event.to_id, "a1");
         }

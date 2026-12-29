@@ -49,15 +49,30 @@ pub(crate) async fn load_session_for_resume(
         .ok_or_else(|| format!("Session not found: {}", session_id))
 }
 
+/// #3866: the session metadata fields that change the frozen prompt
+/// snapshot (#3792). The resolved `AgentConfig` is keyed by the assistant
+/// binding (`assistant_id`), so a binding change counts as an
+/// `agent_config` change here.
+fn prompt_affecting_metadata_changed(old: &SessionMetadata, new: &SessionMetadata) -> bool {
+    old.name != new.name
+        || old.model != new.model
+        || old.provider != new.provider
+        || old.assistant_id != new.assistant_id
+        || old.workspace_override != new.workspace_override
+}
+
 /// Apply a resume into the in-memory active map.
 ///
 /// When the session is already loaded, metadata is replaced and the stable
-/// prompt cache is cleared so the next LLM call rebuilds it. Transient fields
-/// (running state, messages, cancellation) stay untouched. The live `status`
-/// and `status_reason` also stay: a resume must not overwrite them with a
-/// stored row that may predate startup recovery (#3210). A freshly loaded
-/// session cannot have a running workflow, so a stored `Busy` crash marker is
-/// repaired to `Paused` — the same target startup recovery uses.
+/// prompt cache is cleared **only when prompt-affecting metadata changed**
+/// (#3866): a plain pause→resume keeps the `#3792` frozen snapshot, while a
+/// changed `name`, `model`, `provider`, assistant binding, or
+/// `workspace_override` forces a rebuild on the next LLM call. Transient
+/// fields (running state, messages, cancellation) stay untouched. The live
+/// `status` and `status_reason` also stay: a resume must not overwrite them
+/// with a stored row that may predate startup recovery (#3210). A freshly
+/// loaded session cannot have a running workflow, so a stored `Busy` crash
+/// marker is repaired to `Paused` — the same target startup recovery uses.
 pub(crate) async fn activate_resumed_session(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session: &SessionMetadata,
@@ -72,12 +87,18 @@ pub(crate) async fn activate_resumed_session(
         );
         let live_status = existing_session.metadata.status.clone();
         let live_status_reason = existing_session.metadata.status_reason.clone();
+        let prompt_metadata_changed =
+            prompt_affecting_metadata_changed(&existing_session.metadata, session);
         existing_session.metadata = session.clone();
         existing_session.metadata.status = live_status;
         existing_session.metadata.status_reason = live_status_reason;
-        // Invalidate cached stable prompt — metadata (assistant binding, name) may have
-        // changed between sessions, so it must be rebuilt on the next LLM call.
-        *existing_session.cached_stable_prompt.write().await = None;
+        // #3866: invalidate the cached stable prompt only when
+        // prompt-affecting metadata (name, model, provider, assistant
+        // binding, workspace override) actually changed — an unchanged
+        // resume must not drop the #3792 frozen prompt/tools snapshot.
+        if prompt_metadata_changed {
+            *existing_session.cached_stable_prompt.write().await = None;
+        }
         crate::agent::lifecycle::set_compact_context_if_loaded(
             existing_session,
             compact_context_record,
@@ -375,6 +396,87 @@ mod tests {
         assert!(
             loaded.cached_stable_prompt.read().await.is_none(),
             "resume must invalidate the cached stable prompt"
+        );
+    }
+
+    /// #3866: a plain pause→resume with unchanged prompt-affecting metadata
+    /// must keep the #3792 frozen prompt/tools snapshot.
+    #[tokio::test]
+    async fn activate_resumed_session_keeps_stable_prompt_when_metadata_unchanged() {
+        let session_id = "already-active-unchanged";
+        let stored = host_session(session_id, None);
+        let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+
+        let active = AgentSession::new(
+            host_session(session_id, None),
+            Arc::new(ContextRegistry::new()),
+            None,
+        );
+        *active.cached_stable_prompt.write().await = Some(CachedPromptSnapshot {
+            source_key: "frozen-key".to_string(),
+            stable_prefix: "frozen-stable-prompt".to_string(),
+            cacheable_context: None,
+            tools: None,
+        });
+        active_sessions
+            .write()
+            .await
+            .insert(session_id.to_string(), active);
+
+        activate_resumed_session(&active_sessions, &stored, None).await;
+
+        let guard = active_sessions.read().await;
+        let loaded = guard.get(session_id).expect("still active");
+        let snapshot = loaded.cached_stable_prompt.read().await;
+        assert!(
+            snapshot.is_some(),
+            "an unchanged resume must keep the frozen stable prompt"
+        );
+        assert_eq!(
+            snapshot.as_ref().expect("snapshot").source_key,
+            "frozen-key"
+        );
+    }
+
+    /// #3866: changing prompt-affecting metadata (here the model) on resume
+    /// must still clear the frozen snapshot.
+    #[tokio::test]
+    async fn activate_resumed_session_clears_stable_prompt_when_prompt_metadata_changes() {
+        let session_id = "already-active-changed";
+        let stored = SessionMetadata {
+            model: "gpt-5.4".to_string(),
+            provider: "anthropic".to_string(),
+            ..host_session(session_id, None)
+        };
+        let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+
+        let active = AgentSession::new(
+            host_session(session_id, None),
+            Arc::new(ContextRegistry::new()),
+            None,
+        );
+        *active.cached_stable_prompt.write().await = Some(CachedPromptSnapshot {
+            source_key: "frozen-key".to_string(),
+            stable_prefix: "frozen-stable-prompt".to_string(),
+            cacheable_context: None,
+            tools: None,
+        });
+        active_sessions
+            .write()
+            .await
+            .insert(session_id.to_string(), active);
+
+        activate_resumed_session(&active_sessions, &stored, None).await;
+
+        let guard = active_sessions.read().await;
+        let loaded = guard.get(session_id).expect("still active");
+        assert!(
+            loaded.cached_stable_prompt.read().await.is_none(),
+            "a model/provider change on resume must invalidate the cached stable prompt"
+        );
+        assert_eq!(
+            loaded.metadata.model, "gpt-5.4",
+            "the changed metadata still updates"
         );
     }
 

@@ -88,18 +88,13 @@ pub fn is_custom_openai_compatible_provider(provider: &str) -> bool {
         .is_some_and(|id| !id.is_empty())
 }
 
-pub fn provider_uses_synthetic_session_context(provider: &str) -> bool {
-    is_custom_openai_compatible_provider(provider)
-        || matches!(
-            provider,
-            "openai" | "openrouter" | "fireworks" | "anthropic" | "gemini" | "ollama"
-        )
-}
-
 fn provider_uses_background_reference_wrapper(provider: &str) -> bool {
     !matches!(provider, "anthropic")
 }
 
+/// #3866: every provider uses the synthetic session-context layout, so the
+/// id prefix only namespaces frozen block ids; unknown providers keep the
+/// generic `session-context` fallback.
 fn synthetic_session_context_id_prefix(provider: &str) -> &str {
     if is_custom_openai_compatible_provider(provider) {
         return "custom-openai-session-context";
@@ -111,6 +106,8 @@ fn synthetic_session_context_id_prefix(provider: &str) -> &str {
         "anthropic" => "anthropic-session-context",
         "gemini" => "gemini-session-context",
         "ollama" => "ollama-session-context",
+        "groq" => "groq-session-context",
+        "cerebras" => "cerebras-session-context",
         _ => "session-context",
     }
 }
@@ -309,9 +306,8 @@ pub fn reinsert_frozen_session_context_blocks(
     out
 }
 
-/// Build the provider request layout. Stateless: inserts one full SC block
-/// (synthetic providers) or merges the full current SC into the last user
-/// message (other providers). Prefer
+/// Build the provider request layout. Stateless: every provider gets one
+/// full SC block (#3866 unified layout). Prefer
 /// [`build_request_layout_with_epoch_state`] from the live completion path.
 pub fn build_request_layout(
     provider: &str,
@@ -351,14 +347,15 @@ pub fn build_request_layout(
 ///   removed, or a hook turn context is present.
 /// - Every frozen block is re-inserted just before its anchor message, so the
 ///   prefix before the newest block stays byte-identical between requests.
-/// - Non-synthetic providers keep the merge path with the full current SC
-///   (no lag) and never store blocks.
+/// - #3866: every provider shares this single path — the legacy
+///   non-synthetic merge branch (full SC spliced into the last real user
+///   message) is gone, so volatile state no longer rewrites the cached prefix.
 pub fn build_request_layout_with_epoch_state(
     provider: &str,
     session_id: &str,
     system_prompt: Option<String>,
     input: SessionContextLayoutInput,
-    mut messages: Vec<Message>,
+    messages: Vec<Message>,
 ) -> (RequestLayout, SessionContextLayoutOutcome) {
     let SessionContextLayoutInput {
         sections,
@@ -367,67 +364,6 @@ pub fn build_request_layout_with_epoch_state(
     } = input;
     let current_rendered = sections.render_or_none();
     let builtin = builtin_section_map(&sections);
-
-    if !provider_uses_synthetic_session_context(provider) {
-        // Merge path: the full current SC joins the last real user message
-        // (or the system prompt when there is none). No lag, no frozen blocks.
-        let Some(session_context) = current_rendered else {
-            return (
-                RequestLayout {
-                    system_prompt,
-                    messages,
-                },
-                SessionContextLayoutOutcome {
-                    next_state: SessionContextEpochState::default(),
-                    new_epoch: false,
-                    block_count: 0,
-                    sc_tokens_total: 0,
-                    sc_tokens_added: 0,
-                },
-            );
-        };
-        let framed_context = format_session_context_text(provider, &session_context);
-        let mut merged = false;
-        for message in messages.iter_mut().rev() {
-            if message.role == "user" && !message.is_internal_synthetic_user_message() {
-                let mut new_content = vec![MCPContent::Text {
-                    text: framed_context.clone(),
-                }];
-                new_content.append(&mut message.content);
-                message.content = new_content;
-                merged = true;
-                break;
-            }
-        }
-
-        let system_prompt = if !merged {
-            Some(
-                [system_prompt, Some(framed_context)]
-                    .into_iter()
-                    .flatten()
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("\n\n"),
-            )
-            .filter(|prompt| !prompt.is_empty())
-        } else {
-            system_prompt
-        };
-
-        return (
-            RequestLayout {
-                system_prompt,
-                messages,
-            },
-            SessionContextLayoutOutcome {
-                next_state: SessionContextEpochState::default(),
-                new_epoch: false,
-                block_count: 0,
-                sc_tokens_total: 0,
-                sc_tokens_added: 0,
-            },
-        );
-    }
 
     let new_epoch = match &epoch {
         None => true,
