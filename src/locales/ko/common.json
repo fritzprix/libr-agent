@@ -1812,8 +1812,8 @@
       "sendAriaLabel": "메시지 보내기",
       "sendTooltip": "보내기",
       "queueAriaLabel": "메시지 대기열에 추가",
-      "queueTooltip": "메시지 대기열에 추가",
-      "keyboardHints": "Enter는 메시지를 보냅니다. Shift+Enter는 줄바꿈입니다. 추천 목록이 열려 있으면 방향키로 이동하고 Enter로 선택합니다.",
+      "queueTooltip": "메시지 대기열에 추가. {{shortcut}}는 대기열의 다음 프롬프트를 바로 실행합니다.",
+      "keyboardHints": "Enter는 메시지를 보냅니다. Shift+Enter는 줄바꿈입니다. {{shortcut}}는 대기열의 다음 프롬프트를 바로 실행합니다. 추천 목록이 열려 있으면 방향키로 이동하고 Enter로 선택합니다.",
       "busyAttachHint": "첨부한 파일은 다음 메시지와 함께 전송됩니다.",
       "editingBanner": "이 메시지를 수정하고 있어요. 보내면 이 메시지와 이후의 메시지들이 삭제되고 에이전트가 이 지점부터 다시 실행돼요.",
       "editingCancel": "취소"
@@ -2003,6 +2003,7 @@
       "promoteNamed": "다음 턴으로 올리기: {{preview}}",
       "demoteNamed": "현재 작업이 끝난 후로 내리기: {{preview}}",
       "tierUpdateFailed": "실행 시점을 변경하지 못했습니다. 다시 시도해 주세요.",
+      "nextToRun": "다음 실행",
       "more": "+{{count}}개 더",
       "attachmentCount_one": "{{count}}개 첨부파일",
       "attachmentCount_other": "{{count}}개 첨부파일",

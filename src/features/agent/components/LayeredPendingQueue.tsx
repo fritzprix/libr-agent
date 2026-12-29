@@ -12,6 +12,10 @@ import type {
   PendingQueueTier,
 } from '@/models/chat';
 import { Button } from '@/components/ui';
+import {
+  findNextPromotableIndex,
+  getPromoteShortcutLabel,
+} from './pending-queue-helpers';
 
 const logger = getLogger('LayeredPendingQueue');
 
@@ -62,9 +66,34 @@ export function LayeredPendingQueue({
 
   const visibleItems = useMemo(() => items.slice(0, 5), [items]);
 
+  // #3862: index of the oldest Tier 1 item — the Ctrl/⌘+Enter promotion
+  // target — and the platform-correct shortcut label for the chip. `-1`
+  // means read-only queue or nothing promotable (empty / all Tier 2).
+  const targetIndex = useMemo(
+    () => (onSetTier ? findNextPromotableIndex(items) : -1),
+    [items, onSetTier],
+  );
+  const promoteShortcutLabel = useMemo(() => getPromoteShortcutLabel(), []);
+
   if (visibleItems.length === 0) {
     return null;
   }
+
+  // #3862: amber kbd chip announcing the promote shortcut. `positionNumber`
+  // renders the collapsed-stack fallback form ("#N next to run"); without it
+  // the chip sits on the target card itself ("Ctrl+Enter next to run").
+  // aria-hidden so screen readers do not hear it over the card labels.
+  const renderPromoteChip = (positionNumber?: number) => (
+    <span
+      aria-hidden="true"
+      data-testid="promote-chip"
+      className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-1 py-px text-[9px] font-medium normal-case tracking-normal text-amber-600 dark:text-amber-400"
+    >
+      <kbd className="font-semibold">{promoteShortcutLabel}</kbd>
+      {positionNumber !== undefined ? `#${positionNumber} ` : null}
+      {t('agent.pendingQueue.nextToRun', 'next to run')}
+    </span>
+  );
 
   const handleCancel = async (messageId: string) => {
     if (disabled || cancellingId || tierUpdatingId) {
@@ -197,6 +226,21 @@ export function LayeredPendingQueue({
                     <span className="text-muted-foreground/70">
                       #{index + 1}
                     </span>
+                    {/* #3862: single-instance chip. On the target card when
+                      expanded (or when the target is the collapsed front
+                      card); otherwise, while collapsed with the target
+                      hidden at depth >= 1, the front card carries the
+                      fallback form instead. */}
+                    {onSetTier && index === targetIndex && (expanded || isFront)
+                      ? renderPromoteChip()
+                      : null}
+                    {onSetTier && !expanded && isFront && targetIndex >= 1
+                      ? renderPromoteChip(
+                          targetIndex < visibleItems.length
+                            ? targetIndex + 1
+                            : undefined,
+                        )
+                      : null}
                   </div>
                   <p
                     className="truncate text-sm text-foreground/90"

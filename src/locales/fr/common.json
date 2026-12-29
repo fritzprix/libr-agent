@@ -1822,8 +1822,8 @@
       "sendAriaLabel": "Envoyer le message",
       "sendTooltip": "Envoyer",
       "queueAriaLabel": "Mettre le message en file d'attente",
-      "queueTooltip": "Mettre le message en file d'attente",
-      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide.",
+      "queueTooltip": "Mettre le message en file d'attente. {{shortcut}} passe le message en file d'attente suivant à l'exécution immédiate.",
+      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. {{shortcut}} passe le message en file d'attente suivant à l'exécution immédiate. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide.",
       "busyAttachHint": "Les fichiers joints seront envoyés avec votre prochain message.",
       "editingBanner": "Modification de ce message. L'envoi le supprime, ainsi que tous les messages suivants, et relance l'agent à partir de ici.",
       "editingCancel": "Annuler"
@@ -2013,6 +2013,7 @@
       "promoteNamed": "Lancer au tour suivant : {{preview}}",
       "demoteNamed": "Attendre la fin de la tâche en cours : {{preview}}",
       "tierUpdateFailed": "Impossible de modifier le moment d'exécution. Veuillez réessayer.",
+      "nextToRun": "à lancer ensuite",
       "more": "+{{count}} de plus",
       "attachmentCount_one": "{{count}} pièce jointe",
       "attachmentCount_other": "{{count}} pièces jointes",

@@ -1822,8 +1822,8 @@
       "sendAriaLabel": "Send message",
       "sendTooltip": "Send",
       "queueAriaLabel": "Queue message",
-      "queueTooltip": "Queue message",
-      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose.",
+      "queueTooltip": "Queue message. {{shortcut}} promotes the next queued prompt to run immediately.",
+      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. {{shortcut}} promotes the next queued prompt to run immediately. While the suggestion list is open, use the arrow keys to move and Enter to choose.",
       "busyAttachHint": "Attached files will be sent with your next message.",
       "editingBanner": "Editing this message. Sending removes it and everything after it, and runs the agent again from here.",
       "editingCancel": "Cancel"
@@ -2013,6 +2013,7 @@
       "promoteNamed": "Run next: {{preview}}",
       "demoteNamed": "Wait for idle: {{preview}}",
       "tierUpdateFailed": "Could not update when this prompt runs. Please try again.",
+      "nextToRun": "next to run",
       "more": "+{{count}} more",
       "attachmentCount_one": "{{count}} attachment",
       "attachmentCount_other": "{{count}} attachments",

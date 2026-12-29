@@ -1822,8 +1822,8 @@
       "sendAriaLabel": "メッセージを送信",
       "sendTooltip": "送信",
       "queueAriaLabel": "メッセージをキューに追加",
-      "queueTooltip": "メッセージをキューに追加",
-      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。",
+      "queueTooltip": "メッセージをキューに追加。{{shortcut}}でキュー内の次のプロンプトをすぐに実行します。",
+      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。{{shortcut}}はキュー内の次のプロンプトをすぐに実行します。候補リストが開いている間は矢印キーで移動しEnterで選びます。",
       "busyAttachHint": "添付ファイルは次のメッセージで送信されます。",
       "editingBanner": "このメッセージを編集しています。送信すると、このメッセージと以降のメッセージが削除され、エージェントがここから再実行されます。",
       "editingCancel": "キャンセル"
@@ -2013,6 +2013,7 @@
       "promoteNamed": "次のターンで実行にする: {{preview}}",
       "demoteNamed": "現在の作業の後に実行にする: {{preview}}",
       "tierUpdateFailed": "実行タイミングを変更できませんでした。もう一度お試しください。",
+      "nextToRun": "次に実行",
       "more": "他 {{count}} 件",
       "attachmentCount_one": "{{count}} 件の添付ファイル",
       "attachmentCount_other": "{{count}} 件の添付ファイル",

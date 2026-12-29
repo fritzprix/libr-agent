@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(),
   resume: vi.fn(),
   submit: vi.fn(),
+  setPendingPromptTier: vi.fn(),
   refreshSkills: vi.fn(),
   clearSessionHistory: vi.fn(),
   applyExecutionMode: vi.fn(),
@@ -50,6 +51,11 @@ const mocks = vi.hoisted(() => ({
   isProxyReady: true,
   pendingApprovals: [] as Array<{ toolCallId: string }>,
   pendingUserPrompt: null as null | { requestId: string },
+  // #3862: mutable pending queue so promote tests can seed Tier 1/Tier 2 items.
+  pendingQueue: [] as Array<{
+    message: { id: string };
+    tier: 'idle' | 'immediate';
+  }>,
   isCompacting: vi.fn(() => false),
   pendingFiles: [] as Array<{ filename: string }>,
   // #3753: mutable composer prefill so tests can enter message-edit mode.
@@ -74,6 +80,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('sonner', () => ({
   toast: {
     info: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
@@ -104,7 +111,7 @@ vi.mock('@/context/AgentChatContext', () => ({
   useAgentChatState: () => ({
     isSessionLoading: mocks.isSessionLoading,
     workflowStatus: mocks.workflowStatus,
-    pendingQueue: [],
+    pendingQueue: mocks.pendingQueue,
     composerPrefill: mocks.composerPrefill,
   }),
   useAgentChatActions: () => ({
@@ -112,6 +119,7 @@ vi.mock('@/context/AgentChatContext', () => ({
     cancel: mocks.cancel,
     resume: mocks.resume,
     cancelPendingPrompt: vi.fn(),
+    setPendingPromptTier: mocks.setPendingPromptTier,
     editUserMessage: mocks.editUserMessage,
     exitMessageEdit: mocks.exitMessageEdit,
   }),
@@ -239,6 +247,7 @@ describe('AgentChatInput', () => {
     mocks.input = '';
     mocks.pendingApprovals = [];
     mocks.pendingUserPrompt = null;
+    mocks.pendingQueue = [];
     mocks.pendingFiles = [];
     mocks.composerPrefill = null;
     mocks.messages = [];
@@ -804,6 +813,246 @@ describe('AgentChatInput', () => {
 
       expect(mocks.cancel).toHaveBeenCalledTimes(1);
       expect(mocks.exitMessageEdit).not.toHaveBeenCalled();
+    });
+  });
+
+  // #3862: state-aware Ctrl/⌘+Enter promotion and the queue-button badge.
+  describe('Ctrl/⌘+Enter promote shortcut (#3862)', () => {
+    function textarea(): HTMLElement {
+      return screen.getByLabelText('agent.input.ariaLabel');
+    }
+
+    function queued(id: string, tier: 'idle' | 'immediate') {
+      return { message: { id }, tier };
+    }
+
+    it('promotes the oldest Tier 1 item while busy, skipping Tier 2', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [
+        queued('m1', 'immediate'),
+        queued('m2', 'idle'),
+        queued('m3', 'idle'),
+      ];
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.setPendingPromptTier).toHaveBeenCalledTimes(1);
+      expect(mocks.setPendingPromptTier).toHaveBeenCalledWith(
+        'm2',
+        'immediate',
+      );
+    });
+
+    it('promotes while the workflow is queued', () => {
+      mocks.workflowStatus = 'queued';
+      mocks.pendingQueue = [queued('m1', 'idle')];
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.setPendingPromptTier).toHaveBeenCalledWith(
+        'm1',
+        'immediate',
+      );
+    });
+
+    it('accepts Cmd+Enter (metaKey)', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'idle')];
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', metaKey: true });
+
+      expect(mocks.setPendingPromptTier).toHaveBeenCalledWith(
+        'm1',
+        'immediate',
+      );
+    });
+
+    it('is a no-op when every queued item is already Tier 2', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'immediate')];
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.setPendingPromptTier).not.toHaveBeenCalled();
+    });
+
+    it('is a no-op when the queue is empty', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [];
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.setPendingPromptTier).not.toHaveBeenCalled();
+    });
+
+    it('ignores a second press while the first promote is in flight', async () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'idle'), queued('m2', 'idle')];
+      let resolvePromote: (() => void) | undefined;
+      mocks.setPendingPromptTier.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolvePromote = resolve;
+          }),
+      );
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.setPendingPromptTier).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolvePromote?.();
+      });
+    });
+
+    it('toasts the tierUpdateFailed key when the promote IPC rejects', async () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'idle')];
+      mocks.setPendingPromptTier.mockRejectedValueOnce(new Error('ipc failed'));
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          'agent.pendingQueue.tierUpdateFailed',
+        );
+      });
+    });
+
+    it('resumes a paused workflow on Ctrl+Enter with an empty draft', () => {
+      mocks.workflowStatus = 'paused';
+      mocks.input = '';
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.resume).toHaveBeenCalledTimes(1);
+      expect(mocks.handleSubmit).not.toHaveBeenCalled();
+    });
+
+    it('submits a paused workflow draft without resuming', () => {
+      mocks.workflowStatus = 'paused';
+      mocks.input = 'draft to continue';
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.handleSubmit).toHaveBeenCalledTimes(1);
+      expect(mocks.resume).not.toHaveBeenCalled();
+    });
+
+    it('does nothing on Ctrl+Enter when a paused draft cannot be sent', () => {
+      mocks.workflowStatus = 'paused';
+      mocks.input = 'draft';
+      // isSendDisabled with content present: no submit, and no resume
+      // fall-through either.
+      mocks.isSessionLoading = true;
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.handleSubmit).not.toHaveBeenCalled();
+      expect(mocks.resume).not.toHaveBeenCalled();
+    });
+
+    it('submits like Enter when idle', () => {
+      mocks.workflowStatus = 'idle';
+      mocks.input = 'hello';
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.handleSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    it('submits like Enter during compaction-only work', () => {
+      mocks.workflowStatus = 'idle';
+      mocks.isCompacting.mockReturnValue(true);
+      mocks.input = 'hello';
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.handleSubmit).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores Ctrl+Enter during IME composition', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'idle')];
+      mocks.input = 'hello';
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), {
+        key: 'Enter',
+        ctrlKey: true,
+        isComposing: true,
+      });
+
+      expect(mocks.setPendingPromptTier).not.toHaveBeenCalled();
+      expect(mocks.handleSubmit).not.toHaveBeenCalled();
+    });
+
+    it('does not promote on Ctrl+Alt+Enter', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'idle')];
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), {
+        key: 'Enter',
+        ctrlKey: true,
+        altKey: true,
+      });
+
+      expect(mocks.setPendingPromptTier).not.toHaveBeenCalled();
+    });
+
+    it('lets the open token dropdown consume Ctrl+Enter', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'idle')];
+      mocks.tokenStage = { kind: 'typing' };
+      mocks.typeResults = [{ name: 'skill', label: 'skill' }];
+
+      render(<AgentChatInput />);
+      fireEvent.keyDown(textarea(), { key: 'Enter', ctrlKey: true });
+
+      expect(mocks.setPendingPromptTier).not.toHaveBeenCalled();
+      expect(mocks.handleSubmit).not.toHaveBeenCalled();
+    });
+
+    it('shows the promote micro-badge while busy with a Tier 1 item waiting', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'idle')];
+
+      render(<AgentChatInput />);
+
+      expect(screen.getByTestId('promote-micro-badge')).toBeInTheDocument();
+    });
+
+    it('hides the promote micro-badge when every item is Tier 2', () => {
+      mocks.workflowStatus = 'busy';
+      mocks.pendingQueue = [queued('m1', 'immediate')];
+
+      render(<AgentChatInput />);
+
+      expect(screen.queryByTestId('promote-micro-badge')).not.toBeInTheDocument();
+    });
+
+    it('hides the promote micro-badge during compaction-only work', () => {
+      mocks.workflowStatus = 'idle';
+      mocks.isCompacting.mockReturnValue(true);
+      mocks.pendingQueue = [queued('m1', 'idle')];
+
+      render(<AgentChatInput />);
+
+      expect(screen.queryByTestId('promote-micro-badge')).not.toBeInTheDocument();
     });
   });
 });

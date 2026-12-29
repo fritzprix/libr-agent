@@ -319,4 +319,115 @@ describe('LayeredPendingQueue', () => {
       }),
     ).toBeInTheDocument();
   });
+
+  // #3862: the promote-shortcut chip (target card or collapsed-stack
+  // fallback), single-instance and aria-hidden.
+  describe('promote shortcut chip (#3862)', () => {
+    const promote = vi.fn().mockResolvedValue(undefined);
+
+    it('shows the chip on the front card when the collapsed front item is Tier 1', () => {
+      render(
+        <LayeredPendingQueue
+          items={[queued('front', 'Idle prompt', 'idle')]}
+          onCancel={vi.fn()}
+          onSetTier={promote}
+        />,
+      );
+
+      const chips = screen.getAllByTestId('promote-chip');
+      expect(chips).toHaveLength(1);
+      expect(chips[0]).toHaveAttribute('aria-hidden', 'true');
+      expect(chips[0]).toHaveTextContent('next to run');
+      expect(card(true)).toContainElement(chips[0]);
+    });
+
+    it('shows the collapsed fallback "#N next to run" on the front card when the target hides behind it', () => {
+      render(
+        <LayeredPendingQueue
+          items={[
+            queued('front', 'Immediate prompt', 'immediate'),
+            queued('back', 'Idle prompt', 'idle'),
+          ]}
+          onCancel={vi.fn()}
+          onSetTier={promote}
+        />,
+      );
+
+      const chips = screen.getAllByTestId('promote-chip');
+      expect(chips).toHaveLength(1);
+      expect(chips[0]).toHaveAttribute('aria-hidden', 'true');
+      expect(chips[0]).toHaveTextContent('#2');
+      expect(chips[0]).toHaveTextContent('next to run');
+      expect(card(true)).toContainElement(chips[0]);
+    });
+
+    it('moves the chip onto the target card when the collapsed stack expands, still single-instance', () => {
+      render(
+        <LayeredPendingQueue
+          items={[
+            queued('front', 'Immediate prompt', 'immediate'),
+            queued('back', 'Idle prompt', 'idle'),
+          ]}
+          onCancel={vi.fn()}
+          onSetTier={promote}
+        />,
+      );
+
+      fireEvent.mouseEnter(
+        screen.getByRole('status').parentElement as HTMLElement,
+      );
+
+      const chips = screen.getAllByTestId('promote-chip');
+      expect(chips).toHaveLength(1);
+      // The expanded target chip carries no position number.
+      expect(chips[0]).not.toHaveTextContent('#2');
+      expect(chips[0]).toHaveTextContent('next to run');
+      expect(card(false)).toContainElement(chips[0]);
+      expect(card(false)).toHaveAttribute('data-tier', 'idle');
+    });
+
+    it('drops the position number when the target is beyond the five-card slice', () => {
+      const items = [
+        ...Array.from({ length: 5 }, (_, i) =>
+          queued(`imm${i}`, `Imm ${i}`, 'immediate'),
+        ),
+        queued('far', 'Idle prompt', 'idle'),
+      ];
+      render(
+        <LayeredPendingQueue
+          items={items}
+          onCancel={vi.fn()}
+          onSetTier={promote}
+        />,
+      );
+
+      const chips = screen.getAllByTestId('promote-chip');
+      expect(chips).toHaveLength(1);
+      expect(chips[0]).not.toHaveTextContent('#6');
+      expect(chips[0]).toHaveTextContent('next to run');
+    });
+
+    it('shows no chip when every item is already Tier 2', () => {
+      render(
+        <LayeredPendingQueue
+          items={[queued('front', 'Immediate prompt', 'immediate')]}
+          onCancel={vi.fn()}
+          onSetTier={promote}
+        />,
+      );
+
+      expect(screen.queryAllByTestId('promote-chip')).toHaveLength(0);
+    });
+
+    it('shows no chip when the queue is read-only (onSetTier omitted)', () => {
+      render(
+        <LayeredPendingQueue
+          items={[queued('front', 'Idle prompt', 'idle')]}
+          onCancel={vi.fn()}
+        />,
+      );
+
+      expect(screen.queryAllByTestId('promote-chip')).toHaveLength(0);
+    });
+  });
 });

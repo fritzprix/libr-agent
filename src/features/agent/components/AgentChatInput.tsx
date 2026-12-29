@@ -15,7 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui';
-import { Send, Square, Loader2, Play } from 'lucide-react';
+import { Send, Square, Loader2, Play, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AttachmentReference } from '@/models/chat';
 import { getLogger } from '@/lib/logger';
@@ -47,6 +47,10 @@ import { useTextareaAutosize } from '@/hooks/useTextareaAutosize';
 import { AGENT_ATTACHMENT_PICKER_ACCEPT } from '../lib/attachment-picker';
 import { useClipboardImage } from '../hooks/useClipboardImage';
 import { LayeredPendingQueue } from './LayeredPendingQueue';
+import {
+  findNextPromotableItem,
+  getPromoteShortcutLabel,
+} from './pending-queue-helpers';
 
 const logger = getLogger('AgentChatInput');
 
@@ -100,6 +104,9 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   const chatInputRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previousWorkflowStatusRef = useRef(workflowStatus);
+  // #3862: in-flight guard so a rapid Ctrl/⌘+Enter double-press cannot fire
+  // two promote IPCs for the same queue item.
+  const promotingRef = useRef(false);
   const { subscribe } = useDnDContext();
   const { skills, refresh: refreshSkills } = useScopedSkills({
     assistantId: session?.assistant?.id,
@@ -279,6 +286,14 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     !isWorkflowActive && Boolean(session?.id && isCompacting(session.id));
   const isPaused = workflowStatus === 'paused' && !isBusy;
 
+  // #3862: the oldest Tier 1 queued prompt — the item Ctrl/⌘+Enter promotes
+  // — and the platform-correct label used in the tooltip and a11y hints.
+  const nextPromotableItem = useMemo(
+    () => findNextPromotableItem(pendingQueue),
+    [pendingQueue],
+  );
+  const promoteShortcutLabel = useMemo(() => getPromoteShortcutLabel(), []);
+
   const isSendDisabled = useMemo(() => {
     return (
       !hasContent ||
@@ -347,6 +362,37 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     void refreshScopedSkills();
   }, [refreshScopedSkills]);
 
+  const handleResume = useCallback(async () => {
+    try {
+      await resume();
+    } catch (err) {
+      logger.error('Failed to resume workflow:', err);
+    }
+  }, [resume]);
+
+  // #3862: promote the oldest Tier 1 queued prompt to Tier 2 (immediate).
+  // The context action rethrows without toasting, so the failure toast is
+  // raised here; on success the backend re-emits PendingQueueUpdated and
+  // `pendingQueue` refreshes itself.
+  const handlePromoteNext = useCallback(async () => {
+    if (promotingRef.current) {
+      return;
+    }
+    const next = findNextPromotableItem(pendingQueue);
+    if (!next) {
+      return;
+    }
+    promotingRef.current = true;
+    try {
+      await setPendingPromptTier(next.message.id, 'immediate');
+    } catch (err) {
+      logger.error('Failed to promote queued prompt:', err);
+      toast.error(t('agent.pendingQueue.tierUpdateFailed'));
+    } finally {
+      promotingRef.current = false;
+    }
+  }, [pendingQueue, setPendingPromptTier, t]);
+
   // Handle Enter/Shift+Enter for line breaks and submission
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -365,6 +411,46 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
         ) {
           return; // InputTokenDropdown's capture listener has priority
         }
+      }
+      // #3862: state-aware Ctrl/⌘+Enter. busy/queued promotes the oldest
+      // Tier 1 queued prompt; paused submits an existing draft or resumes
+      // an empty one; idle (and compaction-only) submits like plain Enter.
+      if (
+        e.key === 'Enter' &&
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey
+      ) {
+        // CJK IME: ignore while a composition session is active.
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+          return;
+        }
+        if (isWorkflowActive) {
+          e.preventDefault();
+          void handlePromoteNext();
+          return;
+        }
+        if (isPaused) {
+          e.preventDefault();
+          if (hasContent) {
+            // Submit through the same path Enter uses; when send is
+            // disabled this is a no-op and must not fall through to resume.
+            if (
+              !isSendDisabled &&
+              !isAttachmentLoading &&
+              (input.trim() || attachedFiles.length > 0)
+            ) {
+              chatInputRef.current?.dispatchEvent(
+                new Event('submit', { bubbles: true, cancelable: true }),
+              );
+            }
+          } else {
+            void handleResume();
+          }
+          return;
+        }
+        // idle / isCompactionOnly: fall through to the plain-Enter submit
+        // below, which applies the same send guards.
       }
       if (e.key === 'Enter' && !e.shiftKey) {
         // CJK IME: do not submit while a composition session is active.
@@ -395,6 +481,10 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
       fileResults.length,
       playbookResults.length,
       commandResults.length,
+      isWorkflowActive,
+      isPaused,
+      handlePromoteNext,
+      handleResume,
     ],
   );
 
@@ -493,14 +583,6 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     pendingApprovals.length,
     pendingUserPrompt,
   ]);
-
-  const handleResume = useCallback(async () => {
-    try {
-      await resume();
-    } catch (err) {
-      logger.error('Failed to resume workflow:', err);
-    }
-  }, [resume]);
 
   const { handlePaste } = useClipboardImage({
     input,
@@ -711,7 +793,9 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           aria-describedby={CHAT_INPUT_KEYBOARD_HINTS_ID}
         />
         <span id={CHAT_INPUT_KEYBOARD_HINTS_ID} className="sr-only">
-          {t('agent.input.keyboardHints')}
+          {t('agent.input.keyboardHints', {
+            shortcut: promoteShortcutLabel,
+          })}
         </span>
         {isBusy ? (
           <>
@@ -725,7 +809,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
                 <span
                   tabIndex={isSendDisabled ? 0 : undefined}
                   className={cn(
-                    'inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0',
+                    'relative inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0',
                     isSendDisabled && 'cursor-not-allowed',
                   )}
                   aria-label={
@@ -744,9 +828,25 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
                   >
                     <Send className="h-4 w-4" />
                   </Button>
+                  {/* #3862: amber ⚡ micro-badge — a queued prompt can be
+                    promoted to run next with Ctrl/⌘+Enter. Shown only while
+                    a workflow is active and a Tier 1 item is waiting (not
+                    during compaction-only, an empty queue, or an all-Tier-2
+                    no-op state). */}
+                  {isWorkflowActive && nextPromotableItem && (
+                    <Zap
+                      aria-hidden="true"
+                      data-testid="promote-micro-badge"
+                      className="pointer-events-none absolute -right-1 -top-1 h-3 w-3 text-amber-500 dark:text-amber-400"
+                    />
+                  )}
                 </span>
               </TooltipTrigger>
-              <TooltipContent>{t('agent.input.queueTooltip')}</TooltipContent>
+              <TooltipContent>
+                {t('agent.input.queueTooltip', {
+                  shortcut: promoteShortcutLabel,
+                })}
+              </TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>
