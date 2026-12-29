@@ -157,8 +157,14 @@ async fn route_memory_persists_for_same_route_and_clears_on_change() {
     clear_strip_route_memory();
     assert!(!should_strip_for_route("openai", "gpt-4o-mini"));
 
-    remember_strip_for_route("openai", "gpt-4o-mini");
+    confirm_strip_mimes_for_route("openai", "gpt-4o-mini", &["image/png".to_string()]);
     assert!(should_strip_for_route("openai", "gpt-4o-mini"));
+    // #3864: confirmations on the same route union per MIME type.
+    confirm_strip_mimes_for_route("openai", "gpt-4o-mini", &["video/mp4".to_string()]);
+    let confirmed = confirmed_strip_mimes_for_route("openai", "gpt-4o-mini");
+    assert_eq!(confirmed.len(), 2);
+    assert!(confirmed.contains("image/png") && confirmed.contains("video/mp4"));
+    // A different model on the same provider is a different route.
     assert!(!should_strip_for_route("openai", "gpt-4o"));
     // Changing route cleared memory
     assert!(!should_strip_for_route("openai", "gpt-4o-mini"));
@@ -529,4 +535,215 @@ async fn convert_video_parts_without_plugin_strips_video_only() {
         "{:?}",
         text_parts(&converted)
     );
+}
+
+/// #3864: MIME normalization drops `;...` parameters, trims, lowercases,
+/// and falls back to the modality default when the MIME is empty.
+#[test]
+fn part_mime_type_normalizes_and_defaults() {
+    let image = MCPContent::Image {
+        data: None,
+        uri: None,
+        mime_type: "  IMAGE/PNG; charset=utf-8 ".to_string(),
+    };
+    assert_eq!(part_mime_type(&image), "image/png");
+    let empty_video = MCPContent::Video {
+        data: None,
+        uri: None,
+        mime_type: String::new(),
+    };
+    assert_eq!(part_mime_type(&empty_video), "video/mp4");
+    let text = MCPContent::Text {
+        text: "hi".to_string(),
+    };
+    assert_eq!(part_mime_type(&text), "");
+}
+
+/// #3864 acceptance: a first turn with mixed `[video/mp4, image/png]` on a
+/// route that handles images but not video — probes run last-added first;
+/// the failed image probe confirms nothing, the successful video probe
+/// confirms only `video/mp4`, and the image is delivered. The error string
+/// ("Failed to load image or audio file") never selects the MIME type.
+#[tokio::test]
+async fn mixed_first_turn_probes_last_added_first_and_confirms_only_the_winner() {
+    let _lock = crate::state::lock_test_global_state().await;
+    clear_strip_route_memory();
+    let messages = vec![msg_with_content(vec![
+        video_part(None, Some("AAAA")),
+        MCPContent::Image {
+            data: Some("BBBB".to_string()),
+            uri: None,
+            mime_type: "image/png".to_string(),
+        },
+    ])];
+    let mut probe = MediaRejectionProbe::new(&messages);
+    // Probe 1: image/png alone (last added). Stripping it keeps the video —
+    // what the route actually rejects — so this attempt fails and confirms
+    // nothing.
+    let ProbeOutcome::Retry {
+        messages: first_try,
+        confirm_on_success,
+    } = probe.next("s3864-mixed").await
+    else {
+        panic!("expected an image probe retry");
+    };
+    assert_eq!(confirm_on_success, vec!["image/png".to_string()]);
+    assert!(
+        first_try[0]
+            .content
+            .iter()
+            .any(|part| matches!(part, MCPContent::Video { .. })),
+        "the video must stay in the image probe"
+    );
+    // The image probe failed: probe video/mp4 alone next.
+    let ProbeOutcome::Retry {
+        messages: second_try,
+        confirm_on_success,
+    } = probe.next("s3864-mixed").await
+    else {
+        panic!("expected a video probe retry");
+    };
+    assert_eq!(confirm_on_success, vec!["video/mp4".to_string()]);
+    assert!(
+        second_try[0]
+            .content
+            .iter()
+            .any(|part| matches!(part, MCPContent::Image { .. })),
+        "the image must be delivered"
+    );
+    // Confirming the winner pre-strips video only: later image traffic on
+    // the route passes through untouched (#3864 acceptance 1).
+    confirm_strip_mimes_for_route("s3864-mixed", "mock-model", &confirm_on_success);
+    let confirmed = confirmed_strip_mimes_for_route("s3864-mixed", "mock-model");
+    assert_eq!(confirmed, ["video/mp4".to_string()].into_iter().collect());
+    let (pre_stripped, _used) =
+        prepare_messages_for_target_mimes_with_dir(&messages, None, false, &confirmed).await;
+    assert!(
+        pre_stripped[0]
+            .content
+            .iter()
+            .any(|part| matches!(part, MCPContent::Image { .. })),
+        "images must pass through a route with video-only memory"
+    );
+    assert!(
+        !pre_stripped[0]
+            .content
+            .iter()
+            .any(|part| matches!(part, MCPContent::Video { .. })),
+        "the confirmed video must be pre-stripped"
+    );
+}
+
+/// #3864 acceptance: a first turn with mixed `[video/mp4, image/png]` on a
+/// route that handles neither — when both single-MIME probes fail, all
+/// unproven candidates are stripped together and confirmed together.
+#[tokio::test]
+async fn mixed_first_turn_on_text_only_model_confirms_both_together() {
+    let _lock = crate::state::lock_test_global_state().await;
+    clear_strip_route_memory();
+    let messages = vec![msg_with_content(vec![
+        video_part(None, Some("AAAA")),
+        MCPContent::Image {
+            data: Some("BBBB".to_string()),
+            uri: None,
+            mime_type: "image/png".to_string(),
+        },
+    ])];
+    let mut probe = MediaRejectionProbe::new(&messages);
+    // Probe 1: image/png alone — fails, the video still rejects.
+    let ProbeOutcome::Retry {
+        confirm_on_success, ..
+    } = probe.next("s3864-combined").await
+    else {
+        panic!("expected the first probe");
+    };
+    assert_eq!(confirm_on_success, vec!["image/png".to_string()]);
+    // Probe 2: video/mp4 alone — fails, the image still rejects.
+    let ProbeOutcome::Retry {
+        confirm_on_success, ..
+    } = probe.next("s3864-combined").await
+    else {
+        panic!("expected the second probe");
+    };
+    assert_eq!(confirm_on_success, vec!["video/mp4".to_string()]);
+    // No single-MIME success: strip all unproven candidates together.
+    let ProbeOutcome::Retry {
+        messages: combined,
+        confirm_on_success,
+    } = probe.next("s3864-combined").await
+    else {
+        panic!("expected a combined retry");
+    };
+    let mut sorted = confirm_on_success.clone();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        vec!["image/png".to_string(), "video/mp4".to_string()]
+    );
+    assert!(!messages_have_multimodal_parts(&combined));
+    // The combined attempt succeeding confirms both.
+    confirm_strip_mimes_for_route("s3864-combined", "mock-model", &confirm_on_success);
+    let confirmed = confirmed_strip_mimes_for_route("s3864-combined", "mock-model");
+    assert_eq!(confirmed.len(), 2);
+    assert!(matches!(
+        probe.next("s3864-combined").await,
+        ProbeOutcome::Done
+    ));
+}
+
+/// #3864: a text-only latest turn with media earlier in the request probes
+/// every MIME type in the request (last added first); a successful probe
+/// confirms exactly that type, so the next text-only turn pre-strips it
+/// without a second rejection while image traffic stays untouched.
+#[tokio::test]
+async fn text_only_latest_turn_probes_history_media_and_confirms_it() {
+    let _lock = crate::state::lock_test_global_state().await;
+    clear_strip_route_memory();
+    let messages = vec![
+        msg_with_content(vec![
+            MCPContent::Text {
+                text: "watch".to_string(),
+            },
+            video_part(None, Some("AAAA")),
+        ]),
+        assistant_msg("noted"),
+        msg_with_content(vec![MCPContent::Text {
+            text: "continue".to_string(),
+        }]),
+    ];
+    let mut probe = MediaRejectionProbe::new(&messages);
+    let ProbeOutcome::Retry {
+        messages: first_try,
+        confirm_on_success,
+    } = probe.next("s3864-history").await
+    else {
+        panic!("expected a history-media probe");
+    };
+    assert_eq!(confirm_on_success, vec!["video/mp4".to_string()]);
+    assert!(!messages_have_multimodal_parts(&first_try));
+    // One candidate, already probed: the plan is exhausted.
+    assert!(matches!(
+        probe.next("s3864-history").await,
+        ProbeOutcome::Done
+    ));
+    // Confirming video/mp4 keeps later image-only turns untouched.
+    confirm_strip_mimes_for_route("s3864-history", "mock-model", &confirm_on_success);
+    let confirmed = confirmed_strip_mimes_for_route("s3864-history", "mock-model");
+    let image_turn = vec![msg_with_content(vec![
+        MCPContent::Text {
+            text: "look".to_string(),
+        },
+        MCPContent::Image {
+            data: Some("AAAA".to_string()),
+            uri: None,
+            mime_type: "image/png".to_string(),
+        },
+    ])];
+    let (stripped, _used) =
+        prepare_messages_for_target_mimes_with_dir(&image_turn, None, false, &confirmed).await;
+    assert_eq!(stripped.len(), 1);
+    assert!(stripped[0]
+        .content
+        .iter()
+        .any(|part| matches!(part, MCPContent::Image { .. })));
 }

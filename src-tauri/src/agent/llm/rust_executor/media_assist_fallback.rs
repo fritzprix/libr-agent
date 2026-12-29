@@ -16,6 +16,7 @@ use crate::models::chat::Message;
 use crate::session::get_session_manager;
 use llm_client::{ErrorKind, LlmError};
 use regex::Regex;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
@@ -45,7 +46,12 @@ static SERVER_ERROR_STATUS_HINT: LazyLock<Regex> =
 static REMOTE_OR_DATA_URI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(https?|data|blob):").expect("valid remote uri regex"));
 
-static REMEMBERED_STRIP_ROUTE_KEY: LazyLock<Mutex<Option<String>>> =
+/// The remembered route plus the MIME types confirmed rejected on it
+/// (#3864). One route is remembered at a time; a route change or
+/// [`clear_strip_route_memory`] resets the whole entry.
+type StripRouteMemory = Option<(String, HashSet<String>)>;
+
+static REMEMBERED_STRIP_ROUTE_KEY: LazyLock<Mutex<StripRouteMemory>> =
     LazyLock::new(|| Mutex::new(None));
 
 /// Which media modalities were removed from an outbound payload. Video
@@ -77,9 +83,30 @@ pub fn media_assist_capability_route_key(provider: &str, model: &str) -> String 
     format!("{}\0{}", provider.trim(), model.trim())
 }
 
-pub fn remember_strip_for_route(provider: &str, model: &str) {
-    if let Ok(mut guard) = REMEMBERED_STRIP_ROUTE_KEY.lock() {
-        *guard = Some(media_assist_capability_route_key(provider, model));
+/// Confirm `mimes` as rejected by the `(provider, model)` route (#3864):
+/// outbound payloads for this route pre-strip/convert exactly these MIME
+/// types and leave every other media type untouched. Confirmations on the
+/// same route union; a route change or [`clear_strip_route_memory`] resets
+/// the memory.
+pub fn confirm_strip_mimes_for_route(provider: &str, model: &str, mimes: &[String]) {
+    let key = media_assist_capability_route_key(provider, model);
+    let Ok(mut guard) = REMEMBERED_STRIP_ROUTE_KEY.lock() else {
+        return;
+    };
+    let stale = match guard.as_ref() {
+        Some((route, _)) => *route != key,
+        None => true,
+    };
+    if stale {
+        *guard = Some((key, HashSet::new()));
+    }
+    if let Some((_, confirmed)) = guard.as_mut() {
+        for mime in mimes {
+            let normalized = mime.trim().to_lowercase();
+            if !normalized.is_empty() {
+                confirmed.insert(normalized);
+            }
+        }
     }
 }
 
@@ -89,7 +116,7 @@ pub fn should_strip_for_route(provider: &str, model: &str) -> bool {
     let Ok(mut guard) = REMEMBERED_STRIP_ROUTE_KEY.lock() else {
         return false;
     };
-    let Some(ref remembered) = *guard else {
+    let Some((ref remembered, _)) = *guard else {
         return false;
     };
     let key = media_assist_capability_route_key(provider, model);
@@ -98,6 +125,23 @@ pub fn should_strip_for_route(provider: &str, model: &str) -> bool {
         return false;
     }
     true
+}
+
+/// The MIME types confirmed rejected on this route (#3864). Empty when the
+/// route is unknown or the memory moved to a different route.
+pub fn confirmed_strip_mimes_for_route(provider: &str, model: &str) -> HashSet<String> {
+    let Ok(mut guard) = REMEMBERED_STRIP_ROUTE_KEY.lock() else {
+        return HashSet::new();
+    };
+    let key = media_assist_capability_route_key(provider, model);
+    match guard.as_mut() {
+        Some((route, mimes)) if *route == key => mimes.clone(),
+        Some(_) => {
+            *guard = None;
+            HashSet::new()
+        }
+        None => HashSet::new(),
+    }
 }
 
 /// Drop the remembered strip route. Also used by the integration tests to
@@ -179,15 +223,61 @@ pub fn strip_multimodal_content(content: &[MCPContent]) -> Vec<MCPContent> {
     kept
 }
 
+/// Drop the media parts of `content` whose normalized MIME type is in
+/// `target` (#3864); `None` drops every media part. Text parts survive and a
+/// placeholder naming the removed kinds is appended.
+fn strip_multimodal_content_filtered(
+    content: &[MCPContent],
+    target: Option<&HashSet<String>>,
+) -> Vec<MCPContent> {
+    if !content
+        .iter()
+        .any(|part| media_part_in_target(part, target))
+    {
+        return content.to_vec();
+    }
+    let mut stripped = StrippedModalities::default();
+    let mut kept: Vec<MCPContent> = Vec::with_capacity(content.len());
+    for part in content {
+        if media_part_in_target(part, target) {
+            match part {
+                MCPContent::Image { .. } => stripped.image = true,
+                MCPContent::Audio { .. } => stripped.audio = true,
+                MCPContent::Video { .. } => stripped.video = true,
+                _ => {}
+            }
+        } else {
+            kept.push(part.clone());
+        }
+    }
+    kept.push(MCPContent::Text {
+        text: build_media_assist_placeholder(stripped),
+    });
+    kept
+}
+
 pub fn strip_multimodal_from_messages(messages: &[Message]) -> Vec<Message> {
+    strip_multimodal_from_messages_filtered(messages, None)
+}
+
+/// [`strip_multimodal_from_messages`] that only drops the MIME types in
+/// `target`; every other media type passes through untouched (#3864).
+pub fn strip_multimodal_from_messages_filtered(
+    messages: &[Message],
+    target: Option<&HashSet<String>>,
+) -> Vec<Message> {
     messages
         .iter()
         .map(|message| {
-            if !message.content.iter().any(is_multimodal_part) {
+            if !message
+                .content
+                .iter()
+                .any(|part| media_part_in_target(part, target))
+            {
                 return message.clone();
             }
             let mut next = message.clone();
-            next.content = strip_multimodal_content(&message.content);
+            next.content = strip_multimodal_content_filtered(&message.content, target);
             next
         })
         .collect()
@@ -227,6 +317,84 @@ pub fn latest_turn_has_multimodal_parts(messages: &[Message]) -> bool {
 /// image on the route.
 pub fn selective_redaction_applies(messages: &[Message]) -> bool {
     has_prior_multimodal_success(messages) && latest_turn_has_multimodal_parts(messages)
+}
+
+/// Normalized MIME type of a media part (#3864): trimmed, parameters after
+/// `;` dropped, lowercased. An empty MIME falls back to the modality
+/// default (`image/png` / `audio/wav` / `video/mp4`), matching what
+/// `llm-client` serializes. Non-media parts yield an empty string.
+pub fn part_mime_type(part: &MCPContent) -> String {
+    let (raw, default) = match part {
+        MCPContent::Image { mime_type, .. } => (mime_type.as_str(), "image/png"),
+        MCPContent::Audio { mime_type, .. } => (mime_type.as_str(), "audio/wav"),
+        MCPContent::Video { mime_type, .. } => (mime_type.as_str(), "video/mp4"),
+        _ => return String::new(),
+    };
+    let normalized = raw
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    if normalized.is_empty() {
+        default.to_string()
+    } else {
+        normalized
+    }
+}
+
+/// True when `part` is a media part whose normalized MIME type is in
+/// `target` (#3864). `None` matches every media part.
+fn media_part_in_target(part: &MCPContent, target: Option<&HashSet<String>>) -> bool {
+    if !is_multimodal_part(part) {
+        return false;
+    }
+    match target {
+        None => true,
+        Some(set) => set.contains(&part_mime_type(part)),
+    }
+}
+
+/// MIME types present before the last assistant message (#3864): an earlier
+/// media-bearing request on this thread completed, so these MIME types are
+/// proven to work on the route.
+fn prior_mime_types(messages: &[Message]) -> HashSet<String> {
+    let Some(last_assistant) = last_assistant_index(messages) else {
+        return HashSet::new();
+    };
+    messages[..last_assistant]
+        .iter()
+        .flat_map(|m| m.content.iter())
+        .filter(|part| is_multimodal_part(part))
+        .map(part_mime_type)
+        .collect()
+}
+
+/// Distinct MIME types in `messages`, ordered from last added to earliest
+/// (#3864).
+fn distinct_mime_types_last_first(messages: &[Message]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut ordered = Vec::new();
+    for message in messages.iter().rev() {
+        for part in message.content.iter().rev() {
+            if !is_multimodal_part(part) {
+                continue;
+            }
+            let mime = part_mime_type(part);
+            if seen.insert(mime.clone()) {
+                ordered.push(mime);
+            }
+        }
+    }
+    ordered
+}
+
+/// Distinct MIME types in the latest turn (after the last assistant
+/// message), last added first (#3864). Empty when the latest turn carries
+/// no media.
+fn latest_turn_mime_types_last_first(messages: &[Message]) -> Vec<String> {
+    let start = last_assistant_index(messages).map(|i| i + 1).unwrap_or(0);
+    distinct_mime_types_last_first(&messages[start..])
 }
 
 /// Placeholder for the latest turn's redacted media (#3858). Unlike the
@@ -439,22 +607,56 @@ pub async fn prepare_messages_for_media_assist_retry_with_dir(
     base_data_dir: Option<&Path>,
     docker_isolated: bool,
 ) -> (Vec<Message>, bool) {
+    prepare_retry_with_filter(messages, base_data_dir, docker_isolated, None).await
+}
+
+/// Like [`prepare_messages_for_media_assist_retry_with_dir`], but only media
+/// parts whose normalized MIME type is in `target` are converted/stripped;
+/// every other media type passes through untouched (#3864).
+pub async fn prepare_messages_for_target_mimes_with_dir(
+    messages: &[Message],
+    base_data_dir: Option<&Path>,
+    docker_isolated: bool,
+    target: &HashSet<String>,
+) -> (Vec<Message>, bool) {
+    prepare_retry_with_filter(messages, base_data_dir, docker_isolated, Some(target)).await
+}
+
+async fn prepare_retry_with_filter(
+    messages: &[Message],
+    base_data_dir: Option<&Path>,
+    docker_isolated: bool,
+    target: Option<&HashSet<String>>,
+) -> (Vec<Message>, bool) {
     if docker_isolated {
-        return (strip_multimodal_from_messages(messages), false);
+        return (
+            strip_multimodal_from_messages_filtered(messages, target),
+            false,
+        );
     }
     let Some(base_dir) = base_data_dir else {
-        return (strip_multimodal_from_messages(messages), false);
+        return (
+            strip_multimodal_from_messages_filtered(messages, target),
+            false,
+        );
     };
     let status = media_assist::load_status(base_dir);
     if !status.installed {
-        return (strip_multimodal_from_messages(messages), false);
+        return (
+            strip_multimodal_from_messages_filtered(messages, target),
+            false,
+        );
     }
 
     let mut used_plugin = false;
     let mut next_messages = Vec::with_capacity(messages.len());
 
     for message in messages {
-        if !message.content.iter().any(is_multimodal_part) {
+        if !message
+            .content
+            .iter()
+            .any(|part| media_part_in_target(part, target))
+        {
             next_messages.push(message.clone());
             continue;
         }
@@ -462,7 +664,7 @@ pub async fn prepare_messages_for_media_assist_retry_with_dir(
         let mut failed_strip = StrippedModalities::default();
 
         for part in &message.content {
-            if !is_multimodal_part(part) {
+            if !media_part_in_target(part, target) {
                 next_content.push(part.clone());
                 continue;
             }
@@ -506,6 +708,142 @@ pub async fn prepare_messages_for_media_assist_retry(
         .map(|mgr| mgr.get_base_data_dir().clone());
     prepare_messages_for_media_assist_retry_with_dir(messages, base_dir.as_deref(), docker_isolated)
         .await
+}
+
+/// [`prepare_messages_for_target_mimes_with_dir`] with plugin availability
+/// resolved from the session, mirroring
+/// [`prepare_messages_for_media_assist_retry`]: Docker/Harbor sessions and
+/// machines without the plugin simply strip the target MIME types (#3864).
+pub async fn prepare_messages_for_target_mimes(
+    messages: &[Message],
+    session_id: &str,
+    target: &HashSet<String>,
+) -> (Vec<Message>, bool) {
+    let docker_isolated =
+        !session_id.trim().is_empty() && is_session_docker_isolated(session_id).await;
+    let base_dir = get_session_manager()
+        .ok()
+        .map(|mgr| mgr.get_base_data_dir().clone());
+    prepare_messages_for_target_mimes_with_dir(
+        messages,
+        base_dir.as_deref(),
+        docker_isolated,
+        target,
+    )
+    .await
+}
+
+/// The next attempt of the per-MIME probe→confirm sequence (#3864).
+pub enum ProbeOutcome {
+    /// Retry with these messages. On success the caller confirms
+    /// `confirm_on_success` in the route memory; an empty list confirms
+    /// nothing (the #3858 latest-turn-only case).
+    Retry {
+        messages: Vec<Message>,
+        confirm_on_success: Vec<String>,
+    },
+    /// The plan is exhausted; the caller surfaces the rejection error.
+    Done,
+}
+
+/// Per-MIME probe→confirm state for one multimodal rejection (#3864).
+///
+/// Built from the outbound messages at the moment the provider rejected
+/// them. The candidate MIME types come from the request's own parts, never
+/// from the error text: a provider that answers `"Failed to load image or
+/// audio file"` for a `video/mp4` rejection cannot be keyword-parsed into
+/// the failing MIME type.
+///
+/// - Latest turn carries MIME types that already succeeded earlier
+///   (#3858): redact the latest turn only, confirm nothing.
+/// - Latest turn carries unproven MIME types: probe one at a time, last
+///   added first — strip only the candidate from the original messages and
+///   let the caller retry. A retry that succeeds confirms exactly that
+///   candidate; with more than one candidate and no single-MIME success,
+///   the unproven candidates are stripped together and confirmed together.
+/// - Text-only latest turn with media earlier in the request: probe every
+///   MIME type in the request, last added first.
+pub struct MediaRejectionProbe {
+    original: Vec<Message>,
+    candidates: Vec<String>,
+    probed: HashSet<String>,
+    combined_done: bool,
+    latest_turn_only: bool,
+    latest_turn_used: bool,
+}
+
+impl MediaRejectionProbe {
+    pub fn new(messages: &[Message]) -> Self {
+        let latest = latest_turn_mime_types_last_first(messages);
+        let prior = prior_mime_types(messages);
+        let unproven: Vec<String> = latest
+            .iter()
+            .filter(|mime| !prior.contains(*mime))
+            .cloned()
+            .collect();
+        let (latest_turn_only, candidates) = if !latest.is_empty() && unproven.is_empty() {
+            // Every latest-turn MIME already succeeded earlier (#3858).
+            (true, Vec::new())
+        } else if !unproven.is_empty() {
+            (false, unproven)
+        } else {
+            // Text-only latest turn; the request's own history media is
+            // what the provider now rejects (#3864).
+            (false, distinct_mime_types_last_first(messages))
+        };
+        Self {
+            original: messages.to_vec(),
+            candidates,
+            probed: HashSet::new(),
+            combined_done: false,
+            latest_turn_only,
+            latest_turn_used: false,
+        }
+    }
+
+    /// Compute the next attempt. The caller invokes this only after a clean
+    /// multimodal rejection: [`should_attempt_media_assist_fallback`] was
+    /// true for the failed attempt and no stream delta was emitted, so a
+    /// retry cannot duplicate the turn.
+    pub async fn next(&mut self, session_id: &str) -> ProbeOutcome {
+        if self.latest_turn_only {
+            if self.latest_turn_used {
+                return ProbeOutcome::Done;
+            }
+            self.latest_turn_used = true;
+            return ProbeOutcome::Retry {
+                messages: redact_latest_turn_media(&self.original),
+                confirm_on_success: Vec::new(),
+            };
+        }
+        if let Some(candidate) = self
+            .candidates
+            .iter()
+            .find(|mime| !self.probed.contains(*mime))
+        {
+            self.probed.insert(candidate.clone());
+            let target: HashSet<String> = std::iter::once(candidate.clone()).collect();
+            let (messages, _used_plugin) =
+                prepare_messages_for_target_mimes(&self.original, session_id, &target).await;
+            return ProbeOutcome::Retry {
+                messages,
+                confirm_on_success: vec![candidate.clone()],
+            };
+        }
+        if self.candidates.len() > 1 && !self.combined_done {
+            // No single-MIME probe succeeded: strip all unproven candidates
+            // together and confirm them only if this attempt succeeds.
+            self.combined_done = true;
+            let target: HashSet<String> = self.candidates.iter().cloned().collect();
+            let (messages, _used_plugin) =
+                prepare_messages_for_target_mimes(&self.original, session_id, &target).await;
+            return ProbeOutcome::Retry {
+                messages,
+                confirm_on_success: self.candidates.clone(),
+            };
+        }
+        ProbeOutcome::Done
+    }
 }
 
 pub(crate) fn is_video_part(part: &MCPContent) -> bool {
