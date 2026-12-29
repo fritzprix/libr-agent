@@ -193,6 +193,95 @@ pub fn strip_multimodal_from_messages(messages: &[Message]) -> Vec<Message> {
         .collect()
 }
 
+/// Index of the last `assistant` message, if the thread has one.
+fn last_assistant_index(messages: &[Message]) -> Option<usize> {
+    messages.iter().rposition(|m| m.role == "assistant")
+}
+
+/// True when the thread already proved multimodal success (#3858): a
+/// multimodal part sits before the last assistant message, so an earlier
+/// media-bearing request completed and the route does handle media.
+pub fn has_prior_multimodal_success(messages: &[Message]) -> bool {
+    let Some(last_assistant) = last_assistant_index(messages) else {
+        return false;
+    };
+    messages[..last_assistant]
+        .iter()
+        .any(|m| m.content.iter().any(is_multimodal_part))
+}
+
+/// True when the latest turn — the messages after the last assistant message —
+/// carries multimodal parts (#3858).
+pub fn latest_turn_has_multimodal_parts(messages: &[Message]) -> bool {
+    let start = last_assistant_index(messages).map(|i| i + 1).unwrap_or(0);
+    messages[start..]
+        .iter()
+        .any(|m| m.content.iter().any(is_multimodal_part))
+}
+
+/// True when a rejection can be treated as per-turn instead of route-wide
+/// (#3858): the thread proved multimodal success earlier, and the latest turn
+/// carries new media that alone may have caused the rejection (a WebP saved
+/// as `.jpg`, a corrupt file). Only that turn's media is then redacted and
+/// the route memory stays untouched, instead of pre-stripping every later
+/// image on the route.
+pub fn selective_redaction_applies(messages: &[Message]) -> bool {
+    has_prior_multimodal_success(messages) && latest_turn_has_multimodal_parts(messages)
+}
+
+/// Placeholder for the latest turn's redacted media (#3858). Unlike the
+/// route-wide placeholder it does not claim the model lacks vision — earlier
+/// media in the same thread was accepted.
+pub fn build_latest_turn_placeholder(stripped: StrippedModalities) -> String {
+    let mut kinds = Vec::new();
+    if stripped.audio {
+        kinds.push("audio");
+    }
+    if stripped.image {
+        kinds.push("image");
+    }
+    if stripped.video {
+        kinds.push("video");
+    }
+    let kind_list = if kinds.is_empty() {
+        "media".to_string()
+    } else {
+        kinds.join("/")
+    };
+    format!(
+        "[media-assist] The {kind_list} media in the latest turn was removed because the provider rejected this request. Earlier media in this conversation was accepted, so this model does handle media — do not conclude vision is unavailable and do not strip future images. Re-encode or re-send the rejected file (e.g. convert a WebP mislabeled as .jpg, or sample frames with ffmpeg/OCR), then continue the task."
+    )
+}
+
+/// Redact only the latest turn's multimodal parts (#3858). Messages after the
+/// last assistant message lose their media parts and gain a per-turn
+/// placeholder; everything up to and including the last assistant message —
+/// the provider KV-cache prefix — is preserved untouched.
+pub fn redact_latest_turn_media(messages: &[Message]) -> Vec<Message> {
+    let start = last_assistant_index(messages).map(|i| i + 1).unwrap_or(0);
+    messages
+        .iter()
+        .enumerate()
+        .map(|(idx, message)| {
+            if idx < start || !message.content.iter().any(is_multimodal_part) {
+                return message.clone();
+            }
+            let stripped = collect_stripped_modalities(&message.content);
+            let mut next = message.clone();
+            next.content = message
+                .content
+                .iter()
+                .filter(|part| !is_multimodal_part(part))
+                .cloned()
+                .chain(std::iter::once(MCPContent::Text {
+                    text: build_latest_turn_placeholder(stripped),
+                }))
+                .collect();
+            next
+        })
+        .collect()
+}
+
 pub fn should_attempt_media_assist_fallback(error: &LlmError, messages: &[Message]) -> bool {
     if !messages_have_multimodal_parts(messages) {
         return false;
@@ -540,461 +629,4 @@ pub(crate) async fn convert_video_parts_with_dir(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use llm_client::{ChatProvider, CustomOpenAi, Endpoint};
-
-    /// A provider using every trait default, so `http_error` classifies with
-    /// the same rules the client uses (#3380).
-    fn default_test_provider() -> CustomOpenAi {
-        CustomOpenAi {
-            endpoint: Endpoint {
-                base_url: "http://127.0.0.1:1".to_string(),
-                api_key: None,
-            },
-        }
-    }
-
-    fn msg_with_content(content: Vec<MCPContent>) -> Message {
-        Message {
-            id: "m1".to_string(),
-            session_id: "s1".to_string(),
-            role: "user".to_string(),
-            content,
-            tool_calls: None,
-            tool_call_id: None,
-            is_streaming: None,
-            thinking: None,
-            thinking_signature: None,
-            assistant_id: None,
-            attachments: None,
-            tool_use: None,
-            usage: None,
-            prompt_tokens: None,
-            created_at: 0,
-            updated_at: 0,
-            source: None,
-            error: None,
-            metadata: None,
-        }
-    }
-
-    fn image_msg() -> Message {
-        msg_with_content(vec![
-            MCPContent::Text {
-                text: "describe".to_string(),
-            },
-            MCPContent::Image {
-                data: Some("AAAA".to_string()),
-                uri: None,
-                mime_type: "image/png".to_string(),
-            },
-        ])
-    }
-
-    fn video_part(uri: Option<&str>, data: Option<&str>) -> MCPContent {
-        MCPContent::Video {
-            data: data.map(str::to_string),
-            uri: uri.map(str::to_string),
-            mime_type: "video/mp4".to_string(),
-        }
-    }
-
-    /// Fake plugin that echoes the `modality` and `path` fields of its stdin
-    /// request, so tests can assert what the runner actually passed.
-    #[cfg(unix)]
-    const ECHO_REQUEST_PLUGIN: &str = r#"#!/bin/sh
-input=$(cat)
-modality=$(printf '%s' "$input" | sed -n 's/.*"modality":"\([^"]*\)".*/\1/p')
-path=$(printf '%s' "$input" | sed -n 's/.*"path":"\([^"]*\)".*/\1/p')
-printf '{"ok":true,"text":"modality=%s path=%s"}\n' "$modality" "$path"
-"#;
-
-    fn text_parts(messages: &[Message]) -> Vec<String> {
-        messages
-            .iter()
-            .flat_map(|m| m.content.iter())
-            .filter_map(|part| match part {
-                MCPContent::Text { text } => Some(text.clone()),
-                _ => None,
-            })
-            .collect()
-    }
-
-    /// Install a runnable fake plugin under `{base}/harness-plugins/media-assist/v1`
-    /// so `media_assist::load_status` reports it installed and `run_plugin`
-    /// actually spawns it.
-    fn install_fake_plugin(base: &Path, script: &str) {
-        let dir = base.join(crate::media_assist::PLUGIN_RELATIVE_DIR);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("manifest.json"),
-            serde_json::json!({
-                "interfaceVersion": crate::media_assist::INTERFACE_VERSION,
-                "name": "fake-assist",
-                "timeoutMs": 5_000,
-            })
-            .to_string(),
-        )
-        .unwrap();
-        let run_path = dir.join("run");
-        std::fs::write(&run_path, script).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&run_path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-    }
-
-    #[test]
-    fn fallback_decision_matches_multimodal_rejects_and_ignores_others() {
-        let msgs = vec![image_msg()];
-        let text_only = vec![msg_with_content(vec![MCPContent::Text {
-            text: "hi".to_string(),
-        }])];
-
-        // 400 with multimodal hint -> true
-        assert!(should_attempt_media_assist_fallback(
-            &LlmError::from_http_status(400, "model does not support image input"),
-            &msgs
-        ));
-        // 415 -> always true when media present
-        assert!(should_attempt_media_assist_fallback(
-            &LlmError::from_http_status(415, "unsupported media type"),
-            &msgs
-        ));
-        // 500 with explicit capability reject -> true
-        assert!(should_attempt_media_assist_fallback(
-            &LlmError::from_http_status(500, "audio input is not supported; missing mmproj"),
-            &msgs
-        ));
-        // Opaque 500 -> false
-        assert!(!should_attempt_media_assist_fallback(
-            &LlmError::from_http_status(500, "internal server error while processing image"),
-            &msgs
-        ));
-        // 429 rate limit -> false
-        assert!(!should_attempt_media_assist_fallback(
-            &LlmError::from_http_status(429, "rate limit exceeded for image"),
-            &msgs
-        ));
-        // Context limit -> false, by the typed kind the default `http_error`
-        // sets (#3380): this message mentions "image", which the old text
-        // regex could not tell from a multimodal rejection.
-        let overflow =
-            default_test_provider().http_error(400, "maximum context length exceeded with image");
-        assert_eq!(overflow.kind, ErrorKind::ContextOverflow);
-        assert!(!should_attempt_media_assist_fallback(&overflow, &msgs));
-        // No multimodal parts -> false
-        assert!(!should_attempt_media_assist_fallback(
-            &LlmError::from_http_status(400, "model does not support image input"),
-            &text_only
-        ));
-    }
-
-    #[test]
-    fn route_memory_persists_for_same_route_and_clears_on_change() {
-        clear_strip_route_memory();
-        assert!(!should_strip_for_route("openai", "gpt-4o-mini"));
-
-        remember_strip_for_route("openai", "gpt-4o-mini");
-        assert!(should_strip_for_route("openai", "gpt-4o-mini"));
-        assert!(!should_strip_for_route("openai", "gpt-4o"));
-        // Changing route cleared memory
-        assert!(!should_strip_for_route("openai", "gpt-4o-mini"));
-    }
-
-    #[test]
-    fn strip_replaces_media_with_placeholder_and_keeps_text() {
-        let stripped = strip_multimodal_from_messages(&[image_msg()]);
-        assert_eq!(stripped.len(), 1);
-        assert_eq!(stripped[0].content.len(), 2);
-        match &stripped[0].content[1] {
-            MCPContent::Text { text } => {
-                assert!(text.contains("[media-assist] Multimodal image was stripped"));
-                assert!(text.contains("@skill:libragent-plugin"));
-            }
-            other => panic!("expected placeholder text, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn docker_isolated_session_never_runs_plugin() {
-        // An actually installed plugin: if the isolation check were removed,
-        // the plugin would run and leave its marker file behind.
-        let tmp = tempfile::tempdir().unwrap();
-        let marker = tmp.path().join("plugin-ran");
-        install_fake_plugin(
-            tmp.path(),
-            &format!(
-                "#!/bin/sh\ncat >/dev/null\ntouch '{}'\necho '{{\"ok\":true,\"text\":\"converted\"}}'\n",
-                marker.display()
-            ),
-        );
-        let (prepared, used_plugin) = prepare_messages_for_media_assist_retry_with_dir(
-            &[image_msg()],
-            Some(tmp.path()),
-            true,
-        )
-        .await;
-        assert!(!used_plugin);
-        assert!(
-            !marker.exists(),
-            "docker-isolated session ran the host plugin"
-        );
-        assert!(!messages_have_multimodal_parts(&prepared));
-        assert!(text_parts(&prepared)
-            .iter()
-            .any(|t| t.contains("[media-assist]")));
-    }
-
-    #[cfg(unix)] // the fake plugin is a POSIX shell script
-    #[tokio::test]
-    async fn installed_plugin_converts_media_parts() {
-        let tmp = tempfile::tempdir().unwrap();
-        install_fake_plugin(
-            tmp.path(),
-            "#!/bin/sh\ncat >/dev/null\necho '{\"ok\":true,\"text\":\"a cat on a mat\"}'\n",
-        );
-        let (prepared, used_plugin) = prepare_messages_for_media_assist_retry_with_dir(
-            &[image_msg()],
-            Some(tmp.path()),
-            false,
-        )
-        .await;
-        assert!(used_plugin);
-        assert!(!messages_have_multimodal_parts(&prepared));
-        let text = text_parts(&prepared).join("\n");
-        assert!(text.contains("[media-assist:image]"), "text: {text}");
-        assert!(text.contains("a cat on a mat"), "text: {text}");
-    }
-
-    #[cfg(unix)] // the fake plugin is a POSIX shell script
-    #[tokio::test]
-    async fn failing_plugin_strips_media_with_placeholder() {
-        let tmp = tempfile::tempdir().unwrap();
-        install_fake_plugin(
-            tmp.path(),
-            "#!/bin/sh\ncat >/dev/null\necho '{\"ok\":false,\"error\":\"exec_failed\",\"message\":\"no asr\"}'\n",
-        );
-        let (prepared, used_plugin) = prepare_messages_for_media_assist_retry_with_dir(
-            &[image_msg()],
-            Some(tmp.path()),
-            false,
-        )
-        .await;
-        assert!(!used_plugin);
-        assert!(!messages_have_multimodal_parts(&prepared));
-        assert!(text_parts(&prepared)
-            .iter()
-            .any(|t| t.contains("@skill:libragent-plugin")));
-    }
-
-    #[tokio::test]
-    async fn missing_plugin_strips_media_with_placeholder() {
-        let tmp = tempfile::tempdir().unwrap();
-        let (prepared, used_plugin) = prepare_messages_for_media_assist_retry_with_dir(
-            &[image_msg()],
-            Some(tmp.path()),
-            false,
-        )
-        .await;
-        assert!(!used_plugin);
-        assert!(!messages_have_multimodal_parts(&prepared));
-        assert!(text_parts(&prepared)
-            .iter()
-            .any(|t| t.contains("[media-assist]")));
-    }
-
-    #[test]
-    fn status_less_multimodal_rejection_still_triggers_fallback() {
-        // Stream/transport errors carry no HTTP status; multimodal hint still applies.
-        let msgs = vec![image_msg()];
-        let stream_error = LlmError::new(
-            ErrorKind::Service,
-            "TEST",
-            "stream failed: model does not support image input",
-        );
-        assert!(should_attempt_media_assist_fallback(&stream_error, &msgs));
-
-        let unrelated = LlmError::new(ErrorKind::Network, "TEST", "connection reset by peer");
-        assert!(!should_attempt_media_assist_fallback(&unrelated, &msgs));
-    }
-
-    #[test]
-    fn collect_stripped_modalities_detects_video() {
-        // #3757 added video parts; #3758 strips them like image and audio.
-        let stripped = collect_stripped_modalities(&[video_part(None, Some("AAAA"))]);
-        assert!(stripped.video);
-        assert!(!stripped.image);
-        assert!(!stripped.audio);
-        assert!(stripped.any());
-    }
-
-    #[test]
-    fn video_only_message_strips_with_video_placeholder() {
-        // Before #3758 a video-only message survived the pre-strip untouched
-        // because `collect_stripped_modalities` only knew image and audio.
-        let msgs = vec![msg_with_content(vec![
-            MCPContent::Text {
-                text: "watch".to_string(),
-            },
-            video_part(None, Some("AAAA")),
-        ])];
-        let stripped = strip_multimodal_from_messages(&msgs);
-        assert_eq!(stripped.len(), 1);
-        assert!(!messages_have_multimodal_parts(&stripped));
-        let texts = text_parts(&stripped);
-        assert!(
-            texts
-                .iter()
-                .any(|t| t.contains("Multimodal video was stripped")),
-            "{texts:?}"
-        );
-        assert!(texts.iter().any(|t| t.contains("@skill:libragent-plugin")));
-    }
-
-    #[test]
-    fn mixed_media_placeholder_names_all_stripped_kinds() {
-        let msgs = vec![msg_with_content(vec![
-            MCPContent::Image {
-                data: Some("AAAA".to_string()),
-                uri: None,
-                mime_type: "image/png".to_string(),
-            },
-            video_part(None, Some("AAAA")),
-        ])];
-        let stripped = strip_multimodal_from_messages(&msgs);
-        assert!(
-            text_parts(&stripped)
-                .iter()
-                .any(|t| t.contains("Multimodal image/video was stripped")),
-            "{:?}",
-            text_parts(&stripped)
-        );
-    }
-
-    #[cfg(unix)] // the fake plugin is a POSIX shell script
-    #[tokio::test]
-    async fn video_part_reaches_plugin_with_modality_and_local_path() {
-        let tmp = tempfile::tempdir().unwrap();
-        let media = tmp.path().join("clip.mp4");
-        std::fs::write(&media, b"fake video bytes").unwrap();
-        install_fake_plugin(tmp.path(), ECHO_REQUEST_PLUGIN);
-        // Inline data must not ride along when a local path exists: the
-        // runner's inline input cap is 20 MiB and videos routinely exceed it.
-        let part = video_part(
-            Some(&format!("file://{}", media.display())),
-            Some("aGVsbG8="),
-        );
-        let (prepared, used_plugin) = prepare_messages_for_media_assist_retry_with_dir(
-            &[msg_with_content(vec![part])],
-            Some(tmp.path()),
-            false,
-        )
-        .await;
-        assert!(used_plugin);
-        let text = text_parts(&prepared).join("\n");
-        assert!(text.contains("[media-assist:video]"), "text: {text}");
-        assert!(text.contains("modality=video"), "text: {text}");
-        assert!(text.contains(&media.display().to_string()), "text: {text}");
-        assert!(
-            !text.contains("aGVsbG8="),
-            "inline video data leaked to the plugin: {text}"
-        );
-    }
-
-    #[cfg(unix)] // the fake plugin is a POSIX shell script
-    #[tokio::test]
-    async fn failing_plugin_strips_video_with_placeholder() {
-        let tmp = tempfile::tempdir().unwrap();
-        install_fake_plugin(
-            tmp.path(),
-            "#!/bin/sh\ncat >/dev/null\necho '{\"ok\":false,\"error\":\"exec_failed\",\"message\":\"no video support\"}'\n",
-        );
-        let (prepared, used_plugin) = prepare_messages_for_media_assist_retry_with_dir(
-            &[msg_with_content(vec![video_part(None, Some("AAAA"))])],
-            Some(tmp.path()),
-            false,
-        )
-        .await;
-        assert!(!used_plugin);
-        assert!(!messages_have_multimodal_parts(&prepared));
-        assert!(
-            text_parts(&prepared)
-                .iter()
-                .any(|t| t.contains("Multimodal video was stripped")),
-            "{:?}",
-            text_parts(&prepared)
-        );
-    }
-
-    #[cfg(unix)] // the fake plugin is a POSIX shell script
-    #[tokio::test]
-    async fn convert_video_parts_converts_video_and_keeps_image_audio() {
-        let tmp = tempfile::tempdir().unwrap();
-        install_fake_plugin(tmp.path(), ECHO_REQUEST_PLUGIN);
-        let messages = vec![msg_with_content(vec![
-            MCPContent::Image {
-                data: Some("AAAA".to_string()),
-                uri: None,
-                mime_type: "image/png".to_string(),
-            },
-            MCPContent::Audio {
-                data: Some("AAAA".to_string()),
-                uri: None,
-                mime_type: "audio/wav".to_string(),
-            },
-            video_part(None, Some("AAAA")),
-        ])];
-        let converted = convert_video_parts_with_dir(&messages, tmp.path()).await;
-        assert_eq!(converted.len(), 1);
-        // The video became plugin text ...
-        let text = text_parts(&converted).join("\n");
-        assert!(text.contains("[media-assist:video]"), "text: {text}");
-        // ... while image and audio parts stay untouched.
-        assert!(converted[0]
-            .content
-            .iter()
-            .any(|p| matches!(p, MCPContent::Image { .. })));
-        assert!(converted[0]
-            .content
-            .iter()
-            .any(|p| matches!(p, MCPContent::Audio { .. })));
-        assert!(!converted[0]
-            .content
-            .iter()
-            .any(|p| matches!(p, MCPContent::Video { .. })));
-    }
-
-    #[tokio::test]
-    async fn convert_video_parts_without_plugin_strips_video_only() {
-        // No plugin installed: the video becomes the placeholder text while
-        // image and audio parts stay untouched.
-        let tmp = tempfile::tempdir().unwrap();
-        let messages = vec![msg_with_content(vec![
-            MCPContent::Image {
-                data: Some("AAAA".to_string()),
-                uri: None,
-                mime_type: "image/png".to_string(),
-            },
-            video_part(None, Some("AAAA")),
-        ])];
-        let converted = convert_video_parts_with_dir(&messages, tmp.path()).await;
-        assert!(converted[0]
-            .content
-            .iter()
-            .any(|p| matches!(p, MCPContent::Image { .. })));
-        assert!(!converted[0]
-            .content
-            .iter()
-            .any(|p| matches!(p, MCPContent::Video { .. })));
-        assert!(
-            text_parts(&converted)
-                .iter()
-                .any(|t| t.contains("Multimodal video was stripped")),
-            "{:?}",
-            text_parts(&converted)
-        );
-    }
-}
+mod tests;

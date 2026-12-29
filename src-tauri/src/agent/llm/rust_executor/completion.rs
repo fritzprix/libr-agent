@@ -6,8 +6,8 @@ use super::events::{
 };
 use super::media_assist_fallback::{
     convert_video_parts_to_text, messages_have_multimodal_parts,
-    prepare_messages_for_media_assist_retry, remember_strip_for_route,
-    should_attempt_media_assist_fallback, should_strip_for_route,
+    prepare_messages_for_media_assist_retry, redact_latest_turn_media, remember_strip_for_route,
+    selective_redaction_applies, should_attempt_media_assist_fallback, should_strip_for_route,
 };
 use super::media_hydration::{cap_oversized_video_parts, hydrate_messages_media};
 use super::settings::{
@@ -20,7 +20,7 @@ use crate::agent::llm::types::{
 use crate::agent::session_manager::CompactStreamMeta;
 use crate::mcp::types::{MCPContent, MCPTool};
 use crate::models::chat::Message;
-use llm_client::{CompletedChat, RetryPolicy, ThinkingEffort};
+use llm_client::{CompletedChat, LlmError, RetryPolicy, ThinkingEffort};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::agent::concurrency::ConcurrencyGate;
@@ -118,18 +118,34 @@ async fn strip_media_for_known_route(
 
 /// Strips media after this route rejected it, and remembers the route so the
 /// next turn strips first (#3090). The caller retries exactly once.
+///
+/// #3858: when the thread already proved multimodal success and only the
+/// latest turn carries new media, just that turn's media is redacted and the
+/// route memory stays untouched — one bad file (a WebP saved as `.jpg`) must
+/// not pre-strip every later valid image on the route. The upstream error is
+/// logged with the fallback so a misclassified rejection stays diagnosable.
 async fn strip_media_after_rejection(
     provider_id: &str,
     model: &str,
     messages: &[Message],
     session_id: &str,
     context: &str,
+    error: &LlmError,
 ) -> Vec<Message> {
-    let (prepared, used_plugin) =
-        prepare_messages_for_media_assist_retry(messages, session_id).await;
-    remember_strip_for_route(provider_id, model);
+    let latest_turn_only = selective_redaction_applies(messages);
+    let (prepared, used_plugin) = if latest_turn_only {
+        (redact_latest_turn_media(messages), false)
+    } else {
+        prepare_messages_for_media_assist_retry(messages, session_id).await
+    };
+    if !latest_turn_only {
+        remember_strip_for_route(provider_id, model);
+    }
     log::warn!(
-        "Rust LLM executor: media-assist fallback for {provider_id}:{model}{context} (used_plugin={used_plugin}); retrying once"
+        "Rust LLM executor: media-assist fallback for {provider_id}:{model}{context} (status={:?}, kind={:?}, message={:?}, used_plugin={used_plugin}, latest_turn_only={latest_turn_only}); retrying once",
+        error.status,
+        error.kind,
+        error.message
     );
     prepared
 }
@@ -238,6 +254,7 @@ async fn complete_once(
                 &active_messages,
                 &request.session_id,
                 "",
+                &error,
             )
             .await;
             chat_request = build_chat_request(&active_messages);
@@ -529,6 +546,7 @@ pub(super) async fn run_compaction(
                 &active_messages,
                 &request.session_id,
                 " during compaction",
+                &error,
             )
             .await;
             llm_client::complete(
@@ -658,5 +676,116 @@ mod tests {
         assert_eq!(media_count(&compaction), 17);
         assert_eq!(cap_placeholder_count(&normal), 0);
         assert_eq!(cap_placeholder_count(&compaction), 0);
+    }
+
+    fn role_msg(role: &str, id: &str, content: Vec<MCPContent>) -> Message {
+        let mut message = tool_message(id, content);
+        message.role = role.to_string();
+        message
+    }
+
+    fn inline_image() -> MCPContent {
+        MCPContent::Image {
+            data: Some("AAAA".to_string()),
+            uri: None,
+            mime_type: "image/png".to_string(),
+        }
+    }
+
+    /// #3858: with a proven multimodal success earlier in the thread, a
+    /// rejection redacts only the latest turn's media and leaves the route
+    /// memory untouched — one bad file must not strip every later image.
+    #[tokio::test]
+    async fn rejection_with_prior_success_redacts_latest_turn_only() {
+        use crate::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory;
+        let _lock = crate::state::lock_test_global_state().await;
+        clear_strip_route_memory();
+        let messages = vec![
+            role_msg(
+                "user",
+                "u1",
+                vec![
+                    MCPContent::Text {
+                        text: "first".to_string(),
+                    },
+                    inline_image(),
+                ],
+            ),
+            role_msg(
+                "assistant",
+                "a1",
+                vec![MCPContent::Text {
+                    text: "done".to_string(),
+                }],
+            ),
+            role_msg(
+                "user",
+                "u2",
+                vec![
+                    MCPContent::Text {
+                        text: "second".to_string(),
+                    },
+                    inline_image(),
+                ],
+            ),
+        ];
+        let error = LlmError::from_http_status(400, "Could not process image");
+        let prepared =
+            strip_media_after_rejection("p3858", "m3858", &messages, "s3858", "", &error).await;
+
+        assert!(
+            !should_strip_for_route("p3858", "m3858"),
+            "#3858: selective redaction must not remember the route"
+        );
+        assert_eq!(
+            media_count(&prepared[..2]),
+            1,
+            "the earlier media (KV-cache prefix) must survive"
+        );
+        assert_eq!(
+            media_count(&prepared[2..]),
+            0,
+            "the latest turn's media must be redacted"
+        );
+        assert!(prepared[2]
+            .content
+            .iter()
+            .any(|part| matches!(part, MCPContent::Text { text } if text == "second")));
+        assert!(prepared[2].content.iter().any(|part| matches!(
+            part,
+            MCPContent::Text { text } if text.contains("latest turn")
+        )));
+    }
+
+    /// #3858: without a proven multimodal success the #3090 behaviour stands —
+    /// full strip, and the route is remembered for later turns.
+    #[tokio::test]
+    async fn rejection_without_prior_success_still_strips_and_remembers() {
+        use crate::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory;
+        let _lock = crate::state::lock_test_global_state().await;
+        clear_strip_route_memory();
+        let messages = vec![role_msg(
+            "user",
+            "u1",
+            vec![
+                MCPContent::Text {
+                    text: "hi".to_string(),
+                },
+                inline_image(),
+            ],
+        )];
+        let error = LlmError::from_http_status(400, "model does not support image input");
+        let prepared =
+            strip_media_after_rejection("p3858b", "m3858b", &messages, "s3858b", "", &error).await;
+
+        assert!(
+            should_strip_for_route("p3858b", "m3858b"),
+            "#3858: no prior success -> full strip + remember (#3090)"
+        );
+        assert_eq!(media_count(&prepared), 0);
+        assert!(prepared[0].content.iter().any(|part| matches!(
+            part,
+            MCPContent::Text { text } if text.contains("[media-assist")
+        )));
     }
 }
