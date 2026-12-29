@@ -3,7 +3,15 @@
   "startup": {
     "pathWarningTitle": "앱 데이터가 공유 위치에 있습니다",
     "reasonOutsideHome": "홈 폴더 외부",
-    "reasonSharedWritable": "다른 사용자가 쓸 수 있음"
+    "reasonSharedWritable": "다른 사용자가 쓸 수 있음",
+    "gate": {
+      "phasePending": "시작 중…",
+      "phaseEncryptingDb": "데이터베이스를 암호화하는 중…",
+      "phaseBackingUp": "데이터베이스를 백업하는 중…",
+      "phaseMigrating": "데이터베이스를 마이그레이션하는 중…",
+      "errorTitleFallback": "시작이 중단되었습니다",
+      "errorDetails": "세부 정보"
+    }
   },
   "assistant": {
     "nameLabel": "어시스턴트 이름 *",

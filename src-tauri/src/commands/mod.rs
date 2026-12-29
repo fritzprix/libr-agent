@@ -54,6 +54,8 @@ pub mod skill_commands;
 #[cfg(feature = "gui")]
 pub mod skill_management;
 #[cfg(feature = "gui")]
+pub mod startup_status_commands;
+#[cfg(feature = "gui")]
 pub mod startup_warning_commands;
 #[cfg(feature = "gui")]
 pub mod url_commands;

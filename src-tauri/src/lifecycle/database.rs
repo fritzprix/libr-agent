@@ -140,6 +140,14 @@ async fn connect_sqlite_database(
         Some(super::db_crypto::resolve_db_key()?)
     };
 
+    // #3853: announce the heavy phase before it starts — the frontend startup
+    // gate shows "Encrypting database…" while this runs. Only emitted while
+    // startup is in progress; later connection reopens must not push the
+    // status backwards.
+    crate::lifecycle::startup_status::set_phase_during_startup(
+        crate::lifecycle::startup_status::StartupPhase::EncryptingDb,
+    );
+
     // One-time legacy migration: plaintext database → verified encrypted
     // copy → atomic in-place swap. No-op for new or already-encrypted files.
     if let Some(key) = &db_key {
@@ -148,22 +156,12 @@ async fn connect_sqlite_database(
         }
     }
 
-    // #3790: legacy plaintext database backups must not stay readable on
-    // disk. Re-encrypt them in place; a failure warns but never blocks boot.
-    if let Some(key) = &db_key {
-        match super::database_backup::BackupManager::new(db_file_path)
-            .sanitize_legacy_backups(key)
-            .await
-        {
-            Ok(count) if count > 0 => {
-                info!("🔐 Re-encrypted {count} legacy plaintext backup(s)");
-            }
-            Ok(_) => {}
-            Err(err) => {
-                warn!("⚠️ Legacy backup sanitize skipped: {err}");
-            }
-        }
-    }
+    // NOTE: legacy-backup re-encryption (#3790) intentionally does NOT run
+    // here anymore. It used to block every startup inside
+    // `connect_sqlite_database`; #3853 moved it to the post-startup
+    // `spawn_startup_maintenance_tasks` so a full backup re-encryption scan
+    // no longer delays the first window. The explicit caller in
+    // `database_backup.rs` (the sanitize_backups command) is unaffected.
 
     let db_url_formatted = crate::utils::sqlite::format_sqlite_url(db_file_path);
     let mut sqlite_opts = SqliteConnectOptions::from_str(&db_url_formatted)
@@ -459,6 +457,11 @@ pub async fn init_database(db_url: &str) -> DatabaseResult<DatabaseConnection> {
     // Create backup before migration using VACUUM INTO (WAL-safe) — only when needed.
     let backup_path = if has_pending_migrations {
         info!("📦 Creating backup before migration...");
+        // #3853: announce the heavy phase before it starts — the frontend
+        // startup gate shows "Backing up database…".
+        crate::lifecycle::startup_status::set_phase_during_startup(
+            crate::lifecycle::startup_status::StartupPhase::BackingUp,
+        );
         let backup_start = Instant::now();
         let path = match backup_manager.create_backup(&migration_db).await {
             Ok(p) => {
@@ -541,6 +544,11 @@ pub async fn init_database(db_url: &str) -> DatabaseResult<DatabaseConnection> {
     // Do not skip based on schema_version count (that can hide real pending work).
     if has_pending_migrations {
         info!("🚀 Running database migrations...");
+        // #3853: announce the heavy phase before it starts — the frontend
+        // startup gate shows "Migrating database…".
+        crate::lifecycle::startup_status::set_phase_during_startup(
+            crate::lifecycle::startup_status::StartupPhase::Migrating,
+        );
     } else {
         info!("✅ No pending migrations (Migrator::up is a no-op check)");
     }

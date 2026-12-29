@@ -3,7 +3,15 @@
   "startup": {
     "pathWarningTitle": "应用数据位于共享位置",
     "reasonOutsideHome": "在主目录之外",
-    "reasonSharedWritable": "其他用户可写"
+    "reasonSharedWritable": "其他用户可写",
+    "gate": {
+      "phasePending": "正在启动…",
+      "phaseEncryptingDb": "正在加密数据库…",
+      "phaseBackingUp": "正在备份数据库…",
+      "phaseMigrating": "正在迁移数据库…",
+      "errorTitleFallback": "启动已停止",
+      "errorDetails": "技术详情"
+    }
   },
   "assistant": {
     "nameLabel": "助手名称 *",

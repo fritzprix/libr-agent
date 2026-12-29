@@ -3,7 +3,15 @@
   "startup": {
     "pathWarningTitle": "アプリデータが共有場所にあります",
     "reasonOutsideHome": "ホームフォルダの外",
-    "reasonSharedWritable": "他のユーザーが書き込み可能"
+    "reasonSharedWritable": "他のユーザーが書き込み可能",
+    "gate": {
+      "phasePending": "起動中…",
+      "phaseEncryptingDb": "データベースを暗号化しています…",
+      "phaseBackingUp": "データベースをバックアップしています…",
+      "phaseMigrating": "データベースを移行しています…",
+      "errorTitleFallback": "起動が停止しました",
+      "errorDetails": "技術的な詳細"
+    }
   },
   "assistant": {
     "nameLabel": "アシスタント名 *",
