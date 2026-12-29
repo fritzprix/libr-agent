@@ -1822,8 +1822,8 @@
       "sendAriaLabel": "发送消息",
       "sendTooltip": "发送",
       "queueAriaLabel": "将消息加入队列",
-      "queueTooltip": "将消息加入队列",
-      "keyboardHints": "Enter发送消息，Shift+Enter换行。候选列表打开时，用方向键移动、Enter选择。",
+      "queueTooltip": "将消息加入队列。{{shortcut}}将队列中的下一条提示立即执行。",
+      "keyboardHints": "Enter发送消息，Shift+Enter换行。{{shortcut}}将队列中的下一条提示立即执行。候选列表打开时，用方向键移动、Enter选择。",
       "busyAttachHint": "附件将随你的下一条消息发送。",
       "editingBanner": "正在编辑这条消息。发送后将删除该消息及其后的所有消息，并让智能体从这里重新运行。",
       "editingCancel": "取消"
@@ -2013,6 +2013,7 @@
       "promoteNamed": "改为下一轮运行: {{preview}}",
       "demoteNamed": "改为当前任务结束后运行: {{preview}}",
       "tierUpdateFailed": "无法更改运行时机。请稍后重试。",
+      "nextToRun": "下一个运行",
       "more": "还有 +{{count}} 个",
       "attachmentCount_one": "{{count}} 个附件",
       "attachmentCount_other": "{{count}} 个附件",

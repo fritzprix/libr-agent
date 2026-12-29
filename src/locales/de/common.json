@@ -1822,8 +1822,8 @@
       "sendAriaLabel": "Nachricht senden",
       "sendTooltip": "Senden",
       "queueAriaLabel": "Nachricht in Warteschlange stellen",
-      "queueTooltip": "Nachricht in Warteschlange stellen",
-      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie.",
+      "queueTooltip": "Nachricht in Warteschlange stellen. {{shortcut}} rückt den nächsten Warteschlangen-Eintrag sofort an die Spitze.",
+      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. {{shortcut}} rückt den nächsten Warteschlangen-Eintrag sofort an die Spitze. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie.",
       "busyAttachHint": "Angehängte Dateien werden mit deiner nächsten Nachricht gesendet.",
       "editingBanner": "Diese Nachricht wird bearbeitet. Das Senden entfernt sie und alle folgenden Nachrichten und führt den Agenten erneut davon aus.",
       "editingCancel": "Abbrechen"
@@ -2013,6 +2013,7 @@
       "promoteNamed": "Nächsten Lauf: {{preview}}",
       "demoteNamed": "Bis zum Ende des aktuellen Laufs warten: {{preview}}",
       "tierUpdateFailed": "Der Ausführungszeitpunkt konnte nicht geändert werden. Bitte versuche es erneut.",
+      "nextToRun": "als Nächstes",
       "more": "+{{count}} weitere",
       "attachmentCount_one": "{{count}} Anhang",
       "attachmentCount_other": "{{count}} Anhänge",

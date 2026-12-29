@@ -1822,8 +1822,8 @@
       "sendAriaLabel": "Enviar mensaje",
       "sendTooltip": "Enviar",
       "queueAriaLabel": "Poner mensaje en cola",
-      "queueTooltip": "Poner mensaje en cola",
-      "keyboardHints": "Enter envía el mensaje. Shift+Enter añade una línea nueva. Con la lista abierta, las flechas mueven la opción y Enter la elige.",
+      "queueTooltip": "Poner mensaje en cola. {{shortcut}} pone el siguiente mensaje en cola a ejecutarse de inmediato.",
+      "keyboardHints": "Enter envía el mensaje. Shift+Enter añade una línea nueva. {{shortcut}} pone el siguiente mensaje en cola a ejecutarse de inmediato. Con la lista abierta, las flechas mueven la opción y Enter la elige.",
       "busyAttachHint": "Los archivos adjuntos se enviarán con tu próximo mensaje.",
       "editingBanner": "Estás editando este mensaje. Al enviarlo, se elimina junto con todos los mensajes posteriores y el agente se vuelve a ejecutar desde aquí.",
       "editingCancel": "Cancelar"
@@ -2013,6 +2013,7 @@
       "promoteNamed": "Ejecutar en el siguiente turno: {{preview}}",
       "demoteNamed": "Esperar a que termine la tarea actual: {{preview}}",
       "tierUpdateFailed": "No se pudo cambiar el momento de ejecución. Inténtalo de nuevo.",
+      "nextToRun": "a continuación",
       "more": "+{{count}} más",
       "attachmentCount_one": "{{count}} archivo adjunto",
       "attachmentCount_other": "{{count}} archivos adjuntos",

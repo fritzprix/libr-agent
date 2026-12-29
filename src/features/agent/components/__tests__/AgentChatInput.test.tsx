@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(),
   resume: vi.fn(),
   submit: vi.fn(),
+  setPendingPromptTier: vi.fn(),
   refreshSkills: vi.fn(),
   clearSessionHistory: vi.fn(),
   applyExecutionMode: vi.fn(),
@@ -50,6 +51,11 @@ const mocks = vi.hoisted(() => ({
   isProxyReady: true,
   pendingApprovals: [] as Array<{ toolCallId: string }>,
   pendingUserPrompt: null as null | { requestId: string },
+  // #3862: mutable pending queue so promote tests can seed Tier 1/Tier 2 items.
+  pendingQueue: [] as Array<{
+    message: { id: string };
+    tier: 'idle' | 'immediate';
+  }>,
   isCompacting: vi.fn(() => false),
   pendingFiles: [] as Array<{ filename: string }>,
   // #3753: mutable composer prefill so tests can enter message-edit mode.
@@ -74,6 +80,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('sonner', () => ({
   toast: {
     info: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
@@ -104,7 +111,7 @@ vi.mock('@/context/AgentChatContext', () => ({
   useAgentChatState: () => ({
     isSessionLoading: mocks.isSessionLoading,
     workflowStatus: mocks.workflowStatus,
-    pendingQueue: [],
+    pendingQueue: mocks.pendingQueue,
     composerPrefill: mocks.composerPrefill,
   }),
   useAgentChatActions: () => ({
@@ -112,6 +119,7 @@ vi.mock('@/context/AgentChatContext', () => ({
     cancel: mocks.cancel,
     resume: mocks.resume,
     cancelPendingPrompt: vi.fn(),
+    setPendingPromptTier: mocks.setPendingPromptTier,
     editUserMessage: mocks.editUserMessage,
     exitMessageEdit: mocks.exitMessageEdit,
   }),
@@ -239,6 +247,7 @@ describe('AgentChatInput', () => {
     mocks.input = '';
     mocks.pendingApprovals = [];
     mocks.pendingUserPrompt = null;
+    mocks.pendingQueue = [];
     mocks.pendingFiles = [];
     mocks.composerPrefill = null;
     mocks.messages = [];
@@ -806,4 +815,5 @@ describe('AgentChatInput', () => {
       expect(mocks.exitMessageEdit).not.toHaveBeenCalled();
     });
   });
+
 });

@@ -655,7 +655,9 @@ screens:
       - waitFor: '[data-pending-card][data-tier="immediate"]'
   # #3804: the Tier 1 waiting state — the same held-busy queue, captured
   # before any click: the collapsed front card shows the default "When idle"
-  # badge (Clock) and the promote button (Zap "Run next").
+  # badge (Clock), the promote button (Zap "Run next"), and the #3862
+  # discoverability affordances — the amber promote-shortcut chip on the
+  # front card and the amber ⚡ micro-badge on the queue button.
   - name: chat-session-pending-queue-idle
     steps:
       - session: queue-idle-demo
@@ -665,6 +667,8 @@ screens:
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
       - send: Follow-up that waits in the queue.
       - waitFor: '[data-pending-card][data-tier="idle"]'
+      - waitFor: '[data-testid="promote-chip"]'
+      - waitFor: '[data-testid="promote-micro-badge"]'
   # #3804: the tier-update error toast only fires from a rejected
   # agent_set_pending_prompt_tier invoke, so no screen could capture it
   # before: the fail: step arms one reject, the promote click consumes it,
