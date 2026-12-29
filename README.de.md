@@ -152,10 +152,10 @@ Laden Sie das neueste Installationsprogramm von der **[Releases-Seite](https://g
 
 <!-- RELEASE_DOWNLOADS_START -->
 
-- **Windows:** [`LibrAgent_0.9.41-rc.1_x64-setup.exe`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41-rc.1/LibrAgent_0.9.41-rc.1_x64-setup.exe) · [`LibrAgent_0.9.41-rc.1_x64_en-US.msi`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41-rc.1/LibrAgent_0.9.41-rc.1_x64_en-US.msi)
-- **macOS (Apple Silicon):** [`LibrAgent_0.9.41-rc.1_aarch64.dmg`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41-rc.1/LibrAgent_0.9.41-rc.1_aarch64.dmg)
-- **Linux:** [`LibrAgent_0.9.41-rc.1_amd64.AppImage`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41-rc.1/LibrAgent_0.9.41-rc.1_amd64.AppImage) · [`LibrAgent_0.9.41-rc.1_amd64.deb`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41-rc.1/LibrAgent_0.9.41-rc.1_amd64.deb) · [`LibrAgent-0.9.41-rc.1-1.x86_64.rpm`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41-rc.1/LibrAgent-0.9.41-rc.1-1.x86_64.rpm)
-- **Alle Release-Artefakte:** [Releases-Seite](https://github.com/fritzprix/libr-agent/releases/tag/v0.9.41-rc.1)
+- **Windows:** [`LibrAgent_0.9.41_x64-setup.exe`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_x64-setup.exe) · [`LibrAgent_0.9.41_x64_en-US.msi`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_x64_en-US.msi)
+- **macOS (Apple Silicon):** [`LibrAgent_0.9.41_aarch64.dmg`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_aarch64.dmg)
+- **Linux:** [`LibrAgent_0.9.41_amd64.AppImage`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_amd64.AppImage) · [`LibrAgent_0.9.41_amd64.deb`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_amd64.deb) · [`LibrAgent-0.9.41-1.x86_64.rpm`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent-0.9.41-1.x86_64.rpm)
+- **Alle Release-Artefakte:** [Releases-Seite](https://github.com/fritzprix/libr-agent/releases/tag/v0.9.41)
 <!-- RELEASE_DOWNLOADS_END -->
 
 ### 5-Minuten-Schnellstart
