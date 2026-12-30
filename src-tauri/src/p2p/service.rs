@@ -7,12 +7,13 @@
 //! record.
 
 use std::collections::HashMap;
+use std::future::IntoFuture;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, Context, Result};
 use iroh::endpoint::presets;
-use iroh::endpoint::{Connection, RelayMode};
+use iroh::endpoint::{Connection, Incoming, RelayMode};
 use iroh::{Endpoint, EndpointAddr, PublicKey, RelayUrl, SecretKey};
 use sea_orm::{ActiveValue, DatabaseConnection};
 use serde::{Deserialize, Serialize};
@@ -271,11 +272,7 @@ impl P2pService {
         let pending = self.pending.clone();
         let my_node_id = self.my_node_id.clone();
         let remote = self.remote.clone();
-        tokio::spawn(async move {
-            if let Err(e) = accept_loop(endpoint, peers, pending, my_node_id, remote).await {
-                log::error!("p2p accept loop stopped: {e:#}");
-            }
-        });
+        tokio::spawn(accept_loop(endpoint, peers, pending, my_node_id, remote));
         let endpoint = self.endpoint.clone();
         let peers = self.peers.clone();
         let my_node_id = self.my_node_id.clone();
@@ -507,69 +504,98 @@ async fn handle_paired_conn(
 /// contact info, unknown peers only pass with a valid one-time ticket, and
 /// every other connection is closed (#3658). Remote Session API connections
 /// (#3659) bypass the hello exchange and go to the remote handler.
+///
+/// One task per incoming connection is spawned *before* the QUIC handshake is
+/// awaited (iroh's router pattern), so a failed or stalled handshake neither
+/// terminates this loop nor blocks it for other peers (#3868). The loop ends
+/// only when the endpoint is closed; the `()` return type keeps a future `?`
+/// from reintroducing loop exit at compile time.
 async fn accept_loop(
     endpoint: Endpoint,
     peers: SqliteKnownPeersRepository,
     pending: Arc<Mutex<HashMap<String, PendingTicket>>>,
     my_node_id: String,
     remote_ctx: Option<Arc<RemoteSessionContext>>,
-) -> Result<()> {
+) {
     loop {
-        let incoming = endpoint.accept().await;
-        let conn = match incoming {
-            Some(fut) => fut.await.context("accept conn failed")?,
-            None => return Ok(()), // endpoint closed
+        let incoming = match endpoint.accept().await {
+            Some(incoming) => incoming,
+            None => return, // endpoint closed
         };
-        let peer_node = conn.remote_id().to_string();
-        // A failed peer lookup is not "unpaired": log it and refuse the
-        // connection; a paired peer's reconnect sweep retries within a minute.
-        let known = match peers.get(&peer_node).await {
-            Ok(Some(_)) => true,
-            Ok(None) => false,
-            Err(e) => {
-                log::error!("p2p peer lookup failed for {peer_node}: {e:#}");
-                conn.close(0u8.into(), b"lookup-failed");
-                continue;
-            }
-        };
-        // Remote Session API (#3659): the connection gate only lets
-        // already-paired peers through; the per-request permission checks
-        // (delegation switch, mode ceiling, workspace root, session
-        // ownership) run in the handler.
-        if conn.alpn() == REMOTE_ALPN {
-            match (remote_ctx.clone(), known) {
-                (Some(ctx), true) => {
-                    tokio::spawn(async move {
-                        if let Err(e) = serve_connection(conn, ctx).await {
-                            log::debug!(
-                                "p2p remote session connection from {peer_node} failed: {e:#}"
-                            );
-                        }
-                    });
-                }
-                _ => {
-                    conn.close(0u8.into(), b"remote-api-refused");
-                }
-            }
-            continue;
-        }
-        // One task per connection: a slow or stalled peer must not block
-        // pairing or reconnects for every other device.
         let peers = peers.clone();
         let pending = pending.clone();
         let endpoint = endpoint.clone();
         let my_node_id = my_node_id.clone();
+        let remote_ctx = remote_ctx.clone();
         tokio::spawn(async move {
-            let result = if known {
-                handle_paired_conn(conn, &peers, &endpoint, &my_node_id).await
-            } else {
-                pair_as_issuer(conn, &peers, &pending, &endpoint, &my_node_id).await
-            };
-            if let Err(e) = result {
-                // The handler drops the connection on error, which closes it.
-                log::debug!("p2p rejected connection from {peer_node}: {e:#}");
-            }
+            handle_incoming(incoming, peers, pending, endpoint, my_node_id, remote_ctx).await;
         });
+    }
+}
+
+/// One task per incoming connection (#3868): completes the QUIC handshake
+/// under `DIAL_TIMEOUT`, then gates the connection — paired peers refresh
+/// their contact info, unknown peers only pass with a valid one-time ticket,
+/// and remote Session API connections go to the remote handler. Every failure
+/// is logged here and dropped; none of them can reach the accept loop.
+async fn handle_incoming(
+    incoming: Incoming,
+    peers: SqliteKnownPeersRepository,
+    pending: Arc<Mutex<HashMap<String, PendingTicket>>>,
+    endpoint: Endpoint,
+    my_node_id: String,
+    remote_ctx: Option<Arc<RemoteSessionContext>>,
+) {
+    let conn = match timeout(DIAL_TIMEOUT, incoming.into_future()).await {
+        Ok(Ok(conn)) => conn,
+        Ok(Err(e)) => {
+            log::warn!("p2p incoming handshake failed: {e:#}");
+            return;
+        }
+        Err(_) => {
+            log::warn!("p2p incoming handshake timed out");
+            return;
+        }
+    };
+    let peer_node = conn.remote_id().to_string();
+    // A failed peer lookup is not "unpaired": log it and refuse the
+    // connection; a paired peer's reconnect sweep retries within a minute.
+    let known = match peers.get(&peer_node).await {
+        Ok(Some(_)) => true,
+        Ok(None) => false,
+        Err(e) => {
+            log::error!("p2p peer lookup failed for {peer_node}: {e:#}");
+            conn.close(0u8.into(), b"lookup-failed");
+            return;
+        }
+    };
+    // Remote Session API (#3659): the connection gate only lets
+    // already-paired peers through; the per-request permission checks
+    // (delegation switch, mode ceiling, workspace root, session
+    // ownership) run in the handler.
+    if conn.alpn() == REMOTE_ALPN {
+        match (remote_ctx, known) {
+            (Some(ctx), true) => {
+                if let Err(e) = serve_connection(conn, ctx).await {
+                    log::debug!("p2p remote session connection from {peer_node} failed: {e:#}");
+                }
+            }
+            _ => {
+                conn.close(0u8.into(), b"remote-api-refused");
+            }
+        }
+        return;
+    }
+    // This task owns the connection until it closes: a slow or stalled peer
+    // must not block pairing or reconnects for every other device.
+    let result = if known {
+        handle_paired_conn(conn, &peers, &endpoint, &my_node_id).await
+    } else {
+        pair_as_issuer(conn, &peers, &pending, &endpoint, &my_node_id).await
+    };
+    if let Err(e) = result {
+        // The handler drops the connection on error, which closes it.
+        log::debug!("p2p rejected connection from {peer_node}: {e:#}");
     }
 }
 
@@ -816,6 +842,40 @@ mod tests {
             "unpaired peer must not receive a pairing reply"
         );
         assert!(a.peers.get(c.node_id()).await.unwrap().is_none());
+
+        cleanup(&dir);
+    }
+
+    /// #3868: a failed incoming QUIC handshake (here: a dial with an ALPN the
+    /// issuer does not serve) must not tear down the accept loop; a later
+    /// pairing through the same endpoint must still succeed.
+    #[tokio::test]
+    async fn failed_incoming_handshake_keeps_accept_loop_alive() {
+        let dir = temp_dir("handshake_fail").await;
+        let (a, _, _) = new_test_device(&dir, "a", true).await;
+        let (b, _, _) = new_test_device(&dir, "b", true).await;
+
+        // b dials a with an ALPN a does not serve: the QUIC handshake fails
+        // on both sides. Before #3868 the failed incoming handshake tore
+        // down a's accept loop, and every later pairing attempt timed out.
+        let a_addr = a.endpoint.addr();
+        let mismatched = timeout(
+            Duration::from_secs(5),
+            b.endpoint.connect(a_addr, b"invalid/alpn"),
+        )
+        .await;
+        assert!(
+            matches!(mismatched, Ok(Err(_)) | Err(_)),
+            "mismatched-ALPN dial must fail"
+        );
+
+        // Let a's accept loop process the failed handshake, then a real
+        // pairing must still succeed: the loop survived.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        pair(&a, &b).await;
+
+        assert!(a.peers.get(b.node_id()).await.unwrap().is_some());
+        assert!(b.peers.get(a.node_id()).await.unwrap().is_some());
 
         cleanup(&dir);
     }
