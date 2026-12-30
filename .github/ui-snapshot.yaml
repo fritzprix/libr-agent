@@ -1272,6 +1272,38 @@ screens:
       - invokeDelay: { command: update_device_permissions, ms: 45000 }
       - click: '[data-testid^="device-delegation-"]'
       - waitFor: '[data-testid^="device-saving-"]'
+  # #3870: the issuer-side redeem flow. A real redeem needs a second device
+  # holding the ticket, which the runner does not have, so the respond: step
+  # arms a canned DeviceDto for redeem_pairing_ticket (safeInvoke consumes it
+  # before the real invoke, src/lib/backend/core.ts). Typing a ticket and
+  # clicking Redeem must upsert the returned peer and open the import prompt
+  # immediately — without the probe-stalling list refresh that used to sit
+  # between them.
+  - name: devices-redeem-import
+    steps:
+      - respond:
+          command: redeem_pairing_ticket
+          response:
+            nodeId: '3870e0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0'
+            name: Redeemed Peer
+            platform: linux
+            online: true
+            pairedAt: 1700000000000
+            lastSeenAt: 1700000000000
+            allowRemoteDelegation: true
+            maxExecutionMode: normal
+            workspaceRoot: null
+      - goto: /devices
+      - waitFor: '[data-testid="redeem-input"]'
+      - input:
+          {
+            action: type,
+            selector: '[data-testid="redeem-input"]',
+            text: TK-3870,
+          }
+      - click: '[data-testid="redeem-button"]'
+      - waitFor: '[data-testid^="device-row-"]'
+      - waitFor: '[data-testid="import-prompt-dialog"]'
   # #3779: short viewport — SidebarContent is the single vertical scroll
   # surface. 1000x560 keeps desktop width (the sidebar would become a mobile
   # Sheet below 768 px) while the fixed header + Main + Library groups no
