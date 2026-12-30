@@ -222,6 +222,7 @@
       "cleared": "URL de relay apagada",
       "restartHint": "A conexão em andamento mantém seu relay atual até você reiniciar o aplicativo."
     },
+    "p2pUnavailable": "O serviço de conexão entre dispositivos não foi iniciado, então o status online não está disponível. Reinicie o aplicativo e tente novamente.",
     "list": {
       "title": "Dispositivos vinculados",
       "loading": "Carregando dispositivos…",

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
-import { Loader2 } from 'lucide-react';
+import { AlertTriangle, Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -54,6 +54,10 @@ export function DevicesPage() {
   const { t } = useTranslation();
   const [devices, setDevices] = useState<DeviceInfo[]>([]);
   const [loading, setLoading] = useState(true);
+  // The local P2P service state (#3871): false when the service failed to
+  // start, which makes every `online` flag meaningless. Defaults to true so
+  // the banner never flashes before the first listDevices() settles.
+  const [p2pRunning, setP2pRunning] = useState(true);
   const [ticket, setTicket] = useState<string | null>(null);
   const [ticketExpiresAt, setTicketExpiresAt] = useState<number | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -86,7 +90,9 @@ export function DevicesPage() {
 
   const refresh = useCallback(async () => {
     try {
-      setDevices(await listDevices());
+      const list = await listDevices();
+      setDevices(list.devices);
+      setP2pRunning(list.p2pRunning);
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
@@ -120,11 +126,12 @@ export function DevicesPage() {
       try {
         const list = await listDevices();
         if (cancelled) return;
-        const fresh = list.find((device) => !known.has(device.nodeId));
+        const fresh = list.devices.find((device) => !known.has(device.nodeId));
         if (fresh) {
           setTicket(null);
           setTicketExpiresAt(null);
-          setDevices(list);
+          setDevices(list.devices);
+          setP2pRunning(list.p2pRunning);
           setImportPrompt({ nodeId: fresh.nodeId, name: fresh.name });
           return;
         }
@@ -405,6 +412,23 @@ export function DevicesPage() {
           <CardTitle>{t('devices.list.title')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
+          {!loading && !p2pRunning && (
+            /* #3871: the local P2P service failed to start, so every peer
+             * would misleadingly show "Offline". Say so instead. */
+            <div
+              className="rounded-xl border border-warning/20 bg-warning/5 p-4 flex gap-3 items-start"
+              role="alert"
+              data-testid="devices-p2p-unavailable"
+            >
+              <AlertTriangle
+                className="h-5 w-5 shrink-0 text-warning mt-0.5"
+                aria-hidden="true"
+              />
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {t('devices.p2pUnavailable')}
+              </p>
+            </div>
+          )}
           {loading && (
             <p
               className="text-muted-foreground text-sm"

@@ -11,13 +11,22 @@ export interface DeviceInfo {
   nodeId: string;
   name: string;
   platform: string;
-  /** Live reachability probe; false when the P2P service is not running. */
+  /** Live reachability probe; false when the P2P service is not running
+   *  (check `DeviceListInfo.p2pRunning` to tell that case apart). */
   online: boolean;
   pairedAt: number;
   lastSeenAt: number;
   allowRemoteDelegation: boolean;
   maxExecutionMode: string;
   workspaceRoot?: string | null;
+}
+
+/** The device list plus the local P2P service state (#3871). */
+export interface DeviceListInfo {
+  devices: DeviceInfo[];
+  /** False when the local P2P service did not start: every `online` flag
+   *  then reports "offline" regardless of the real peer state. */
+  p2pRunning: boolean;
 }
 
 /** Generates a one-time pairing ticket for another device to redeem. */
@@ -30,9 +39,10 @@ export async function redeemPairingTicket(ticket: string): Promise<DeviceInfo> {
   return safeInvoke<DeviceInfo>('redeem_pairing_ticket', { ticket });
 }
 
-/** Lists paired devices with a live online/offline status for each. */
-export async function listDevices(): Promise<DeviceInfo[]> {
-  return safeInvoke<DeviceInfo[]>('list_devices');
+/** Lists paired devices with a live online/offline status for each, plus
+ *  whether the local P2P service is running (#3871). */
+export async function listDevices(): Promise<DeviceListInfo> {
+  return safeInvoke<DeviceListInfo>('list_devices');
 }
 
 /** Updates one device's remote Session API permissions. */

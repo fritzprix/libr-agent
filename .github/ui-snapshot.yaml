@@ -1304,6 +1304,32 @@ screens:
       - click: '[data-testid="redeem-button"]'
       - waitFor: '[data-testid^="device-row-"]'
       - waitFor: '[data-testid="import-prompt-dialog"]'
+  # #3871: the P2P-unavailable banner. It renders only when the real
+  # P2pService::start() fails at app startup (the runner has no way to force
+  # that), so the respond: step arms a list_devices response with
+  # p2pRunning: false (safeInvoke consumes it before the real invoke,
+  # src/lib/backend/core.ts). The warning banner must appear next to the
+  # offline peer row instead of leaving every peer silently "Offline".
+  - name: devices-p2p-unavailable
+    steps:
+      - respond:
+          command: list_devices
+          response:
+            devices:
+              - nodeId: '3871e0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0'
+                name: Unreachable Peer
+                platform: linux
+                online: false
+                pairedAt: 1700000000000
+                lastSeenAt: 1700000000000
+                allowRemoteDelegation: true
+                maxExecutionMode: normal
+                workspaceRoot: null
+            p2pRunning: false
+      - goto: /devices
+      - waitFor: '[data-testid="devices-p2p-unavailable"]'
+      - reveal: '[data-testid="devices-p2p-unavailable"]'
+      - waitFor: '[data-testid="devices-p2p-unavailable"]'
   # #3779: short viewport — SidebarContent is the single vertical scroll
   # surface. 1000x560 keeps desktop width (the sidebar would become a mobile
   # Sheet below 768 px) while the fixed header + Main + Library groups no

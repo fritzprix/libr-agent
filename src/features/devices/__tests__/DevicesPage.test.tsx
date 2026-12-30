@@ -57,7 +57,10 @@ describe('DevicesPage (#3660)', () => {
   });
 
   it('lists paired devices with online status', async () => {
-    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
 
     render(<DevicesPage />);
 
@@ -71,7 +74,10 @@ describe('DevicesPage (#3660)', () => {
   });
 
   it('shows the empty state when no device is paired', async () => {
-    vi.mocked(listDevices).mockResolvedValue([]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [],
+      p2pRunning: true,
+    });
 
     render(<DevicesPage />);
 
@@ -79,7 +85,10 @@ describe('DevicesPage (#3660)', () => {
   });
 
   it('revokes a device and removes it locally without a list refresh', async () => {
-    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
     vi.mocked(revokeDevice).mockResolvedValue(undefined);
 
     render(<DevicesPage />);
@@ -102,7 +111,10 @@ describe('DevicesPage (#3660)', () => {
   });
 
   it('generates a pairing ticket and shows it', async () => {
-    vi.mocked(listDevices).mockResolvedValue([]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [],
+      p2pRunning: true,
+    });
     vi.mocked(generatePairingTicket).mockResolvedValue({
       ticket: 'TK-123',
       expiresAt: Date.now() + 60_000,
@@ -133,7 +145,10 @@ describe('DevicesPage model settings import (#3662)', () => {
   });
 
   it('asks to import after redeeming a ticket and Cancel writes nothing', async () => {
-    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
     vi.mocked(redeemPairingTicket).mockResolvedValue(onlineDevice);
 
     render(<DevicesPage />);
@@ -159,7 +174,10 @@ describe('DevicesPage model settings import (#3662)', () => {
   });
 
   it('opens the import dialog with keys included by default; Cancel writes nothing', async () => {
-    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
     vi.mocked(redeemPairingTicket).mockResolvedValue(onlineDevice);
     vi.mocked(previewPeerModelSettings).mockResolvedValue({
       missing: [
@@ -215,7 +233,10 @@ describe('DevicesPage model settings import (#3662)', () => {
   });
 
   it('offers the import on the issuer side when the ticket is redeemed', async () => {
-    vi.mocked(listDevices).mockResolvedValue([]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [],
+      p2pRunning: true,
+    });
     vi.mocked(generatePairingTicket).mockResolvedValue({
       ticket: 'TK-1',
       expiresAt: Date.now() + 60_000,
@@ -239,7 +260,10 @@ describe('DevicesPage model settings import (#3662)', () => {
 
       // The peer shows up in the polled device list: the prompt appears and
       // the ticket display clears.
-      vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+      vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(3000);
       });
@@ -261,7 +285,10 @@ describe('DevicesPage polling and redeem (#3870)', () => {
   });
 
   it('does not start a second listDevices() while the first poll is pending', async () => {
-    vi.mocked(listDevices).mockResolvedValue([]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [],
+      p2pRunning: true,
+    });
     vi.mocked(generatePairingTicket).mockResolvedValue({
       ticket: 'TK-1',
       expiresAt: Date.now() + 60_000,
@@ -283,8 +310,9 @@ describe('DevicesPage polling and redeem (#3870)', () => {
       expect(screen.getByTestId('ticket-display')).toBeInTheDocument();
 
       // The first poll fires and stays pending: hold its promise open.
-      let resolvePoll!: (value: typeof onlineDevice[]) => void;
-      const pending = new Promise<typeof onlineDevice[]>((resolve) => {
+      type ListResult = Awaited<ReturnType<typeof listDevices>>;
+      let resolvePoll!: (value: ListResult) => void;
+      const pending = new Promise<ListResult>((resolve) => {
         resolvePoll = resolve;
       });
       vi.mocked(listDevices).mockReturnValueOnce(pending);
@@ -301,7 +329,7 @@ describe('DevicesPage polling and redeem (#3870)', () => {
 
       // Once it settles, the next poll starts 3 s later (sequential loop).
       await act(async () => {
-        resolvePoll([]);
+        resolvePoll({ devices: [], p2pRunning: true });
         await vi.advanceTimersByTimeAsync(3000);
       });
       expect(listDevices).toHaveBeenCalledTimes(3);
@@ -311,7 +339,10 @@ describe('DevicesPage polling and redeem (#3870)', () => {
   });
 
   it('redeems a ticket and upserts the peer without a list refresh', async () => {
-    vi.mocked(listDevices).mockResolvedValue([]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [],
+      p2pRunning: true,
+    });
     vi.mocked(redeemPairingTicket).mockResolvedValue(onlineDevice);
 
     render(<DevicesPage />);
@@ -340,7 +371,10 @@ describe('DevicesPage permission saves (#3869)', () => {
   });
 
   it('saves optimistically: flips the control, disables the device controls, shows a spinner, and never re-probes the list', async () => {
-    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
     let settleSave!: () => void;
     vi.mocked(updateDevicePermissions).mockReturnValue(
       new Promise<void>((resolve) => {
@@ -390,7 +424,10 @@ describe('DevicesPage permission saves (#3869)', () => {
   });
 
   it('rolls the three permission fields back when the save fails', async () => {
-    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
     vi.mocked(updateDevicePermissions).mockRejectedValue(
       new Error('db down'),
     );
@@ -421,7 +458,10 @@ describe('DevicesPage permission saves (#3869)', () => {
   });
 
   it('trims the workspace root before IPC and resets the input when the save fails', async () => {
-    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
     vi.mocked(updateDevicePermissions).mockRejectedValue(
       new Error('db down'),
     );
@@ -452,14 +492,55 @@ describe('DevicesPage permission saves (#3869)', () => {
   });
 
   it('renders the last-seen timestamp on each device card', async () => {
-    vi.mocked(listDevices).mockResolvedValue([
-      { ...onlineDevice, lastSeenAt: Date.now() - 5 * 60 * 1000 },
-    ]);
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [{ ...onlineDevice, lastSeenAt: Date.now() - 5 * 60 * 1000 }],
+      p2pRunning: true,
+    });
 
     render(<DevicesPage />);
     const lastSeen = await screen.findByTestId('device-last-seen-node-1');
     // The localized label plus a rendered relative time (never the raw epoch).
     expect(lastSeen).toHaveTextContent('Last seen');
     expect(lastSeen.textContent).toMatch(/Last seen\s+\S/);
+  });
+});
+
+describe('DevicesPage P2P unavailable banner (#3871)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getCustomRelayUrl).mockResolvedValue(null);
+  });
+
+  it('shows the banner when the local P2P service is not running', async () => {
+    // Without the service the backend reports every peer offline (#3871).
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [{ ...onlineDevice, online: false }],
+      p2pRunning: false,
+    });
+
+    render(<DevicesPage />);
+
+    const banner = await screen.findByTestId('devices-p2p-unavailable');
+    expect(banner).toBeInTheDocument();
+    expect(banner).toHaveAttribute('role', 'alert');
+    // The localized copy explains the outage and the recovery step.
+    expect(banner).toHaveTextContent(/device connection service/i);
+    // The misleading per-peer status still renders next to the banner.
+    expect(screen.getByTestId('device-status-node-1')).toHaveTextContent(
+      'Offline',
+    );
+  });
+
+  it('shows no banner while the local P2P service is running', async () => {
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [onlineDevice],
+      p2pRunning: true,
+    });
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-status-node-1');
+    expect(
+      screen.queryByTestId('devices-p2p-unavailable'),
+    ).not.toBeInTheDocument();
   });
 });
