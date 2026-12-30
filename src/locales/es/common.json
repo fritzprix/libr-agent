@@ -222,6 +222,7 @@
       "cleared": "URL de relay borrada",
       "restartHint": "La conexión en curso mantiene su relay actual hasta que reinicies la aplicación."
     },
+    "p2pUnavailable": "El servicio de conexión entre dispositivos no se inició, por lo que el estado en línea no está disponible. Reinicie la aplicación e inténtelo de nuevo.",
     "list": {
       "title": "Dispositivos vinculados",
       "loading": "Cargando dispositivos…",

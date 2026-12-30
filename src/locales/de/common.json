@@ -222,6 +222,7 @@
       "cleared": "Relay-URL gelöscht",
       "restartHint": "Die laufende Verbindung behält ihr aktuelles Relay, bis du die App neu startest."
     },
+    "p2pUnavailable": "Der Geräteverbindungsdienst wurde nicht gestartet. Der Online-Status der Geräte ist nicht verfügbar. Starten Sie die App neu und versuchen Sie es erneut.",
     "list": {
       "title": "Verbundene Geräte",
       "loading": "Geräte werden geladen…",

@@ -42,9 +42,16 @@ describe('devices backend bridge (#3660)', () => {
   });
 
   it('listDevices invokes list_devices', async () => {
-    mockSafeInvoke.mockResolvedValue([{ nodeId: 'node-1' }]);
+    // #3871: the command answers with a structured list, not a bare array.
+    mockSafeInvoke.mockResolvedValue({
+      devices: [{ nodeId: 'node-1' }],
+      p2pRunning: true,
+    });
 
-    await expect(listDevices()).resolves.toEqual([{ nodeId: 'node-1' }]);
+    await expect(listDevices()).resolves.toEqual({
+      devices: [{ nodeId: 'node-1' }],
+      p2pRunning: true,
+    });
     expect(mockSafeInvoke).toHaveBeenCalledWith('list_devices');
   });
 

@@ -222,6 +222,7 @@
       "cleared": "URL de relais effacée",
       "restartHint": "La connexion en cours conserve son relais actuel jusqu'au redémarrage de l'application."
     },
+    "p2pUnavailable": "Le service de connexion entre appareils n'a pas démarré ; l'état en ligne des appareils n'est pas disponible. Redémarrez l'application pour réessayer.",
     "list": {
       "title": "Appareils associés",
       "loading": "Chargement des appareils…",

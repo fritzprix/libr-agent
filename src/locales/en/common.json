@@ -222,6 +222,7 @@
       "cleared": "Relay URL cleared",
       "restartHint": "The running connection keeps its current relay until you restart the app."
     },
+    "p2pUnavailable": "The device connection service didn't start, so the online status of your devices isn't available. Restart the app to try again.",
     "list": {
       "title": "Paired devices",
       "loading": "Loading devices…",

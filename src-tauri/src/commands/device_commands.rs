@@ -62,6 +62,17 @@ pub struct PairingTicketDto {
     pub expires_at: i64,
 }
 
+/// The device list plus the state of the local P2P service (#3871).
+/// `p2pRunning: false` means the service failed to start at app startup:
+/// every `online` flag then reports "offline" regardless of the peers, so
+/// the UI shows an availability banner instead of misleading statuses.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceListDto {
+    pub devices: Vec<DeviceDto>,
+    pub p2p_running: bool,
+}
+
 fn require_service() -> Result<Arc<P2pService>, String> {
     try_get_p2p_service().cloned().ok_or_else(|| {
         "The P2P service is not running on this device; restart the app to try again.".to_string()
@@ -97,12 +108,24 @@ pub async fn redeem_pairing_ticket(ticket: String) -> Result<DeviceDto, String> 
 
 /// Lists paired devices with a live online/offline probe for each (#3660).
 /// Probes run in parallel; the per-dial timeout lives inside the service.
-/// Without a running P2P service every device reports offline.
+/// Without a running P2P service every device reports offline and
+/// `p2pRunning` is `false`, so the UI can say the service is unavailable
+/// instead of implying every peer is offline (#3871).
 #[tauri::command]
-pub async fn list_devices() -> Result<Vec<DeviceDto>, String> {
-    let peers = peers_repo().list().await.map_err(|e| e.to_string())?;
+pub async fn list_devices() -> Result<DeviceListDto, String> {
+    list_devices_with(&peers_repo(), try_get_p2p_service().cloned()).await
+}
+
+/// The testable core of [`list_devices`]: the repository and the optional
+/// service are injected so the unavailable state needs no global state.
+async fn list_devices_with(
+    peers_repo: &SqliteKnownPeersRepository,
+    service: Option<Arc<P2pService>>,
+) -> Result<DeviceListDto, String> {
+    let peers = peers_repo.list().await.map_err(|e| e.to_string())?;
+    let p2p_running = service.is_some();
     let mut online = vec![false; peers.len()];
-    if let Some(service) = try_get_p2p_service() {
+    if let Some(service) = service {
         let service = service.clone();
         let mut probes = tokio::task::JoinSet::new();
         for (index, peer) in peers.iter().enumerate() {
@@ -117,11 +140,14 @@ pub async fn list_devices() -> Result<Vec<DeviceDto>, String> {
             }
         }
     }
-    Ok(peers
-        .iter()
-        .zip(online)
-        .map(|(peer, is_online)| DeviceDto::from_peer(peer, is_online))
-        .collect())
+    Ok(DeviceListDto {
+        devices: peers
+            .iter()
+            .zip(online)
+            .map(|(peer, is_online)| DeviceDto::from_peer(peer, is_online))
+            .collect(),
+        p2p_running,
+    })
 }
 
 /// Canonicalizes an execution mode ceiling, rejecting unknown values instead
@@ -281,5 +307,74 @@ mod tests {
         assert_eq!(canonical_execution_mode("yolo").unwrap(), "yolo");
         assert_eq!(canonical_execution_mode("unsafe").unwrap(), "unsafe");
         assert!(canonical_execution_mode("turbo").is_err());
+    }
+
+    /// #3871: with no P2P service running the list reports
+    /// `p2pRunning: false` and every device offline, so the UI can show the
+    /// availability banner instead of misleading per-peer statuses.
+    #[tokio::test]
+    async fn list_devices_without_a_p2p_service_flags_the_unavailable_state() {
+        use sea_orm::sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+        use sea_orm::{ActiveValue::Set, ConnectionTrait, SqlxSqliteConnector};
+        use sea_orm_migration::MigratorTrait;
+        use std::str::FromStr;
+
+        let dir = std::env::temp_dir().join(format!(
+            "libragent_device_cmds_test_{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("db.sqlite").to_string_lossy().to_string();
+        crate::lifecycle::database::register_sqlite_vec();
+        let options =
+            SqliteConnectOptions::from_str(&crate::utils::sqlite::format_sqlite_url(&path))
+                .expect("sqlite url")
+                .create_if_missing(true);
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options)
+            .await
+            .expect("migration pool");
+        let migrate_db = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
+        crate::migration::Migrator::up(&migrate_db, None)
+            .await
+            .expect("migrations");
+        migrate_db
+            .close()
+            .await
+            .expect("close migration connection");
+        let db = crate::lifecycle::database::connect_sqlite_with_app_pragmas(&path, false)
+            .await
+            .expect("file db");
+        let repo = SqliteKnownPeersRepository::new(db.clone());
+        repo.insert(known_peer::ActiveModel {
+            node_id: Set("node-1".to_string()),
+            name: Set("Laptop".to_string()),
+            platform: Set("linux".to_string()),
+            last_known_addrs: Set("[]".to_string()),
+            relay_url: Set(None),
+            paired_at: Set(100),
+            last_seen_at: Set(200),
+            allow_remote_delegation: Set(true),
+            max_execution_mode: Set("normal".to_string()),
+            workspace_root: Set(None),
+        })
+        .await
+        .expect("insert peer");
+
+        let list = list_devices_with(&repo, None)
+            .await
+            .expect("list without service");
+        assert!(!list.p2p_running);
+        assert_eq!(list.devices.len(), 1);
+        assert!(!list.devices[0].online);
+        assert_eq!(list.devices[0].node_id, "node-1");
+
+        // The wire shape the frontend reads (#3871).
+        let json = serde_json::to_value(&list).expect("serialize");
+        assert_eq!(json["p2pRunning"], serde_json::Value::Bool(false));
+        assert_eq!(json["devices"][0]["online"], serde_json::Value::Bool(false));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
