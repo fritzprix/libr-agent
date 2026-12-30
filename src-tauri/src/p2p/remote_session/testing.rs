@@ -84,7 +84,8 @@ pub async fn migrated_db(dir: &Path, tag: &str) -> DatabaseConnection {
 
 /// A test device: its own migrated database and a P2P service bound with the
 /// given remote Session API context (#3659). The caller decides whether the
-/// background accept/reconnect tasks run.
+/// background accept/reconnect tasks run. Relays are disabled via the #3873
+/// test seam so tests never reach the n0 production relays.
 pub async fn test_device(
     dir: &Path,
     tag: &str,
@@ -92,9 +93,14 @@ pub async fn test_device(
 ) -> (P2pService, DatabaseConnection) {
     let db = migrated_db(dir, tag).await;
     let key = iroh::SecretKey::generate();
-    let service = P2pService::bind_with_remote(key, db.clone(), remote)
-        .await
-        .expect("bind p2p service");
+    let service = P2pService::bind_with_relay_mode(
+        key,
+        db.clone(),
+        remote,
+        iroh::endpoint::RelayMode::Disabled,
+    )
+    .await
+    .expect("bind p2p service");
     (service, db)
 }
 

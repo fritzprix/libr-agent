@@ -83,9 +83,9 @@ use commands::browser_commands::*;
 use commands::dataset_commands::export_dataset;
 #[cfg(feature = "gui")]
 use commands::device_commands::{
-    apply_peer_model_settings, generate_pairing_ticket, get_custom_relay_url, list_devices,
-    preview_peer_model_settings, redeem_pairing_ticket, revoke_device, set_custom_relay_url,
-    update_device_permissions,
+    apply_peer_model_settings, generate_pairing_ticket, get_custom_relay_url, get_lan_only,
+    list_devices, preview_peer_model_settings, redeem_pairing_ticket, revoke_device,
+    set_custom_relay_url, set_lan_only, update_device_permissions,
 };
 #[cfg(feature = "gui")]
 use commands::download_commands::{
@@ -465,6 +465,8 @@ pub(crate) fn configure_tauri_builder(
             revoke_device,
             get_custom_relay_url,
             set_custom_relay_url,
+            get_lan_only,
+            set_lan_only,
             preview_peer_model_settings,
             apply_peer_model_settings,
             export_migration,

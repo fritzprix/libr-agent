@@ -75,6 +75,16 @@ export async function setCustomRelayUrl(url: string | null): Promise<void> {
   return safeInvoke<void>('set_custom_relay_url', { url });
 }
 
+/** The current LAN-only setting (#3873); `false` when unset. */
+export async function getLanOnly(): Promise<boolean> {
+  return safeInvoke<boolean>('get_lan_only');
+}
+
+/** Sets the LAN-only setting (#3873); applies after an app restart. */
+export async function setLanOnly(lanOnly: boolean): Promise<void> {
+  return safeInvoke<void>('set_lan_only', { lanOnly });
+}
+
 /** One importable model/provider settings entry (#3662). */
 export interface ModelSettingsImportEntry {
   /** Entry category. */

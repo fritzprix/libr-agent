@@ -1,9 +1,9 @@
 //! One-time pairing tickets (#3658).
 //!
-//! A ticket carries the issuer's node ID, its direct addresses, the custom
-//! relay URL when set, a random one-time secret, and an expiry time. The
-//! ticket string is `libragent-p2p:1:<base64url of the JSON payload>` and is
-//! exchanged out-of-band (QR code, copy-paste, ...).
+//! A ticket carries the issuer's node ID, its direct addresses, the relay URL
+//! when the issuer's endpoint has one (#3873), a random one-time secret, and
+//! an expiry time. The ticket string is `libragent-p2p:1:<base64url of the JSON payload>`
+//! and is exchanged out-of-band (QR code, copy-paste, ...).
 
 use anyhow::{Context, Result};
 use base64::Engine;
@@ -19,7 +19,8 @@ pub struct PairingTicket {
     pub node_id: String,
     /// Direct socket addresses of the issuer, as strings.
     pub addrs: Vec<String>,
-    /// Custom relay URL, when the issuer has one set.
+    /// Relay URL of the issuer's endpoint, when it has one (built-in default
+    /// or custom relay, #3873).
     pub relay_url: Option<String>,
     /// Random one-time secret, hex.
     pub secret: String,

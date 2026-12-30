@@ -3,13 +3,13 @@
 //! Thin wrappers over the #3658 pairing service (`crate::p2p`) and the
 //! #3658/#3659 `known_peers` repository: pairing tickets, the device list
 //! with a live online probe, per-peer remote Session API permissions,
-//! revoke, and the `p2p.customRelayUrl` setting.
+//! revoke, and the `p2p.customRelayUrl` / `p2p.lanOnly` relay settings.
 
 use crate::entity::known_peer;
 use crate::execution_mode::ExecutionMode;
 use crate::p2p::{
     model_settings_import::{self, ApplySummary, ModelSettingsPreview},
-    P2pService, CUSTOM_RELAY_SETTING_KEY,
+    P2pService, CUSTOM_RELAY_SETTING_KEY, LAN_ONLY_SETTING_KEY,
 };
 use crate::repositories::known_peers_repository::{
     KnownPeersRepository, SqliteKnownPeersRepository,
@@ -227,6 +227,26 @@ pub async fn set_custom_relay_url(url: Option<String>) -> Result<(), String> {
             .map_err(|e| e.to_string())?,
     }
     Ok(())
+}
+
+/// The current `p2p.lanOnly` setting (#3873): `false` when unset.
+#[tauri::command]
+pub async fn get_lan_only() -> Result<bool, String> {
+    P2pService::lan_only_enabled(get_settings_repository())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Sets the `p2p.lanOnly` setting (#3873): when `true`, the endpoint disables
+/// the public relays and pairs peers on the local network only. The running
+/// endpoint keeps its current relay mode until the app restarts.
+#[tauri::command]
+pub async fn set_lan_only(lan_only: bool) -> Result<(), String> {
+    get_settings_repository()
+        .set(LAN_ONLY_SETTING_KEY, serde_json::Value::Bool(lan_only))
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// Previews what importing the paired device's model and provider settings

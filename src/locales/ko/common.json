@@ -216,6 +216,11 @@
     "relay": {
       "title": "사용자 지정 릴레이 URL",
       "description": "필요 시 직접 운영하는 릴레이 서버를 통해 연결합니다.",
+      "lanOnly": {
+        "label": "LAN 전용 (공개 릴레이 미사용)",
+        "description": "공개 릴레이 없이 같은 네트워크의 기기에서만 연결합니다. 앱을 다시 시작하면 적용됩니다.",
+        "saved": "LAN 전용 설정을 저장했습니다"
+      },
       "placeholder": "https://relay.example:443",
       "save": "저장",
       "saved": "릴레이 URL을 저장했습니다",

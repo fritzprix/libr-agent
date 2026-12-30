@@ -1,6 +1,6 @@
 ---
 title: Devices
-description: 'Pair other devices, manage remote control permissions, import model settings, and configure a custom relay URL.'
+description: 'Pair other devices, manage remote control permissions, import model settings, and configure relay settings.'
 ---
 
 # Devices
@@ -45,12 +45,21 @@ In **Paired devices**, check each device's **Online / Offline** status and adjus
 
 ---
 
-## Custom relay URL
+## Relay connections
+
+By default the app uses built-in public relays, so your devices can connect even when they are on different networks.
+
+### LAN only
+
+To skip public relays, turn on the **LAN only (no public relays)** switch in the relay card on the Devices page. Devices then connect directly over your local network only.
+
+### Custom relay URL
 
 To route connections through your own relay server, enter its address under **Custom relay URL** and select **Save**.
 
 - Save an empty field to clear the custom relay URL.
-- The running connection keeps its current relay until you restart the app.
+- A custom relay URL takes priority over the LAN-only setting.
+- Relay setting changes do not apply to the running connection; they take effect after you restart the app.
 
 ---
 

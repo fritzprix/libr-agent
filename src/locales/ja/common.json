@@ -216,6 +216,11 @@
     "relay": {
       "title": "カスタムリレーURL",
       "description": "必要に応じて自分で運営するリレーサーバー経由で接続します。",
+      "lanOnly": {
+        "label": "LAN のみ（公開リレーを使用しない）",
+        "description": "公開リレーを使わず、同じネットワーク内の機器のみで接続します。アプリを再起動すると適用されます。",
+        "saved": "LAN のみの設定を保存しました"
+      },
       "placeholder": "https://relay.example:443",
       "save": "保存",
       "saved": "リレーURLを保存しました",

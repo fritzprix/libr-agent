@@ -9,10 +9,12 @@ vi.mock('sonner', () => ({
 vi.mock('@/lib/backend/devices', () => ({
   generatePairingTicket: vi.fn(),
   getCustomRelayUrl: vi.fn(),
+  getLanOnly: vi.fn(),
   listDevices: vi.fn(),
   redeemPairingTicket: vi.fn(),
   revokeDevice: vi.fn(),
   setCustomRelayUrl: vi.fn(),
+  setLanOnly: vi.fn(),
   updateDevicePermissions: vi.fn(),
   previewPeerModelSettings: vi.fn(),
   applyPeerModelSettings: vi.fn(),
@@ -28,10 +30,12 @@ import {
   applyPeerModelSettings,
   generatePairingTicket,
   getCustomRelayUrl,
+  getLanOnly,
   listDevices,
   previewPeerModelSettings,
   redeemPairingTicket,
   revokeDevice,
+  setLanOnly,
   updateDevicePermissions,
 } from '@/lib/backend/devices';
 import { DevicesPage } from '../DevicesPage';
@@ -54,6 +58,7 @@ describe('DevicesPage (#3660)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getCustomRelayUrl).mockResolvedValue(null);
+    vi.mocked(getLanOnly).mockResolvedValue(false);
   });
 
   it('lists paired devices with online status', async () => {
@@ -82,6 +87,27 @@ describe('DevicesPage (#3660)', () => {
     render(<DevicesPage />);
 
     expect(await screen.findByTestId('devices-empty')).toBeInTheDocument();
+  });
+
+  it('saves the LAN-only setting when the relay switch is toggled (#3873)', async () => {
+    vi.mocked(listDevices).mockResolvedValue({
+      devices: [],
+      p2pRunning: true,
+    });
+
+    render(<DevicesPage />);
+    const toggle = await screen.findByTestId('lan-only-switch');
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(setLanOnly).toHaveBeenCalledWith(true));
+    await waitFor(() =>
+      expect(screen.getByTestId('lan-only-switch')).toHaveAttribute(
+        'aria-checked',
+        'true',
+      ),
+    );
   });
 
   it('revokes a device and removes it locally without a list refresh', async () => {
@@ -136,6 +162,7 @@ describe('DevicesPage model settings import (#3662)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getCustomRelayUrl).mockResolvedValue(null);
+    vi.mocked(getLanOnly).mockResolvedValue(false);
     vi.mocked(previewPeerModelSettings).mockResolvedValue(emptyPreview);
     vi.mocked(applyPeerModelSettings).mockResolvedValue({
       added: 0,
@@ -368,6 +395,7 @@ describe('DevicesPage permission saves (#3869)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(getCustomRelayUrl).mockResolvedValue(null);
+    vi.mocked(getLanOnly).mockResolvedValue(false);
   });
 
   it('saves optimistically: flips the control, disables the device controls, shows a spinner, and never re-probes the list', async () => {

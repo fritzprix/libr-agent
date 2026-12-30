@@ -216,6 +216,11 @@
     "relay": {
       "title": "URL de relay personalizada",
       "description": "Opcionalmente enruta las conexiones por tu propio servidor relay.",
+      "lanOnly": {
+        "label": "Solo LAN (sin relays públicos)",
+        "description": "Conecta los dispositivos directamente en tu red local, sin relays públicos. Se aplica al reiniciar la aplicación.",
+        "saved": "Ajuste de solo LAN guardado"
+      },
       "placeholder": "https://relay.example:443",
       "save": "Guardar",
       "saved": "URL de relay guardada",

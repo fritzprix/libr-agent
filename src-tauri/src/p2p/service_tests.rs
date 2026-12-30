@@ -50,7 +50,12 @@ async fn new_test_device(
     let db = crate::lifecycle::database::connect_sqlite_with_app_pragmas(&path, false)
         .await
         .expect("file db");
-    let svc = P2pService::bind(key.clone(), db.clone()).await.unwrap();
+    // Test seam (#3873): bind with relays disabled so test devices never
+    // reach the n0 production relays.
+    let svc =
+        P2pService::bind_with_relay_mode(key.clone(), db.clone(), None, RelayMode::Disabled)
+            .await
+            .unwrap();
     if with_background {
         svc.spawn_background();
     }
@@ -93,7 +98,9 @@ async fn paired_devices_reconnect_after_restart_without_pairing() {
     pair(&a, &b).await;
 
     // "Restart" device b: same key, same database, fresh service.
-    let b2 = P2pService::bind(b_key, b_db).await.unwrap();
+    let b2 = P2pService::bind_with_relay_mode(b_key, b_db, None, RelayMode::Disabled)
+        .await
+        .unwrap();
     // One-shot reconnect (the background sweep would take up to 60s).
     let peers = b2.peers.list().await.unwrap();
     let a_peer = peers
@@ -434,4 +441,123 @@ fn relay_url_unwraps_the_json_encoded_setting_text() {
     // A stored JSON null must not stringify to "null" and reach
     // RelayUrl::parse (#3660 review S1.1).
     assert_eq!(P2pService::relay_url_from_stored("null").as_deref(), None);
+}
+
+// #3873: the relay policy resolved from settings. Every case runs against
+// a real migrated database so the settings path (JSON-encoded values) is
+// exercised exactly as in production.
+
+async fn settings_repo_for_test(
+    dir: &Path,
+    tag: &str,
+) -> (DatabaseConnection, SqliteSettingsRepository) {
+    let db = crate::p2p::remote_session::testing::migrated_db(dir, tag).await;
+    let repo = SqliteSettingsRepository::new(db.clone());
+    (db, repo)
+}
+
+#[tokio::test]
+async fn relay_mode_defaults_to_builtin_relays_when_unset() {
+    let dir = temp_dir("relay_default").await;
+    let (_db, repo) = settings_repo_for_test(&dir, "relay_default").await;
+    assert_eq!(
+        P2pService::relay_mode(&repo).await.unwrap(),
+        RelayMode::Default,
+        "unset settings must select iroh's built-in production relays"
+    );
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn relay_mode_uses_the_custom_url_when_set() {
+    let dir = temp_dir("relay_custom").await;
+    let (_db, repo) = settings_repo_for_test(&dir, "relay_custom").await;
+    repo.set(
+        CUSTOM_RELAY_SETTING_KEY,
+        serde_json::Value::String("https://relay.example:443".to_string()),
+    )
+    .await
+    .unwrap();
+    let mode = P2pService::relay_mode(&repo).await.unwrap();
+    assert!(
+        matches!(mode, RelayMode::Custom(_)),
+        "a custom relay URL must win over the built-in relays: {mode:?}"
+    );
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn relay_mode_lan_only_disables_relays() {
+    let dir = temp_dir("relay_lan").await;
+    let (_db, repo) = settings_repo_for_test(&dir, "relay_lan").await;
+    repo.set(LAN_ONLY_SETTING_KEY, serde_json::Value::Bool(true))
+        .await
+        .unwrap();
+    assert_eq!(
+        P2pService::relay_mode(&repo).await.unwrap(),
+        RelayMode::Disabled,
+        "p2p.lanOnly must disable the public relays"
+    );
+    // An unset or non-bool `p2p.lanOnly` never locks relays off.
+    repo.set(
+        LAN_ONLY_SETTING_KEY,
+        serde_json::Value::String("yes".into()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        P2pService::relay_mode(&repo).await.unwrap(),
+        RelayMode::Default
+    );
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn relay_mode_custom_url_wins_over_lan_only() {
+    let dir = temp_dir("relay_both").await;
+    let (_db, repo) = settings_repo_for_test(&dir, "relay_both").await;
+    repo.set(
+        CUSTOM_RELAY_SETTING_KEY,
+        serde_json::Value::String("https://relay.example:443".to_string()),
+    )
+    .await
+    .unwrap();
+    repo.set(LAN_ONLY_SETTING_KEY, serde_json::Value::Bool(true))
+        .await
+        .unwrap();
+    let mode = P2pService::relay_mode(&repo).await.unwrap();
+    assert!(
+        matches!(mode, RelayMode::Custom(_)),
+        "an explicit custom relay URL must win over LAN-only: {mode:?}"
+    );
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn relay_mode_invalid_custom_url_is_an_error() {
+    let dir = temp_dir("relay_invalid").await;
+    let (_db, repo) = settings_repo_for_test(&dir, "relay_invalid").await;
+    repo.set(
+        CUSTOM_RELAY_SETTING_KEY,
+        serde_json::Value::String("not a url".to_string()),
+    )
+    .await
+    .unwrap();
+    assert!(
+        P2pService::relay_mode(&repo).await.is_err(),
+        "an invalid custom relay URL must fail fast, not silently fall back"
+    );
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn lan_only_enabled_reads_the_stored_bool() {
+    let dir = temp_dir("lan_flag").await;
+    let (_db, repo) = settings_repo_for_test(&dir, "lan_flag").await;
+    assert!(!P2pService::lan_only_enabled(&repo).await.unwrap());
+    repo.set(LAN_ONLY_SETTING_KEY, serde_json::Value::Bool(true))
+        .await
+        .unwrap();
+    assert!(P2pService::lan_only_enabled(&repo).await.unwrap());
+    cleanup(&dir);
 }
