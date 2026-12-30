@@ -236,7 +236,9 @@
       "workspaceRootPlaceholder": "/許可するワークスペース/パス",
       "revoke": "取り消す",
       "revoked": "{{name}} を削除しました",
-      "permissionsSaved": "権限を保存しました"
+      "permissionsSaved": "権限を保存しました",
+      "lastSeen": "最終確認 {{time}}",
+      "saving": "保存中..."
     },
     "mode": {
       "normal": "標準",

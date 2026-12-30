@@ -236,7 +236,9 @@
       "workspaceRootPlaceholder": "/path/to/allowed/workspace",
       "revoke": "Revoke",
       "revoked": "{{name}} was removed",
-      "permissionsSaved": "Permissions saved"
+      "permissionsSaved": "Permissions saved",
+      "lastSeen": "Last seen {{time}}",
+      "saving": "Saving..."
     },
     "mode": {
       "normal": "Normal",

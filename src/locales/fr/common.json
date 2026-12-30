@@ -236,7 +236,9 @@
       "workspaceRootPlaceholder": "/chemin/vers/l'espace autorisé",
       "revoke": "Dissocier",
       "revoked": "{{name}} a été retiré",
-      "permissionsSaved": "Autorisations enregistrées"
+      "permissionsSaved": "Autorisations enregistrées",
+      "lastSeen": "Vu pour la dernière fois {{time}}",
+      "saving": "Enregistrement..."
     },
     "mode": {
       "normal": "Normal",

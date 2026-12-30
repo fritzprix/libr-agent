@@ -236,7 +236,9 @@
       "workspaceRootPlaceholder": "/允许的工作区/路径",
       "revoke": "移除",
       "revoked": "已移除 {{name}}",
-      "permissionsSaved": "权限已保存"
+      "permissionsSaved": "权限已保存",
+      "lastSeen": "最后确认 {{time}}",
+      "saving": "保存中..."
     },
     "mode": {
       "normal": "标准",
