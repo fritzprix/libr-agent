@@ -428,11 +428,23 @@ export function DevicesPage() {
                   </div>
                   <div className="flex items-center gap-2">
                     {saving && (
-                      <Loader2
-                        className="text-muted-foreground h-3.5 w-3.5 animate-spin"
+                      /* The testid sits on a static wrapper, not the
+                       * rotating svg: a CSS rotation changes the element's
+                       * own bounding box every frame, so the CI settle check
+                       * (ci-ui-snapshot.mjs settleOnScreen) can never
+                       * stabilize on macOS. Transforms on children do not
+                       * affect the wrapper's border box (#3869, #3825
+                       * convention). */
+                      <span
+                        className="text-muted-foreground inline-flex"
                         aria-label={t('devices.device.saving')}
                         data-testid={`device-saving-${device.nodeId}`}
-                      />
+                      >
+                        <Loader2
+                          className="h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                      </span>
                     )}
                     <Badge
                       variant={device.online ? 'default' : 'secondary'}
