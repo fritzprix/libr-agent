@@ -8,13 +8,14 @@
 
 use std::collections::HashMap;
 use std::future::IntoFuture;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, Context, Result};
 use iroh::endpoint::presets;
 use iroh::endpoint::{Connection, Incoming, RelayMode};
-use iroh::{Endpoint, EndpointAddr, PublicKey, RelayUrl, SecretKey};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayUrl, SecretKey, TransportAddr};
 use sea_orm::{ActiveValue, DatabaseConnection};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -44,6 +45,11 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 /// Upper bound for a Hello message on the wire.
 const MAX_HELLO_BYTES: usize = 64 * 1024;
+/// Maximum number of direct addresses stored per peer (#3872): the
+/// self-reported Hello addrs come first and observed inbound socket
+/// addresses are appended up to this bound, so a multi-homed or churny
+/// peer cannot grow its record without limit.
+const MAX_STORED_ADDRS: usize = 16;
 
 /// A pending one-time pairing secret held by the issuing device.
 #[derive(Clone, Debug)]
@@ -350,13 +356,64 @@ pub(crate) fn endpoint_addr_from_peer(peer: &known_peer::Model) -> Result<Endpoi
     endpoint_addr_from_parts(&node_id, &addrs, peer.relay_url.as_deref())
 }
 
-/// Stores (or refreshes) a peer from a Hello message (#3658).
+/// The direct socket addresses observed on an inbound connection (#3872):
+/// the peer's address on its established QUIC paths. On multi-homed hosts
+/// (VPN, Docker bridges, several NICs) a peer's self-reported Hello addrs
+/// can omit or deprioritize the very socket it connected from; the observed
+/// address is one we know reaches the peer right now. Relay and custom
+/// paths carry no peer socket address and are skipped. The selected path
+/// comes first.
+fn observed_direct_addrs(conn: &Connection) -> Vec<SocketAddr> {
+    let paths = conn.paths();
+    let mut selected = Vec::new();
+    let mut others = Vec::new();
+    for path in paths.iter() {
+        if let TransportAddr::Ip(addr) = path.remote_addr() {
+            if path.is_selected() {
+                selected.push(*addr);
+            } else {
+                others.push(*addr);
+            }
+        }
+    }
+    selected.extend(others);
+    selected
+}
+
+/// Merges the self-reported Hello addrs with the observed inbound socket
+/// addresses (#3872): the observed addresses go first — they are sockets we
+/// know reach the peer right now, and on a multi-homed host advertising
+/// `MAX_STORED_ADDRS` self-reported addrs they must not be truncated away —
+/// followed by the unseen Hello entries. Duplicates are dropped and the
+/// combined list is bounded by `MAX_STORED_ADDRS`.
+fn merge_addrs(hello_addrs: &[String], observed: &[SocketAddr]) -> Vec<String> {
+    let mut merged: Vec<String> = Vec::new();
+    let candidates = observed
+        .iter()
+        .map(ToString::to_string)
+        .chain(hello_addrs.iter().cloned());
+    for addr in candidates {
+        if merged.len() >= MAX_STORED_ADDRS {
+            break;
+        }
+        if !merged.contains(&addr) {
+            merged.push(addr);
+        }
+    }
+    merged
+}
+
+/// Stores (or refreshes) a peer from a Hello message (#3658). `observed`
+/// carries the direct socket addresses seen on the inbound connection
+/// (#3872) and is empty for the outbound-dial pairing path.
 async fn store_peer(
     peers: &SqliteKnownPeersRepository,
     hello: &Hello,
+    observed: &[SocketAddr],
 ) -> Result<known_peer::Model> {
     let now = now_ms();
-    let addrs_json = serde_json::to_string(&hello.addrs).context("addrs serialize failed")?;
+    let addrs_json = serde_json::to_string(&merge_addrs(&hello.addrs, observed))
+        .context("addrs serialize failed")?;
     if peers.get(&hello.node_id).await?.is_some() {
         peers
             .update_contact(&hello.node_id, now, &addrs_json, hello.relay_url.as_deref())
@@ -411,7 +468,7 @@ async fn pair_as_redeemer(
             "issuer hello node_id does not match the connection"
         ));
     }
-    let peer = store_peer(peers, &reply).await?;
+    let peer = store_peer(peers, &reply, &[]).await?;
     conn.close(0u8.into(), b"paired");
     Ok(peer)
 }
@@ -453,7 +510,10 @@ async fn pair_as_issuer(
         }
         entry.used = true;
     }
-    store_peer(peers, &hello).await?;
+    // #3872: persist the socket the peer actually connected from, alongside
+    // its self-reported addrs, before storing the record.
+    let observed = observed_direct_addrs(&conn);
+    store_peer(peers, &hello, &observed).await?;
     let reply = serde_json::to_vec(&build_hello(endpoint, my_node_id, None))
         .context("reply serialize failed")?;
     send.write_all(&reply).await.context("reply write failed")?;
@@ -482,7 +542,12 @@ async fn handle_paired_conn(
     if hello.node_id != conn.remote_id().to_string() {
         return Err(anyhow!("hello node_id does not match the connection"));
     }
-    let addrs_json = serde_json::to_string(&hello.addrs).context("addrs serialize failed")?;
+    // #3872: merge the observed inbound socket address into the stored list
+    // so a self-reported list that omits the routable socket cannot make the
+    // peer undialable for outbound probes.
+    let observed = observed_direct_addrs(&conn);
+    let addrs_json = serde_json::to_string(&merge_addrs(&hello.addrs, &observed))
+        .context("addrs serialize failed")?;
     peers
         .update_contact(
             &hello.node_id,
@@ -663,266 +728,6 @@ async fn dial_and_exchange(
     conn.close(0u8.into(), b"done");
     Ok(())
 }
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use sea_orm::sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-    use sea_orm::{ConnectionTrait, SqlxSqliteConnector};
-    use sea_orm_migration::MigratorTrait;
-    use std::path::Path;
-    use std::str::FromStr;
-
-    async fn temp_dir(tag: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("libragent_p2p_test_{tag}_{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    fn cleanup(dir: &Path) {
-        let _ = std::fs::remove_dir_all(dir);
-    }
-
-    /// A test device: its own migrated SQLite file, a fresh key, and
-    /// (optionally) the background tasks running.
-    async fn new_test_device(
-        dir: &Path,
-        tag: &str,
-        with_background: bool,
-    ) -> (P2pService, SecretKey, DatabaseConnection) {
-        let key = SecretKey::generate();
-        let path = dir
-            .join(format!("db_{tag}.sqlite"))
-            .to_string_lossy()
-            .to_string();
-        // Migrations run on a single connection, as in startup: table-rebuild
-        // migrations hop across pooled connections otherwise.
-        crate::lifecycle::database::register_sqlite_vec();
-        let options =
-            SqliteConnectOptions::from_str(&crate::utils::sqlite::format_sqlite_url(&path))
-                .expect("sqlite url")
-                .create_if_missing(true);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(1)
-            .connect_with(options)
-            .await
-            .expect("migration pool");
-        let migrate_db = SqlxSqliteConnector::from_sqlx_sqlite_pool(pool);
-        migration::Migrator::up(&migrate_db, None)
-            .await
-            .expect("migrations");
-        migrate_db
-            .close()
-            .await
-            .expect("close migration connection");
-        let db = crate::lifecycle::database::connect_sqlite_with_app_pragmas(&path, false)
-            .await
-            .expect("file db");
-        let svc = P2pService::bind(key.clone(), db.clone()).await.unwrap();
-        if with_background {
-            svc.spawn_background();
-        }
-        (svc, key, db)
-    }
-
-    /// One-shot pairing of two devices through a ticket (#3658 test scenario).
-    async fn pair(a: &P2pService, b: &P2pService) {
-        let ticket = a.generate_ticket().await.unwrap();
-        b.redeem_ticket(&ticket.encode().unwrap()).await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn ticket_pairs_two_devices_and_stores_both_with_addrs() {
-        let dir = temp_dir("pair").await;
-        let (a, _, _) = new_test_device(&dir, "a", true).await;
-        let (b, _, _) = new_test_device(&dir, "b", true).await;
-
-        pair(&a, &b).await;
-
-        // The redeemer stored the issuer with its addresses ...
-        let stored_a = b.peers.get(a.node_id()).await.unwrap().unwrap();
-        let addrs: Vec<String> = serde_json::from_str(&stored_a.last_known_addrs).unwrap();
-        assert!(
-            !addrs.is_empty(),
-            "peer must be stored with last_known_addrs"
-        );
-        assert_eq!(stored_a.name, device_name());
-        // ... and the issuer stored the redeemer.
-        assert!(a.peers.get(b.node_id()).await.unwrap().is_some());
-
-        cleanup(&dir);
-    }
-
-    #[tokio::test]
-    async fn paired_devices_reconnect_after_restart_without_pairing() {
-        let dir = temp_dir("reconnect").await;
-        let (a, _, _) = new_test_device(&dir, "a", true).await;
-        let (b, b_key, b_db) = new_test_device(&dir, "b", true).await;
-        pair(&a, &b).await;
-
-        // "Restart" device b: same key, same database, fresh service.
-        let b2 = P2pService::bind(b_key, b_db).await.unwrap();
-        // One-shot reconnect (the background sweep would take up to 60s).
-        let peers = b2.peers.list().await.unwrap();
-        let a_peer = peers
-            .iter()
-            .find(|p| p.node_id == *a.node_id())
-            .unwrap()
-            .clone();
-        dial_and_exchange(&b2.endpoint, &b2.peers, &a_peer, b2.node_id())
-            .await
-            .unwrap();
-
-        // a accepted the reconnect from the already-known node ID.
-        assert!(a.peers.get(b2.node_id()).await.unwrap().is_some());
-
-        cleanup(&dir);
-    }
-
-    #[tokio::test]
-    async fn reused_ticket_is_rejected() {
-        let dir = temp_dir("reuse").await;
-        let (a, _, _) = new_test_device(&dir, "a", true).await;
-        let (c, _, _) = new_test_device(&dir, "c", true).await;
-        let (d, _, _) = new_test_device(&dir, "d", true).await;
-
-        let ticket = a.generate_ticket().await.unwrap();
-        let text = ticket.encode().unwrap();
-        // First redemption pairs c ...
-        c.redeem_ticket(&text).await.unwrap();
-        // ... the same ticket must not pair d.
-        assert!(d.redeem_ticket(&text).await.is_err());
-        assert!(a.peers.get(d.node_id()).await.unwrap().is_none());
-
-        cleanup(&dir);
-    }
-
-    #[tokio::test]
-    async fn expired_ticket_is_rejected_before_dialing() {
-        let dir = temp_dir("expired").await;
-        let (a, _, _) = new_test_device(&dir, "a", false).await;
-        let (c, _, _) = new_test_device(&dir, "c", false).await;
-
-        let mut ticket = a.generate_ticket().await.unwrap();
-        ticket.expires_at = now_ms() - 1;
-        let text = ticket.encode().unwrap();
-
-        assert!(c.redeem_ticket(&text).await.is_err());
-        assert!(a.peers.get(c.node_id()).await.unwrap().is_none());
-
-        cleanup(&dir);
-    }
-
-    #[tokio::test]
-    async fn connection_from_unpaired_node_is_closed_and_not_stored() {
-        let dir = temp_dir("gate").await;
-        let (a, _, _) = new_test_device(&dir, "a", true).await;
-        let (c, _, _) = new_test_device(&dir, "c", true).await;
-
-        // c dials a directly, as an unpaired peer without a ticket would.
-        let a_addr = a.endpoint.addr();
-        let conn = timeout(Duration::from_secs(5), c.endpoint.connect(a_addr, ALPN))
-            .await
-            .unwrap()
-            .unwrap();
-        let (mut send, mut recv) = conn.open_bi().await.unwrap();
-        let hello = serde_json::to_vec(&build_hello(&c.endpoint, c.node_id(), None)).unwrap();
-        send.write_all(&hello).await.unwrap();
-        send.finish().unwrap();
-
-        // a must not answer with a valid pairing hello.
-        let outcome = timeout(Duration::from_secs(5), recv.read_to_end(MAX_HELLO_BYTES)).await;
-        let got_valid_reply = match outcome {
-            Ok(Ok(bytes)) => serde_json::from_slice::<Hello>(&bytes).is_ok(),
-            _ => false,
-        };
-        assert!(
-            !got_valid_reply,
-            "unpaired peer must not receive a pairing reply"
-        );
-        assert!(a.peers.get(c.node_id()).await.unwrap().is_none());
-
-        cleanup(&dir);
-    }
-
-    /// #3868: a failed incoming QUIC handshake (here: a dial with an ALPN the
-    /// issuer does not serve) must not tear down the accept loop; a later
-    /// pairing through the same endpoint must still succeed.
-    #[tokio::test]
-    async fn failed_incoming_handshake_keeps_accept_loop_alive() {
-        let dir = temp_dir("handshake_fail").await;
-        let (a, _, _) = new_test_device(&dir, "a", true).await;
-        let (b, _, _) = new_test_device(&dir, "b", true).await;
-
-        // b dials a with an ALPN a does not serve: the QUIC handshake fails
-        // on both sides. Before #3868 the failed incoming handshake tore
-        // down a's accept loop, and every later pairing attempt timed out.
-        let a_addr = a.endpoint.addr();
-        let mismatched = timeout(
-            Duration::from_secs(5),
-            b.endpoint.connect(a_addr, b"invalid/alpn"),
-        )
-        .await;
-        assert!(
-            matches!(mismatched, Ok(Err(_)) | Err(_)),
-            "mismatched-ALPN dial must fail"
-        );
-
-        // Let a's accept loop process the failed handshake, then a real
-        // pairing must still succeed: the loop survived.
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        pair(&a, &b).await;
-
-        assert!(a.peers.get(b.node_id()).await.unwrap().is_some());
-        assert!(b.peers.get(a.node_id()).await.unwrap().is_some());
-
-        cleanup(&dir);
-    }
-
-    #[tokio::test]
-    async fn deleted_peer_cannot_connect_again() {
-        let dir = temp_dir("deleted").await;
-        let (a, _, _) = new_test_device(&dir, "a", true).await;
-        let (b, _, _) = new_test_device(&dir, "b", true).await;
-        pair(&a, &b).await;
-
-        // a forgets b ...
-        a.peers.delete(b.node_id()).await.unwrap();
-        // ... so b's reconnect attempt must fail and not re-pair.
-        let peers = b.peers.list().await.unwrap();
-        let a_peer = peers
-            .iter()
-            .find(|p| p.node_id == *a.node_id())
-            .unwrap()
-            .clone();
-        assert!(
-            dial_and_exchange(&b.endpoint, &b.peers, &a_peer, b.node_id())
-                .await
-                .is_err()
-        );
-        assert!(a.peers.get(b.node_id()).await.unwrap().is_none());
-
-        cleanup(&dir);
-    }
-
-    #[test]
-    fn relay_url_unwraps_the_json_encoded_setting_text() {
-        // A URL written through the settings repository arrives JSON-quoted
-        // (`Value::to_string()`); relay_mode must still parse it (#3660).
-        assert_eq!(
-            P2pService::relay_url_from_stored("\"https://relay.example:443\"").as_deref(),
-            Some("https://relay.example:443")
-        );
-        // A raw, never JSON-encoded value still parses.
-        assert_eq!(
-            P2pService::relay_url_from_stored("https://relay.example:443").as_deref(),
-            Some("https://relay.example:443")
-        );
-        assert_eq!(P2pService::relay_url_from_stored("  ").as_deref(), None);
-        assert_eq!(P2pService::relay_url_from_stored("").as_deref(), None);
-        // A stored JSON null must not stringify to "null" and reach
-        // RelayUrl::parse (#3660 review S1.1).
-        assert_eq!(P2pService::relay_url_from_stored("null").as_deref(), None);
-    }
-}
+#[path = "service_tests.rs"]
+mod tests;
