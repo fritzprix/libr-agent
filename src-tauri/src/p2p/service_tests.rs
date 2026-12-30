@@ -52,10 +52,9 @@ async fn new_test_device(
         .expect("file db");
     // Test seam (#3873): bind with relays disabled so test devices never
     // reach the n0 production relays.
-    let svc =
-        P2pService::bind_with_relay_mode(key.clone(), db.clone(), None, RelayMode::Disabled)
-            .await
-            .unwrap();
+    let svc = P2pService::bind_with_relay_mode(key.clone(), db.clone(), None, RelayMode::Disabled)
+        .await
+        .unwrap();
     if with_background {
         svc.spawn_background();
     }

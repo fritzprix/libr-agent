@@ -218,7 +218,7 @@
       "description": "Acheminez optionnellement les connexions via votre propre serveur relais.",
       "lanOnly": {
         "label": "Réseau local uniquement (sans relais publics)",
-        "description": "Connecte les appareils directement sur votre réseau local, sans relais publics. S'applique après le redémarrage de l'application.",
+        "description": "Connecte les appareils directement sur votre réseau local, sans relais publics. Une URL de relais personnalisée a la priorité sur ce réglage. S'applique après le redémarrage de l'application.",
         "saved": "Réglage réseau local enregistré"
       },
       "placeholder": "https://relay.example:443",
