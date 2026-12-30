@@ -32,6 +32,7 @@ import {
   previewPeerModelSettings,
   redeemPairingTicket,
   revokeDevice,
+  updateDevicePermissions,
 } from '@/lib/backend/devices';
 import { DevicesPage } from '../DevicesPage';
 
@@ -77,7 +78,7 @@ describe('DevicesPage (#3660)', () => {
     expect(await screen.findByTestId('devices-empty')).toBeInTheDocument();
   });
 
-  it('revokes a device and refreshes the list', async () => {
+  it('revokes a device and removes it locally without a list refresh', async () => {
     vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
     vi.mocked(revokeDevice).mockResolvedValue(undefined);
 
@@ -90,8 +91,14 @@ describe('DevicesPage (#3660)', () => {
       expect(revokeDevice).toHaveBeenCalledWith('node-1'),
     );
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    // The list is refreshed after revoking.
-    await waitFor(() => expect(listDevices).toHaveBeenCalledTimes(2));
+    // The revoked device leaves the local list immediately; the probe-stalling
+    // list refresh is gone (#3869).
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId('device-row-node-1'),
+      ).not.toBeInTheDocument(),
+    );
+    expect(listDevices).toHaveBeenCalledTimes(1);
   });
 
   it('generates a pairing ticket and shows it', async () => {
@@ -244,5 +251,136 @@ describe('DevicesPage model settings import (#3662)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('DevicesPage permission saves (#3869)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getCustomRelayUrl).mockResolvedValue(null);
+  });
+
+  it('saves optimistically: flips the control, disables the device controls, shows a spinner, and never re-probes the list', async () => {
+    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    let settleSave!: () => void;
+    vi.mocked(updateDevicePermissions).mockReturnValue(
+      new Promise<void>((resolve) => {
+        settleSave = resolve;
+      }),
+    );
+
+    render(<DevicesPage />);
+    const toggle = await screen.findByTestId('device-delegation-node-1');
+    expect(toggle).toHaveAttribute('data-state', 'checked');
+
+    fireEvent.click(toggle);
+
+    // The optimistic flip is visible before the IPC settles ...
+    await waitFor(() =>
+      expect(screen.getByTestId('device-delegation-node-1')).toHaveAttribute(
+        'data-state',
+        'unchecked',
+      ),
+    );
+    // ... all three permission controls are disabled ...
+    expect(screen.getByTestId('device-delegation-node-1')).toBeDisabled();
+    expect(screen.getByTestId('device-mode-node-1')).toBeDisabled();
+    expect(screen.getByTestId('device-workspace-node-1')).toBeDisabled();
+    // ... and a compact spinner shows.
+    expect(screen.getByTestId('device-saving-node-1')).toBeInTheDocument();
+
+    // A second toggle while the save is pending must not start another one.
+    fireEvent.click(screen.getByTestId('device-delegation-node-1'));
+
+    settleSave();
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId('device-saving-node-1'),
+      ).not.toBeInTheDocument(),
+    );
+    expect(updateDevicePermissions).toHaveBeenCalledTimes(1);
+    expect(updateDevicePermissions).toHaveBeenCalledWith(
+      'node-1',
+      false,
+      'yolo',
+      null,
+    );
+    expect(toast.success).toHaveBeenCalled();
+    // No probe-stalling list refresh after the save (#3869).
+    expect(listDevices).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls the three permission fields back when the save fails', async () => {
+    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(updateDevicePermissions).mockRejectedValue(
+      new Error('db down'),
+    );
+
+    render(<DevicesPage />);
+    const toggle = await screen.findByTestId('device-delegation-node-1');
+    expect(toggle).toHaveAttribute('data-state', 'checked');
+
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('db down'));
+    // The optimistic flip is rolled back and the spinner clears.
+    await waitFor(() =>
+      expect(screen.getByTestId('device-delegation-node-1')).toHaveAttribute(
+        'data-state',
+        'checked',
+      ),
+    );
+    expect(
+      screen.queryByTestId('device-saving-node-1'),
+    ).not.toBeInTheDocument();
+    // Unrelated probe fields survive the rollback, and the list is not
+    // re-probed (#3869).
+    expect(screen.getByTestId('device-status-node-1')).toHaveTextContent(
+      'Online',
+    );
+    expect(listDevices).toHaveBeenCalledTimes(1);
+  });
+
+  it('trims the workspace root before IPC and resets the input when the save fails', async () => {
+    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(updateDevicePermissions).mockRejectedValue(
+      new Error('db down'),
+    );
+
+    render(<DevicesPage />);
+    const input = await screen.findByTestId('device-workspace-node-1');
+    expect(input).toHaveValue('');
+
+    fireEvent.change(input, { target: { value: '  /work/spaced  ' } });
+    fireEvent.blur(input);
+
+    // The padded value is trimmed to match the backend canonicalization.
+    await waitFor(() =>
+      expect(updateDevicePermissions).toHaveBeenCalledWith(
+        'node-1',
+        true,
+        'yolo',
+        '/work/spaced',
+      ),
+    );
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('db down'));
+    // The uncontrolled input snaps back to the stored value via the
+    // workspaceSync remount (#3660 review S1.2 pattern, kept by #3869).
+    await waitFor(() =>
+      expect(screen.getByTestId('device-workspace-node-1')).toHaveValue(''),
+    );
+    expect(listDevices).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the last-seen timestamp on each device card', async () => {
+    vi.mocked(listDevices).mockResolvedValue([
+      { ...onlineDevice, lastSeenAt: Date.now() - 5 * 60 * 1000 },
+    ]);
+
+    render(<DevicesPage />);
+    const lastSeen = await screen.findByTestId('device-last-seen-node-1');
+    // The localized label plus a rendered relative time (never the raw epoch).
+    expect(lastSeen).toHaveTextContent('Last seen');
+    expect(lastSeen.textContent).toMatch(/Last seen\s+\S/);
   });
 });

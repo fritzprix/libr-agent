@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { Loader2 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -38,6 +39,7 @@ import {
   updateDevicePermissions,
   type DeviceInfo,
 } from '@/lib/backend/devices';
+import { formatRelativeTime } from '@/lib/date-utils';
 import { ModelSettingsImportDialog } from './ModelSettingsImportDialog';
 
 /** The execution mode ceilings a peer may be limited to (#3659). */
@@ -62,6 +64,14 @@ export function DevicesPage() {
   // Bumped when a workspace-root save fails so the uncontrolled input
   // remounts back to the stored value (#3660 review S1.2).
   const [workspaceSync, setWorkspaceSync] = useState(0);
+  // Per-device pending states (#3869): `listDevices` probes every peer with
+  // a live dial (up to DIAL_TIMEOUT each), so edits must not await a list
+  // refresh. While a device saves or revokes, its controls are disabled and
+  // a spinner shows instead.
+  const [savingPermissions, setSavingPermissions] = useState<
+    Record<string, boolean>
+  >({});
+  const [revoking, setRevoking] = useState<Record<string, boolean>>({});
   // The #3662 import flow: the peer to ask about, and the peer whose import
   // dialog is open. The dialog mounts only while open, so every open starts
   // from the default state.
@@ -184,32 +194,86 @@ export function DevicesPage() {
       workspaceRoot?: string | null;
     },
   ) => {
+    // One save per device at a time (#3869): the controls are disabled
+    // while saving, and this guard backstops a concurrent second edit.
+    if (savingPermissions[device.nodeId]) return;
+    // Canonicalize like the backend (`device_commands.rs` trims and maps
+    // empty to null) so the optimistic value equals the stored one.
+    const nextDelegation =
+      patch.allowRemoteDelegation ?? device.allowRemoteDelegation;
+    const nextMode = patch.maxExecutionMode ?? device.maxExecutionMode;
+    const nextWorkspace =
+      (patch.workspaceRoot ?? device.workspaceRoot ?? '').trim() || null;
+    // Optimistic update (#3869): the list refresh probes every peer (up to
+    // DIAL_TIMEOUT each), so the edit must not wait for it.
+    setDevices((list) =>
+      list.map((d) =>
+        d.nodeId === device.nodeId
+          ? {
+              ...d,
+              allowRemoteDelegation: nextDelegation,
+              maxExecutionMode: nextMode,
+              workspaceRoot: nextWorkspace,
+            }
+          : d,
+      ),
+    );
+    setSavingPermissions((map) => ({ ...map, [device.nodeId]: true }));
     try {
       await updateDevicePermissions(
         device.nodeId,
-        patch.allowRemoteDelegation ?? device.allowRemoteDelegation,
-        patch.maxExecutionMode ?? device.maxExecutionMode,
-        (patch.workspaceRoot ?? device.workspaceRoot) || null,
+        nextDelegation,
+        nextMode,
+        nextWorkspace,
       );
       toast.success(t('devices.device.permissionsSaved'));
-      await refresh();
     } catch (err) {
       toast.error(errorMessage(err));
+      // Roll back only the three permission fields so a concurrent probe
+      // refresh of `online`/`lastSeenAt` is not clobbered (#3869).
+      setDevices((list) =>
+        list.map((d) =>
+          d.nodeId === device.nodeId
+            ? {
+                ...d,
+                allowRemoteDelegation: device.allowRemoteDelegation,
+                maxExecutionMode: device.maxExecutionMode,
+                workspaceRoot: device.workspaceRoot ?? null,
+              }
+            : d,
+        ),
+      );
       if (patch.workspaceRoot !== undefined) {
         // The stored value did not change; remount the input so its text
         // snaps back to what is actually saved (#3660 review S1.2).
         setWorkspaceSync((n) => n + 1);
       }
+    } finally {
+      setSavingPermissions((map) => {
+        const next = { ...map };
+        delete next[device.nodeId];
+        return next;
+      });
     }
   };
 
   const handleRevoke = async (device: DeviceInfo) => {
+    if (revoking[device.nodeId]) return;
+    setRevoking((map) => ({ ...map, [device.nodeId]: true }));
     try {
       await revokeDevice(device.nodeId);
       toast.success(t('devices.device.revoked', { name: device.name }));
-      await refresh();
+      // Optimistic removal (#3869): no list refresh — the probe sweep would
+      // stall the UI for up to DIAL_TIMEOUT per offline peer.
+      setDevices((list) => list.filter((d) => d.nodeId !== device.nodeId));
     } catch (err) {
       toast.error(errorMessage(err));
+    } finally {
+      setRevoking((map) => {
+        const next = { ...map };
+        delete next[device.nodeId];
+        return next;
+      });
     }
   };
 
@@ -337,98 +401,128 @@ export function DevicesPage() {
               {t('devices.list.empty')}
             </p>
           )}
-          {devices.map((device) => (
-            <div
-              key={device.nodeId}
-              className="space-y-3 rounded-lg border p-4"
-              data-testid={`device-row-${device.nodeId}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="truncate font-medium">{device.name}</span>
-                  <span className="text-muted-foreground ml-2 text-xs">
-                    {device.platform}
-                  </span>
-                </div>
-                <Badge
-                  variant={device.online ? 'default' : 'secondary'}
-                  data-testid={`device-status-${device.nodeId}`}
-                >
-                  {device.online
-                    ? t('devices.list.online')
-                    : t('devices.list.offline')}
-                </Badge>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  id={`delegation-${device.nodeId}`}
-                  checked={device.allowRemoteDelegation}
-                  onCheckedChange={(checked) =>
-                    void handlePermissions(device, {
-                      allowRemoteDelegation: checked,
-                    })
-                  }
-                  data-testid={`device-delegation-${device.nodeId}`}
-                />
-                <Label htmlFor={`delegation-${device.nodeId}`}>
-                  {t('devices.device.delegation')}
-                </Label>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1">
-                  <Label htmlFor={`mode-${device.nodeId}`}>
-                    {t('devices.device.maxMode')}
-                  </Label>
-                  <Select
-                    value={device.maxExecutionMode}
-                    onValueChange={(mode) =>
-                      void handlePermissions(device, { maxExecutionMode: mode })
-                    }
-                  >
-                    <SelectTrigger
-                      id={`mode-${device.nodeId}`}
-                      data-testid={`device-mode-${device.nodeId}`}
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {EXECUTION_MODES.map((mode) => (
-                        <SelectItem key={mode} value={mode}>
-                          {t(`devices.mode.${mode}`)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor={`workspace-${device.nodeId}`}>
-                    {t('devices.device.workspaceRoot')}
-                  </Label>
-                  <Input
-                    key={`${device.nodeId}:${device.workspaceRoot ?? ''}:${workspaceSync}`}
-                    id={`workspace-${device.nodeId}`}
-                    defaultValue={device.workspaceRoot ?? ''}
-                    placeholder={t('devices.device.workspaceRootPlaceholder')}
-                    onBlur={(event) => {
-                      const next = event.target.value;
-                      if (next !== (device.workspaceRoot ?? '')) {
-                        void handlePermissions(device, { workspaceRoot: next });
-                      }
-                    }}
-                    data-testid={`device-workspace-${device.nodeId}`}
-                  />
-                </div>
-              </div>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={() => void handleRevoke(device)}
-                data-testid={`device-revoke-${device.nodeId}`}
+          {devices.map((device) => {
+            const saving = Boolean(savingPermissions[device.nodeId]);
+            // Relative "last seen" (#3869): `lastSeenAt` always arrives from
+            // the backend (set at pairing, refreshed on every hello).
+            const lastSeen =
+              formatRelativeTime(new Date(device.lastSeenAt), new Date()) ?? '';
+            return (
+              <div
+                key={device.nodeId}
+                className="space-y-3 rounded-lg border p-4"
+                data-testid={`device-row-${device.nodeId}`}
               >
-                {t('devices.device.revoke')}
-              </Button>
-            </div>
-          ))}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="truncate font-medium">{device.name}</span>
+                    <span className="text-muted-foreground ml-2 text-xs">
+                      {device.platform}
+                    </span>
+                    <p
+                      className="text-muted-foreground text-xs"
+                      data-testid={`device-last-seen-${device.nodeId}`}
+                    >
+                      {t('devices.device.lastSeen', { time: lastSeen })}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {saving && (
+                      <Loader2
+                        className="text-muted-foreground h-3.5 w-3.5 animate-spin"
+                        aria-label={t('devices.device.saving')}
+                        data-testid={`device-saving-${device.nodeId}`}
+                      />
+                    )}
+                    <Badge
+                      variant={device.online ? 'default' : 'secondary'}
+                      data-testid={`device-status-${device.nodeId}`}
+                    >
+                      {device.online
+                        ? t('devices.list.online')
+                        : t('devices.list.offline')}
+                    </Badge>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Switch
+                    id={`delegation-${device.nodeId}`}
+                    checked={device.allowRemoteDelegation}
+                    disabled={saving}
+                    onCheckedChange={(checked) =>
+                      void handlePermissions(device, {
+                        allowRemoteDelegation: checked,
+                      })
+                    }
+                    data-testid={`device-delegation-${device.nodeId}`}
+                  />
+                  <Label htmlFor={`delegation-${device.nodeId}`}>
+                    {t('devices.device.delegation')}
+                  </Label>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor={`mode-${device.nodeId}`}>
+                      {t('devices.device.maxMode')}
+                    </Label>
+                    <Select
+                      value={device.maxExecutionMode}
+                      disabled={saving}
+                      onValueChange={(mode) =>
+                        void handlePermissions(device, {
+                          maxExecutionMode: mode,
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        id={`mode-${device.nodeId}`}
+                        data-testid={`device-mode-${device.nodeId}`}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {EXECUTION_MODES.map((mode) => (
+                          <SelectItem key={mode} value={mode}>
+                            {t(`devices.mode.${mode}`)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor={`workspace-${device.nodeId}`}>
+                      {t('devices.device.workspaceRoot')}
+                    </Label>
+                    <Input
+                      key={`${device.nodeId}:${device.workspaceRoot ?? ''}:${workspaceSync}`}
+                      id={`workspace-${device.nodeId}`}
+                      defaultValue={device.workspaceRoot ?? ''}
+                      disabled={saving}
+                      placeholder={t('devices.device.workspaceRootPlaceholder')}
+                      onBlur={(event) => {
+                        const next = event.target.value;
+                        if (next !== (device.workspaceRoot ?? '')) {
+                          void handlePermissions(device, {
+                            workspaceRoot: next,
+                          });
+                        }
+                      }}
+                      data-testid={`device-workspace-${device.nodeId}`}
+                    />
+                  </div>
+                </div>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => void handleRevoke(device)}
+                  disabled={Boolean(revoking[device.nodeId])}
+                  data-testid={`device-revoke-${device.nodeId}`}
+                >
+                  {t('devices.device.revoke')}
+                </Button>
+              </div>
+            );
+          })}
         </CardContent>
       </Card>
 

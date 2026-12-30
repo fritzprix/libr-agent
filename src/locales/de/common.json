@@ -236,7 +236,9 @@
       "workspaceRootPlaceholder": "/pfad/zum/erlaubten/arbeitsbereich",
       "revoke": "Trennen",
       "revoked": "{{name}} wurde entfernt",
-      "permissionsSaved": "Berechtigungen gespeichert"
+      "permissionsSaved": "Berechtigungen gespeichert",
+      "lastSeen": "Zuletzt gesehen {{time}}",
+      "saving": "Wird gespeichert..."
     },
     "mode": {
       "normal": "Normal",

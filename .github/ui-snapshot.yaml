@@ -1248,6 +1248,30 @@ screens:
       - reveal: '[data-testid^="device-row-"]'
       - waitFor: '[data-testid^="device-delegation-"]'
       - waitFor: '[data-testid^="device-revoke-"]'
+  # #3869: the per-device saving state — while update_device_permissions is
+  # pending, a spinner (device-saving-*) appears beside the device row and
+  # the row's controls are disabled. The invokeDelay: step holds the real
+  # invoke (safeInvoke waits before the invoke, src/lib/backend/core.ts),
+  # so the spinner is observable instead of flashing for the length of the
+  # probe sweep. 45s: the #3825-proven settle window
+  # (chat-session-hydration-overlay) — the slowest runner bridges finish
+  # their screen-start match lag well inside it, and the save resolves only
+  # after the capture.
+  - name: devices-saving
+    steps:
+      - seedPeers:
+          - name: CI Laptop
+            platform: linux
+            allowRemoteDelegation: true
+            maxExecutionMode: normal
+            workspaceRoot: /ci/workspace
+      - goto: /devices
+      - waitFor: '[data-testid="devices-page"]'
+      - waitFor: '[data-testid^="device-delegation-"]'
+      - reveal: '[data-testid^="device-delegation-"]'
+      - invokeDelay: { command: update_device_permissions, ms: 45000 }
+      - click: '[data-testid^="device-delegation-"]'
+      - waitFor: '[data-testid^="device-saving-"]'
   # #3779: short viewport — SidebarContent is the single vertical scroll
   # surface. 1000x560 keeps desktop width (the sidebar would become a mobile
   # Sheet below 768 px) while the fixed header + Main + Library groups no

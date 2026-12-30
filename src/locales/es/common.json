@@ -236,7 +236,9 @@
       "workspaceRootPlaceholder": "/ruta/al/espacio/permitido",
       "revoke": "Desvincular",
       "revoked": "{{name}} fue eliminado",
-      "permissionsSaved": "Permisos guardados"
+      "permissionsSaved": "Permisos guardados",
+      "lastSeen": "Última vez visto {{time}}",
+      "saving": "Guardando..."
     },
     "mode": {
       "normal": "Normal",
