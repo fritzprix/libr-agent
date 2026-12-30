@@ -254,6 +254,85 @@ describe('DevicesPage model settings import (#3662)', () => {
   });
 });
 
+describe('DevicesPage polling and redeem (#3870)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getCustomRelayUrl).mockResolvedValue(null);
+  });
+
+  it('does not start a second listDevices() while the first poll is pending', async () => {
+    vi.mocked(listDevices).mockResolvedValue([]);
+    vi.mocked(generatePairingTicket).mockResolvedValue({
+      ticket: 'TK-1',
+      expiresAt: Date.now() + 60_000,
+    });
+
+    vi.useFakeTimers();
+    try {
+      render(<DevicesPage />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      // The mount refresh consumed the first listDevices() call.
+      expect(listDevices).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByTestId('generate-ticket-button'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId('ticket-display')).toBeInTheDocument();
+
+      // The first poll fires and stays pending: hold its promise open.
+      let resolvePoll!: (value: typeof onlineDevice[]) => void;
+      const pending = new Promise<typeof onlineDevice[]>((resolve) => {
+        resolvePoll = resolve;
+      });
+      vi.mocked(listDevices).mockReturnValueOnce(pending);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listDevices).toHaveBeenCalledTimes(2);
+
+      // While the first poll is pending, more clock must not start another.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9000);
+      });
+      expect(listDevices).toHaveBeenCalledTimes(2);
+
+      // Once it settles, the next poll starts 3 s later (sequential loop).
+      await act(async () => {
+        resolvePoll([]);
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      expect(listDevices).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('redeems a ticket and upserts the peer without a list refresh', async () => {
+    vi.mocked(listDevices).mockResolvedValue([]);
+    vi.mocked(redeemPairingTicket).mockResolvedValue(onlineDevice);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('devices-empty');
+    expect(listDevices).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByTestId('redeem-input'), {
+      target: { value: 'TK-1' },
+    });
+    fireEvent.click(screen.getByTestId('redeem-button'));
+
+    // The import prompt opens immediately and the returned DeviceInfo is
+    // upserted into local state — no further listDevices() probe sweep.
+    expect(
+      await screen.findByTestId('import-prompt-dialog'),
+    ).toBeInTheDocument();
+    expect(listDevices).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('device-row-node-1')).toBeInTheDocument();
+  });
+});
+
 describe('DevicesPage permission saves (#3869)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
