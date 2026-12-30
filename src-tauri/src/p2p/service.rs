@@ -8,13 +8,14 @@
 
 use std::collections::HashMap;
 use std::future::IntoFuture;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, Context, Result};
 use iroh::endpoint::presets;
 use iroh::endpoint::{Connection, Incoming, RelayMode};
-use iroh::{Endpoint, EndpointAddr, PublicKey, RelayUrl, SecretKey};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayUrl, SecretKey, TransportAddr};
 use sea_orm::{ActiveValue, DatabaseConnection};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
@@ -44,6 +45,11 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 /// Upper bound for a Hello message on the wire.
 const MAX_HELLO_BYTES: usize = 64 * 1024;
+/// Maximum number of direct addresses stored per peer (#3872): the
+/// self-reported Hello addrs come first and observed inbound socket
+/// addresses are appended up to this bound, so a multi-homed or churny
+/// peer cannot grow its record without limit.
+const MAX_STORED_ADDRS: usize = 16;
 
 /// A pending one-time pairing secret held by the issuing device.
 #[derive(Clone, Debug)]
@@ -350,13 +356,57 @@ pub(crate) fn endpoint_addr_from_peer(peer: &known_peer::Model) -> Result<Endpoi
     endpoint_addr_from_parts(&node_id, &addrs, peer.relay_url.as_deref())
 }
 
-/// Stores (or refreshes) a peer from a Hello message (#3658).
+/// The direct socket addresses observed on an inbound connection (#3872):
+/// the peer's address on its established QUIC paths. On multi-homed hosts
+/// (VPN, Docker bridges, several NICs) a peer's self-reported Hello addrs
+/// can omit or deprioritize the very socket it connected from; the observed
+/// address is one we know reaches the peer right now. Relay and custom
+/// paths carry no peer socket address and are skipped. The selected path
+/// comes first.
+fn observed_direct_addrs(conn: &Connection) -> Vec<SocketAddr> {
+    let paths = conn.paths();
+    let mut selected = Vec::new();
+    let mut others = Vec::new();
+    for path in paths.iter() {
+        if let TransportAddr::Ip(addr) = path.remote_addr() {
+            if path.is_selected() {
+                selected.push(*addr);
+            } else {
+                others.push(*addr);
+            }
+        }
+    }
+    selected.extend(others);
+    selected
+}
+
+/// Merges the self-reported Hello addrs with the observed inbound socket
+/// addresses (#3872): the Hello entries stay first and unchanged, unseen
+/// observed addresses are appended, and the combined list is bounded by
+/// `MAX_STORED_ADDRS`.
+fn merge_addrs(hello_addrs: &[String], observed: &[SocketAddr]) -> Vec<String> {
+    let mut merged = hello_addrs.to_vec();
+    for addr in observed {
+        let text = addr.to_string();
+        if !merged.iter().any(|existing| existing == &text) {
+            merged.push(text);
+        }
+    }
+    merged.truncate(MAX_STORED_ADDRS);
+    merged
+}
+
+/// Stores (or refreshes) a peer from a Hello message (#3658). `observed`
+/// carries the direct socket addresses seen on the inbound connection
+/// (#3872) and is empty for the outbound-dial pairing path.
 async fn store_peer(
     peers: &SqliteKnownPeersRepository,
     hello: &Hello,
+    observed: &[SocketAddr],
 ) -> Result<known_peer::Model> {
     let now = now_ms();
-    let addrs_json = serde_json::to_string(&hello.addrs).context("addrs serialize failed")?;
+    let addrs_json = serde_json::to_string(&merge_addrs(&hello.addrs, observed))
+        .context("addrs serialize failed")?;
     if peers.get(&hello.node_id).await?.is_some() {
         peers
             .update_contact(&hello.node_id, now, &addrs_json, hello.relay_url.as_deref())
@@ -411,7 +461,7 @@ async fn pair_as_redeemer(
             "issuer hello node_id does not match the connection"
         ));
     }
-    let peer = store_peer(peers, &reply).await?;
+    let peer = store_peer(peers, &reply, &[]).await?;
     conn.close(0u8.into(), b"paired");
     Ok(peer)
 }
@@ -453,7 +503,10 @@ async fn pair_as_issuer(
         }
         entry.used = true;
     }
-    store_peer(peers, &hello).await?;
+    // #3872: persist the socket the peer actually connected from, alongside
+    // its self-reported addrs, before storing the record.
+    let observed = observed_direct_addrs(&conn);
+    store_peer(peers, &hello, &observed).await?;
     let reply = serde_json::to_vec(&build_hello(endpoint, my_node_id, None))
         .context("reply serialize failed")?;
     send.write_all(&reply).await.context("reply write failed")?;
@@ -482,7 +535,12 @@ async fn handle_paired_conn(
     if hello.node_id != conn.remote_id().to_string() {
         return Err(anyhow!("hello node_id does not match the connection"));
     }
-    let addrs_json = serde_json::to_string(&hello.addrs).context("addrs serialize failed")?;
+    // #3872: merge the observed inbound socket address into the stored list
+    // so a self-reported list that omits the routable socket cannot make the
+    // peer undialable for outbound probes.
+    let observed = observed_direct_addrs(&conn);
+    let addrs_json = serde_json::to_string(&merge_addrs(&hello.addrs, &observed))
+        .context("addrs serialize failed")?;
     peers
         .update_contact(
             &hello.node_id,
@@ -902,6 +960,104 @@ mod tests {
                 .is_err()
         );
         assert!(a.peers.get(b.node_id()).await.unwrap().is_none());
+
+        cleanup(&dir);
+    }
+
+    /// #3872: the merge keeps the self-reported addrs first and unchanged,
+    /// appends unseen observed socket addresses exactly once, and bounds the
+    /// total at `MAX_STORED_ADDRS`.
+    #[test]
+    fn merge_addrs_keeps_hello_first_appends_observed_and_bounds() {
+        let hello = vec!["10.0.0.1:7000".to_string(), "10.0.0.2:7000".to_string()];
+        let observed = vec![
+            // Already self-reported: must not be appended twice.
+            "10.0.0.2:7000".parse::<SocketAddr>().unwrap(),
+            "192.168.1.5:51234".parse::<SocketAddr>().unwrap(),
+        ];
+        assert_eq!(
+            merge_addrs(&hello, &observed),
+            vec!["10.0.0.1:7000", "10.0.0.2:7000", "192.168.1.5:51234"]
+        );
+
+        // A churny peer cannot grow the record past the bound.
+        let many: Vec<String> = (0..30).map(|i| format!("10.0.0.{i}:7000")).collect();
+        let extra = vec!["172.16.0.9:1234".parse::<SocketAddr>().unwrap()];
+        let merged = merge_addrs(&many, &extra);
+        assert_eq!(merged.len(), MAX_STORED_ADDRS);
+        assert_eq!(&merged[..MAX_STORED_ADDRS], &many[..MAX_STORED_ADDRS]);
+    }
+
+    /// #3872: an inbound peer whose Hello omits every self-reported address
+    /// (the multi-homed-host failure mode) still gets the observed connecting
+    /// socket address persisted, and the stored record feeds
+    /// `endpoint_addr_from_peer` a dialable address list.
+    #[tokio::test]
+    async fn inbound_peer_omitting_hello_addrs_still_stores_observed_addr() {
+        let dir = temp_dir("observed_addr").await;
+        let (a, _, _) = new_test_device(&dir, "a", true).await;
+        let (c, _, _) = new_test_device(&dir, "c", true).await;
+
+        // a issues a ticket; c redeems it manually with a Hello that
+        // deliberately omits its self-reported addresses.
+        let ticket = a.generate_ticket().await.unwrap();
+        let a_addr = a.endpoint.addr();
+        let conn = timeout(Duration::from_secs(5), c.endpoint.connect(a_addr, ALPN))
+            .await
+            .unwrap()
+            .unwrap();
+        let (mut send, mut recv) = conn.open_bi().await.unwrap();
+        let hello = Hello {
+            node_id: c.node_id().to_string(),
+            name: device_name(),
+            platform: std::env::consts::OS.to_string(),
+            addrs: vec![],
+            relay_url: None,
+            secret: Some(ticket.secret.clone()),
+        };
+        send.write_all(&serde_json::to_vec(&hello).unwrap())
+            .await
+            .unwrap();
+        send.finish().unwrap();
+        // a's pairing confirmation completes the issuer-side exchange.
+        let reply: Hello = serde_json::from_slice(
+            &timeout(Duration::from_secs(5), recv.read_to_end(MAX_HELLO_BYTES))
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(reply.node_id, a.node_id());
+
+        // The stored record carries the observed socket address even though
+        // the Hello reported none.
+        let stored = a.peers.get(c.node_id()).await.unwrap().unwrap();
+        let addrs: Vec<String> = serde_json::from_str(&stored.last_known_addrs).unwrap();
+        assert!(
+            !addrs.is_empty(),
+            "the observed connecting address must be persisted"
+        );
+        let parsed: Vec<SocketAddr> = addrs
+            .iter()
+            .map(|text| text.parse().expect("stored address must parse"))
+            .collect();
+        let c_ips: Vec<std::net::IpAddr> =
+            c.endpoint.addr().ip_addrs().map(|addr| addr.ip()).collect();
+        assert!(
+            parsed.iter().any(|addr| c_ips.contains(&addr.ip())),
+            "observed address {parsed:?} must come from c's own socket ({c_ips:?})"
+        );
+
+        // The stored record feeds endpoint_addr_from_peer the same addresses
+        // (#3872 acceptance criterion).
+        let dial = endpoint_addr_from_peer(&stored).unwrap();
+        let dial_ips: Vec<String> = dial.ip_addrs().map(|addr| addr.to_string()).collect();
+        for addr in &parsed {
+            assert!(
+                dial_ips.contains(&addr.to_string()),
+                "endpoint_addr_from_peer must expose {addr} (got {dial_ips:?})"
+            );
+        }
 
         cleanup(&dir);
     }
