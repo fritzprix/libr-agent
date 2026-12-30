@@ -1329,6 +1329,7 @@ screens:
       - goto: /devices
       - waitFor: '[data-testid="devices-p2p-unavailable"]'
       - reveal: '[data-testid="devices-p2p-unavailable"]'
+      - waitFor: '[data-testid="devices-p2p-unavailable"]'
   # #3779: short viewport — SidebarContent is the single vertical scroll
   # surface. 1000x560 keeps desktop width (the sidebar would become a mobile
   # Sheet below 768 px) while the fixed header + Main + Library groups no
