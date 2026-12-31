@@ -1186,7 +1186,9 @@ screens:
       - waitFor: '[data-testid="startup-gate-progress"]'
   # #3853: the gate's fatal-error view — a failed database startup keeps the
   # window alive on this view instead of exiting. Same respond+reload pattern
-  # as the progress screen.
+  # as the progress screen. The gate is terminal: later screens must reload
+  # after dropping the canned get_startup_status response, or they stay on
+  # this view (snapshot 17618fd8).
   - name: startup-error-gate
     steps:
       - respond:
