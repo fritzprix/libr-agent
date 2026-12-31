@@ -106,27 +106,45 @@ export function DevicesPage() {
   // The issuer side gets no event when a ticket is redeemed (#3662): poll
   // the device list while a ticket is active and offer the import as soon as
   // the new peer shows up.
+  //
+  // Sequential polling (#3870): `listDevices` probes every peer (up to
+  // DIAL_TIMEOUT each), so a fixed-rate `setInterval` stacks overlapping
+  // sweeps whenever a peer is offline. The next poll starts 3 seconds after
+  // the previous probe completes; the cancelled flag stops the loop on
+  // unmount or when the ticket clears.
   useEffect(() => {
     if (!ticket) {
       return;
     }
     const known = new Set(devices.map((device) => device.nodeId));
-    const timer = setInterval(() => {
-      listDevices()
-        .then((list) => {
-          const fresh = list.find((device) => !known.has(device.nodeId));
-          if (fresh) {
-            setTicket(null);
-            setTicketExpiresAt(null);
-            setDevices(list);
-            setImportPrompt({ nodeId: fresh.nodeId, name: fresh.name });
-          }
-        })
-        .catch(() => {
-          // Keep polling; the next tick retries.
-        });
-    }, 3000);
-    return () => clearInterval(timer);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const list = await listDevices();
+        if (cancelled) {
+          return;
+        }
+        const fresh = list.find((device) => !known.has(device.nodeId));
+        if (fresh) {
+          setTicket(null);
+          setTicketExpiresAt(null);
+          setDevices(list);
+          setImportPrompt({ nodeId: fresh.nodeId, name: fresh.name });
+          return;
+        }
+      } catch {
+        // Keep polling; the next round retries.
+      }
+      timer = setTimeout(() => void poll(), 3000);
+    };
+
+    timer = setTimeout(() => void poll(), 3000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [ticket, devices]);
 
   const handleGenerate = async () => {
@@ -160,7 +178,15 @@ export function DevicesPage() {
       const device = await redeemPairingTicket(text);
       toast.success(t('devices.pair.paired', { name: device.name }));
       setRedeemInput('');
-      await refresh();
+      // Upsert the returned peer directly (#3870): `refresh()` would probe
+      // every peer (up to DIAL_TIMEOUT each) and delay the import dialog by
+      // up to 10 seconds whenever another paired peer is offline. The
+      // backend already answers with the new peer, `online: true`
+      // (`device_commands.rs` `redeem_pairing_ticket`).
+      setDevices((list) => [
+        ...list.filter((d) => d.nodeId !== device.nodeId),
+        device,
+      ]);
       // Ask right away whether to import the new peer's model settings
       // (#3662); declining changes nothing.
       setImportPrompt({ nodeId: device.nodeId, name: device.name });

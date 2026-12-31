@@ -26,6 +26,7 @@ vi.mock('@/context/SettingsContext', () => ({
 
 import {
   applyPeerModelSettings,
+  type DeviceInfo,
   generatePairingTicket,
   getCustomRelayUrl,
   listDevices,
@@ -382,5 +383,108 @@ describe('DevicesPage permission saves (#3869)', () => {
     // The localized label plus a rendered relative time (never the raw epoch).
     expect(lastSeen).toHaveTextContent('Last seen');
     expect(lastSeen.textContent).toMatch(/Last seen\s+\S/);
+  });
+});
+
+describe('DevicesPage ticket polling and redeem (#3870)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(getCustomRelayUrl).mockResolvedValue(null);
+  });
+
+  it('does not start a second ticket poll while the first listDevices is pending', async () => {
+    vi.mocked(listDevices).mockResolvedValue([]);
+    vi.mocked(generatePairingTicket).mockResolvedValue({
+      ticket: 'TK-1',
+      expiresAt: Date.now() + 60_000,
+    });
+
+    // Fake timers from the start: the polling loop must be created under
+    // them, or advancing the clock never fires it.
+    vi.useFakeTimers();
+    try {
+      render(<DevicesPage />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId('devices-empty')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByTestId('generate-ticket-button'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId('ticket-display')).toBeInTheDocument();
+
+      // The first poll fires at +3s and stays pending — like a probe sweep
+      // that takes DIAL_TIMEOUT because a paired peer is offline.
+      let settleProbe!: (list: DeviceInfo[]) => void;
+      vi.mocked(listDevices).mockImplementation(
+        () =>
+          new Promise<DeviceInfo[]>((resolve) => {
+            settleProbe = resolve;
+          }),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+      });
+      // Initial load + the first poll only.
+      expect(listDevices).toHaveBeenCalledTimes(2);
+
+      // A fixed-rate interval stacked 3–4 more sweeps over these 9 seconds
+      // (#3870); the sequential loop must not.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9000);
+      });
+      expect(listDevices).toHaveBeenCalledTimes(2);
+
+      // When the sweep settles, the next poll starts 3 seconds later — not
+      // immediately.
+      await act(async () => {
+        settleProbe([]);
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(listDevices).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2999);
+      });
+      expect(listDevices).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(listDevices).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('redeems by upserting the returned device: the prompt opens with no second list probe', async () => {
+    const newDevice = {
+      ...onlineDevice,
+      nodeId: 'node-2',
+      name: "Bob's PC",
+      platform: 'windows',
+    };
+    vi.mocked(listDevices).mockResolvedValue([onlineDevice]);
+    vi.mocked(redeemPairingTicket).mockResolvedValue(newDevice);
+
+    render(<DevicesPage />);
+    await screen.findByTestId('device-revoke-node-1');
+
+    fireEvent.change(screen.getByTestId('redeem-input'), {
+      target: { value: 'TK-2' },
+    });
+    fireEvent.click(screen.getByTestId('redeem-button'));
+
+    // The import prompt opens without waiting for a probe sweep (#3870).
+    expect(
+      await screen.findByTestId('import-prompt-dialog'),
+    ).toBeInTheDocument();
+    // The new peer shows in the list, upserted from the redeem response.
+    expect(screen.getByTestId('device-row-node-2')).toBeInTheDocument();
+    expect(screen.getByTestId('device-status-node-2')).toHaveTextContent(
+      'Online',
+    );
+    // Only the initial load probed the list — no refresh after the redeem.
+    expect(listDevices).toHaveBeenCalledTimes(1);
   });
 });
