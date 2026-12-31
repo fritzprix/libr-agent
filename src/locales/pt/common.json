@@ -2510,7 +2510,7 @@
     "items": {
       "devicesP2p": {
         "title": "Execute sessões nos seus outros dispositivos",
-        "body": "Emparelhe seus computadores na aba Devices e inicie novas sessões em um dispositivo emparelhado em vez deste.",
+        "body": "Emparelhe seus computadores na aba Devices — eles se conectam mesmo em redes diferentes. Depois inicie novas sessões em um dispositivo emparelhado em vez deste.",
         "cta": "Abrir Devices"
       },
       "pendingQueuePromote": {

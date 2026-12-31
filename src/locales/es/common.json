@@ -2510,7 +2510,7 @@
     "items": {
       "devicesP2p": {
         "title": "Ejecuta sesiones en tus otros dispositivos",
-        "body": "Empareja tus ordenadores en la pestaña Devices y luego inicia sesiones nuevas en un dispositivo emparejado en lugar de en este.",
+        "body": "Empareja tus ordenadores en la pestaña Devices; se conectan incluso en redes distintas. Luego inicia sesiones nuevas en un dispositivo emparejado en lugar de en este.",
         "cta": "Abrir Devices"
       },
       "pendingQueuePromote": {

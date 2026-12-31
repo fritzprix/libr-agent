@@ -2510,7 +2510,7 @@
     "items": {
       "devicesP2p": {
         "title": "Run sessions on your other devices",
-        "body": "Pair your computers in the Devices tab, then start new sessions on a paired device instead of this one.",
+        "body": "Pair your computers in the Devices tab — they connect even across different networks. Then start new sessions on a paired device instead of this one.",
         "cta": "Open Devices"
       },
       "pendingQueuePromote": {

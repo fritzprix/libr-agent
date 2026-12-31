@@ -2510,7 +2510,7 @@
     "items": {
       "devicesP2p": {
         "title": "Sitzungen auf anderen Geräten starten",
-        "body": "Verbinde deine Computer im Bereich Geräte und starte neue Sitzungen auf einem verbundenen Gerät statt auf diesem.",
+        "body": "Verbinde deine Computer im Bereich Geräte – sie verbinden sich auch über verschiedene Netzwerke. Starte dann neue Sitzungen auf einem verbundenen Gerät statt auf diesem.",
         "cta": "Geräte öffnen"
       },
       "pendingQueuePromote": {

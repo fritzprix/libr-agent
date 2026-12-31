@@ -2510,7 +2510,7 @@
     "items": {
       "devicesP2p": {
         "title": "Lancer des sessions sur vos autres appareils",
-        "body": "Associez vos ordinateurs dans l'onglet Devices, puis lancez de nouvelles sessions sur un appareil associé plutôt que sur celui-ci.",
+        "body": "Associez vos ordinateurs dans l'onglet Devices — ils se connectent même depuis des réseaux différents. Lancez ensuite de nouvelles sessions sur un appareil associé plutôt que sur celui-ci.",
         "cta": "Ouvrir Devices"
       },
       "pendingQueuePromote": {

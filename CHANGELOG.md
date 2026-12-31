@@ -1,3 +1,20 @@
+## [0.9.42] - 2027-01-01
+
+### 🚀 Features & Capabilities
+
+- **Device connections that work across networks** (#3873). P2P device pairing now uses built-in public relays by default, so paired devices connect even when they are on different networks. A new **LAN only (no public relays)** switch on the Devices page skips public relays and connects devices directly over your local network. A custom relay URL takes priority over the LAN-only setting, and relay changes take effect after you restart the app.
+- **Honest Devices page when P2P is down** (#3871). If the device connection service fails to start, the Devices page shows a banner explaining that online status is unavailable, instead of silently showing every device as offline.
+
+### 🐛 Fixes & Hardening
+
+- **Incoming connections survive failed handshakes**. A single failed incoming QUIC handshake (auth failure, invalid ALPN, peer timeout) no longer tears down the whole P2P accept loop and stop all incoming connections until app restart; each connection is now handled in its own task, and a stalled handshake no longer blocks other peers.
+- **More reliable peer reachability**. The observed inbound socket address is persisted alongside the hello addresses and merged first, making paired devices easier to reach.
+- **Device list edits stay responsive**. Permission and revoke edits no longer stall the online probe, a pending indicator shows while edits are in flight, and the last-seen time is displayed. Ticket redemption polling is serialized and a redeemed peer appears without a full list refresh.
+
+### 🔧 Internal
+
+- Split the P2P service test suite, added CI coverage that captures the P2P-unavailable banner, and extended UI snapshots for the relay card.
+
 ## [0.9.41] - 2026-12-29
 
 ### 🚀 Features & Capabilities

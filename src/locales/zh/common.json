@@ -2510,7 +2510,7 @@
     "items": {
       "devicesP2p": {
         "title": "在另一台设备上运行会话",
-        "body": "在 Devices 页面配对计算机后，可以在配对设备上启动新会话，而不必使用本机。",
+        "body": "在 Devices 页面配对计算机，即使在不同网络上也能连接。配对后可以在配对设备上启动新会话，而不必使用本机。",
         "cta": "打开 Devices"
       },
       "pendingQueuePromote": {

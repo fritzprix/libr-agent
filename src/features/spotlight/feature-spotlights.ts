@@ -7,7 +7,7 @@ import type { Spotlight } from './types';
 export const FEATURE_SPOTLIGHTS: readonly Spotlight[] = [
   {
     id: 'devices-p2p',
-    sinceVersion: '0.9.41',
+    sinceVersion: '0.9.42',
     titleKey: 'spotlight.items.devicesP2p.title',
     bodyKey: 'spotlight.items.devicesP2p.body',
     ctaLabelKey: 'spotlight.items.devicesP2p.cta',
