@@ -216,6 +216,11 @@
     "relay": {
       "title": "Custom relay URL",
       "description": "Optionally route connections through your own relay server.",
+      "lanOnly": {
+        "label": "LAN only (no public relays)",
+        "description": "Connect devices directly on your local network without public relays. A custom relay URL takes priority over this setting. Applies after you restart the app.",
+        "saved": "LAN-only setting saved"
+      },
       "placeholder": "https://relay.example:443",
       "save": "Save",
       "saved": "Relay URL saved",

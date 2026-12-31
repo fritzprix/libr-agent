@@ -9,10 +9,12 @@ vi.mock('./core', () => ({
 import {
   generatePairingTicket,
   getCustomRelayUrl,
+  getLanOnly,
   listDevices,
   redeemPairingTicket,
   revokeDevice,
   setCustomRelayUrl,
+  setLanOnly,
   updateDevicePermissions,
 } from './devices';
 
@@ -105,6 +107,23 @@ describe('devices backend bridge (#3660)', () => {
 
     expect(mockSafeInvoke).toHaveBeenCalledWith('set_custom_relay_url', {
       url: null,
+    });
+  });
+
+  it('getLanOnly invokes get_lan_only', async () => {
+    mockSafeInvoke.mockResolvedValue(true);
+
+    await expect(getLanOnly()).resolves.toBe(true);
+    expect(mockSafeInvoke).toHaveBeenCalledWith('get_lan_only');
+  });
+
+  it('setLanOnly invokes set_lan_only with the boolean', async () => {
+    mockSafeInvoke.mockResolvedValue(undefined);
+
+    await setLanOnly(true);
+
+    expect(mockSafeInvoke).toHaveBeenCalledWith('set_lan_only', {
+      lanOnly: true,
     });
   });
 });

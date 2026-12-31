@@ -216,6 +216,11 @@
     "relay": {
       "title": "自定义中继 URL",
       "description": "可选择通过你自己运行的中继服务器进行连接。",
+      "lanOnly": {
+        "label": "仅局域网（不使用公共中继）",
+        "description": "不使用公共中继，只通过同一网络中的设备连接。自定义中继 URL 优先于此设置。重启应用后生效。",
+        "saved": "已保存仅局域网设置"
+      },
       "placeholder": "https://relay.example:443",
       "save": "保存",
       "saved": "中继 URL 已保存",

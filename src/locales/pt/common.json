@@ -216,6 +216,11 @@
     "relay": {
       "title": "URL de relay personalizada",
       "description": "Opcionalmente roteie conexões pelo seu próprio servidor relay.",
+      "lanOnly": {
+        "label": "Somente LAN (sem relays públicos)",
+        "description": "Conecta os dispositivos diretamente na sua rede local, sem relays públicos. Uma URL de relay personalizada tem prioridade sobre esta configuração. Aplica-se após reiniciar o aplicativo.",
+        "saved": "Configuração somente LAN salva"
+      },
       "placeholder": "https://relay.example:443",
       "save": "Salvar",
       "saved": "URL de relay salva",

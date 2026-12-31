@@ -1330,6 +1330,17 @@ screens:
       - waitFor: '[data-testid="devices-p2p-unavailable"]'
       - reveal: '[data-testid="devices-p2p-unavailable"]'
       - waitFor: '[data-testid="devices-p2p-unavailable"]'
+  # #3873: the LAN-only opt-out on the relay card. Toggling the switch saves
+  # immediately (set_lan_only) and Radix flips its data-state to "checked";
+  # the waitFor proves the control renders, saves, and reflects the new state
+  # without a reload.
+  - name: devices-lan-only
+    steps:
+      - goto: /devices
+      - waitFor: '[data-testid="devices-page"]'
+      - waitFor: '[data-testid="lan-only-switch"]'
+      - click: '[data-testid="lan-only-switch"]'
+      - waitFor: '[data-testid="lan-only-switch"][data-state="checked"]'
   # #3779: short viewport — SidebarContent is the single vertical scroll
   # surface. 1000x560 keeps desktop width (the sidebar would become a mobile
   # Sheet below 768 px) while the fixed header + Main + Library groups no

@@ -26,7 +26,7 @@ use crate::p2p::remote_session::client::{IrohTransport, RemoteSessionClient};
 use crate::p2p::remote_session::handler::{serve_connection, RemoteSessionContext};
 use crate::p2p::remote_session::REMOTE_ALPN;
 use crate::p2p::ticket::PairingTicket;
-use crate::p2p::{ALPN, CUSTOM_RELAY_SETTING_KEY};
+use crate::p2p::{ALPN, CUSTOM_RELAY_SETTING_KEY, LAN_ONLY_SETTING_KEY};
 use crate::repositories::known_peers_repository::{
     KnownPeersRepository, SqliteKnownPeersRepository,
 };
@@ -50,6 +50,11 @@ const MAX_HELLO_BYTES: usize = 64 * 1024;
 /// addresses are appended up to this bound, so a multi-homed or churny
 /// peer cannot grow its record without limit.
 const MAX_STORED_ADDRS: usize = 16;
+
+/// Upper bound for the home-relay wait in [`P2pService::generate_ticket`]
+/// (#3873): long enough for a healthy relay connection, short enough that an
+/// offline machine still gets a ticket.
+const RELAY_ONLINE_WAIT: Duration = Duration::from_secs(3);
 
 /// A pending one-time pairing secret held by the issuing device.
 #[derive(Clone, Debug)]
@@ -79,12 +84,16 @@ pub struct P2pService {
     /// The remote Session API context (#3659); `None` keeps the remote API
     /// closed (default-deny).
     remote: Option<Arc<RemoteSessionContext>>,
+    /// Whether the endpoint has any relay configured (#3873): gates the
+    /// bounded home-relay wait in [`P2pService::generate_ticket`].
+    relays_enabled: bool,
 }
 
 impl P2pService {
-    /// Starts the P2P endpoint for the GUI app: persistent device key, no
-    /// public relays, optional custom relay from `p2p.customRelayUrl`, and the
-    /// accept/reconnect background tasks (#3658).
+    /// Starts the P2P endpoint for the GUI app: persistent device key, relay
+    /// policy from settings (#3873 — built-in production relays by default, a
+    /// custom relay from `p2p.customRelayUrl`, or LAN-only from
+    /// `p2p.lanOnly`), and the accept/reconnect background tasks (#3658).
     ///
     /// Requires the global database connection (set during app setup). A
     /// failure here must not stop the app; callers log and continue.
@@ -118,13 +127,26 @@ impl P2pService {
         db: DatabaseConnection,
         remote: Option<Arc<RemoteSessionContext>>,
     ) -> Result<Self> {
+        let relay_mode = Self::relay_mode(&SqliteSettingsRepository::new(db.clone())).await?;
+        Self::bind_with_relay_mode(key, db, remote, relay_mode).await
+    }
+
+    /// Binds the endpoint with an explicit relay mode. The test seam (#3873):
+    /// test devices bind with `RelayMode::Disabled` so they never reach the
+    /// n0 production relays, keeping the suite offline and deterministic.
+    pub(crate) async fn bind_with_relay_mode(
+        key: SecretKey,
+        db: DatabaseConnection,
+        remote: Option<Arc<RemoteSessionContext>>,
+        relay_mode: RelayMode,
+    ) -> Result<Self> {
         let peers = SqliteKnownPeersRepository::new(db.clone());
-        let relay_mode = Self::relay_mode(&SqliteSettingsRepository::new(db)).await?;
         // `presets::Minimal` sets only the mandatory crypto provider. The
         // `N0` preset would additionally publish to and resolve from
         // n0.computer's DNS address-lookup servers (iroh 1.7.0
-        // `endpoint/presets.rs`), which the no-public-infrastructure policy
-        // of #3658 rules out; the relay policy is explicit via `relay_mode`.
+        // `endpoint/presets.rs`); the relay policy of #3658/#3873 keeps those
+        // out, so relays come solely from the explicit `relay_mode` relay map.
+        let relays_enabled = !matches!(relay_mode, RelayMode::Disabled);
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(key)
             .relay_mode(relay_mode)
@@ -139,6 +161,7 @@ impl P2pService {
             pending: Arc::new(Mutex::new(HashMap::new())),
             my_node_id,
             remote,
+            relays_enabled,
         })
     }
 
@@ -162,20 +185,36 @@ impl P2pService {
         ))
     }
 
-    /// The relay mode from the `p2p.customRelayUrl` setting: public relays are
-    /// disabled unless a custom relay URL is set (#3658).
+    /// The relay policy from settings (#3873): a valid `p2p.customRelayUrl`
+    /// wins (`RelayMode::custom` with that single relay); otherwise
+    /// `p2p.lanOnly` disables relays entirely; otherwise the endpoint uses
+    /// iroh's built-in production relays (`RelayMode::Default`, the n0 relay
+    /// map — no DNS address-lookup servers).
     async fn relay_mode(settings: &SqliteSettingsRepository) -> Result<RelayMode> {
-        let stored = match settings.get(CUSTOM_RELAY_SETTING_KEY).await? {
-            Some(model) => model.value,
-            None => return Ok(RelayMode::Disabled),
-        };
-        let Some(url) = Self::relay_url_from_stored(&stored) else {
+        if let Some(model) = settings.get(CUSTOM_RELAY_SETTING_KEY).await? {
+            if let Some(url) = Self::relay_url_from_stored(&model.value) {
+                let relay: RelayUrl = url.parse().with_context(|| {
+                    format!("p2p.customRelayUrl is not a valid relay URL: {url}")
+                })?;
+                return Ok(RelayMode::custom([relay]));
+            }
+        }
+        if Self::lan_only_enabled(settings).await? {
             return Ok(RelayMode::Disabled);
+        }
+        Ok(RelayMode::Default)
+    }
+
+    /// The `p2p.lanOnly` setting (#3873): `false` when unset or not a JSON
+    /// bool, so a corrupt value can never lock relays off unexpectedly.
+    pub(crate) async fn lan_only_enabled(settings: &SqliteSettingsRepository) -> Result<bool> {
+        let stored = settings.get(LAN_ONLY_SETTING_KEY).await?;
+        let Some(model) = stored else {
+            return Ok(false);
         };
-        let relay: RelayUrl = url
-            .parse()
-            .with_context(|| format!("p2p.customRelayUrl is not a valid relay URL: {url}"))?;
-        Ok(RelayMode::custom([relay]))
+        let parsed = serde_json::from_str::<serde_json::Value>(&model.value)
+            .unwrap_or(serde_json::Value::Null);
+        Ok(parsed.as_bool().unwrap_or(false))
     }
 
     /// Extracts the relay URL from the stored `p2p.customRelayUrl` setting
@@ -203,8 +242,16 @@ impl P2pService {
     }
 
     /// Generates a one-time pairing ticket carrying this device's node ID,
-    /// direct addresses, and the custom relay URL when set (#3658).
+    /// direct addresses, and the relay URL when the endpoint has one (#3873).
     pub async fn generate_ticket(&self) -> Result<PairingTicket> {
+        // iroh's `bind` returns before a home relay is picked (iroh 1.7.0
+        // `endpoint.rs`: the endpoint "can be dialed, but almost certainly
+        // hasn't finished picking a relay"). When relays are enabled, wait —
+        // bounded, so an offline machine still gets a ticket — for the relay
+        // selection instead of shipping a ticket without the relay URL.
+        if self.relays_enabled && self.endpoint.addr().relay_urls().next().is_none() {
+            let _ = timeout(RELAY_ONLINE_WAIT, self.endpoint.online()).await;
+        }
         let addr = self.endpoint.addr();
         let expires_at = now_ms() + TICKET_TTL_MS;
         let ticket = PairingTicket {

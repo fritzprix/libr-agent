@@ -32,10 +32,12 @@ import {
 import {
   generatePairingTicket,
   getCustomRelayUrl,
+  getLanOnly,
   listDevices,
   redeemPairingTicket,
   revokeDevice,
   setCustomRelayUrl,
+  setLanOnly,
   updateDevicePermissions,
   type DeviceInfo,
 } from '@/lib/backend/devices';
@@ -65,6 +67,10 @@ export function DevicesPage() {
   const [redeeming, setRedeeming] = useState(false);
   const [relayUrl, setRelayUrl] = useState('');
   const [relaySaving, setRelaySaving] = useState(false);
+  // LAN-only opt-out (#3873): disables the built-in public relays. Applies
+  // on the next app restart, like the custom relay URL.
+  const [lanOnly, setLanOnlyState] = useState(false);
+  const [lanOnlySaving, setLanOnlySaving] = useState(false);
   // Bumped when a workspace-root save fails so the uncontrolled input
   // remounts back to the stored value (#3660 review S1.2).
   const [workspaceSync, setWorkspaceSync] = useState(0);
@@ -106,6 +112,11 @@ export function DevicesPage() {
       .then((url) => setRelayUrl(url ?? ''))
       .catch(() => {
         // The relay field stays empty; saving still works.
+      });
+    getLanOnly()
+      .then((value) => setLanOnlyState(value))
+      .catch(() => {
+        // The switch stays off; toggling still works.
       });
   }, [refresh]);
 
@@ -210,6 +221,21 @@ export function DevicesPage() {
       toast.error(errorMessage(err));
     } finally {
       setRelaySaving(false);
+    }
+  };
+
+  // LAN-only toggle (#3873): saves immediately; the running connection keeps
+  // its relay mode until the app restarts (same caveat as the relay URL).
+  const handleLanOnlyToggle = async (checked: boolean) => {
+    setLanOnlySaving(true);
+    try {
+      await setLanOnly(checked);
+      setLanOnlyState(checked);
+      toast.success(t('devices.relay.lanOnly.saved'));
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setLanOnlySaving(false);
     }
   };
 
@@ -400,6 +426,23 @@ export function DevicesPage() {
             >
               {t('devices.relay.save')}
             </Button>
+          </div>
+          <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+            <div className="space-y-1">
+              <Label htmlFor="lan-only-switch">
+                {t('devices.relay.lanOnly.label')}
+              </Label>
+              <p className="text-muted-foreground text-xs">
+                {t('devices.relay.lanOnly.description')}
+              </p>
+            </div>
+            <Switch
+              id="lan-only-switch"
+              data-testid="lan-only-switch"
+              checked={lanOnly}
+              disabled={lanOnlySaving}
+              onCheckedChange={(checked) => void handleLanOnlyToggle(checked)}
+            />
           </div>
           <p className="text-muted-foreground text-xs">
             {t('devices.relay.restartHint')}
