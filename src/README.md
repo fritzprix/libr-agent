@@ -268,8 +268,8 @@ To run these integration examples, you need the desktop application running loca
 
 <!-- RELEASE_DOWNLOADS_START -->
 
-- **Windows:** [`LibrAgent_0.9.41_x64-setup.exe`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_x64-setup.exe) · [`LibrAgent_0.9.41_x64_en-US.msi`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_x64_en-US.msi)
-- **macOS (Apple Silicon):** [`LibrAgent_0.9.41_aarch64.dmg`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_aarch64.dmg)
-- **Linux:** [`LibrAgent_0.9.41_amd64.AppImage`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_amd64.AppImage) · [`LibrAgent_0.9.41_amd64.deb`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent_0.9.41_amd64.deb) · [`LibrAgent-0.9.41-1.x86_64.rpm`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.41/LibrAgent-0.9.41-1.x86_64.rpm)
-- **All release assets:** [Releases page](https://github.com/fritzprix/libr-agent/releases/tag/v0.9.41)
+- **Windows:** [`LibrAgent_0.9.42_x64-setup.exe`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.42/LibrAgent_0.9.42_x64-setup.exe) · [`LibrAgent_0.9.42_x64_en-US.msi`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.42/LibrAgent_0.9.42_x64_en-US.msi)
+- **macOS (Apple Silicon):** [`LibrAgent_0.9.42_aarch64.dmg`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.42/LibrAgent_0.9.42_aarch64.dmg)
+- **Linux:** [`LibrAgent_0.9.42_amd64.AppImage`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.42/LibrAgent_0.9.42_amd64.AppImage) · [`LibrAgent_0.9.42_amd64.deb`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.42/LibrAgent_0.9.42_amd64.deb) · [`LibrAgent-0.9.42-1.x86_64.rpm`](https://github.com/fritzprix/libr-agent/releases/download/v0.9.42/LibrAgent-0.9.42-1.x86_64.rpm)
+- **All release assets:** [Releases page](https://github.com/fritzprix/libr-agent/releases/tag/v0.9.42)
 <!-- RELEASE_DOWNLOADS_END -->
