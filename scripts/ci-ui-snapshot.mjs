@@ -48,6 +48,10 @@ import {
   readSessionApiKeyFromDir,
   sessionApiHeaders,
 } from './session-api-key.mjs';
+import {
+  STARTUP_GATE_SELECTORS,
+  visibleStartupGateTestId,
+} from './ui-snapshot-startup-gate.mjs';
 
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
@@ -1183,6 +1187,31 @@ try {
       } catch (error) {
         summary(`${name}: respond-invoke reset failed: ${error.message}`);
       }
+      // StartupGate treats error/ready as terminal and does not re-pull
+      // after respond-invoke DELETE. `goto /agent` cannot unmount it —
+      // children never render while the gate holds — so leftover
+      // startup-error-gate / startup-progress-gate views strand every
+      // later screen. Reload remounts the gate, which then pulls the
+      // real ready status (snapshot 17618fd8).
+      try {
+        const leftover = visibleStartupGateTestId(
+          await elements(STARTUP_GATE_SELECTORS.join(', ')),
+        );
+        if (leftover) {
+          summary(
+            `${name}: leftover ${leftover} after respond-invoke reset; reloading`,
+          );
+          await control('ui/reload', {});
+          await poll(`startup gate dismissed before ${name}`, 60, async () => {
+            const still = visibleStartupGateTestId(
+              await elements(STARTUP_GATE_SELECTORS.join(', ')),
+            );
+            return still ? false : true;
+          });
+        }
+      } catch (error) {
+        summary(`${name}: leftover startup-gate reload failed: ${error.message}`);
+      }
       // #3851: clear any drag hover state left by a previous screen so
       // partial runs and full runs see the same clean composer state.
       try {
@@ -1223,7 +1252,10 @@ try {
       await poll(
         'home route',
         30,
-        async () => !(await elements(PANEL)).elements.length,
+        async () =>
+          !visibleStartupGateTestId(
+            await elements(STARTUP_GATE_SELECTORS.join(', ')),
+          ) && !(await elements(PANEL)).elements.length,
       );
       for (const step of steps) {
         const [[kind, value]] = Object.entries(step);

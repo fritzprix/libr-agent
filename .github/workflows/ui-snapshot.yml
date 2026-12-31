@@ -11,6 +11,7 @@ on:
       - '.github/ui-snapshot.yaml'
       - '.github/workflows/ui-snapshot.yml'
       - 'scripts/ci-ui-snapshot.mjs'
+      - 'scripts/ui-snapshot-startup-gate.mjs'
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [main, 'dev/*']
@@ -18,6 +19,7 @@ on:
       - '.github/ui-snapshot.yaml'
       - '.github/workflows/ui-snapshot.yml'
       - 'scripts/ci-ui-snapshot.mjs'
+      - 'scripts/ui-snapshot-startup-gate.mjs'
   workflow_dispatch:
     inputs:
       screens:
@@ -119,7 +121,7 @@ jobs:
             fi
           elif [ "$EVENT_NAME" = "pull_request" ]; then
             changed=$(git diff --name-only HEAD^1 HEAD)
-            if printf '%s\n' "$changed" | grep -Eq '^(scripts/ci-ui-snapshot\.mjs|scripts/ci-mock-llm-server\.mjs|scripts/cdp-media-emulation\.mjs|\.github/workflows/ui-snapshot\.yml)$'; then
+            if printf '%s\n' "$changed" | grep -Eq '^(scripts/ci-ui-snapshot\.mjs|scripts/ui-snapshot-startup-gate\.mjs|scripts/ci-mock-llm-server\.mjs|scripts/cdp-media-emulation\.mjs|\.github/workflows/ui-snapshot\.yml)$'; then
               target="all"
             else
               target=$(node scripts/ci-ui-snapshot.mjs --diff-base HEAD^1)
