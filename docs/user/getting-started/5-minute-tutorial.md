@@ -43,7 +43,7 @@ description: '5분 안에 LibrAgent를 설치하고 AI 모델을 연결한 뒤 �
 
 ![Settings AI & Models screenshot](../assets/screenshots/getting-started/settings-ai-models.png)
 
-> UI에 **「LLM Provider」**라는 메뉴/섹션 이름은 없습니다. 키는 **Provider API Keys**, 기본 모델은 **Default LLM**입니다.
+> UI에 「**LLM Provider**」라는 메뉴/섹션 이름은 없습니다. 키는 **Provider API Keys**, 기본 모델은 **Default LLM**입니다.
 
 ---
 

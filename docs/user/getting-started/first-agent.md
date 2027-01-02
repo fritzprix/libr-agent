@@ -78,7 +78,7 @@ MCP filesystem 서버를 붙이려면 어떻게 설정해야 해?
 
 ### setup-wizard (별칭 bootstrap)
 
-App Wizard가 쓰는 내장 서비스 **setup-wizard**(Setup Wizard Server)입니다. 문서/README의 **`bootstrap`**은 같은 기능의 별칭입니다.
+App Wizard가 쓰는 내장 서비스 **setup-wizard**(Setup Wizard Server)입니다. 문서/README의 `bootstrap`은 같은 기능의 별칭입니다.
 
 - 플랫폼 감지
 - 누락 런타임에 대한 설치 안내
