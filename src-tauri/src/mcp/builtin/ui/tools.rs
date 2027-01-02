@@ -58,7 +58,7 @@ pub fn ask_user_tool() -> MCPTool {
             ],
             &[
                 "The call returns one JSON object keyed by question id: {\"<id>\": {\"question\": ..., \"answer\": ...}}.",
-                "If the user cancels or does not answer, continue with your best judgment or stop; do not ask the same thing again at once.",
+                "If the user cancels or does not answer, do not proceed with assumptions or retry immediately: stop and clearly state which decision or input is still needed from the user.",
             ],
         ),
         input_schema: object_prop(
