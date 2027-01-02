@@ -17,6 +17,7 @@ import { AgentSessionListProvider } from '@/context/AgentSessionListContext';
 import { GlobalEventProvider } from '@/context/GlobalEventContext';
 import { UpdateProvider } from '@/context/UpdateContext';
 import { useSettings } from '../context/SettingsContext';
+import { applyFontFamily } from './fontFamily';
 import { markStartupMilestone } from '@/lib/performance/startup-metrics';
 import { applyUiScale } from '@/lib/ui-scale';
 import { useUiScaleShortcuts } from '@/hooks/use-ui-scale-shortcuts';
@@ -69,22 +70,6 @@ function StartupRouteMountMarker({
   return <>{children}</>;
 }
 
-const FONT_MAP: Record<string, { sans: string; mono?: string }> = {
-  Pretendard: {
-    sans: "'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif",
-  },
-  Inter: {
-    sans: "'Inter Variable', Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif",
-  },
-  'NanumSquare Neo': {
-    sans: "'NanumSquareNeoVariable', 'NanumSquare Neo', -apple-system, BlinkMacSystemFont, system-ui, sans-serif",
-  },
-  D2Coding: {
-    sans: "'D2Coding', monospace",
-    mono: "'D2Coding', 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace",
-  },
-};
-
 function App() {
   const { value: settings, isLoading, update } = useSettings();
   // The provider reports loading=false before its first fetch; only trust the
@@ -117,18 +102,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const fontName = settings.display.fontFamily || 'Pretendard';
-    const config = FONT_MAP[fontName] || FONT_MAP.Pretendard;
-
-    document.documentElement.style.setProperty('--app-font-sans', config.sans);
-    if (config.mono) {
-      document.documentElement.style.setProperty(
-        '--app-font-mono',
-        config.mono,
-      );
-    } else {
-      document.documentElement.style.removeProperty('--app-font-mono');
-    }
+    applyFontFamily(settings.display.fontFamily || 'Pretendard');
   }, [settings.display.fontFamily]);
 
   useEffect(() => {

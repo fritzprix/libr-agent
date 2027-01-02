@@ -615,7 +615,8 @@
         "pretendard": "Pretendard (標準サンセリフ)",
         "inter": "Inter (クリーンなUI向けサンセリフ)",
         "nanumSquareNeo": "NanumSquare Neo (モダンな幾何学系)",
-        "d2coding": "D2Coding (開発者向け等幅)"
+        "d2coding": "D2Coding (開発者向け等幅)",
+        "mapleMono": "Maple Mono (丸みのある開発者向け等幅)"
       },
       "metricsTitle": "パフォーマンス指標",
       "prefillDisplayFormat": "初期応答速度の形式",

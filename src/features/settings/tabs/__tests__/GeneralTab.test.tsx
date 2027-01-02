@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { TEST_DISPLAY_SETTINGS } from '@/test/fixtures/settings';
 import GeneralTab from '../GeneralTab';
@@ -143,5 +143,60 @@ describe('GeneralTab', () => {
     expect(onUiScaleChange).toHaveBeenCalledWith(1.5);
     fireEvent.click(screen.getByRole('button', { name: 'Reset to 100%' }));
     expect(onUiScaleChange).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('GeneralTab font family', () => {
+  // Radix Select needs the pointer-capture and scroll APIs jsdom lacks (the
+  // same mock the session-history-panel test harness uses), and jsdom has no
+  // PointerEvent constructor at all, so mouse pointer events are dispatched
+  // as MouseEvents with `pointerType` forced on the instance.
+  beforeAll(() => {
+    HTMLElement.prototype.hasPointerCapture = () => false;
+    HTMLElement.prototype.releasePointerCapture = () => {};
+    HTMLElement.prototype.scrollIntoView = () => {};
+  });
+
+  const dispatchPointer = (type: string, el: Element) => {
+    const event = new MouseEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+    });
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    el.dispatchEvent(event);
+  };
+
+  it('lists Maple Mono and reports the selection (#3889)', async () => {
+    const onDisplaySettingsChange = vi.fn();
+
+    render(
+      <GeneralTab
+        localLanguage="en"
+        onChange={vi.fn()}
+        localDisplay={TEST_DISPLAY_SETTINGS}
+        onDisplaySettingsChange={onDisplaySettingsChange}
+      />,
+    );
+
+    // Radix opens the trigger only for mouse pointerdowns and selects an
+    // item on the matching pointerup (#3889 gatekeeper G1.1).
+    dispatchPointer(
+      'pointerdown',
+      screen.getByRole('combobox', { name: 'Font Family' }),
+    );
+
+    const option = await screen.findByRole('option', {
+      name: /Maple Mono \(Rounded Developer Mono\)/,
+    });
+    // The item's own pointerType ref starts at "touch", so a plain click
+    // takes the onClick select path.
+    fireEvent.click(option);
+
+    expect(onDisplaySettingsChange).toHaveBeenCalledWith(
+      'fontFamily',
+      'Maple Mono',
+    );
   });
 });

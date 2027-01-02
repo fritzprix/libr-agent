@@ -615,7 +615,8 @@
         "pretendard": "Pretendard (Standard Sans)",
         "inter": "Inter (Clean UI Sans)",
         "nanumSquareNeo": "NanumSquare Neo (Modern Geometric)",
-        "d2coding": "D2Coding (Developer Mono)"
+        "d2coding": "D2Coding (Developer Mono)",
+        "mapleMono": "Maple Mono (Rounded Developer Mono)"
       },
       "metricsTitle": "Performance Metrics",
       "prefillDisplayFormat": "Initial Response Speed Format",

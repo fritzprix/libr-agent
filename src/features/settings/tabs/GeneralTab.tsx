@@ -193,6 +193,12 @@ function GeneralTabComponent({
                     'D2Coding (Developer Mono)',
                   )}
                 </SelectItem>
+                <SelectItem value="Maple Mono">
+                  {t(
+                    'settings.display.fontFamilyOptions.mapleMono',
+                    'Maple Mono (Rounded Developer Mono)',
+                  )}
+                </SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground mt-1">
