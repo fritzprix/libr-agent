@@ -127,14 +127,14 @@ description: '자식 세션·위임·Org/팀워크 등 멀티 에이전트 패�
 
 ### 2) 작업 나누기 (일회성 자식)
 
-| 스킬                       | 패턴        | 한 줄                                   |
-| -------------------------- | ----------- | --------------------------------------- |
-| **`divide-conquer`**       | 병렬 분할   | 겹치지 않는 조각을 나눠 합침            |
-| **`teamwork`** (hub-and-spoke)            | 허브–스포크 | 중앙이 워커만 지휘·병합                 |
-| **`teamwork`** (pipeline)             | 순차 조립   | A 결과 → B 입력 → C …                   |
-| **`consensus-delegation`** | 다관점 합의 | 같은 질문을 여러 관점으로 → 부모가 조율 |
-| **`delegation-eval-loop`** (gatekeeper)           | 품질 게이트 | 작성 ↔ 리뷰 루프                       |
-| **`teamwork`** (pair programming)     | 페어        | 두 역할이 **같은 작업 폴더**에서 턴제   |
+| 스킬                                    | 패턴        | 한 줄                                   |
+| --------------------------------------- | ----------- | --------------------------------------- |
+| **`divide-conquer`**                    | 병렬 분할   | 겹치지 않는 조각을 나눠 합침            |
+| **`teamwork`** (hub-and-spoke)          | 허브–스포크 | 중앙이 워커만 지휘·병합                 |
+| **`teamwork`** (pipeline)               | 순차 조립   | A 결과 → B 입력 → C …                   |
+| **`consensus-delegation`**              | 다관점 합의 | 같은 질문을 여러 관점으로 → 부모가 조율 |
+| **`delegation-eval-loop`** (gatekeeper) | 품질 게이트 | 작성 ↔ 리뷰 루프                       |
+| **`teamwork`** (pair programming)       | 페어        | 두 역할이 **같은 작업 폴더**에서 턴제   |
 
 ```
 @skill:divide-conquer
@@ -150,10 +150,10 @@ description: '자식 세션·위임·Org/팀워크 등 멀티 에이전트 패�
 
 일회성 위임과 다릅니다. **팀 구성**과 **Org 화면**이 필요할 때입니다.
 
-| 스킬                  | 역할                                                   |
-| --------------------- | ------------------------------------------------------ |
-| **`teamwork`**        | 태스크포스 설계·역할 준비. **먼저** 사용               |
-| **`org`**             | Org에 보이는 멤버 세션 만들기. 재개는 **Org 루트**에서 |
+| 스킬                    | 역할                                                   |
+| ----------------------- | ------------------------------------------------------ |
+| **`teamwork`**          | 태스크포스 설계·역할 준비. **먼저** 사용               |
+| **`org`**               | Org에 보이는 멤버 세션 만들기. 재개는 **Org 루트**에서 |
 | **`org`** (restructure) | 이미 있는 Org의 역할·규칙을 고칠 때                    |
 
 흐름: `teamwork`로 준비 → `org`로 팀 만들기 → 사이드바 **Org**에서 이어하기 → 구조 변경은 `org` (restructure).
@@ -342,18 +342,18 @@ Org는 [내보내기·가져오기](#ui에서-보는-곳)로 다른 컴퓨터로
 
 ## 빠른 선택 표
 
-| 하고 싶은 일                    | 추천                               |
-| ------------------------------- | ---------------------------------- |
-| 한 자식에게 맡기고 결과만 받기  | `@skill:delegate`                  |
-| 큰 일을 독립 조각으로 병렬 처리 | `@skill:divide-conquer`            |
-| 중앙이 여러 워커를 배분·통합    | `@skill:teamwork hub-and-spoke`                 |
-| 단계가 순서대로 이어짐          | `@skill:teamwork pipeline`                  |
-| 같은 안건을 여러 관점으로       | `@skill:consensus-delegation`      |
-| 작성 ↔ 엄격 리뷰 루프          | `@skill:delegation-eval-loop gatekeeper`                |
-| 두 에이전트가 코드 페어         | `@skill:teamwork pair programming`          |
-| 오래 가는 팀 + Org 화면         | `@skill:teamwork` → `@skill:org`   |
-| 전문 어시스턴트 새로 뽑기       | `@skill:recruit` (이후 `delegate`) |
-| 기존 어시스턴트 도구 다이어트   | `@skill:boost`                     |
+| 하고 싶은 일                    | 추천                                     |
+| ------------------------------- | ---------------------------------------- |
+| 한 자식에게 맡기고 결과만 받기  | `@skill:delegate`                        |
+| 큰 일을 독립 조각으로 병렬 처리 | `@skill:divide-conquer`                  |
+| 중앙이 여러 워커를 배분·통합    | `@skill:teamwork hub-and-spoke`          |
+| 단계가 순서대로 이어짐          | `@skill:teamwork pipeline`               |
+| 같은 안건을 여러 관점으로       | `@skill:consensus-delegation`            |
+| 작성 ↔ 엄격 리뷰 루프          | `@skill:delegation-eval-loop gatekeeper` |
+| 두 에이전트가 코드 페어         | `@skill:teamwork pair programming`       |
+| 오래 가는 팀 + Org 화면         | `@skill:teamwork` → `@skill:org`         |
+| 전문 어시스턴트 새로 뽑기       | `@skill:recruit` (이후 `delegate`)       |
+| 기존 어시스턴트 도구 다이어트   | `@skill:boost`                           |
 
 스킬이 누구에게 적용되는지는 [스킬 가이드](skills.md)를 보세요.
 
