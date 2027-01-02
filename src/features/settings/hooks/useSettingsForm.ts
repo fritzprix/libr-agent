@@ -19,6 +19,7 @@ export type SettingsDirtyState = {
   general: boolean;
   'ai-models': boolean;
   'chat-interface': boolean;
+  voice: boolean;
   system: boolean;
   advanced: boolean;
   experimental: boolean;
@@ -30,6 +31,7 @@ function getEmptyDirtyState(): SettingsDirtyState {
     general: false,
     'ai-models': false,
     'chat-interface': false,
+    voice: false,
     system: false,
     advanced: false,
     experimental: false,
@@ -139,6 +141,7 @@ export function getSettingsDirtyState(
       getChatInterfaceComparableState(formState),
       getChatInterfaceComparableState(globalSettings),
     ),
+    voice: !equal(formState.voice, globalSettings.voice),
     system: !equal(
       getSystemComparableState(formState),
       getSystemComparableState(globalSettings),

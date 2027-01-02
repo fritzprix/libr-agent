@@ -484,7 +484,8 @@
       "extensions": "Extensions",
       "dev": "Dev",
       "system": "System",
-      "experimental": "Experimental"
+      "experimental": "Experimental",
+      "voice": "Voice"
     },
     "llmPreference": "Default AI Model",
     "messageWindowSize": "Message Window Size",
@@ -1157,6 +1158,53 @@
       "pairingSuccess": "Successfully paired with {{name}}",
       "pairingRejected": "Pairing request rejected",
       "pairingExpiresIn": "Expires in {{time}}"
+    },
+    "voice": {
+      "description": "Set up offline speech recognition and voice output for voice input and voice conversations.",
+      "packs": {
+        "title": "Speech recognition language packs",
+        "description": "Download a pack for each language you speak. Packs work offline once installed.",
+        "loading": "Loading…",
+        "loadError": "Could not load the language pack list.",
+        "installed": "Installed",
+        "notInstalled": "Not installed",
+        "download": "Download",
+        "delete": "Delete",
+        "deleteError": "Could not delete the language pack.",
+        "state": {
+          "downloading": "Downloading… {{percent}}%",
+          "verifying": "Checking the download…",
+          "installing": "Installing…",
+          "done": "Installed",
+          "error": "Download failed"
+        }
+      },
+      "language": {
+        "label": "Speech recognition language",
+        "followApp": "Follow app language",
+        "help": "Choose the language you speak. \"Follow app language\" uses the app's current language."
+      },
+      "devices": {
+        "title": "Microphone and voice output"
+      },
+      "microphone": {
+        "deviceLabel": "Input device",
+        "systemDefault": "System default microphone",
+        "loadError": "Could not load microphones.",
+        "test": "Test microphone",
+        "testing": "Listening…",
+        "result": "Loudness: {{percent}}%",
+        "testError": "Microphone test failed. Check the input device."
+      },
+      "tts": {
+        "voiceLabel": "System voice",
+        "defaultVoice": "System default voice",
+        "noVoices": "No system voices found. The system default voice is used.",
+        "test": "Test voice",
+        "testing": "Speaking…",
+        "sampleText": "Hello, this is a test of your voice output.",
+        "testError": "Voice output test failed."
+      }
     }
   },
   "mcpServer": {
@@ -2175,6 +2223,32 @@
     "codeBlock": {
       "copy": "Copy code",
       "copied": "Copied"
+    },
+    "voice": {
+      "recordAriaLabel": "Start voice input",
+      "recordTooltip": "Speak a message",
+      "stopAriaLabel": "Stop recording and send",
+      "stopTooltip": "Stop and send",
+      "cancelAriaLabel": "Cancel recording",
+      "cancelTooltip": "Discard this recording",
+      "recordingStatus": "Recording…",
+      "recordFailed": "Voice recording failed.",
+      "inputPrefix": "[voice input]:",
+      "converse": {
+        "speaking": "Speaking",
+        "listening": "Listening",
+        "transcribing": "Transcribing",
+        "remaining": "{{seconds}}s left",
+        "agentSpeech": "Agent says",
+        "doneSpeaking": "Done speaking",
+        "cancel": "Cancel",
+        "transcriptLabel": "You said",
+        "noSpeech": "No speech was recognized.",
+        "statusLabel": "Result",
+        "statusOk": "Completed",
+        "statusTimeout": "Timed out",
+        "statusCancelled": "Cancelled"
+      }
     }
   },
   "scheduledTasks": {

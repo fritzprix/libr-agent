@@ -37,6 +37,7 @@ describe('useSettingsForm', () => {
       advanced: false,
       dev: false,
       experimental: false,
+      voice: false,
     });
   });
 

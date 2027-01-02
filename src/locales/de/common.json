@@ -484,7 +484,8 @@
       "extensions": "Erweiterungen",
       "dev": "Entwickler",
       "system": "System",
-      "experimental": "Experimentell"
+      "experimental": "Experimentell",
+      "voice": "Sprache"
     },
     "llmPreference": "Standard-KI-Modell",
     "messageWindowSize": "Fenstergröße für Nachrichten",
@@ -1157,6 +1158,53 @@
       "pairingSuccess": "Erfolgreich mit {{name}} gekoppelt",
       "pairingRejected": "Kopplungsanfrage abgelehnt",
       "pairingExpiresIn": "Verbleibt {{time}}"
+    },
+    "voice": {
+      "description": "Offline-Spracherkennung und Sprachausgabe für Spracheingabe und Sprachkonversationen einrichten.",
+      "packs": {
+        "title": "Sprachpakete für Spracherkennung",
+        "description": "Lade für jede gesprochene Sprache ein Paket herunter. Nach der Installation funktioniert es offline.",
+        "loading": "Wird geladen…",
+        "loadError": "Die Packliste konnte nicht geladen werden.",
+        "installed": "Installiert",
+        "notInstalled": "Nicht installiert",
+        "download": "Herunterladen",
+        "delete": "Löschen",
+        "deleteError": "Das Sprachpaket konnte nicht gelöscht werden.",
+        "state": {
+          "downloading": "Wird heruntergeladen… {{percent}}%",
+          "verifying": "Download wird geprüft…",
+          "installing": "Wird installiert…",
+          "done": "Installiert",
+          "error": "Download fehlgeschlagen"
+        }
+      },
+      "language": {
+        "label": "Sprache für Spracherkennung",
+        "followApp": "App-Sprache folgen",
+        "help": "Wähle die Sprache, die du sprichst. „App-Sprache folgen“ nutzt die aktuelle App-Sprache."
+      },
+      "devices": {
+        "title": "Mikrofon und Sprachausgabe"
+      },
+      "microphone": {
+        "deviceLabel": "Eingabegerät",
+        "systemDefault": "Systemstandard-Mikrofon",
+        "loadError": "Mikrofone konnten nicht geladen werden.",
+        "test": "Mikrofon testen",
+        "testing": "Höre zu…",
+        "result": "Lautstärke: {{percent}}%",
+        "testError": "Mikrofontest fehlgeschlagen. Prüfe das Eingabegerät."
+      },
+      "tts": {
+        "voiceLabel": "Systemstimme",
+        "defaultVoice": "Systemstandardstimme",
+        "noVoices": "Keine Systemstimmen gefunden. Die Systemstandardstimme wird verwendet.",
+        "test": "Stimme testen",
+        "testing": "Spricht…",
+        "sampleText": "Hallo, dies ist ein Test der Sprachausgabe.",
+        "testError": "Sprachausgabetest fehlgeschlagen."
+      }
     }
   },
   "mcpServer": {
@@ -2175,6 +2223,32 @@
     "codeBlock": {
       "copy": "Code kopieren",
       "copied": "Kopiert"
+    },
+    "voice": {
+      "recordAriaLabel": "Spracheingabe starten",
+      "recordTooltip": "Nachricht sprechen",
+      "stopAriaLabel": "Aufnahme stoppen und senden",
+      "stopTooltip": "Stoppen und senden",
+      "cancelAriaLabel": "Aufnahme abbrechen",
+      "cancelTooltip": "Diese Aufnahme verwerfen",
+      "recordingStatus": "Nimmt auf…",
+      "recordFailed": "Sprachaufnahme fehlgeschlagen.",
+      "inputPrefix": "[Spracheingabe]:",
+      "converse": {
+        "speaking": "Spricht",
+        "listening": "Hört zu",
+        "transcribing": "Transkribiert",
+        "remaining": "Noch {{seconds}} s",
+        "agentSpeech": "Agent sagt",
+        "doneSpeaking": "Fertig gesprochen",
+        "cancel": "Abbrechen",
+        "transcriptLabel": "Du hast gesagt",
+        "noSpeech": "Keine Sprache erkannt.",
+        "statusLabel": "Ergebnis",
+        "statusOk": "Abgeschlossen",
+        "statusTimeout": "Zeitüberschreitung",
+        "statusCancelled": "Abgebrochen"
+      }
     }
   },
   "scheduledTasks": {

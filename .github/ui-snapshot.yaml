@@ -171,10 +171,27 @@ screens:
       - click: '[data-testid="settings-max-output-tokens-presets"] button:nth-child(5)'
       - reveal: '[data-testid="context-window-summary"]'
       - waitFor: '[data-testid="context-window-summary"]'
+  # #3890 G1.4: the new Voice settings tab — language pack list plus the
+  # microphone and voice output section with its test buttons. The
+  # `voice-test-mic` button renders unconditionally (device list may be empty
+  # on CI runners), so it is the stable capture gate; the pack rows depend on
+  # the release manifest fetch and are not required for the capture.
+  - name: settings-voice
+    steps:
+      - goto: /settings?tab=voice
+      - waitFor: '[data-testid="voice-test-mic"]'
   - name: chat-session
     steps:
       - session: demo
       - waitFor: '[data-testid="agent-chat-body"]'
+  # #3890 G1.4: the composer microphone button (FR-7 voice input) rendered in
+  # every chat session composer. The button is always present; it may render
+  # disabled while the session proxy warms up, which still shows the control.
+  - name: chat-session-voice-mic
+    steps:
+      - session: voice-mic-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - waitFor: '[data-testid="agent-chat-input-voice-mic"]'
   - name: chat-session-side-panel-push
     steps:
       - session: demo

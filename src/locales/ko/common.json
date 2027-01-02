@@ -479,12 +479,60 @@
       "general": "일반",
       "aiModels": "AI & 모델",
       "chatInterface": "채팅 인터페이스",
+      "voice": "음성",
       "mcpServers": "MCP 서버",
       "advanced": "고급",
       "extensions": "확장 기능",
       "dev": "개발자",
       "system": "시스템",
       "experimental": "실험적 기능"
+    },
+    "voice": {
+      "description": "음성 입력과 음성 대화에 쓰일 오프라인 음성 인식 및 음성 출력을 설정합니다.",
+      "packs": {
+        "title": "음성 인식 언어팩",
+        "description": "말하는 언어별로 언어팩을 다운로드하세요. 설치 후에는 오프라인에서도 사용할 수 있습니다.",
+        "loading": "불러오는 중…",
+        "loadError": "언어팩 목록을 불러오지 못했습니다.",
+        "installed": "설치됨",
+        "notInstalled": "미설치",
+        "download": "다운로드",
+        "delete": "삭제",
+        "deleteError": "언어팩을 삭제하지 못했습니다.",
+        "state": {
+          "downloading": "다운로드 중… {{percent}}%",
+          "verifying": "다운로드 확인 중…",
+          "installing": "설치 중…",
+          "done": "설치됨",
+          "error": "다운로드 실패"
+        }
+      },
+      "language": {
+        "label": "음성 인식 언어",
+        "followApp": "앱 언어 따르기",
+        "help": "말하는 언어를 선택하세요. \"앱 언어 따르기\"는 현재 앱 언어를 사용합니다."
+      },
+      "devices": {
+        "title": "마이크 및 음성 출력"
+      },
+      "microphone": {
+        "deviceLabel": "입력 장치",
+        "systemDefault": "시스템 기본 마이크",
+        "loadError": "마이크 목록을 불러오지 못했습니다.",
+        "test": "마이크 테스트",
+        "testing": "듣는 중…",
+        "result": "음량: {{percent}}%",
+        "testError": "마이크 테스트에 실패했습니다. 입력 장치를 확인하세요."
+      },
+      "tts": {
+        "voiceLabel": "시스템 음성",
+        "defaultVoice": "시스템 기본 음성",
+        "noVoices": "시스템 음성을 찾지 못했습니다. 시스템 기본 음성이 사용됩니다.",
+        "test": "음성 테스트",
+        "testing": "말하는 중…",
+        "sampleText": "안녕하세요, 음성 출력 테스트입니다.",
+        "testError": "음성 출력 테스트에 실패했습니다."
+      }
     },
     "llmPreference": "기본 AI 모델",
     "messageWindowSize": "메시지 윈도우 크기",
@@ -1378,6 +1426,32 @@
     }
   },
   "agent": {
+    "voice": {
+      "recordAriaLabel": "음성 입력 시작",
+      "recordTooltip": "음성으로 메시지 말하기",
+      "stopAriaLabel": "녹음 중지 후 전송",
+      "stopTooltip": "중지하고 전송",
+      "cancelAriaLabel": "녹음 취소",
+      "cancelTooltip": "이 녹음 삭제",
+      "recordingStatus": "녹음 중…",
+      "recordFailed": "음성 녹음에 실패했습니다.",
+      "inputPrefix": "[음성 입력]:",
+      "converse": {
+        "speaking": "말하는 중",
+        "listening": "듣는 중",
+        "transcribing": "인식 중",
+        "remaining": "남은 시간 {{seconds}}초",
+        "agentSpeech": "에이전트 발화",
+        "doneSpeaking": "말하기 완료",
+        "cancel": "취소",
+        "transcriptLabel": "인식된 내용",
+        "noSpeech": "음성이 인식되지 않았습니다.",
+        "statusLabel": "결과",
+        "statusOk": "완료",
+        "statusTimeout": "시간 초과",
+        "statusCancelled": "취소됨"
+      }
+    },
     "analysisLoader": {
       "initial": "답변을 준비하고 있어요...",
       "wittyMessages": [

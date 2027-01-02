@@ -484,7 +484,8 @@
       "extensions": "扩展",
       "dev": "开发",
       "system": "系统",
-      "experimental": "实验性功能"
+      "experimental": "实验性功能",
+      "voice": "语音"
     },
     "llmPreference": "默认AI模型",
     "messageWindowSize": "消息窗口大小",
@@ -1157,6 +1158,53 @@
       "pairingSuccess": "已成功与 {{name}} 配对",
       "pairingRejected": "已拒绝配对请求",
       "pairingExpiresIn": "剩余时间 {{time}}"
+    },
+    "voice": {
+      "description": "设置语音输入和语音对话所需的离线语音识别与语音输出。",
+      "packs": {
+        "title": "语音识别语言包",
+        "description": "按你说的语言下载语言包。安装后即可离线使用。",
+        "loading": "加载中…",
+        "loadError": "无法加载语言包列表。",
+        "installed": "已安装",
+        "notInstalled": "未安装",
+        "download": "下载",
+        "delete": "删除",
+        "deleteError": "无法删除语言包。",
+        "state": {
+          "downloading": "下载中… {{percent}}%",
+          "verifying": "正在校验下载…",
+          "installing": "正在安装…",
+          "done": "已安装",
+          "error": "下载失败"
+        }
+      },
+      "language": {
+        "label": "语音识别语言",
+        "followApp": "跟随应用语言",
+        "help": "选择你说的语言。「跟随应用语言」使用当前应用语言。"
+      },
+      "devices": {
+        "title": "麦克风与语音输出"
+      },
+      "microphone": {
+        "deviceLabel": "输入设备",
+        "systemDefault": "系统默认麦克风",
+        "loadError": "无法加载麦克风。",
+        "test": "测试麦克风",
+        "testing": "聆听中…",
+        "result": "音量：{{percent}}%",
+        "testError": "麦克风测试失败。请检查输入设备。"
+      },
+      "tts": {
+        "voiceLabel": "系统语音",
+        "defaultVoice": "系统默认语音",
+        "noVoices": "未找到系统语音。将使用系统默认语音。",
+        "test": "测试语音",
+        "testing": "播放中…",
+        "sampleText": "你好，这是语音输出测试。",
+        "testError": "语音输出测试失败。"
+      }
     }
   },
   "mcpServer": {
@@ -2175,6 +2223,32 @@
     "codeBlock": {
       "copy": "复制代码",
       "copied": "已复制"
+    },
+    "voice": {
+      "recordAriaLabel": "开始语音输入",
+      "recordTooltip": "用语音说一条消息",
+      "stopAriaLabel": "停止录音并发送",
+      "stopTooltip": "停止并发送",
+      "cancelAriaLabel": "取消录音",
+      "cancelTooltip": "丢弃此录音",
+      "recordingStatus": "录音中…",
+      "recordFailed": "语音录音失败。",
+      "inputPrefix": "[语音输入]:",
+      "converse": {
+        "speaking": "说话中",
+        "listening": "聆听中",
+        "transcribing": "转写中",
+        "remaining": "剩余 {{seconds}} 秒",
+        "agentSpeech": "助手说",
+        "doneSpeaking": "说完了",
+        "cancel": "取消",
+        "transcriptLabel": "识别内容",
+        "noSpeech": "未识别到语音。",
+        "statusLabel": "结果",
+        "statusOk": "已完成",
+        "statusTimeout": "超时",
+        "statusCancelled": "已取消"
+      }
     }
   },
   "scheduledTasks": {

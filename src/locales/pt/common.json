@@ -484,7 +484,8 @@
       "extensions": "Extensões",
       "dev": "Dev",
       "system": "Sistema",
-      "experimental": "Experimental"
+      "experimental": "Experimental",
+      "voice": "Voz"
     },
     "llmPreference": "Modelo de IA padrão",
     "messageWindowSize": "Tamanho da Janela de Mensagens",
@@ -1157,6 +1158,53 @@
       "pairingSuccess": "Pareado com {{name}} com sucesso",
       "pairingRejected": "Solicitação de pareamento rejeitada",
       "pairingExpiresIn": "Expira em {{time}}"
+    },
+    "voice": {
+      "description": "Configure o reconhecimento de voz offline e a saída de voz para entrada de voz e conversas por voz.",
+      "packs": {
+        "title": "Pacotes de idioma de reconhecimento de voz",
+        "description": "Baixe um pacote para cada idioma que você fala. Após instalado, os pacotes funcionam offline.",
+        "loading": "Carregando…",
+        "loadError": "Não foi possível carregar a lista de pacotes.",
+        "installed": "Instalado",
+        "notInstalled": "Não instalado",
+        "download": "Baixar",
+        "delete": "Excluir",
+        "deleteError": "Não foi possível excluir o pacote de idioma.",
+        "state": {
+          "downloading": "Baixando… {{percent}}%",
+          "verifying": "Verificando o download…",
+          "installing": "Instalando…",
+          "done": "Instalado",
+          "error": "Download falhou"
+        }
+      },
+      "language": {
+        "label": "Idioma de reconhecimento de voz",
+        "followApp": "Seguir o idioma do app",
+        "help": "Escolha o idioma que você fala. «Seguir o idioma do app» usa o idioma atual do app."
+      },
+      "devices": {
+        "title": "Microfone e saída de voz"
+      },
+      "microphone": {
+        "deviceLabel": "Dispositivo de entrada",
+        "systemDefault": "Microfone padrão do sistema",
+        "loadError": "Não foi possível carregar os microfones.",
+        "test": "Testar microfone",
+        "testing": "Ouvindo…",
+        "result": "Volume: {{percent}}%",
+        "testError": "Teste de microfone falhou. Verifique o dispositivo de entrada."
+      },
+      "tts": {
+        "voiceLabel": "Voz do sistema",
+        "defaultVoice": "Voz padrão do sistema",
+        "noVoices": "Nenhuma voz do sistema encontrada. A voz padrão do sistema será usada.",
+        "test": "Testar voz",
+        "testing": "Falando…",
+        "sampleText": "Olá, este é um teste da saída de voz.",
+        "testError": "Teste da saída de voz falhou."
+      }
     }
   },
   "mcpServer": {
@@ -2175,6 +2223,32 @@
     "codeBlock": {
       "copy": "Copiar código",
       "copied": "Copiado"
+    },
+    "voice": {
+      "recordAriaLabel": "Iniciar entrada de voz",
+      "recordTooltip": "Falar uma mensagem",
+      "stopAriaLabel": "Parar a gravação e enviar",
+      "stopTooltip": "Parar e enviar",
+      "cancelAriaLabel": "Cancelar gravação",
+      "cancelTooltip": "Descartar esta gravação",
+      "recordingStatus": "Gravando…",
+      "recordFailed": "A gravação de voz falhou.",
+      "inputPrefix": "[entrada de voz]:",
+      "converse": {
+        "speaking": "Falando",
+        "listening": "Ouvindo",
+        "transcribing": "Transcrevendo",
+        "remaining": "Restam {{seconds}} s",
+        "agentSpeech": "O agente diz",
+        "doneSpeaking": "Já falei",
+        "cancel": "Cancelar",
+        "transcriptLabel": "Você disse",
+        "noSpeech": "Nenhuma fala reconhecida.",
+        "statusLabel": "Resultado",
+        "statusOk": "Concluído",
+        "statusTimeout": "Tempo esgotado",
+        "statusCancelled": "Cancelado"
+      }
     }
   },
   "scheduledTasks": {

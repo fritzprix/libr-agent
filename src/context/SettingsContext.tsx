@@ -18,6 +18,7 @@ import {
   SystemSettings,
   ContextStrategy,
   ExperimentalSettings,
+  VoiceSettings,
   DEFAULT_SETTING,
   type ToolLoopRecoveryPolicy,
   type MessageLayoutStyle,
@@ -37,6 +38,7 @@ export type {
   SystemSettings,
   ContextStrategy,
   ExperimentalSettings,
+  VoiceSettings,
   ToolLoopRecoveryPolicy,
   MessageLayoutStyle,
 };

@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from 'react-i18next';
 import { useAgentFileAttachment } from '../hooks/useAgentFileAttachment';
 import { useChatSubmit } from '../hooks/useChatSubmit';
+import { useVoiceComposerInput } from '../hooks/useVoiceComposerInput';
 import { isDialogOpen } from '../hooks/usePanelShortcuts';
 import { useSessionPluginInstall } from '../hooks/useSessionPluginInstall';
 import { PluginUpdateNoticeDialog } from '@/features/skills/components/PluginUpdateNoticeDialog';
@@ -47,6 +48,7 @@ import { useTextareaAutosize } from '@/hooks/useTextareaAutosize';
 import { AGENT_ATTACHMENT_PICKER_ACCEPT } from '../lib/attachment-picker';
 import { useClipboardImage } from '../hooks/useClipboardImage';
 import { LayeredPendingQueue } from './LayeredPendingQueue';
+import { VoiceComposerControls } from './VoiceComposerControls';
 import {
   findNextPromotableItem,
   getPromoteShortcutLabel,
@@ -198,7 +200,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   // message, and the banner must not claim edit mode in that state.
   const isEditingMessage = editingMessage !== null;
 
-  const { input, setInput, handleSubmit } = useChatSubmit({
+  const { input, setInput, handleSubmit, sendChatText } = useChatSubmit({
     session,
     submit,
     pendingFiles,
@@ -219,6 +221,21 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     onPluginInstall: startPluginInstall,
     onPluginUpdate: startPluginUpdate,
     onPluginCommandsChanged: refreshPluginCommands,
+  });
+
+  // #3890 (FR-7): composer voice input. Recording runs independently of the
+  // workflow; the finished clip auto-sends through `sendChatText`.
+  const {
+    isRecording: isVoiceRecording,
+    level: voiceLevel,
+    isMicDisabled,
+    toggleRecording: toggleVoiceRecording,
+    cancelRecording: cancelVoiceRecording,
+  } = useVoiceComposerInput({
+    sessionId: session?.id,
+    isProxyReady,
+    isDisabled: isSessionLoading,
+    sendChatText,
   });
 
   // #3578: edit-and-resend from a user bubble replaces the composer text.
@@ -797,6 +814,15 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
             shortcut: promoteShortcutLabel,
           })}
         </span>
+        {/* #3890 (FR-7): composer voice input controls (mic toggle + live
+          recording bar), extracted to VoiceComposerControls (G1.2, #3898). */}
+        <VoiceComposerControls
+          isRecording={isVoiceRecording}
+          level={voiceLevel}
+          isMicDisabled={isMicDisabled}
+          onToggleRecording={toggleVoiceRecording}
+          onCancelRecording={cancelVoiceRecording}
+        />
         {isBusy ? (
           <>
             {/* #3560: a visible click target to queue while busy. The send

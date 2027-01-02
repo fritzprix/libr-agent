@@ -149,7 +149,7 @@ jobs:
           sudo apt-get install -y \
             libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
             libglib2.0-dev pkg-config libgtk-3-dev libpipewire-0.3-dev \
-            libclang-dev libegl-dev libgbm-dev libxkbcommon-dev \
+            libasound2-dev libclang-dev libegl-dev libgbm-dev libxkbcommon-dev \
             xvfb xauth dbus-x11
           echo "PKG_CONFIG_PATH=/usr/lib/x86_64-linux-gnu/pkgconfig" >> "$GITHUB_ENV"
 

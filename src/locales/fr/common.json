@@ -484,7 +484,8 @@
       "extensions": "Extensions",
       "dev": "Dév",
       "system": "Système",
-      "experimental": "Expérimental"
+      "experimental": "Expérimental",
+      "voice": "Voix"
     },
     "llmPreference": "Modèle d'IA par défaut",
     "messageWindowSize": "Taille de la fenêtre de messages",
@@ -1157,6 +1158,53 @@
       "pairingSuccess": "Appairage réussi avec {{name}}",
       "pairingRejected": "Demande d'appairage refusée",
       "pairingExpiresIn": "Expire dans {{time}}"
+    },
+    "voice": {
+      "description": "Configurez la reconnaissance vocale hors ligne et la sortie vocale pour la saisie vocale et les conversations vocales.",
+      "packs": {
+        "title": "Packs de langue pour la reconnaissance vocale",
+        "description": "Téléchargez un pack pour chaque langue que vous parlez. Une fois installés, les packs fonctionnent hors ligne.",
+        "loading": "Chargement…",
+        "loadError": "Impossible de charger la liste des packs.",
+        "installed": "Installé",
+        "notInstalled": "Non installé",
+        "download": "Télécharger",
+        "delete": "Supprimer",
+        "deleteError": "Impossible de supprimer le pack de langue.",
+        "state": {
+          "downloading": "Téléchargement… {{percent}}%",
+          "verifying": "Vérification du téléchargement…",
+          "installing": "Installation…",
+          "done": "Installé",
+          "error": "Échec du téléchargement"
+        }
+      },
+      "language": {
+        "label": "Langue de reconnaissance vocale",
+        "followApp": "Suivre la langue de l'app",
+        "help": "Choisissez la langue que vous parlez. « Suivre la langue de l'app » utilise la langue actuelle de l'app."
+      },
+      "devices": {
+        "title": "Microphone et sortie vocale"
+      },
+      "microphone": {
+        "deviceLabel": "Périphérique d'entrée",
+        "systemDefault": "Micro par défaut du système",
+        "loadError": "Impossible de charger les microphones.",
+        "test": "Tester le microphone",
+        "testing": "Écoute…",
+        "result": "Volume : {{percent}}%",
+        "testError": "Échec du test du microphone. Vérifiez le périphérique d'entrée."
+      },
+      "tts": {
+        "voiceLabel": "Voix système",
+        "defaultVoice": "Voix par défaut du système",
+        "noVoices": "Aucune voix système trouvée. La voix par défaut du système est utilisée.",
+        "test": "Tester la voix",
+        "testing": "Parle…",
+        "sampleText": "Bonjour, ceci est un test de la sortie vocale.",
+        "testError": "Échec du test de la sortie vocale."
+      }
     }
   },
   "mcpServer": {
@@ -2175,6 +2223,32 @@
     "codeBlock": {
       "copy": "Copier le code",
       "copied": "Copié"
+    },
+    "voice": {
+      "recordAriaLabel": "Démarrer la saisie vocale",
+      "recordTooltip": "Dicter un message",
+      "stopAriaLabel": "Arrêter l'enregistrement et envoyer",
+      "stopTooltip": "Arrêter et envoyer",
+      "cancelAriaLabel": "Annuler l'enregistrement",
+      "cancelTooltip": "Abandonner cet enregistrement",
+      "recordingStatus": "Enregistrement…",
+      "recordFailed": "Échec de l'enregistrement vocal.",
+      "inputPrefix": "[saisie vocale]:",
+      "converse": {
+        "speaking": "Parle",
+        "listening": "Écoute",
+        "transcribing": "Transcription",
+        "remaining": "Il reste {{seconds}} s",
+        "agentSpeech": "L'agent dit",
+        "doneSpeaking": "J'ai fini de parler",
+        "cancel": "Annuler",
+        "transcriptLabel": "Vous avez dit",
+        "noSpeech": "Aucune parole reconnue.",
+        "statusLabel": "Résultat",
+        "statusOk": "Terminé",
+        "statusTimeout": "Expiré",
+        "statusCancelled": "Annulé"
+      }
     }
   },
   "scheduledTasks": {

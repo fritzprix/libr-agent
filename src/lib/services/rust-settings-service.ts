@@ -12,6 +12,7 @@ import {
   type DisplaySettings,
   type SystemSettings,
   type ExperimentalSettings,
+  type VoiceSettings,
   normalizeComplexityModelMapping,
 } from './settings-service';
 import type { AIServiceProvider } from '@/lib/ai-service';
@@ -37,6 +38,7 @@ type SettingValue =
   | DisplaySettings // displaySettings
   | SystemSettings // systemSettings
   | ExperimentalSettings // experimentalSettings
+  | VoiceSettings // voiceSettings
   | undefined; // agentHubUrl can be undefined
 
 interface SettingDto {
@@ -79,6 +81,20 @@ function isCustomOpenAIProviderArray(
         (Array.isArray(models) && models.every((m) => typeof m === 'string')))
     );
   });
+}
+
+function isVoiceSettings(val: unknown): val is VoiceSettings {
+  if (typeof val !== 'object' || val === null || Array.isArray(val)) {
+    return false;
+  }
+  const obj = val as Record<string, unknown>;
+  const isNullableString = (v: unknown) =>
+    v === null || v === undefined || typeof v === 'string';
+  return (
+    isNullableString(obj.asrLanguage) &&
+    isNullableString(obj.micDeviceId) &&
+    isNullableString(obj.ttsVoiceId)
+  );
 }
 
 /** `advanced`, `display`, `experimental` and `system` come complete from Rust. */
@@ -171,6 +187,13 @@ function mapDtosToSettings(
     display,
     system,
     experimental,
+    // `voiceSettings` is a plain settings row (no dedicated getter); merge
+    // over the defaults so a partial legacy row still yields a complete
+    // object (#3890).
+    voice: {
+      ...DEFAULT_SETTING.voice,
+      ...getTypedValue('voiceSettings', DEFAULT_SETTING.voice, isVoiceSettings),
+    },
   };
 
   const openaiMigration = migrateLegacyOpenAICompatibleSettings(mapped);
@@ -349,6 +372,10 @@ export class RustSettingsService implements ISettingsService {
 
       if (settings.experimental) {
         changes['experimentalSettings'] = settings.experimental;
+      }
+
+      if (settings.voice !== undefined) {
+        changes['voiceSettings'] = settings.voice;
       }
 
       // Perform a single batch update

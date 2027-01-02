@@ -1,3 +1,4 @@
+use crate::mcp::schema::JSONSchema;
 use crate::mcp::utils::schema_builder::*;
 use crate::mcp::MCPTool;
 
@@ -7,6 +8,7 @@ pub fn all_tools() -> Vec<MCPTool> {
         see_tool(),
         listen_tool(),
         capture_screen_tool(),
+        voice_converse_tool(),
         assist_plugin_status_tool(),
         deploy_assist_plugin_tool(),
     ]
@@ -145,6 +147,72 @@ fn capture_screen_tool() -> MCPTool {
                         Some(1),
                         None,
                         Some("Height in pixels of the area to capture (minimum: 1, requires x, y, and width)."),
+                    ),
+                ),
+            ],
+            vec![],
+            None,
+        ),
+        output_schema: None,
+        annotations: None,
+        libragent_wait: None,
+    }
+}
+
+fn voice_converse_tool() -> MCPTool {
+    // `speech` is string|null: oneOf keeps both shapes valid for clients that
+    // pass an explicit null (property-level oneOf has precedent in tool/tools.rs).
+    let speech_prop = JSONSchema {
+        description: Some(
+            "Text for the app to speak aloud before listening (OS text-to-speech). Omit or pass null to start listening right away."
+                .to_string(),
+        ),
+        one_of: Some(vec![
+            string_prop(
+                None,
+                None,
+                Some("Agent speech to play before recording the user."),
+            ),
+            JSONSchema::null(),
+        ]),
+        ..Default::default()
+    };
+    MCPTool {
+        name: "voiceConverse".to_string(),
+        title: Some("Voice Conversation".to_string()),
+        description: r#"Have one local voice conversation turn: optionally speak `speech` aloud via the OS voice, listen to the user through the microphone, transcribe the reply on-device (no audio leaves the machine), and return the transcript.
+
+**When to use:** the user wants to talk instead of type, or a user message starts with the `[voice input]:` marker — the user spoke by voice, so you can continue the voice conversation by calling this tool.
+
+**Parameters:**
+- `speech` (optional string|null): what the agent says before listening. Omit to listen first.
+- `listen_timeout` (optional integer 1..120, default 15): maximum seconds to wait for the user to finish speaking.
+- `epd` (optional boolean, default true): end the recording automatically after ~1.5 s of silence following speech.
+
+**Result:** `you: <speech>` / `user: <transcript>` / `status: ok | timeout | cancelled`.
+
+**Notes:**
+- The speech recognition language pack for the app language must be installed (Settings > Voice); otherwise the tool returns a guided error.
+- Only one voice recording can run at a time; the chat card offers Done speaking / Cancel buttons (`voice_finish_listening` / `voice_cancel`).
+- Not available in Docker sessions or headless builds (no host microphone)."#
+            .to_string(),
+        input_schema: object_prop(
+            vec![
+                ("speech".to_string(), speech_prop),
+                (
+                    "listen_timeout".to_string(),
+                    integer_prop_with_default(
+                        Some(1),
+                        Some(120),
+                        15,
+                        Some("Maximum seconds to wait for the user to finish speaking (1..120, default 15)."),
+                    ),
+                ),
+                (
+                    "epd".to_string(),
+                    boolean_prop_with_default(
+                        true,
+                        Some("Stop recording automatically after ~1.5 s of silence following speech (default true)."),
                     ),
                 ),
             ],

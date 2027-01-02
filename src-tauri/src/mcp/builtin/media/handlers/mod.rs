@@ -14,6 +14,7 @@ mod mime;
 mod see_content;
 mod source;
 mod temp_persist;
+mod voice_converse;
 
 pub use assist_plugin::{handle_assist_plugin_status, handle_deploy_assist_plugin};
 pub use capture_screen::handle_capture_screen;
@@ -23,6 +24,7 @@ pub use capture_common::{encode_png_base64, encode_rgba_png};
 pub use listen_content::handle_listen_content;
 pub use see_content::handle_see_content;
 pub use temp_persist::{extension_from_mime, persist_media_to_temp_file};
+pub use voice_converse::handle_voice_converse;
 
 #[cfg(test)]
 mod tool_description_tests {

@@ -10,6 +10,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { mutate } from 'swr';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
+import { Mic, type LucideIcon } from 'lucide-react';
 import { AIServiceProvider } from '@/lib/ai-service';
 import { useSettings } from '@/hooks/use-settings';
 import i18n from '@/lib/i18n';
@@ -17,6 +18,7 @@ import type {
   ContextStrategy,
   CustomOpenAIProvider,
   ServiceConfig,
+  VoiceSettings,
 } from '@/context/SettingsContext';
 import { getLogger } from '@/lib/logger';
 import { applyUiScale } from '@/lib/ui-scale';
@@ -35,6 +37,7 @@ const SETTINGS_TAB_VALUES = [
   'general',
   'ai-models',
   'chat-interface',
+  'voice',
   'system',
   'advanced',
   'experimental',
@@ -386,6 +389,14 @@ export function useSettingsPageController() {
     [update],
   );
 
+  // Voice tab edits merge into the `voice` settings row (#3890).
+  const handleVoiceSettingsChange = useCallback(
+    (patch: Partial<VoiceSettings>) => {
+      update('voice', { ...formState.voice, ...patch });
+    },
+    [formState.voice, update],
+  );
+
   const systemSettingsProps = useMemo(
     () => ({
       localSystemSettings: formState.system,
@@ -411,6 +422,7 @@ export function useSettingsPageController() {
       label: string;
       isDirty: boolean;
       className?: string;
+      icon?: LucideIcon;
     }> = [
       {
         value: 'general',
@@ -426,6 +438,12 @@ export function useSettingsPageController() {
         value: 'chat-interface',
         label: t('settings.tabs.chatInterface', 'Chat Interface'),
         isDirty: dirtyState['chat-interface'],
+      },
+      {
+        value: 'voice',
+        label: t('settings.tabs.voice', 'Voice'),
+        isDirty: dirtyState.voice,
+        icon: Mic,
       },
       {
         value: 'system',
@@ -476,6 +494,7 @@ export function useSettingsPageController() {
     handleTabChange,
     handleToolCallGroupVisibleCountChange,
     handleUiScaleChange,
+    handleVoiceSettingsChange,
     handleWindowSizeChange,
     isDeleting,
     isDirty,

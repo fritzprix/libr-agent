@@ -734,4 +734,102 @@ describe('useChatSubmit', () => {
       expect(onEditSent).not.toHaveBeenCalled();
     });
   });
+
+  // #3890: the composer voice auto-send path.
+  describe('sendChatText', () => {
+    const audioPart = {
+      type: 'audio' as const,
+      data: 'V0FWRGF0YQ==',
+      mimeType: 'audio/wav',
+    };
+
+    it('appends extra content parts after the text and preserves the draft', async () => {
+      const { result } = renderHook(() => useChatSubmit(baseProps()));
+
+      act(() => {
+        result.current.setInput('typed draft');
+      });
+      let sent: boolean | undefined;
+      await act(async () => {
+        sent = await result.current.sendChatText(
+          '[voice input]: hi',
+          [audioPart],
+          { preserveInput: true },
+        );
+      });
+
+      expect(sent).toBe(true);
+      expect(mockState.submit).toHaveBeenCalledTimes(1);
+      const [message] = mockState.submit.mock.calls[0] as [Message];
+      expect(message.content).toEqual([
+        { type: 'text', text: '[voice input]: hi' },
+        audioPart,
+      ]);
+      // The voice auto-send must not wipe what the user typed.
+      expect(result.current.input).toBe('typed draft');
+    });
+
+    it('clears the input on a normal text send', async () => {
+      const { result } = renderHook(() => useChatSubmit(baseProps()));
+
+      act(() => {
+        result.current.setInput('draft');
+      });
+      await act(async () => {
+        await result.current.sendChatText('hello');
+      });
+
+      expect(mockState.submit).toHaveBeenCalledTimes(1);
+      const [message] = mockState.submit.mock.calls[0] as [Message];
+      expect(message.content).toEqual([{ type: 'text', text: 'hello' }]);
+      expect(result.current.input).toBe('');
+    });
+
+    it('blocks the send while the proxy is not ready', async () => {
+      const { result } = renderHook(() =>
+        useChatSubmit({ ...baseProps(), isProxyReady: false }),
+      );
+
+      let sent: boolean | undefined;
+      await act(async () => {
+        sent = await result.current.sendChatText('[voice input]', [audioPart]);
+      });
+
+      expect(sent).toBe(false);
+      expect(mockState.submit).not.toHaveBeenCalled();
+      expect(mockState.toastError).toHaveBeenCalled();
+    });
+
+    it('restores the input when the send fails (without preserveInput)', async () => {
+      mockState.submit.mockRejectedValueOnce(new Error('boom'));
+      const { result } = renderHook(() => useChatSubmit(baseProps()));
+
+      act(() => {
+        result.current.setInput('draft');
+      });
+      await act(async () => {
+        await result.current.sendChatText('hello');
+      });
+
+      expect(result.current.input).toBe('draft');
+      expect(mockState.toastError).toHaveBeenCalled();
+    });
+
+    it('does not restore the input when a preserved voice send fails', async () => {
+      mockState.submit.mockRejectedValueOnce(new Error('boom'));
+      const { result } = renderHook(() => useChatSubmit(baseProps()));
+
+      act(() => {
+        result.current.setInput('typed draft');
+      });
+      await act(async () => {
+        await result.current.sendChatText('[voice input]: hi', [audioPart], {
+          preserveInput: true,
+        });
+      });
+
+      // The draft was never cleared, so nothing is restored; the input stays.
+      expect(result.current.input).toBe('typed draft');
+    });
+  });
 });

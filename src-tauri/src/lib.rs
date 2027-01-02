@@ -40,6 +40,10 @@ pub mod state; // public for integration tests (#3791 privacy/isolation suite)
 #[cfg(feature = "gui")]
 pub mod tui; // `libragent --tui` entry and terminal set-up/restore (#2761)
 pub mod utils;
+// Always compiled: the pure parts (wire-prefix constants, language resolution)
+// are shared with the headless media-assist fallback (#3890 FR-8). The
+// cpal/tinyasr submodules stay gui-gated inside `voice/mod.rs`.
+pub mod voice;
 
 // Re-export migration for use in MCP modules
 pub use migration;
@@ -179,6 +183,12 @@ use commands::startup_warning_commands::get_startup_path_warnings;
 #[cfg(feature = "gui")]
 use commands::url_commands::{open_external_url, open_path_with_default_app};
 #[cfg(feature = "gui")]
+use commands::voice::{
+    voice_cancel, voice_delete_pack, voice_download_pack, voice_finish_listening,
+    voice_list_input_devices, voice_list_packs, voice_list_tts_voices, voice_record_clip,
+    voice_stop_recording, voice_test_mic, voice_test_tts,
+};
+#[cfg(feature = "gui")]
 use commands::workspace_commands::{
     cancel_workspace_override, check_docker_health, docker_desktop_launch_supported,
     get_app_data_dir, get_app_logs_dir, get_update_install_capability, get_workspace_dir,
@@ -291,6 +301,18 @@ pub(crate) fn configure_tauri_builder(
             get_update_install_capability,
             media_assist_plugin_status,
             media_assist_run_plugin,
+            // Voice conversation (#3890)
+            voice_list_packs,
+            voice_download_pack,
+            voice_delete_pack,
+            voice_list_input_devices,
+            voice_list_tts_voices,
+            voice_test_tts,
+            voice_test_mic,
+            voice_record_clip,
+            voice_stop_recording,
+            voice_finish_listening,
+            voice_cancel,
             backup_current_log,
             clear_current_log,
             list_log_files,
