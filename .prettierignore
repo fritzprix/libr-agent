@@ -10,6 +10,9 @@ src/**/*.test.tsx
 # ts-rs and script-generated output; must match generators byte for byte
 src/lib/generated/
 src-tauri/
+# pnpm rewrites the lockfile in its own serialization; formatting it with
+# Prettier would be undone by the next `pnpm add`/`pnpm install`.
+pnpm-lock.yaml
 public/
 .venv/
 .gemini/
