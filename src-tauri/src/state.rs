@@ -682,6 +682,18 @@ pub fn try_get_channel_dispatch_agent() -> Option<&'static AgentSessionManager> 
     CHANNEL_DISPATCH_AGENT.get()
 }
 
+/// Test-only: bind `manager` as the channel dispatch agent unconditionally,
+/// replacing any earlier registration. The production initializer is
+/// set-once (first host wins), so a test running after another test already
+/// bound the slot would silently dispatch to the foreign manager (#3884).
+/// Callers must hold `lock_test_global_state` while using this.
+#[cfg(test)]
+pub fn force_set_channel_dispatch_agent(manager: AgentSessionManager) {
+    unsafe {
+        force_set(&CHANNEL_DISPATCH_AGENT, manager);
+    }
+}
+
 /// Store a clone of the InteractiveBrowserServer for builtin browser tools.
 /// Hosts call this where they create the server, next to `app.manage`.
 pub fn init_interactive_browser_server(server: InteractiveBrowserServer) {
