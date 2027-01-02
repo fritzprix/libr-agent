@@ -615,7 +615,8 @@
         "pretendard": "Pretendard（标准无衬线）",
         "inter": "Inter（简洁界面无衬线）",
         "nanumSquareNeo": "NanumSquare Neo（现代几何风格）",
-        "d2coding": "D2Coding（开发者等宽）"
+        "d2coding": "D2Coding（开发者等宽）",
+        "mapleMono": "Maple Mono（圆润的开发者等宽）"
       },
       "metricsTitle": "性能指标",
       "prefillDisplayFormat": "初始响应速度格式",

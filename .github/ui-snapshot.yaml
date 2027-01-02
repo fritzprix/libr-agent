@@ -93,6 +93,15 @@ screens:
     steps:
       - goto: /settings
       - waitFor: '[role="tabpanel"][data-state="active"]'
+  - name: settings-font-family
+    steps:
+      - goto: /settings
+      - waitFor: '[role="tabpanel"][data-state="active"]'
+      # The font dropdown (#3889): open the select so the capture shows every
+      # option, including the newly added Maple Mono entry.
+      - reveal: '#settings-font-family'
+      - click: '#settings-font-family'
+      - waitFor: '[role="listbox"] [role="option"]'
   - name: settings-agent-browser-advanced-closed
     steps:
       - goto: /settings?tab=system

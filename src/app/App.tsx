@@ -83,6 +83,10 @@ const FONT_MAP: Record<string, { sans: string; mono?: string }> = {
     sans: "'D2Coding', monospace",
     mono: "'D2Coding', 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace",
   },
+  'Maple Mono': {
+    sans: "'Maple Mono', 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif",
+    mono: "'Maple Mono', 'D2Coding', 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace",
+  },
 };
 
 function App() {

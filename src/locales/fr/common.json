@@ -615,7 +615,8 @@
         "pretendard": "Pretendard (sans standard)",
         "inter": "Inter (sans UI épurée)",
         "nanumSquareNeo": "NanumSquare Neo (géométrique moderne)",
-        "d2coding": "D2Coding (mono pour développeurs)"
+        "d2coding": "D2Coding (mono pour développeurs)",
+        "mapleMono": "Maple Mono (mono arrondi pour développeurs)"
       },
       "metricsTitle": "Mesures de performance",
       "prefillDisplayFormat": "Format du délai de première réponse",
