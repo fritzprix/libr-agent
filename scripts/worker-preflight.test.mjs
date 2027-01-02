@@ -164,6 +164,23 @@ describe('planChecks', () => {
       'skills-mirror',
     ]);
   });
+
+  it('plans docs-flanking for docs/user markdown diffs', () => {
+    const checks = planChecks(
+      classifyFiles([
+        'docs/user/guides/recipes.md',
+        'docs/user/en/index.md',
+        'src/features/Foo.tsx',
+      ]),
+      { exists: allExist },
+    );
+    const flanking = checks.find((c) => c.id === 'docs-flanking');
+    assert.ok(flanking);
+    assert.deepEqual(flanking.argv.slice(3), [
+      'docs/user/guides/recipes.md',
+      'docs/user/en/index.md',
+    ]);
+  });
 });
 
 describe('main dry-run', () => {
