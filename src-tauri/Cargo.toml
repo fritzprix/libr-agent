@@ -215,6 +215,13 @@ rusqlite = { version = "0.32", default-features = false, features = ["bundled-sq
 tauri-plugin-mcp-bridge = { version = "0.13.3", optional = true }
 sqlite-vec = "0.1.9"
 fastembed = "5.15.0"
+# Local voice conversation (#3890): microphone capture + on-device ASR. Both are
+# GUI-only (headless builds never touch host audio devices). `tinyasr` is the
+# pure-Rust INT4 Zipformer runtime from the Telegram TinyASR project (Apache-2.0,
+# zero dependencies); pinned to the commit whose model-file format matches the
+# language packs hosted on this repo's `voice-models-v1` release.
+cpal = { version = "0.15", optional = true }
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "8fe38ebb62eb4a3e20956a19eebe41331d333bcf", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # O_NOFOLLOW | O_NONBLOCK when copying container-staged skill files
@@ -279,6 +286,8 @@ gui = [
   "dep:tauri-plugin-updater",
   "dep:tauri-plugin-prevent-default",
   "dep:tauri-plugin-mcp-bridge",
+  "dep:cpal",
+  "dep:tinyasr",
   "dep:rfd",
   "dep:xcap",
   "dep:enigo",

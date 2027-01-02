@@ -59,4 +59,6 @@ pub mod startup_status_commands;
 pub mod startup_warning_commands;
 #[cfg(feature = "gui")]
 pub mod url_commands;
+#[cfg(feature = "gui")]
+pub mod voice;
 pub mod workspace_commands;

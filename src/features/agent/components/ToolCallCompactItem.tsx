@@ -19,6 +19,7 @@ import {
   splitToolErrorText,
 } from '@/lib/tool-call-utils';
 import { AgentToolCallDetails } from './AgentToolCallDetails';
+import { VoiceConverseToolCard } from './VoiceConverseToolCard';
 import { useSettings } from '@/hooks/use-settings';
 import { resolveToolResultUiOverride } from './tool-structured/presentation';
 
@@ -194,6 +195,14 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
   const executionTime = toolResult?.metadata?.executionTime;
   const detailsId = `tool-call-details-${toolCall.id}`;
 
+  // #3890: `media__voiceConverse` renders a live voice panel as the card
+  // body (speech, phase, waveform, countdown, controls). Failed calls keep
+  // the generic error UI.
+  const voicePanel =
+    toolCall.function.name === 'media__voiceConverse' && !hasError ? (
+      <VoiceConverseToolCard toolCall={toolCall} toolResult={toolResult} />
+    ) : null;
+
   // Auto-expand on error transition (non-forced results only).
   // Forced-visible results already mount details without expand state.
   // In simple mode, keep collapsed by default; auto-expand in developer mode only.
@@ -287,6 +296,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
           paramSummary={paramSummary}
           isStreaming={isStreaming}
         />
+        {voicePanel}
         {forceVisible ? details : null}
       </div>
     );
@@ -315,6 +325,7 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
           }
           isStreaming={isStreaming}
         />
+        {voicePanel}
         {details}
       </div>
     );
@@ -357,6 +368,8 @@ const ToolCallCompactItemImpl: React.FC<ToolCallCompactItemProps> = ({
           isStreaming={isStreaming}
         />
       </button>
+
+      {voicePanel}
 
       {isExpanded ? (
         <div

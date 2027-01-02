@@ -98,6 +98,7 @@ impl BuiltinMCPServer for MediaServer {
             "captureScreen" => {
                 handlers::handle_capture_screen(args, workspace_dir, session_id).await
             }
+            "voiceConverse" => handlers::handle_voice_converse(args, session_id).await,
             "assistPluginStatus" => {
                 handlers::handle_assist_plugin_status(
                     self.session_manager.get_base_data_dir(),

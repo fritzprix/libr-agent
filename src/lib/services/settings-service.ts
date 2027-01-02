@@ -8,6 +8,7 @@ import type { DisplaySettings } from '@/lib/generated/DisplaySettings';
 import type { IsolationLevel } from '@/lib/generated/IsolationLevel';
 import type { MessageLayoutStyle } from '@/lib/generated/MessageLayoutStyle';
 import type { SystemSettings } from '@/lib/generated/SystemSettings';
+import type { VoiceSettings } from '@/lib/generated/VoiceSettings';
 
 export interface SafetySetting {
   category: string;
@@ -127,6 +128,9 @@ export type ContextStrategy = 'window' | 'compact';
 /** Normalized by Rust (`get_system_settings`); generated from the Rust model. */
 export type { IsolationLevel, SystemSettings };
 
+/** Local voice settings (#3890); generated from the Rust model. */
+export type { VoiceSettings };
+
 export interface Settings {
   serviceConfigs: Record<AIServiceProvider, ServiceConfig>;
   /** Additional OpenAI-compatible providers beyond the builtin openai slot. */
@@ -152,6 +156,8 @@ export interface Settings {
   display: DisplaySettings;
   system: SystemSettings;
   experimental: ExperimentalSettings;
+  /** Local voice conversation + composer voice input settings (#3890). */
+  voice: VoiceSettings;
 }
 
 const DEFAULT_MODEL = llmConfigManager.recommendModel({});
@@ -189,6 +195,13 @@ export const DEFAULT_SETTING: Omit<
   uiLanguage: 'en',
   toolCallGroupVisibleCount: 4,
   agentHubUrl: '',
+  // All null: follow the app language, system default mic, OS default TTS
+  // voice (#3890).
+  voice: {
+    asrLanguage: null,
+    micDeviceId: null,
+    ttsVoiceId: null,
+  },
 };
 
 export interface ISettingsService {

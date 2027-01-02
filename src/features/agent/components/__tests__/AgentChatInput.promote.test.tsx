@@ -205,6 +205,13 @@ vi.mock('@/features/agent/hooks/useChatSubmit', () => ({
   }),
 }));
 
+// #3890: the composer voice hook reads the mic device from settings.
+vi.mock('@/hooks/use-settings', () => ({
+  useSettings: () => ({
+    value: { voice: { micDeviceId: null } },
+  }),
+}));
+
 vi.mock('@/lib/logger', () => ({
   getLogger: () => ({
     info: vi.fn(),

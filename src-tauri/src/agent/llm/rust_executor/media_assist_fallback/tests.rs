@@ -747,3 +747,126 @@ async fn text_only_latest_turn_probes_history_media_and_confirms_it() {
         .iter()
         .any(|part| matches!(part, MCPContent::Image { .. })));
 }
+
+// ---------------------------------------------------------------------------
+// FR-8 (#3890): transcript-bearing voice messages strip audio silently.
+// ---------------------------------------------------------------------------
+
+/// Text parts of a content slice (the message-level `text_parts` helper
+/// takes `&[Message]`; these tests work on `Vec<MCPContent>`).
+fn content_texts(parts: &[MCPContent]) -> Vec<String> {
+    parts
+        .iter()
+        .filter_map(|part| match part {
+            MCPContent::Text { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn voice_transcript_text(text: &str) -> MCPContent {
+    MCPContent::Text {
+        text: format!("[voice input]: {text}"),
+    }
+}
+
+fn audio_part() -> MCPContent {
+    MCPContent::Audio {
+        data: Some("AAAA".to_string()),
+        uri: None,
+        mime_type: "audio/wav".to_string(),
+    }
+}
+
+fn image_part() -> MCPContent {
+    MCPContent::Image {
+        data: Some("BBBB".to_string()),
+        uri: None,
+        mime_type: "image/png".to_string(),
+    }
+}
+
+#[test]
+fn transcript_bearing_audio_strips_without_placeholder() {
+    // ASR transcript present: the audio is dropped and NO plugin placeholder
+    // is appended — the transcript text already carries the content.
+    let content = vec![voice_transcript_text("팀 싱크 잡아줘"), audio_part()];
+    let stripped = strip_multimodal_content(&content);
+    assert!(!stripped.iter().any(is_multimodal_part));
+    assert_eq!(stripped.len(), 1, "{:?}", content_texts(&stripped));
+    assert_eq!(
+        content_texts(&stripped),
+        vec!["[voice input]: 팀 싱크 잡아줘".to_string()]
+    );
+}
+
+#[test]
+fn transcript_bearing_audio_keeps_placeholder_for_other_media() {
+    // Image + transcript-bearing audio: audio drops out of the placeholder,
+    // the image still gets the guidance.
+    let content = vec![voice_transcript_text("hello"), image_part(), audio_part()];
+    let stripped = strip_multimodal_content(&content);
+    let text = content_texts(&stripped).join("\n");
+    assert!(text.contains("[media-assist]"), "text: {text}");
+    assert!(
+        text.contains("Multimodal image was stripped"),
+        "text: {text}"
+    );
+    // Audio is dropped from the placeholder's kind list (the guidance
+    // boilerplate still mentions "audio|image|video", so check the
+    // placeholder phrase itself, not the bare word).
+    assert!(!text.contains("Multimodal audio"), "text: {text}");
+}
+
+#[test]
+fn raw_audio_without_transcript_keeps_placeholder() {
+    // No transcript (`[voice input]` alone is the raw-audio case): the
+    // existing plugin guidance stays.
+    let content = vec![
+        MCPContent::Text {
+            text: "[voice input]".to_string(),
+        },
+        audio_part(),
+    ];
+    let stripped = strip_multimodal_content(&content);
+    let text = content_texts(&stripped).join("\n");
+    assert!(text.contains("[media-assist]"), "text: {text}");
+    assert!(
+        text.contains("Multimodal audio was stripped"),
+        "text: {text}"
+    );
+}
+
+#[test]
+fn transcript_without_audio_is_untouched() {
+    // Text-only voice message: nothing to strip, content passes through.
+    let content = vec![voice_transcript_text("hello")];
+    let stripped = strip_multimodal_content(&content);
+    assert_eq!(stripped.len(), 1);
+    assert!(matches!(&stripped[0], MCPContent::Text { .. }));
+}
+
+#[tokio::test]
+async fn filtered_strip_honours_transcript_silence() {
+    let _lock = crate::state::lock_test_global_state().await;
+    clear_strip_route_memory();
+    let confirmed = HashSet::from(["audio/wav".to_string()]);
+
+    // Transcript-bearing: audio/wav stripped silently via the route-memory
+    // pre-strip path.
+    let messages = vec![msg_with_content(vec![
+        voice_transcript_text("네"),
+        audio_part(),
+    ])];
+    let (stripped, used) =
+        prepare_messages_for_target_mimes_with_dir(&messages, None, false, &confirmed).await;
+    assert!(!used);
+    assert!(!messages_have_multimodal_parts(&stripped));
+    assert!(!text_parts(&stripped).join("\n").contains("[media-assist]"));
+
+    // Raw audio only: placeholder guidance stays.
+    let messages = vec![msg_with_content(vec![audio_part()])];
+    let (stripped, _used) =
+        prepare_messages_for_target_mimes_with_dir(&messages, None, false, &confirmed).await;
+    assert!(text_parts(&stripped).join("\n").contains("[media-assist]"));
+}

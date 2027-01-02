@@ -14,7 +14,8 @@ import { ColorThemePicker } from '../components/ColorThemePicker';
 import { cn } from '@/lib/utils';
 import { RESET_UI_SCALE, UI_SCALE_STEPS } from '@/lib/ui-scale';
 
-const LANGUAGE_OPTIONS = [
+/** UI language options; shared with the Voice tab's ASR language select (#3890). */
+export const LANGUAGE_OPTIONS = [
   { value: 'en', labelKey: 'settings.language.en', fallback: 'English' },
   { value: 'ko', labelKey: 'settings.language.ko', fallback: '한국어' },
   { value: 'zh', labelKey: 'settings.language.zh', fallback: '简体中文' },

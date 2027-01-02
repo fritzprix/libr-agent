@@ -207,19 +207,46 @@ pub fn build_media_assist_placeholder(stripped: StrippedModalities) -> String {
     .join("\n")
 }
 
+/// FR-8 (#3890): when the message already carries a local ASR transcript
+/// (`[voice input]: <non-empty text>`), stripped audio no longer needs the
+/// media-assist plugin placeholder — the transcript text carries the content.
+/// Audio is then dropped from the stripped set; when nothing else was stripped
+/// the caller omits the placeholder entirely. Raw-audio-only messages (no
+/// transcript) keep the existing plugin guidance.
+fn effective_stripped_modality(
+    content: &[MCPContent],
+    stripped: StrippedModalities,
+) -> StrippedModalities {
+    let has_transcript = content.iter().any(|part| {
+        matches!(part, MCPContent::Text { text } if crate::voice::has_voice_transcript_text(text))
+    });
+    if stripped.audio && has_transcript {
+        StrippedModalities {
+            audio: false,
+            ..stripped
+        }
+    } else {
+        stripped
+    }
+}
+
 pub fn strip_multimodal_content(content: &[MCPContent]) -> Vec<MCPContent> {
     let stripped = collect_stripped_modalities(content);
     if !stripped.any() {
         return content.to_vec();
     }
+    // FR-8 (#3890): a local ASR transcript already carries the audio content.
+    let effective = effective_stripped_modality(content, stripped);
     let mut kept: Vec<MCPContent> = content
         .iter()
         .filter(|part| !is_multimodal_part(part))
         .cloned()
         .collect();
-    kept.push(MCPContent::Text {
-        text: build_media_assist_placeholder(stripped),
-    });
+    if effective.any() {
+        kept.push(MCPContent::Text {
+            text: build_media_assist_placeholder(effective),
+        });
+    }
     kept
 }
 
@@ -250,9 +277,13 @@ fn strip_multimodal_content_filtered(
             kept.push(part.clone());
         }
     }
-    kept.push(MCPContent::Text {
-        text: build_media_assist_placeholder(stripped),
-    });
+    // FR-8 (#3890): transcript-bearing audio strips silently (no placeholder).
+    let effective = effective_stripped_modality(content, stripped);
+    if effective.any() {
+        kept.push(MCPContent::Text {
+            text: build_media_assist_placeholder(effective),
+        });
+    }
     kept
 }
 
@@ -682,9 +713,13 @@ async fn prepare_retry_with_filter(
         }
 
         if failed_strip.any() {
-            next_content.push(MCPContent::Text {
-                text: build_media_assist_placeholder(failed_strip),
-            });
+            // FR-8 (#3890): transcript-bearing audio strips silently.
+            let effective = effective_stripped_modality(&message.content, failed_strip);
+            if effective.any() {
+                next_content.push(MCPContent::Text {
+                    text: build_media_assist_placeholder(effective),
+                });
+            }
         }
 
         let mut next = message.clone();

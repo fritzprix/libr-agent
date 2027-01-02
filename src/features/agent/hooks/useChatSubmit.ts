@@ -108,9 +108,19 @@ export function useChatSubmit({
    * Ordinary chat send path. Shared by normal submit and plugin slash
    * command expansion (#2922), where the expanded body is sent as a regular
    * message (pending files still attach to it).
+   *
+   * #3890: `extraContentParts` are appended after the text and inline
+   * attachment parts (the composer voice input sends the recorded WAV here).
+   * `preserveInput` keeps the typed draft untouched — used by the voice
+   * auto-send so a finished recording never wipes what the user typed.
    */
   const sendChatText = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (
+      text: string,
+      extraContentParts?: MCPContent[],
+      options?: { preserveInput?: boolean },
+    ): Promise<boolean> => {
+      const preserveInput = options?.preserveInput === true;
       if (!session?.id) {
         logger.info('Submit ignored: no session');
         return false;
@@ -187,7 +197,11 @@ export function useChatSubmit({
         sessionId: session.id,
         threadId: session.id,
         role: 'user',
-        content: [{ type: 'text', text }, ...inlineContent],
+        content: [
+          { type: 'text', text },
+          ...inlineContent,
+          ...(extraContentParts ?? []),
+        ],
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -213,6 +227,7 @@ export function useChatSubmit({
           { type: 'text', text },
           ...keptParts,
           ...inlineContent,
+          ...(extraContentParts ?? []),
         ];
         const originalAttachments = editTarget.message.attachments ?? [];
         if (originalAttachments.length > 0) {
@@ -232,7 +247,11 @@ export function useChatSubmit({
       setIsSubmitting(true);
       isSubmittingRef.current = true;
       const currentInput = input;
-      setInput(''); // Clear input immediately for better UX
+      // Clear input immediately for better UX — except for the voice
+      // auto-send (#3890), which must not wipe a separately typed draft.
+      if (!preserveInput) {
+        setInput('');
+      }
       clearPendingFiles();
 
       let sent = false;
@@ -269,7 +288,9 @@ export function useChatSubmit({
         // rendered in the message list, which can be scrolled out of view, so
         // the restored text looked like the message simply vanished. Same
         // local-feedback rule as the slash-command path below.
-        setInput(currentInput);
+        if (!preserveInput) {
+          setInput(currentInput);
+        }
         logger.error('Failed to submit message:', err);
         toast.error(
           editTarget ? t('agent.chat.editFailed') : t('agent.chat.sendFailed'),
@@ -446,5 +467,7 @@ export function useChatSubmit({
     setInput,
     isSubmitting,
     handleSubmit,
+    // #3890: the composer voice input auto-sends clips through this path.
+    sendChatText,
   };
 }

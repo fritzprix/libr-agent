@@ -484,7 +484,8 @@
       "extensions": "拡張機能",
       "dev": "開発",
       "system": "システム",
-      "experimental": "実験的機能"
+      "experimental": "実験的機能",
+      "voice": "音声"
     },
     "llmPreference": "既定のAIモデル",
     "messageWindowSize": "メッセージウィンドウサイズ",
@@ -1156,6 +1157,53 @@
       "pairingSuccess": "{{name}} とのペアリングに成功しました",
       "pairingRejected": "ペアリング要求を拒否しました",
       "pairingExpiresIn": "残り時間 {{time}}"
+    },
+    "voice": {
+      "description": "音声入力と音声会話のためのオフライン音声認識と音声出力を設定します。",
+      "packs": {
+        "title": "音声認識言語パック",
+        "description": "話す言語ごとにパックをダウンロードしてください。インストール後はオフラインで使用できます。",
+        "loading": "読み込み中…",
+        "loadError": "言語パック一覧を読み込めませんでした。",
+        "installed": "インストール済み",
+        "notInstalled": "未インストール",
+        "download": "ダウンロード",
+        "delete": "削除",
+        "deleteError": "言語パックを削除できませんでした。",
+        "state": {
+          "downloading": "ダウンロード中… {{percent}}%",
+          "verifying": "ダウンロードを確認中…",
+          "installing": "インストール中…",
+          "done": "インストール済み",
+          "error": "ダウンロードに失敗しました"
+        }
+      },
+      "language": {
+        "label": "音声認識の言語",
+        "followApp": "アプリの言語に従う",
+        "help": "話す言語を選択してください。「アプリの言語に従う」は現在のアプリ言語を使用します。"
+      },
+      "devices": {
+        "title": "マイクと音声出力"
+      },
+      "microphone": {
+        "deviceLabel": "入力デバイス",
+        "systemDefault": "システムの既定のマイク",
+        "loadError": "マイクを読み込めませんでした。",
+        "test": "マイクをテスト",
+        "testing": "聞き取り中…",
+        "result": "音量: {{percent}}%",
+        "testError": "マイクのテストに失敗しました。入力デバイスを確認してください。"
+      },
+      "tts": {
+        "voiceLabel": "システム音声",
+        "defaultVoice": "システムの既定の音声",
+        "noVoices": "システム音声が見つかりません。システムの既定の音声を使用します。",
+        "test": "音声をテスト",
+        "testing": "読み上げ中…",
+        "sampleText": "はい、音声出力のテストです。",
+        "testError": "音声出力のテストに失敗しました。"
+      }
     }
   },
   "mcpServer": {
@@ -2174,6 +2222,32 @@
     "codeBlock": {
       "copy": "コードをコピー",
       "copied": "コピーしました"
+    },
+    "voice": {
+      "recordAriaLabel": "音声入力を開始",
+      "recordTooltip": "音声でメッセージを話す",
+      "stopAriaLabel": "録音を停止して送信",
+      "stopTooltip": "停止して送信",
+      "cancelAriaLabel": "録音を取り消す",
+      "cancelTooltip": "この録音を破棄",
+      "recordingStatus": "録音中…",
+      "recordFailed": "音声の録音に失敗しました。",
+      "inputPrefix": "[音声入力]:",
+      "converse": {
+        "speaking": "読み上げ中",
+        "listening": "聞き取り中",
+        "transcribing": "文字起こし中",
+        "remaining": "残り {{seconds}}秒",
+        "agentSpeech": "エージェントの発話",
+        "doneSpeaking": "読み上げ完了",
+        "cancel": "取り消す",
+        "transcriptLabel": "認識された内容",
+        "noSpeech": "音声が認識されませんでした。",
+        "statusLabel": "結果",
+        "statusOk": "完了",
+        "statusTimeout": "タイムアウト",
+        "statusCancelled": "取り消されました"
+      }
     }
   },
   "scheduledTasks": {

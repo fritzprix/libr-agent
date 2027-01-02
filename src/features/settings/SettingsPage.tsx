@@ -18,6 +18,7 @@ import {
 import GeneralTab from './tabs/GeneralTab';
 import AIModelsTab from './tabs/AIModelsTab';
 import ChatInterfaceTab from './tabs/ChatInterfaceTab';
+import VoiceTab from './tabs/VoiceTab';
 import SystemTab from './tabs/SystemTab';
 import AdvancedTab from './tabs/AdvancedTab';
 import DevTab from './tabs/DevTab';
@@ -52,6 +53,7 @@ const SettingsPage: FC = function SettingsPage() {
     handleTabChange,
     handleToolCallGroupVisibleCountChange,
     handleUiScaleChange,
+    handleVoiceSettingsChange,
     handleWindowSizeChange,
     isDirty,
     isDiscardDialogOpen,
@@ -154,6 +156,9 @@ const SettingsPage: FC = function SettingsPage() {
                   value={tab.value}
                   className={`gap-2 ${tab.className ?? ''}`.trim()}
                 >
+                  {tab.icon ? (
+                    <tab.icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : null}
                   {tab.label}
                   {tab.isDirty && (
                     <span className="h-1.5 w-1.5 rounded-full bg-warning" />
@@ -220,6 +225,13 @@ const SettingsPage: FC = function SettingsPage() {
                   handleToolCallGroupVisibleCountChange
                 }
                 onAdvancedSettingsChange={updateAdvanced}
+              />
+            </TabsContent>
+
+            <TabsContent value="voice">
+              <VoiceTab
+                voiceSettings={formState.voice}
+                onChange={handleVoiceSettingsChange}
               />
             </TabsContent>
 

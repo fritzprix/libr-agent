@@ -157,6 +157,7 @@ jobs:
             pkg-config \
             libgtk-3-dev \
             libpipewire-0.3-dev \
+            libasound2-dev \
             libclang-dev \
             libegl-dev \
             libgbm-dev \
@@ -501,6 +502,7 @@ jobs:
             pkg-config \
             libgtk-3-dev \
             libpipewire-0.3-dev \
+            libasound2-dev \
             libclang-dev \
             libegl-dev \
             libgbm-dev \
