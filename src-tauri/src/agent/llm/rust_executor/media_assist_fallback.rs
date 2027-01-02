@@ -18,7 +18,16 @@ use llm_client::{ErrorKind, LlmError};
 use regex::Regex;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
+
+mod strip_route;
+
+/// Process-wide strip-route memory (#3864) lives in [`strip_route`] (G1.2,
+/// #3898); re-exported here so every existing import path keeps working.
+pub use strip_route::{
+    clear_strip_route_memory, confirm_strip_mimes_for_route, confirmed_strip_mimes_for_route,
+    media_assist_capability_route_key, should_strip_for_route,
+};
 
 pub const MEDIA_ASSIST_SKILL_NAME: &str = "libragent-plugin";
 
@@ -46,13 +55,18 @@ static SERVER_ERROR_STATUS_HINT: LazyLock<Regex> =
 static REMOTE_OR_DATA_URI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(https?|data|blob):").expect("valid remote uri regex"));
 
-/// The remembered route plus the MIME types confirmed rejected on it
-/// (#3864). One route is remembered at a time; a route change or
-/// [`clear_strip_route_memory`] resets the whole entry.
-type StripRouteMemory = Option<(String, HashSet<String>)>;
+pub fn is_multimodal_part(part: &MCPContent) -> bool {
+    matches!(
+        part,
+        MCPContent::Image { .. } | MCPContent::Audio { .. } | MCPContent::Video { .. }
+    )
+}
 
-static REMEMBERED_STRIP_ROUTE_KEY: LazyLock<Mutex<StripRouteMemory>> =
-    LazyLock::new(|| Mutex::new(None));
+pub fn messages_have_multimodal_parts(messages: &[Message]) -> bool {
+    messages
+        .iter()
+        .any(|m| m.content.iter().any(is_multimodal_part))
+}
 
 /// Which media modalities were removed from an outbound payload. Video
 /// appears here since #3757 added `MCPContent::Video`; #3758 converts or
@@ -77,92 +91,6 @@ impl StrippedModalities {
             video: true,
         }
     }
-}
-
-pub fn media_assist_capability_route_key(provider: &str, model: &str) -> String {
-    format!("{}\0{}", provider.trim(), model.trim())
-}
-
-/// Confirm `mimes` as rejected by the `(provider, model)` route (#3864):
-/// outbound payloads for this route pre-strip/convert exactly these MIME
-/// types and leave every other media type untouched. Confirmations on the
-/// same route union; a route change or [`clear_strip_route_memory`] resets
-/// the memory.
-pub fn confirm_strip_mimes_for_route(provider: &str, model: &str, mimes: &[String]) {
-    let key = media_assist_capability_route_key(provider, model);
-    let Ok(mut guard) = REMEMBERED_STRIP_ROUTE_KEY.lock() else {
-        return;
-    };
-    let stale = match guard.as_ref() {
-        Some((route, _)) => *route != key,
-        None => true,
-    };
-    if stale {
-        *guard = Some((key, HashSet::new()));
-    }
-    if let Some((_, confirmed)) = guard.as_mut() {
-        for mime in mimes {
-            let normalized = mime.trim().to_lowercase();
-            if !normalized.is_empty() {
-                confirmed.insert(normalized);
-            }
-        }
-    }
-}
-
-/// True when outbound messages for this route should be pre-converted/stripped.
-/// Changing provider or model clears the remembered route.
-pub fn should_strip_for_route(provider: &str, model: &str) -> bool {
-    let Ok(mut guard) = REMEMBERED_STRIP_ROUTE_KEY.lock() else {
-        return false;
-    };
-    let Some((ref remembered, _)) = *guard else {
-        return false;
-    };
-    let key = media_assist_capability_route_key(provider, model);
-    if key != *remembered {
-        *guard = None;
-        return false;
-    }
-    true
-}
-
-/// The MIME types confirmed rejected on this route (#3864). Empty when the
-/// route is unknown or the memory moved to a different route.
-pub fn confirmed_strip_mimes_for_route(provider: &str, model: &str) -> HashSet<String> {
-    let Ok(mut guard) = REMEMBERED_STRIP_ROUTE_KEY.lock() else {
-        return HashSet::new();
-    };
-    let key = media_assist_capability_route_key(provider, model);
-    match guard.as_mut() {
-        Some((route, mimes)) if *route == key => mimes.clone(),
-        Some(_) => {
-            *guard = None;
-            HashSet::new()
-        }
-        None => HashSet::new(),
-    }
-}
-
-/// Drop the remembered strip route. Also used by the integration tests to
-/// isolate each other from the process-wide route memory.
-pub fn clear_strip_route_memory() {
-    if let Ok(mut guard) = REMEMBERED_STRIP_ROUTE_KEY.lock() {
-        *guard = None;
-    }
-}
-
-pub fn is_multimodal_part(part: &MCPContent) -> bool {
-    matches!(
-        part,
-        MCPContent::Image { .. } | MCPContent::Audio { .. } | MCPContent::Video { .. }
-    )
-}
-
-pub fn messages_have_multimodal_parts(messages: &[Message]) -> bool {
-    messages
-        .iter()
-        .any(|m| m.content.iter().any(is_multimodal_part))
 }
 
 pub fn collect_stripped_modalities(content: &[MCPContent]) -> StrippedModalities {

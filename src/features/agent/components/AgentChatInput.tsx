@@ -15,7 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui';
-import { Send, Square, Loader2, Play, Zap, Mic, X } from 'lucide-react';
+import { Send, Square, Loader2, Play, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AttachmentReference } from '@/models/chat';
 import { getLogger } from '@/lib/logger';
@@ -48,6 +48,7 @@ import { useTextareaAutosize } from '@/hooks/useTextareaAutosize';
 import { AGENT_ATTACHMENT_PICKER_ACCEPT } from '../lib/attachment-picker';
 import { useClipboardImage } from '../hooks/useClipboardImage';
 import { LayeredPendingQueue } from './LayeredPendingQueue';
+import { VoiceComposerControls } from './VoiceComposerControls';
 import {
   findNextPromotableItem,
   getPromoteShortcutLabel,
@@ -73,10 +74,6 @@ interface AgentChatInputProps {
 // cap that disagreed with the hook value; the CSS clamp is gone and this
 // constant (passed to useTextareaAutosize) is the only ceiling.
 const COMPOSER_AUTOSIZE_MAX_HEIGHT_PX = 128;
-
-// #3890: static per-bar variation for the slim composer recording level
-// indicator (no randomness, so renders stay deterministic).
-const VOICE_LEVEL_BAR_VARIATION = [0.5, 0.85, 1, 0.7, 0.95] as const;
 
 export function AgentChatInput({ children }: AgentChatInputProps) {
   const { t } = useTranslation();
@@ -817,84 +814,15 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
             shortcut: promoteShortcutLabel,
           })}
         </span>
-        {/* #3890 (FR-7): composer voice input. Click to record, click again
-          to finish and send, Esc or the X to discard. Recording does not
-          block typing or normal sends. */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className={cn(
-                'mb-1 shrink-0',
-                isVoiceRecording && 'text-destructive hover:bg-destructive/10',
-              )}
-              disabled={isMicDisabled && !isVoiceRecording}
-              onClick={toggleVoiceRecording}
-              aria-label={
-                isVoiceRecording
-                  ? t('agent.voice.stopAriaLabel')
-                  : t('agent.voice.recordAriaLabel')
-              }
-              aria-pressed={isVoiceRecording}
-              title={
-                isVoiceRecording
-                  ? t('agent.voice.stopTooltip')
-                  : t('agent.voice.recordTooltip')
-              }
-              data-testid="agent-chat-input-voice-mic"
-            >
-              {isVoiceRecording ? (
-                <Square className="h-4 w-4" />
-              ) : (
-                <Mic className="h-4 w-4" />
-              )}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {isVoiceRecording
-              ? t('agent.voice.stopTooltip')
-              : t('agent.voice.recordTooltip')}
-          </TooltipContent>
-        </Tooltip>
-        {isVoiceRecording ? (
-          <div
-            className="mb-1 flex shrink-0 items-center gap-1"
-            data-testid="voice-recording-indicator"
-            role="status"
-            aria-label={t('agent.voice.recordingStatus')}
-          >
-            <div className="flex h-4 items-center gap-[2px]" aria-hidden="true">
-              {VOICE_LEVEL_BAR_VARIATION.map((variation, index) => (
-                <span
-                  key={index}
-                  className="w-[3px] rounded-full bg-destructive"
-                  style={{
-                    height: `${Math.max(3, Math.round(voiceLevel * 16 * variation))}px`,
-                  }}
-                />
-              ))}
-            </div>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6 text-destructive hover:bg-destructive/10"
-                  onClick={cancelVoiceRecording}
-                  aria-label={t('agent.voice.cancelAriaLabel')}
-                  title={t('agent.voice.cancelTooltip')}
-                  data-testid="agent-chat-input-voice-cancel"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>{t('agent.voice.cancelTooltip')}</TooltipContent>
-            </Tooltip>
-          </div>
-        ) : null}
+        {/* #3890 (FR-7): composer voice input controls (mic toggle + live
+          recording bar), extracted to VoiceComposerControls (G1.2, #3898). */}
+        <VoiceComposerControls
+          isRecording={isVoiceRecording}
+          level={voiceLevel}
+          isMicDisabled={isMicDisabled}
+          onToggleRecording={toggleVoiceRecording}
+          onCancelRecording={cancelVoiceRecording}
+        />
         {isBusy ? (
           <>
             {/* #3560: a visible click target to queue while busy. The send
