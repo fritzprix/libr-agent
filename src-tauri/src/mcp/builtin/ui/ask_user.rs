@@ -194,9 +194,10 @@ pub fn ask_user_outcome_result(
         UserPromptOutcome::Cancelled | UserPromptOutcome::Stopped => {
             MCPResult::informational(&outcome.caller_message())
         }
-        UserPromptOutcome::TimedOut | UserPromptOutcome::Restarted => {
-            MCPResult::error(&outcome.caller_message())
+        UserPromptOutcome::TimedOut => {
+            MCPResult::error(&UserPromptOutcome::question_timeout_message())
         }
+        UserPromptOutcome::Restarted => MCPResult::error(&outcome.caller_message()),
     };
     annotate_warnings(result, warnings.iter().cloned())
 }
@@ -394,7 +395,13 @@ mod tests {
 
         let timeout = ask_user_outcome_result(&questions, &UserPromptOutcome::TimedOut, &[]);
         assert_eq!(timeout.is_error, Some(true));
-        assert!(result_text(&timeout).contains(USER_PROMPT_TIMEOUT_MESSAGE));
+        let timeout_text = result_text(&timeout);
+        assert!(timeout_text.contains(USER_PROMPT_TIMEOUT_MESSAGE));
+        // #3883: the timeout is fail-closed — no best-judgment continuation.
+        assert!(timeout_text.contains("Do not assume an answer"));
+        assert!(timeout_text.contains("do not retry immediately"));
+        assert!(timeout_text.contains("stop and tell the user"));
+        assert!(!timeout_text.contains("best judgment"));
 
         let restart = ask_user_outcome_result(&questions, &UserPromptOutcome::Restarted, &[]);
         assert_eq!(restart.is_error, Some(true));

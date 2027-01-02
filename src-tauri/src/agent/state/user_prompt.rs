@@ -133,6 +133,16 @@ impl UserPromptOutcome {
             "{USER_PROMPT_TIMEOUT_MESSAGE} The secret '{variable_name}' was not saved. Do not retry."
         )
     }
+
+    /// Fail-closed guidance for a timed-out `ui__askUser` (#3883): silence must
+    /// not grant the model permission to guess. The tool result tells the model
+    /// to stop and report the still-needed decision instead of proceeding with
+    /// assumptions or retrying immediately.
+    pub fn question_timeout_message() -> String {
+        format!(
+            "{USER_PROMPT_TIMEOUT_MESSAGE} The user did not answer, so this decision stays blocked. Do not assume an answer, do not proceed with the blocked decision, and do not retry immediately; stop and tell the user which decision or input is still needed."
+        )
+    }
 }
 
 /// What the frontend send back to the waiting caller.
@@ -400,6 +410,17 @@ mod tests {
             UserPromptOutcome::TimedOut.caller_message(),
             USER_PROMPT_TIMEOUT_MESSAGE
         );
+    }
+
+    #[test]
+    fn question_timeout_message_is_fail_closed() {
+        let message = UserPromptOutcome::question_timeout_message();
+
+        assert!(message.contains(USER_PROMPT_TIMEOUT_MESSAGE));
+        assert!(message.contains("Do not assume an answer"));
+        assert!(message.contains("do not retry immediately"));
+        assert!(message.contains("stop and tell the user"));
+        assert!(!message.contains("best judgment"));
     }
 
     #[test]
