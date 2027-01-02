@@ -1,0 +1,34 @@
+# LibrAgent desktop Docker session image (opt-in `virtualDisplay`, #3770).
+#
+# Adds a virtual X display (Xvfb :99, 1280x800x24) managed by openbox on top
+# of the base session image, plus the screen-capture and input helpers that
+# later issues (#3771, #3772) build on: xdotool, scrot, xclip.
+#
+# BASE_IMAGE is the base session image reference. CI (.github/workflows/
+# session-image.yml) builds this file with BASE_IMAGE set to the session image
+# built in the same job. The image is not published yet; the 200 MB base
+# limit (SIZE_LIMIT_MB) does not apply to it.
+ARG BASE_IMAGE
+
+FROM ${BASE_IMAGE}
+
+LABEL org.opencontainers.image.source=https://github.com/fritzprix/libragent
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# fonts-noto-cjk (55 MB) is deliberately not installed; DejaVu covers the
+# basic needs until a capture consumer justifies more.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        xvfb \
+        openbox \
+        xdotool \
+        scrot \
+        xclip \
+        fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=755 entrypoint-desktop.sh /usr/local/bin/libragent-desktop-entrypoint
+
+ENTRYPOINT ["/usr/local/bin/libragent-desktop-entrypoint"]
+CMD ["tail", "-f", "/dev/null"]

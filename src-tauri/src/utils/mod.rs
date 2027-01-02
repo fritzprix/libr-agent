@@ -3,6 +3,7 @@ pub mod fs;
 pub mod json;
 pub mod keep_awake;
 pub mod pagination;
+pub mod permissions;
 pub mod platform;
 pub mod powershell_encoding;
 pub mod powershell_exit;

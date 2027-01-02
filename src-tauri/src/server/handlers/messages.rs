@@ -11,7 +11,10 @@ use super::types::{ErrorResponse, GetMessagesQuery, SendMessageRequest, SendMess
 const DEFAULT_MESSAGES_LIMIT: u64 = 50;
 const MAX_MESSAGES_LIMIT: u64 = 1000;
 
-fn resolve_messages_limit(limit: Option<u64>) -> Result<u64, (StatusCode, String)> {
+/// Resolves a message-page limit to the shared HTTP bounds (default 50,
+/// maximum 1000). `pub(crate)` for the remote Session API (#3659), which
+/// pages messages with the same rules.
+pub(crate) fn resolve_messages_limit(limit: Option<u64>) -> Result<u64, (StatusCode, String)> {
     let limit = limit.unwrap_or(DEFAULT_MESSAGES_LIMIT);
     if (1..=MAX_MESSAGES_LIMIT).contains(&limit) {
         Ok(limit)
@@ -103,12 +106,18 @@ pub async fn send_message(
         Err(refusal) => return Ok(refusal),
     };
 
-    match crate::services::AgentService::send_message_to_session(
+    match crate::services::AgentService::send_message_to_session_with_attachments_and_tier(
         &manager,
         &id,
         body.content,
+        // Wrap the validated array back into the JSON Value that
+        // `Message.attachments` stores (#3850 G1.1).
+        body.attachments.map(serde_json::Value::Array),
         body.source.or(Some(MessageSource::Api)),
         false,
+        // #3859: omitted/null keeps the #3813 non-intrusive Tier 1 default.
+        body.tier
+            .unwrap_or(crate::models::pending::PendingTier::Idle),
     )
     .await
     {
@@ -156,5 +165,99 @@ mod tests {
 
         let (status, _) = resolve_messages_limit(Some(u64::MAX)).unwrap_err();
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    /// #3850 G1.2: `SendMessageRequest.attachments` is typed as a sequence,
+    /// so the HTTP endpoint rejects non-array payloads at deserialization
+    /// instead of persisting them onto `message.attachments` (the frontend
+    /// maps over it unconditionally — AgentMessageBubble.tsx:277).
+    #[test]
+    fn send_message_request_attachments_accepts_arrays_and_rejects_non_arrays() {
+        let ok: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "attachments": [{ "name": "a.png" }, { "name": "b.png" }],
+        }))
+        .expect("array attachments deserialize");
+        assert_eq!(ok.attachments.as_ref().map(Vec::len), Some(2));
+        // The handler wraps the validated array back into the stored Value.
+        let stored = ok.attachments.map(serde_json::Value::Array).unwrap();
+        assert!(stored.is_array());
+
+        let none: SendMessageRequest =
+            serde_json::from_value(serde_json::json!({ "content": "hi" }))
+                .expect("missing attachments deserialize");
+        assert!(none.attachments.is_none());
+
+        let empty: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "attachments": [],
+        }))
+        .expect("empty array deserializes");
+        assert_eq!(empty.attachments.as_ref().map(Vec::len), Some(0));
+
+        for bad in [
+            serde_json::json!("not-an-array"),
+            serde_json::json!(42),
+            serde_json::json!({ "name": "a.png" }),
+        ] {
+            let result = serde_json::from_value::<SendMessageRequest>(serde_json::json!({
+                "content": "hi",
+                "attachments": bad,
+            }));
+            assert!(
+                result.is_err(),
+                "non-array attachments must be rejected, got {result:?}"
+            );
+        }
+    }
+
+    /// #3859: `SendMessageRequest.tier` accepts `"idle"` / `"immediate"`
+    /// (and omitted / `null`), and rejects anything else at deserialization —
+    /// the warp JSON extractor turns that into HTTP 400.
+    #[test]
+    fn send_message_request_tier_accepts_valid_values_and_rejects_invalid() {
+        let omitted: SendMessageRequest =
+            serde_json::from_value(serde_json::json!({ "content": "hi" }))
+                .expect("omitted tier deserializes");
+        assert!(omitted.tier.is_none());
+
+        let null: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "tier": null,
+        }))
+        .expect("null tier deserializes");
+        assert!(null.tier.is_none());
+
+        let idle: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "tier": "idle",
+        }))
+        .expect("\"idle\" deserializes");
+        assert_eq!(idle.tier, Some(crate::models::pending::PendingTier::Idle));
+
+        let immediate: SendMessageRequest = serde_json::from_value(serde_json::json!({
+            "content": "hi",
+            "tier": "immediate",
+        }))
+        .expect("\"immediate\" deserializes");
+        assert_eq!(
+            immediate.tier,
+            Some(crate::models::pending::PendingTier::Immediate)
+        );
+
+        for bad in [
+            serde_json::json!("urgent"),
+            serde_json::json!(2),
+            serde_json::json!(true),
+        ] {
+            let result = serde_json::from_value::<SendMessageRequest>(serde_json::json!({
+                "content": "hi",
+                "tier": bad,
+            }));
+            assert!(
+                result.is_err(),
+                "invalid tier {bad:?} must be rejected, got {result:?}"
+            );
+        }
     }
 }

@@ -29,6 +29,38 @@ static INDEX_CACHE: once_cell::sync::Lazy<Mutex<IndexCache>> = once_cell::sync::
     })
 });
 
+/// Inserts `engine` into a locked index cache: replaces an existing entry
+/// for the session (keeping its FIFO position) or inserts it fresh,
+/// evicting the oldest entry when the cache is at capacity.
+fn put_engine_in_cache(cache: &mut IndexCache, session_id: &str, engine: Arc<MessageSearchEngine>) {
+    if cache.engines.contains_key(session_id) {
+        cache.engines.insert(session_id.to_string(), engine);
+        return;
+    }
+    while cache.engines.len() >= MAX_INDEX_CACHE_ENTRIES {
+        match cache.order.pop_front() {
+            Some(evict_key) => {
+                cache.engines.remove(&evict_key);
+            }
+            None => break,
+        }
+    }
+    cache.order.push_back(session_id.to_string());
+    cache.engines.insert(session_id.to_string(), engine);
+}
+
+/// Publishes a freshly built engine for `session_id` into the global index
+/// cache, replacing any stale entry (#3797). Background rebuilds call this
+/// after `build_session_index` so the search path serves the new engine
+/// immediately instead of a cached stale one until eviction or restart.
+pub fn cache_session_index(session_id: &str, engine: MessageSearchEngine) -> Result<(), String> {
+    let mut cache = INDEX_CACHE
+        .lock()
+        .map_err(|e| format!("Cache lock error: {e}"))?;
+    put_engine_in_cache(&mut cache, session_id, Arc::new(engine));
+    Ok(())
+}
+
 /// Compares two messages for content equality to detect duplicate user messages.
 /// - ⚠️ Designed to work ONLY with user-role messages (user-message-only).
 /// - Returns false if either message is not role "user".
@@ -110,6 +142,18 @@ pub(crate) fn message_signature(msg: &Message) -> Option<String> {
             } => {
                 parts.push(format!(
                     "audio:{}:{}:{}",
+                    data.as_deref().unwrap_or(""),
+                    uri.as_deref().unwrap_or(""),
+                    mime_type
+                ));
+            }
+            crate::mcp::types::MCPContent::Video {
+                data,
+                uri,
+                mime_type,
+            } => {
+                parts.push(format!(
+                    "video:{}:{}:{}",
                     data.as_deref().unwrap_or(""),
                     uri.as_deref().unwrap_or(""),
                     mime_type
@@ -230,30 +274,14 @@ impl MessageService {
         }
 
         // If dirty or not cached, rebuild
-        let engine = Arc::new(crate::search::service::rebuild_and_persist_index(session_id).await?);
+        let engine = Arc::new(crate::search::service::build_session_index(session_id).await?);
 
         // Cache the engine with bounded FIFO eviction
         {
             let mut cache = INDEX_CACHE
                 .lock()
                 .map_err(|e| format!("Cache lock error: {e}"))?;
-            if cache.engines.contains_key(session_id) {
-                cache
-                    .engines
-                    .insert(session_id.to_string(), Arc::clone(&engine));
-            } else {
-                while cache.engines.len() >= MAX_INDEX_CACHE_ENTRIES {
-                    if let Some(evict_key) = cache.order.pop_front() {
-                        cache.engines.remove(&evict_key);
-                    } else {
-                        break;
-                    }
-                }
-                cache.order.push_back(session_id.to_string());
-                cache
-                    .engines
-                    .insert(session_id.to_string(), Arc::clone(&engine));
-            }
+            put_engine_in_cache(&mut cache, session_id, Arc::clone(&engine));
         }
 
         Ok(engine)
@@ -313,6 +341,25 @@ impl MessageService {
             dispatcher,
             session_id,
             user_message,
+        )
+        .await
+    }
+
+    /// Same as [`queue_user_message`] with an explicit waiting tier (#3804).
+    /// Used to re-queue taken prompts with their original tier.
+    pub async fn queue_user_message_with_tier(
+        active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        dispatcher: &dyn AgentEventDispatcher,
+        session_id: &str,
+        user_message: &Message,
+        tier: crate::models::pending::PendingTier,
+    ) -> Result<(), String> {
+        crate::agent::pending_queue::enqueue_pending_user_message_with_tier(
+            active_sessions,
+            dispatcher,
+            session_id,
+            user_message,
+            tier,
         )
         .await
     }
@@ -392,13 +439,39 @@ impl MessageService {
     }
 
     /// Injects messages into a session cache, optionally triggering events immediately
-    /// or queueing them for a running workflow.
+    /// or queueing them for a running workflow. Messages deferred into the
+    /// busy session's pending queue wait in Tier 1 (`idle`, the non-intrusive
+    /// default); use [`inject_messages_to_session_with_tier`] for another
+    /// tier (#3859).
     pub async fn inject_messages_to_session(
+        active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
+        dispatcher: &dyn AgentEventDispatcher,
+        session_id: &str,
+        messages: Vec<Message>,
+        emit_events_immediately: bool,
+    ) -> Result<(), String> {
+        Self::inject_messages_to_session_with_tier(
+            active_sessions,
+            dispatcher,
+            session_id,
+            messages,
+            emit_events_immediately,
+            crate::models::pending::PendingTier::Idle,
+        )
+        .await
+    }
+
+    /// Same as [`inject_messages_to_session`], with an explicit waiting tier
+    /// for messages deferred into a busy session's pending queue (#3859):
+    /// `PendingTier::Immediate` (Tier 2) is claimed at the start of the next
+    /// LLM turn ahead of Tier 1 prompts.
+    pub async fn inject_messages_to_session_with_tier(
         active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
         dispatcher: &dyn AgentEventDispatcher,
         session_id: &str,
         mut messages: Vec<Message>,
         emit_events_immediately: bool,
+        tier: crate::models::pending::PendingTier,
     ) -> Result<(), String> {
         crate::agent::lifecycle::ensure_cache_initialized(active_sessions, session_id).await?;
 
@@ -422,11 +495,12 @@ impl MessageService {
             }
 
             for msg in user_messages {
-                crate::agent::pending_queue::enqueue_pending_user_message(
+                crate::agent::pending_queue::enqueue_pending_user_message_with_tier(
                     active_sessions,
                     dispatcher,
                     session_id,
                     &msg,
+                    tier,
                 )
                 .await?;
             }
@@ -591,5 +665,83 @@ impl MessageService {
         }
 
         Ok(())
+    }
+}
+#[cfg(test)]
+mod index_cache_tests {
+    //! #3797: a background rebuild must publish its fresh engine into
+    //! `INDEX_CACHE`, replacing any stale entry for the session.
+    use super::{cache_session_index, put_engine_in_cache, IndexCache, MAX_INDEX_CACHE_ENTRIES};
+    use crate::search::message_index::{MessageDocument, MessageSearchEngine};
+    use std::sync::Arc;
+
+    fn engine_with(session_id: &str, doc_count: usize) -> MessageSearchEngine {
+        let documents = (0..doc_count)
+            .map(|i| MessageDocument {
+                id: format!("{session_id}-doc-{i}"),
+                session_id: session_id.to_string(),
+                content: format!("needle {i} for {session_id}"),
+                created_at: 1_700_000_000_000 + i as i64,
+            })
+            .collect();
+        MessageSearchEngine::build_from_documents(session_id.to_string(), documents, 1000)
+            .expect("engine builds from documents")
+    }
+
+    fn cached_doc_count(session_id: &str) -> Option<usize> {
+        super::INDEX_CACHE
+            .lock()
+            .expect("cache lock")
+            .engines
+            .get(session_id)
+            .map(|engine| engine.doc_count())
+    }
+
+    #[test]
+    fn put_engine_in_cache_replaces_existing_entry_without_reordering() {
+        let mut cache = IndexCache {
+            engines: Default::default(),
+            order: Default::default(),
+        };
+        put_engine_in_cache(&mut cache, "s1", Arc::new(engine_with("s1", 1)));
+        put_engine_in_cache(&mut cache, "s2", Arc::new(engine_with("s2", 1)));
+        // Replace s1: value updates, FIFO order keeps s1 first.
+        put_engine_in_cache(&mut cache, "s1", Arc::new(engine_with("s1", 7)));
+        assert_eq!(cache.engines.get("s1").unwrap().doc_count(), 7);
+        assert_eq!(cache.order, ["s1", "s2"]);
+        assert_eq!(cache.engines.len(), 2);
+    }
+
+    #[test]
+    fn put_engine_in_cache_evicts_oldest_at_capacity() {
+        let mut cache = IndexCache {
+            engines: Default::default(),
+            order: Default::default(),
+        };
+        for i in 0..MAX_INDEX_CACHE_ENTRIES {
+            let key = format!("filler-{i}");
+            put_engine_in_cache(&mut cache, &key, Arc::new(engine_with(&key, 1)));
+        }
+        assert_eq!(cache.engines.len(), MAX_INDEX_CACHE_ENTRIES);
+        put_engine_in_cache(&mut cache, "overflow", Arc::new(engine_with("overflow", 1)));
+        assert!(cache.engines.contains_key("overflow"));
+        assert!(!cache.engines.contains_key("filler-0"));
+        assert_eq!(cache.engines.len(), MAX_INDEX_CACHE_ENTRIES);
+    }
+
+    #[test]
+    fn cache_session_index_publishes_fresh_engine_globally() {
+        // Unique key per run: the global cache is shared with other tests.
+        let session_id = "3797-publishes-fresh-engine";
+        assert!(
+            cached_doc_count(session_id).is_none(),
+            "precondition: no stale entry for the test key"
+        );
+        cache_session_index(session_id, engine_with(session_id, 1)).expect("cache insert");
+        assert_eq!(cached_doc_count(session_id), Some(1));
+
+        // The rebuild path replaces the stale engine in place.
+        cache_session_index(session_id, engine_with(session_id, 2)).expect("cache replace");
+        assert_eq!(cached_doc_count(session_id), Some(2));
     }
 }

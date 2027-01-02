@@ -8,7 +8,7 @@
  *
  * Usage:
  *   node scripts/run-rust-tests-sequential.cjs --profile ci-test
- *   node scripts/run-rust-tests-sequential.cjs --profile ci-test --test text_encoding_tests
+ *   node scripts/run-rust-tests-sequential.cjs --profile ci-test --test workspace_shell_tests
  *   pnpm rust:test
  */
 
@@ -152,6 +152,37 @@ function isTransientWindowsExecFailure(output) {
 const EAGAIN_RETRY_DELAY_MS = 10;
 
 /**
+ * Per-target hang guard (#3812). A single blocked test target (the macOS
+ * keychain GUI prompt on `persistence_query_tests`, #3803) used to stall the
+ * whole runner for GitHub Actions' 6h default.
+ *
+ * 20 min per target (#3820): the first 10-min default sat right on the
+ * slowest real target — the Windows `--lib` target measures ~602 s in a
+ * green run (run 52063995545) and failed deterministically at 600 s.
+ * 20 min keeps ~2x headroom there while the 90-min step cap and 120-min
+ * job cap in ci.yml remain the true hang bounds.
+ */
+const DEFAULT_TARGET_TIMEOUT_MS = 1_200_000;
+
+/** Reads `RUST_TEST_TARGET_TIMEOUT_MS`; falls back to the default when invalid. */
+function targetTimeoutMs(env = process.env) {
+  const raw = Number(env.RUST_TEST_TARGET_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TARGET_TIMEOUT_MS;
+}
+
+/** Human-readable target name for log lines (`--test x` -> `x`, `--lib` -> `lib`). */
+function cargoLabel(cargoArgs) {
+  const i = cargoArgs.indexOf('--test');
+  if (i !== -1 && cargoArgs[i + 1]) {
+    return cargoArgs[i + 1];
+  }
+  if (cargoArgs.includes('--lib')) {
+    return 'lib';
+  }
+  return cargoArgs.join(' ');
+}
+
+/**
  * Push one captured stream fully onto its fd.
  *
  * Two truncation mechanisms had to die (#2776):
@@ -198,20 +229,79 @@ function writeCapturedOutput(stdout, stderr, deps = {}) {
   writeAllSync(writeSync, stderrFd, stderr, sleep);
 }
 
-function runCargoTest(cargoArgs) {
+function runCargoTest(cargoArgs, deps = {}) {
+  const spawn = deps.spawnSync ?? spawnSync;
+  const write = deps.writeCapturedOutput ?? writeCapturedOutput;
+  const log = deps.log ?? ((message) => console.error(message));
   const env = { ...process.env };
   if (!env.CARGO_BUILD_JOBS) {
     env.CARGO_BUILD_JOBS = '1';
   }
-  const result = spawnSync(process.execPath, [RUNNER, 'test', ...cargoArgs], {
+  // Defense in depth (#3803 G4.1): file-backed SQLite tests resolve their
+  // SQLCipher key via `resolve_db_key()`, which prefers LIBRAGENT_DB_KEY
+  // over the host OS keychain. Without a fallback, an un-isolated test
+  // would hang a headless macOS runner on an interactive keychain prompt
+  // (the Test (macos-15) hang the owner diagnosed on 2026-12-27). CI-only:
+  // local runs keep the real keychain behaviour. Tests that exercise
+  // missing/wrong keys override the env explicitly and stay unaffected.
+  if (env.CI && !env.LIBRAGENT_DB_KEY) {
+    env.LIBRAGENT_DB_KEY = '0123456789abcdef'.repeat(4);
+  }
+  const timeoutMs = deps.timeoutMs ?? targetTimeoutMs(env);
+  const result = spawn(process.execPath, [RUNNER, 'test', ...cargoArgs], {
     cwd: ROOT,
     encoding: 'utf8',
     stdio: ['inherit', 'pipe', 'pipe'],
+    // A target's full output (compile warnings, vendored openssl/nasm build
+    // logs, verbose test runs) can exceed Node's 1 MiB spawnSync default;
+    // exceeding it kills the child and surfaces as ENOBUFS instead of the
+    // test result (#3803 Test windows-latest). 64 MiB per stream is cheap
+    // next to the link memory this runner exists to save.
+    maxBuffer: 64 * 1024 * 1024,
     env,
+    // Hang guard (#3812): on POSIX `detached` makes the child a
+    // process-group leader so an ETIMEDOUT can SIGKILL the whole tree below
+    // (run-rust-command.cjs spawns cargo with inherited stdio; an orphaned
+    // cargo would keep the CI output pipe open and stall the step anyway).
+    // Windows has no process-group kill, and DETACHED_PROCESS would only cut
+    // the child off from the inherited console/stdin, so skip it there.
+    detached: process.platform !== 'win32',
+    timeout: timeoutMs,
+    killSignal: 'SIGKILL',
   });
+  if (result.error && result.error.code === 'ETIMEDOUT') {
+    // POSIX: kill the whole process group — the direct child is already
+    // dead, but the grandchild cargo holds the inherited output pipes.
+    if (result.pid && process.platform !== 'win32') {
+      try {
+        process.kill(-result.pid, 'SIGKILL');
+      } catch {
+        // Group already gone (or unsupported): the flush below still works.
+      }
+    }
+    // Flush whatever was captured so the hang stays diagnosable, name the
+    // target, and fail without retrying: a timeout is never the transient
+    // Windows exec lock that `runCargoTestWithRetries` retries on.
+    write(result.stdout ?? '', result.stderr ?? '');
+    log(
+      `[rust-test-sequential] TIMED OUT after ${Math.round(
+        timeoutMs / 1000,
+      )}s on ${cargoLabel(cargoArgs)}; failing without retry`,
+    );
+    return {
+      status: 1,
+      timedOut: true,
+      output: `${result.stdout ?? ''}${result.stderr ?? ''}TIMED OUT after ${timeoutMs}ms on ${cargoLabel(cargoArgs)}`,
+    };
+  }
   if (result.error) {
     console.error(result.error.message);
-    return { status: 1, output: result.error.message };
+    // Keep whatever was captured before the failure so it stays diagnosable.
+    writeCapturedOutput(result.stdout ?? '', result.stderr ?? '');
+    return {
+      status: 1,
+      output: `${result.stdout ?? ''}${result.stderr ?? ''}${result.error.message}`,
+    };
   }
   const stdout = result.stdout ?? '';
   const stderr = result.stderr ?? '';
@@ -246,8 +336,12 @@ function runCargoTestWithRetries(cargoArgs, targetLabel, deps = {}) {
     if (last.status === 0) {
       return 0;
     }
+    // A timed-out target is never the transient Windows exec lock, even if
+    // its flushed output happens to contain an exec-lock phrase (#3812 G1.2).
     const canRetry =
-      attempt < maxAttempts && isTransientWindowsExecFailure(last.output);
+      attempt < maxAttempts &&
+      !last.timedOut &&
+      isTransientWindowsExecFailure(last.output);
     if (!canRetry) {
       return last.status;
     }
@@ -360,8 +454,12 @@ module.exports = {
   featureGatedTargets,
   isTransientWindowsExecFailure,
   maxAttemptsFor,
+  runCargoTest,
   runCargoTestWithRetries,
   writeCapturedOutput,
+  cargoLabel,
+  targetTimeoutMs,
+  DEFAULT_TARGET_TIMEOUT_MS,
   MAX_ATTEMPTS_WINDOWS,
   RETRY_BASE_DELAY_MS,
 };

@@ -1,0 +1,23 @@
+[package]
+name = "sqlcipher-poc"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Standalone PoC for the #3784 SQLCipher Go/No-Go spike. Not a workspace member of src-tauri; production Cargo.toml stays untouched."
+
+# Standalone workspace: keeps this spike out of the src-tauri workspace and
+# out of the production dependency graph.
+[workspace]
+
+[dependencies]
+# Same major versions as src-tauri/Cargo.toml (libsqlite3-sys 0.30, rusqlite
+# 0.32, sqlite-vec 0.1.9, sqlx via sea-orm 1.1 -> sqlx 0.8).
+# `bundled-sqlcipher-vendored-openssl` unifies with rusqlite's
+# `bundled-sqlcipher` (both enable libsqlite3-sys/bundled-sqlcipher on the
+# same 0.30 crate), so one SQLCipher static build serves sqlx AND rusqlite —
+# investigation item 1 and 4 of #3784.
+libsqlite3-sys = { version = "0.30", features = ["bundled-sqlcipher-vendored-openssl"] }
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite"] }
+rusqlite = { version = "0.32", default-features = false, features = ["bundled-sqlcipher"] }
+sqlite-vec = "0.1.9"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

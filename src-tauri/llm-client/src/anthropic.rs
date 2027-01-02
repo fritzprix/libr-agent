@@ -112,6 +112,9 @@ fn user_block(part: &ContentPart) -> Value {
         ContentPart::Audio { .. } => {
             json!({ "type": "text", "text": "[Unsupported content format for Anthropic: audio]" })
         }
+        ContentPart::Video { .. } => {
+            json!({ "type": "text", "text": "[Unsupported content format for Anthropic: video]" })
+        }
         ContentPart::Unsupported(kind) => {
             json!({ "type": "text", "text": format!("[Unsupported content: {kind}]") })
         }
@@ -884,11 +887,16 @@ mod tests {
                     data: Some("UklG".to_string()),
                     mime_type: "audio/wav".to_string(),
                 },
+                ContentPart::Video {
+                    data: Some("RkHL".to_string()),
+                    mime_type: "video/mp4".to_string(),
+                },
             ],
         )]);
         let blocks = out[0]["content"].as_array().unwrap();
         assert_eq!(blocks[1]["source"]["data"], "QUJD");
         assert!(blocks[2]["text"].as_str().unwrap().contains("audio"));
+        assert!(blocks[3]["text"].as_str().unwrap().contains("video"));
     }
 
     #[test]

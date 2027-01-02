@@ -1,3 +1,12 @@
+/**
+ * @vitest-environment node
+ */
+// This spec exercises a plain Node helper whose findPageTargets() passes
+// AbortSignal.timeout(...) to fetch. Under the global jsdom environment the
+// AbortSignal comes from a different realm, and undici on Node 24/25 rejects
+// it with "RequestInit: Expected signal ... to be an instance of AbortSignal"
+// (#3727). The Node realm keeps fetch and the signal consistent on every
+// supported Node version.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';

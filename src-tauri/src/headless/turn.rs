@@ -13,6 +13,7 @@ use crate::headless::inspect::emit_startup_error;
 use crate::headless::runner::spawn_interrupt_watcher;
 use crate::headless::runtime::{cleanup_headless_run, EphemeralHeadlessRuntime};
 use crate::models::chat::{Message, MessageSource};
+use crate::models::workspace_isolation::{DockerWorkspaceConfig, WorkspaceIsolationMode};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -107,6 +108,7 @@ async fn run_headless_turn_async(args: HeadlessArgs) -> i32 {
             &runtime.active_sessions,
             &runtime.db,
             &runtime.env.temp_dir,
+            runtime.env.profile_db_path.as_deref(),
         )
         .await;
         let mut stdout = std::io::stdout();
@@ -264,7 +266,11 @@ async fn run_headless_turn_workflow(
                 Some(resolved.provider.clone()),
                 resolved.agent_config.clone(),
                 args.isolation,
-                None,
+                // #3769 (item 1): a new Docker session needs the default
+                // managed config; `None` would fail with `MissingDockerConfig`
+                // when the runtime manager creates the container.
+                (args.isolation == WorkspaceIsolationMode::Docker)
+                    .then(|| DockerWorkspaceConfig::default().with_default_image()),
             )
             .await?;
     }

@@ -1,5 +1,18 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "App data lives in a shared location",
+    "reasonOutsideHome": "outside your home folder",
+    "reasonSharedWritable": "writable by other users",
+    "gate": {
+      "phasePending": "Starting up…",
+      "phaseEncryptingDb": "Encrypting your database…",
+      "phaseBackingUp": "Backing up your database…",
+      "phaseMigrating": "Migrating your database…",
+      "errorTitleFallback": "Startup stopped",
+      "errorDetails": "Technical details"
+    }
+  },
   "assistant": {
     "nameLabel": "Assistant Name *",
     "namePlaceholder": "Enter assistant name...",
@@ -176,12 +189,94 @@
     "history": "History",
     "bookmarked": "Bookmarked",
     "scheduledTasks": "Scheduled Tasks",
+    "devices": "Devices",
     "session": "Session",
     "knowledge": "Knowledge",
     "org": "Org",
     "expandSession": "Expand session children",
     "collapseSession": "Collapse session children",
     "loadingSessionChildren": "Loading session children"
+  },
+  "devices": {
+    "title": "Devices",
+    "description": "Pair this device with other devices and manage what they may do remotely.",
+    "pair": {
+      "title": "Pair a device",
+      "description": "Share a pairing ticket with another device, or enter a ticket it shows you.",
+      "generate": "Generate pairing ticket",
+      "copy": "Copy ticket",
+      "copyFailed": "Could not copy the ticket",
+      "copied": "Ticket copied",
+      "expires": "Expires at {{time}}",
+      "paired": "{{name}} is now paired",
+      "redeemLabel": "Ticket from another device",
+      "redeemPlaceholder": "Paste the pairing ticket",
+      "redeem": "Pair"
+    },
+    "relay": {
+      "title": "Custom relay URL",
+      "description": "Optionally route connections through your own relay server.",
+      "lanOnly": {
+        "label": "LAN only (no public relays)",
+        "description": "Connect devices directly on your local network without public relays. A custom relay URL takes priority over this setting. Applies after you restart the app.",
+        "saved": "LAN-only setting saved"
+      },
+      "placeholder": "https://relay.example:443",
+      "save": "Save",
+      "saved": "Relay URL saved",
+      "cleared": "Relay URL cleared",
+      "restartHint": "The running connection keeps its current relay until you restart the app."
+    },
+    "p2pUnavailable": "The device connection service didn't start, so the online status of your devices isn't available. Restart the app to try again.",
+    "list": {
+      "title": "Paired devices",
+      "loading": "Loading devices…",
+      "empty": "No paired devices yet. Generate a ticket here or enter a ticket from another device to pair.",
+      "online": "Online",
+      "offline": "Offline"
+    },
+    "device": {
+      "delegation": "Allow remote control",
+      "maxMode": "Maximum execution mode",
+      "workspaceRoot": "Workspace path (optional)",
+      "workspaceRootPlaceholder": "/path/to/allowed/workspace",
+      "revoke": "Revoke",
+      "revoked": "{{name}} was removed",
+      "permissionsSaved": "Permissions saved",
+      "lastSeen": "Last seen {{time}}",
+      "saving": "Saving..."
+    },
+    "mode": {
+      "normal": "Normal",
+      "yolo": "YOLO",
+      "unsafe": "Full Auto"
+    },
+    "import": {
+      "title": "Import model settings from {{name}}",
+      "description": "Choose what to bring over from {{name}}. Nothing is saved until you click Import.",
+      "includeApiKeys": "Include API keys",
+      "loading": "Checking settings…",
+      "nothing": "Nothing to import — this device already matches.",
+      "missingTitle": "Will be added",
+      "conflictsTitle": "Conflicts",
+      "overwrite": "Overwrite",
+      "keepLocal": "Keep local",
+      "import": "Import",
+      "importing": "Importing…",
+      "cancel": "Cancel",
+      "success": "Imported {{added}} settings, overwrote {{overwritten}}, kept {{kept}} local values",
+      "promptTitle": "Import model settings from {{name}}?",
+      "promptDescription": "Add the missing model and provider settings from the device you just paired. You choose what happens to settings that already exist here.",
+      "promptImport": "Import settings",
+      "promptDismiss": "Not now",
+      "kind": {
+        "serviceConfig": "Provider",
+        "customProvider": "Custom provider",
+        "preferredModel": "Preferred model",
+        "fallbackModel": "Fallback model",
+        "complexityModelMapping": "Complexity model mapping"
+      }
+    }
   },
   "history": {
     "refresh": "Refresh"
@@ -365,6 +460,8 @@
     "saved": "Settings saved successfully",
     "saving": "Saving...",
     "saveFailed": "Failed to save settings",
+    "loadFailedTitle": "Failed to load settings",
+    "loadFailedBody": "Settings could not be read from storage. Error details:",
     "savedRestartRequired": "Settings saved. Some settings are applied after restarting the app.",
     "applyChanges": "Apply Changes",
     "language": {
@@ -1127,6 +1224,8 @@
       "customVarsLabel": "Custom Variables",
       "envVarKeyPlaceholder": "Key (e.g. API_KEY)",
       "envVarValuePlaceholder": "Value",
+      "envVarKeyAriaLabel": "Environment variable key",
+      "envVarValueAriaLabel": "Environment variable value",
       "envVarDesc": "Environment variables passed to the process (e.g. API Keys).",
       "urlLabel": "URL",
       "urlPlaceholder": "https://api.example.com/mcp",
@@ -1140,11 +1239,37 @@
       "required": "required",
       "noUserConfigNeeded": "No additional configuration needed. Install to add this extension.",
       "oauthAdvancedHint": "Endpoints, scopes, and PKCE are under Advanced Settings.",
+      "clientIdPlaceholder": "e.g. slack-mcp-client-id",
+      "clientSecretPlaceholder": "Enter client secret if using a confidential client",
+      "scopesPlaceholder": "e.g. search:read.public, chat:write",
+      "authEndpointLabel": "Authorization Endpoint",
+      "authMethodLabel": "Authentication Method",
+      "authMethodNone": "None / Token (Bearer)",
+      "authMethodOAuth": "OAuth 2.1",
+      "clientIdLabel": "Client Key (Client ID)",
+      "clientSecretLabel": "Client Secret",
+      "clientSecretOptional": "(Optional)",
+      "discoveryUrlDesc": "RFC 8414 OAuth Authorization Server metadata endpoint (takes precedence).",
+      "discoveryUrlLabel": "Discovery URL",
+      "installHint": "Install saves immediately. Connection and package download run in the background — the extension card will show Verifying… until ready.",
+      "logoDesc": "Optional icon URL displayed on the server card",
+      "logoLabel": "Logo URL",
+      "logoPlaceholder": "https://example.com/logo.png",
+      "oauthConfigHeader": "OAuth 2.1 Configuration",
+      "or": "OR",
+      "scopesDesc": "Comma-separated scopes. Scope names cannot contain commas.",
+      "scopesLabel": "Scopes",
+      "tokenEndpointLabel": "Token Endpoint",
+      "usePkceDisabledDesc": "Only disable PKCE for providers that do not support it. Confidential clients should use a client secret instead.",
+      "usePkceEnabledDesc": "Recommended for public clients without a client secret.",
+      "usePkceLabel": "Use PKCE (Proof Key for Code Exchange)",
       "customHeadersLabel": "Custom Headers",
       "addHeader": "Add Header",
       "noCustomHeaders": "No custom headers configured.",
       "headerKeyPlaceholder": "Key (e.g. User-Agent)",
       "headerValuePlaceholder": "Value",
+      "headerKeyAriaLabel": "Custom header key",
+      "headerValueAriaLabel": "Custom header value",
       "removeHeader": "Remove header {{key}}",
       "removeUnnamedHeader": "Remove unnamed header",
       "removeEnvVar": "Remove environment variable {{key}}",
@@ -1508,6 +1633,7 @@
       "previewTitle": "File Preview",
       "previewMode": "Preview",
       "sourceMode": "Source",
+      "breadcrumb": "Breadcrumb",
       "openInDefaultApp": "Open in Default App",
       "copyContent": "Copy Content",
       "contentCopied": "Content copied to clipboard",
@@ -1704,9 +1830,11 @@
       "sendAriaLabel": "Send message",
       "sendTooltip": "Send",
       "queueAriaLabel": "Queue message",
-      "queueTooltip": "Queue message",
-      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. While the suggestion list is open, use the arrow keys to move and Enter to choose.",
-      "busyAttachHint": "Attached files will be sent with your next message."
+      "queueTooltip": "Queue message. {{shortcut}} promotes the next queued prompt to run immediately.",
+      "keyboardHints": "Enter sends the message. Shift+Enter adds a new line. {{shortcut}} promotes the next queued prompt to run immediately. While the suggestion list is open, use the arrow keys to move and Enter to choose.",
+      "busyAttachHint": "Attached files will be sent with your next message.",
+      "editingBanner": "Editing this message. Sending removes it and everything after it, and runs the agent again from here.",
+      "editingCancel": "Cancel"
     },
     "toolGroup": {
       "header_one": "Tool Executions ({{count}} call)",
@@ -1886,7 +2014,18 @@
       "cancel": "Cancel queued prompt",
       "cancelNamed": "Cancel queued prompt: {{preview}}",
       "cancelFailed": "Could not cancel the queued prompt. Please try again.",
-      "more": "+{{count}} more"
+      "tierIdle": "When idle",
+      "tierImmediate": "Next turn",
+      "promote": "Run next",
+      "demote": "Wait for idle",
+      "promoteNamed": "Run next: {{preview}}",
+      "demoteNamed": "Wait for idle: {{preview}}",
+      "tierUpdateFailed": "Could not update when this prompt runs. Please try again.",
+      "nextToRun": "next to run",
+      "more": "+{{count}} more",
+      "attachmentCount_one": "{{count}} attachment",
+      "attachmentCount_other": "{{count}} attachments",
+      "queuedPrompt": "Queued prompt"
     },
     "bubble": {
       "toolError": "Tool call did not finish",
@@ -1939,7 +2078,7 @@
         "regenerateTooltip": "Regenerate response",
         "regenerateError": "Failed to regenerate response",
         "editAria": "Edit",
-        "editTooltip": "Edit and resend in composer",
+        "editTooltip": "Edit this message and run the agent again from it",
         "forkAria": "Fork",
         "forkTooltip": "Fork from here",
         "forkError": "Failed to fork the conversation"
@@ -1996,7 +2135,8 @@
       "retrySessionStart": "Retry session start",
       "retrySessionStartFailed": "Could not retry the session start.",
       "preparingDocker": "Preparing Docker workspace ({{image}})",
-      "sendFailed": "Message not sent. Please try again."
+      "sendFailed": "Message not sent. Please try again.",
+      "editFailed": "Message not edited. Please try again."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Failed to load image",
@@ -2368,6 +2508,16 @@
     "waitLine": "Tip · {{title}}",
     "waitOpenHint": "Open: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "Run sessions on your other devices",
+        "body": "Pair your computers in the Devices tab — they connect even across different networks. Then start new sessions on a paired device instead of this one.",
+        "cta": "Open Devices"
+      },
+      "pendingQueuePromote": {
+        "title": "Run a queued message next",
+        "body": "Messages you send while the agent is busy wait in the queue. Choose Run next on a queued message to run it ahead of the rest.",
+        "cta": "Open chat"
+      },
       "starterTasks": {
         "title": "Start with scheduled task templates",
         "body": "Daily standup, news monitoring, and more one-click automation starters are ready under Scheduled Tasks.",
@@ -2450,7 +2600,7 @@
       },
       "editAndResend": {
         "title": "Edit and resend a message",
-        "body": "Open the actions on your own message and choose Edit to put it back in the composer, fix it, and send it again.",
+        "body": "Open the actions on your own message and choose Edit. Sending the edit removes that message and everything after it, and runs the agent again from there.",
         "cta": "Open chat"
       }
     }

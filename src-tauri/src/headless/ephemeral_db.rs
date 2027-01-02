@@ -120,6 +120,9 @@ pub fn snapshot_sqlite_db_stripping_sessions(
     )
     .map_err(|e| format!("Failed to open source profile DB {:?}: {e}", source_db))?;
     let _ = src_conn.busy_timeout(Duration::from_secs(5));
+    // SQLCipher at rest (#3789): the source profile DB may be encrypted;
+    // a plaintext legacy file stays keyless.
+    crate::lifecycle::db_crypto::apply_key_pragma_if_encrypted(&src_conn, source_db)?;
 
     let dest_str = dest_db.to_string_lossy().to_string();
     if let Err(_vacuum_err) = src_conn.execute("VACUUM INTO ?1", [&dest_str]) {
@@ -131,6 +134,9 @@ pub fn snapshot_sqlite_db_stripping_sessions(
     let dst_conn = rusqlite::Connection::open(dest_db)
         .map_err(|e| format!("Failed to open ephemeral DB {:?}: {e}", dest_db))?;
     let _ = dst_conn.busy_timeout(Duration::from_secs(5));
+    // The snapshot copy is encrypted when the source profile DB is (#3789);
+    // a fresh or plaintext copy needs no key.
+    crate::lifecycle::db_crypto::apply_key_pragma_if_encrypted(&dst_conn, dest_db)?;
 
     let _ = dst_conn.execute_batch("PRAGMA foreign_keys = OFF;");
     for table in EPHEMERAL_RUNTIME_TABLES {

@@ -16,7 +16,7 @@ pub use message_cache::{
     enforce_cached_message_limit, MAX_CACHED_MESSAGES, MESSAGE_CACHE_SOFT_LIMIT,
 };
 pub use pending::{
-    PendingApprovalData, PendingApprovalKind, PendingEvent, PendingEventManager,
+    ClaimScope, PendingApprovalData, PendingApprovalKind, PendingEvent, PendingEventManager,
     PendingToolExecution,
 };
 #[cfg(test)]

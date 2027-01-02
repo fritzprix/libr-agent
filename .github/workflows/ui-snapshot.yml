@@ -11,6 +11,7 @@ on:
       - '.github/ui-snapshot.yaml'
       - '.github/workflows/ui-snapshot.yml'
       - 'scripts/ci-ui-snapshot.mjs'
+      - 'scripts/ui-snapshot-startup-gate.mjs'
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [main, 'dev/*']
@@ -18,7 +19,13 @@ on:
       - '.github/ui-snapshot.yaml'
       - '.github/workflows/ui-snapshot.yml'
       - 'scripts/ci-ui-snapshot.mjs'
+      - 'scripts/ui-snapshot-startup-gate.mjs'
   workflow_dispatch:
+    inputs:
+      screens:
+        description: 'Comma-separated screen names to capture, or "all" for the full suite'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -52,6 +59,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Pull request checkouts are merge commits (HEAD^1 = base, HEAD^2 = PR head).
+          # Depth 2 lets the screen-filter step diff only this PR's changed screens.
+          fetch-depth: 2
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -59,6 +70,22 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install Strawberry Perl and nasm (Windows)
+        # Vendored OpenSSL (openssl-src, via libsqlite3-sys
+        # bundled-sqlcipher-vendored-openssl, #3789) configures with perl.
+        # The runner image's MSYS2 perl lacks Locale::Maketext::Simple and
+        # the win64 assembly routines need nasm; Strawberry Perl is a
+        # complete core Perl. Same pattern as ci.yml and build-check.yml;
+        # this workflow lacked it, so its windows builds died in perl
+        # Configure (#3828, runs 52073172192 and every PR since).
+        if: runner.os == 'Windows'
+        run: choco install strawberryperl nasm -y --no-progress
+
+      - name: Prepend Strawberry Perl to PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "C:\\Strawberry\\perl\\bin" >> "$GITHUB_PATH"
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -78,6 +105,42 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Resolve target screens
+        id: screens
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SCREENS: ${{ inputs.screens }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            target=$(printf '%s' "$INPUT_SCREENS" | tr -d '[:space:]')
+            if [ -z "$target" ]; then
+              echo "::error::workflow_dispatch requires 'screens' (comma-separated screen names or 'all')"
+              exit 1
+            fi
+          elif [ "$EVENT_NAME" = "pull_request" ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            if printf '%s\n' "$changed" | grep -Eq '^(scripts/ci-ui-snapshot\.mjs|scripts/ui-snapshot-startup-gate\.mjs|scripts/ci-mock-llm-server\.mjs|scripts/cdp-media-emulation\.mjs|\.github/workflows/ui-snapshot\.yml)$'; then
+              target="all"
+            else
+              target=$(node scripts/ci-ui-snapshot.mjs --diff-base HEAD^1)
+              if [ -z "$target" ]; then
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                echo "No added or modified screen entries in .github/ui-snapshot.yaml; skipping capture." | tee -a "$GITHUB_STEP_SUMMARY"
+              fi
+            fi
+          else
+            target="all"
+          fi
+          echo "list=$target" >> "$GITHUB_OUTPUT"
+          echo "Target screens: ${target:-NONE (skipped)}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate snapshot definitions
+        shell: bash
+        env:
+          UI_SNAPSHOT_SCREENS: ${{ steps.screens.outputs.list }}
+        run: node scripts/ci-ui-snapshot.mjs --validate-only
 
       - name: Install Tauri and Xvfb packages
         if: runner.os == 'Linux'
@@ -99,34 +162,36 @@ jobs:
       # non-empty CARGO*-prefixed env vars into its cache key, and job-level
       # values here would split the shared key from ci.yml/build-check.yml.
       - name: Build Tauri app (debug, no bundle)
+        if: steps.screens.outputs.skip != 'true'
         shell: bash
         env:
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
         run: |
+          # Vendored OpenSSL (openssl-src, #3789) resolves `perl` from PATH;
+          # Git-bash puts its MSYS2 perl (missing Locale::Maketext::Simple)
+          # ahead of GITHUB_PATH entries. Put Strawberry Perl first for this
+          # step's child processes (#3828, same guard as ci.yml:208).
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="/c/Strawberry/perl/bin:$PATH"
+          fi
           start=$(date +%s)
           pnpm tauri build --debug --no-bundle --config .github/cdp-port-overlay.json
           echo "Build took $(( $(date +%s) - start ))s" | tee -a "$GITHUB_STEP_SUMMARY"
           df -h .
 
       - name: Launch in an isolated profile and capture UI
-        # #3499: the step limit, not a retry loop, bounds a real failure. The
-        # runner catches each screen's error and keeps going, so both a passing
-        # capture (~7 min on macOS, runs 49136678895/49125896087) and a broken
-        # screen run all 38 screens before the final `screens not captured`
-        # throw prints the report. One failing `waitFor` at 45 poll attempts
-        # costs ~110 s, so the bounded case the gatekeeper named — the two
-        # "API key problem" screens broken at once — lands near ~10.5 min
-        # (~7 min passing + ~3.5 min for the two failing waitFors). 10 min
-        # kills the step just before that report; 15 min prints it with ~4.5
-        # min of slack and absorbs up to ~4 broken screens (each adds ~99 s
-        # over a passing screen). A dead app still aborts at once via `alive()`,
-        # and a truly hung runner is capped by the job-level timeout-minutes: 60.
-        timeout-minutes: 15
+        if: steps.screens.outputs.skip != 'true'
+        # No step-level wall-clock timeout (#3851): per-step `waitFor` polls
+        # are already bounded (75 attempts), a dead app aborts immediately via
+        # `alive()`, and the job-level `timeout-minutes: 60` caps a truly hung
+        # runner without flaking full-suite runs on slower macOS/Windows days.
+        env:
+          UI_SNAPSHOT_SCREENS: ${{ steps.screens.outputs.list }}
         run: node scripts/ci-ui-snapshot.mjs "${{ runner.temp }}/ui-snapshot"
 
       - name: Upload snapshot
-        if: always()
+        if: always() && steps.screens.outputs.skip != 'true'
         uses: actions/upload-artifact@v7
         with:
           name: libragent-ui-snapshot-${{ matrix.os }}

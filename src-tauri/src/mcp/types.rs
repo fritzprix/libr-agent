@@ -281,6 +281,15 @@ pub enum MCPContent {
         #[serde(rename = "mimeType")]
         mime_type: String,
     },
+    #[serde(rename = "video")]
+    Video {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        data: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        uri: Option<String>,
+        #[serde(rename = "mimeType")]
+        mime_type: String,
+    },
     #[serde(rename = "resource")]
     Resource {
         resource: serde_json::Value,
@@ -827,6 +836,46 @@ mod tests {
         match config.transport {
             TransportConfig::Http { url, .. } => assert_eq!(url, "https://api.example.com/mcp"),
             _ => panic!("Expected Http transport"),
+        }
+    }
+
+    /// #3757: `video` content parts round-trip like image and audio parts, and
+    /// the externalized uri-only form (no inline `data`) deserializes too.
+    #[test]
+    fn test_mcp_content_video_serialization() {
+        let part: MCPContent = serde_json::from_str(
+            r#"{"type":"video","data":"RkHL","uri":"file:///clip.mp4","mimeType":"video/mp4"}"#,
+        )
+        .unwrap();
+        match &part {
+            MCPContent::Video {
+                data,
+                uri,
+                mime_type,
+            } => {
+                assert_eq!(data.as_deref(), Some("RkHL"));
+                assert_eq!(uri.as_deref(), Some("file:///clip.mp4"));
+                assert_eq!(mime_type, "video/mp4");
+            }
+            other => panic!("Expected Video, got {other:?}"),
+        }
+
+        let serialized = serde_json::to_string(&part).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+        assert_eq!(value["type"], "video");
+        assert_eq!(value["mimeType"], "video/mp4");
+        assert_eq!(value["data"], "RkHL");
+
+        let stored: MCPContent = serde_json::from_str(
+            r#"{"type":"video","uri":"file:///clip.mp4","mimeType":"video/mp4"}"#,
+        )
+        .unwrap();
+        match stored {
+            MCPContent::Video { data, uri, .. } => {
+                assert!(data.is_none());
+                assert_eq!(uri.as_deref(), Some("file:///clip.mp4"));
+            }
+            other => panic!("Expected Video, got {other:?}"),
         }
     }
 }

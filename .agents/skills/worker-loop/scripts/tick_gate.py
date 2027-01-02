@@ -106,7 +106,7 @@ def _orphan_line(orphan: dict) -> str:
 
 
 def _lock_and_gate(args: argparse.Namespace) -> int:
-    stopped = loop_base.gate_sync()
+    stopped = loop_base.gate_sync(allow_dirty_checkout=True)
     if stopped is not None:
         return stopped
 

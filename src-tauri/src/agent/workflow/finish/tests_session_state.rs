@@ -6,6 +6,7 @@ use super::persist::latest_assistant_message_from_cache;
 use super::tests_fixtures::build_session;
 use super::*;
 use crate::agent::state::PendingEvent;
+use crate::models::pending::PendingTier;
 use std::sync::Arc;
 
 #[tokio::test]
@@ -25,7 +26,10 @@ async fn session_has_pending_events_is_true_when_queue_has_messages() {
         .pending_events
         .write()
         .await
-        .add(PendingEvent::Message("msg-1".to_string()));
+        .add(PendingEvent::Message {
+            id: "msg-1".to_string(),
+            tier: PendingTier::Idle,
+        });
 
     let sessions = Arc::new(RwLock::new(HashMap::from([(
         "sess-2".to_string(),

@@ -414,3 +414,134 @@ async fn a_crash_tombstone_reaches_the_request_and_keeps_the_chain_paired() {
         "the assistant turn keeps its tool call, now paired with the tombstone"
     );
 }
+
+// ---- #3792: frozen tool array in compaction mode ----
+
+use super::resolve_request_tools;
+use crate::agent::lifecycle::creation::test_support::init_isolated_test_env;
+use crate::agent::llm::prompt::CachedPromptSnapshot;
+use crate::mcp::schema::JSONSchema;
+use crate::mcp::types::MCPTool;
+
+fn tool_named(name: &str) -> MCPTool {
+    MCPTool {
+        name: name.to_string(),
+        title: None,
+        description: "test tool".to_string(),
+        input_schema: JSONSchema::null(),
+        output_schema: None,
+        annotations: None,
+        libragent_wait: None,
+    }
+}
+
+fn snapshot_with_tools(tools: Option<Vec<MCPTool>>) -> CachedPromptSnapshot {
+    CachedPromptSnapshot {
+        source_key: "test-key".to_string(),
+        stable_prefix: "test-prefix".to_string(),
+        cacheable_context: None,
+        tools,
+    }
+}
+
+fn tool_names(tools: &Option<Vec<MCPTool>>) -> Vec<String> {
+    tools
+        .as_ref()
+        .map(|list| list.iter().map(|tool| tool.name.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// #3792: compaction mode reuses the frozen tool array byte-for-byte. The
+/// live collection would be empty (no proxy), so a non-empty result is proof
+/// of the reuse, not of the collection.
+#[tokio::test]
+async fn frozen_tools_are_reused_instead_of_collected_live() {
+    let _lock = crate::state::lock_test_global_state().await;
+    let env = init_isolated_test_env().await;
+
+    let mut session = build_test_session("frozen-tools-reuse");
+    *session.cached_stable_prompt.write().await =
+        Some(snapshot_with_tools(Some(vec![tool_named("frozen-tool")])));
+    let active = active_with(session);
+
+    let tools = resolve_request_tools(&active, &env.proxy_manager, "frozen-tools-reuse", true)
+        .await
+        .expect("a frozen tool array");
+    assert_eq!(
+        tool_names(&Some(tools)),
+        vec!["frozen-tool".to_string()],
+        "the frozen array must be reused; the empty live collection would differ"
+    );
+}
+
+/// #3792: the first frozen request populates the snapshot from the live
+/// collection so later requests reuse exactly that array.
+#[tokio::test]
+async fn the_first_frozen_request_populates_the_snapshot_tools() {
+    let _lock = crate::state::lock_test_global_state().await;
+    let env = init_isolated_test_env().await;
+
+    let mut session = build_test_session("frozen-tools-populate");
+    *session.cached_stable_prompt.write().await = Some(snapshot_with_tools(None));
+    let active = active_with(session);
+
+    let live = resolve_request_tools(&active, &env.proxy_manager, "frozen-tools-populate", true)
+        .await
+        .expect("the live collection succeeds without a proxy");
+    let stored = active
+        .read()
+        .await
+        .get("frozen-tools-populate")
+        .expect("session")
+        .cached_stable_prompt
+        .read()
+        .await
+        .clone()
+        .expect("snapshot");
+    assert!(
+        stored.tools.is_some(),
+        "the collected array is stored for the next frozen request"
+    );
+    assert_eq!(
+        tool_names(&stored.tools),
+        tool_names(&Some(live)),
+        "the snapshot must hold exactly the tools that were collected"
+    );
+}
+
+/// #3792: window mode always collects live and leaves the snapshot's `tools`
+/// untouched.
+#[tokio::test]
+async fn window_mode_collects_live_and_leaves_the_snapshot_untouched() {
+    let _lock = crate::state::lock_test_global_state().await;
+    let env = init_isolated_test_env().await;
+
+    let mut session = build_test_session("window-tools");
+    *session.cached_stable_prompt.write().await =
+        Some(snapshot_with_tools(Some(vec![tool_named("frozen-tool")])));
+    let active = active_with(session);
+
+    let tools = resolve_request_tools(&active, &env.proxy_manager, "window-tools", false)
+        .await
+        .expect("the live collection succeeds without a proxy");
+    assert_eq!(
+        tool_names(&Some(tools)),
+        Vec::<String>::new(),
+        "window mode must collect live (no proxy → empty), not reuse the frozen array"
+    );
+    let stored = active
+        .read()
+        .await
+        .get("window-tools")
+        .expect("session")
+        .cached_stable_prompt
+        .read()
+        .await
+        .clone()
+        .expect("snapshot");
+    assert_eq!(
+        tool_names(&stored.tools),
+        vec!["frozen-tool".to_string()],
+        "window mode must not write to the snapshot's tools"
+    );
+}

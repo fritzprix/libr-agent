@@ -190,6 +190,9 @@ pub fn render_message_content(content: &[MCPContent]) -> String {
             MCPContent::Audio { mime_type, .. } => {
                 format!("[audio content: {}]", mime_type)
             }
+            MCPContent::Video { mime_type, .. } => {
+                format!("[video content: {}]", mime_type)
+            }
             MCPContent::Resource {
                 resource,
                 service_info,

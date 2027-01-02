@@ -145,6 +145,7 @@ mod tests {
             manage_lifecycle: None,
             env: Default::default(),
             port_bindings: Vec::new(),
+            virtual_display: false,
         }
     }
 

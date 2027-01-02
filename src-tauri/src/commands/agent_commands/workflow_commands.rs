@@ -75,7 +75,8 @@ pub async fn agent_append_tool_messages(
     })
 }
 
-/// List durable waiting prompts for a session (FIFO).
+/// List durable waiting prompts for a session (Tier 2 ahead of Tier 1, FIFO
+/// within a tier; each item carries its tier — #3804).
 #[command]
 pub async fn agent_get_pending_queue(
     manager: State<'_, AgentSessionManager>,
@@ -86,6 +87,32 @@ pub async fn agent_get_pending_queue(
         success: true,
         message: format!("Pending queue for session: {}", session_id),
         data: Some(serde_json::to_value(messages).map_err(|e| e.to_string())?),
+    })
+}
+
+/// Promote or demote a waiting prompt between tiers (#3804).
+///
+/// `tier` is `"idle"` (Tier 1 — claimed when the workflow goes idle) or
+/// `"immediate"` (Tier 2 — claimed at the start of the next LLM turn).
+/// Returns whether the prompt was still waiting.
+#[command]
+pub async fn agent_set_pending_prompt_tier(
+    manager: State<'_, AgentSessionManager>,
+    session_id: String,
+    message_id: String,
+    tier: crate::models::pending::PendingTier,
+) -> Result<AgentResponse, String> {
+    let updated = manager
+        .set_pending_prompt_tier(&session_id, &message_id, tier)
+        .await?;
+    Ok(AgentResponse {
+        success: true,
+        message: if updated {
+            format!("Pending prompt {} tier set to {tier:?}", message_id)
+        } else {
+            format!("Pending prompt {} not found", message_id)
+        },
+        data: Some(serde_json::json!({ "updated": updated })),
     })
 }
 
@@ -129,8 +156,8 @@ pub async fn agent_handle_llm_response(
             .unwrap_or(0),
         assistant_message.content.len()
     );
-
-    log::debug!("📥 Full message received: {:#?}", assistant_message);
+    // #3790 G1.4: the old `{:#?}` debug dump wrote the raw conversation
+    // body into logs/*.log; the metadata line above carries the safe fields.
 
     manager
         .handle_llm_response(session_id.clone(), assistant_message)
@@ -262,6 +289,30 @@ pub async fn agent_regenerate_last_turn(
         message: format!("Regenerating last turn for session: {}", session_id),
         data: Some(serde_json::json!({
             "anchorUserMessageId": plan.anchor_user_message_id,
+            "deletedMessageIds": plan.deleted_message_ids,
+        })),
+    })
+}
+
+/// Edit a user message: remove the edited message and every later message from
+/// the session, then run the agent again from the edited message (#3753).
+/// Only allowed when the session is idle.
+#[command]
+pub async fn agent_edit_user_message(
+    manager: State<'_, AgentSessionManager>,
+    session_id: String,
+    message_id: String,
+    message: Message,
+) -> Result<AgentResponse, String> {
+    let plan = manager
+        .edit_user_message(session_id.clone(), message_id, message)
+        .await?;
+
+    Ok(AgentResponse {
+        success: true,
+        message: format!("Edited user message for session: {}", session_id),
+        data: Some(serde_json::json!({
+            "editedMessageId": plan.edited_message_id,
             "deletedMessageIds": plan.deleted_message_ids,
         })),
     })

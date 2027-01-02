@@ -68,6 +68,14 @@ impl CompactContextRepository for SqliteCompactContextRepository {
             .on_conflict(
                 OnConflict::column(compact_context::Column::SessionId)
                     .update_columns([
+                        // #3866: the record id must follow the upsert too.
+                        // Each compaction stores a fresh UUID in memory; if
+                        // SQLite kept the previous row's id, a resume would
+                        // reload the stale id over the in-memory record and
+                        // `build_request_layout_with_epoch_state` would see a
+                        // changed compact record id and wipe the whole cached
+                        // prefix (`new_epoch = true`).
+                        compact_context::Column::Id,
                         compact_context::Column::ToId,
                         compact_context::Column::CondensedCount,
                         compact_context::Column::Summary,

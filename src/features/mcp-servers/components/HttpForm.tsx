@@ -313,7 +313,10 @@ export function HttpForm({
                   id="oauth-client-id"
                   value={clientId}
                   onChange={(e) => setClientId(e.target.value)}
-                  placeholder="e.g. slack-mcp-client-id"
+                  placeholder={t(
+                    'mcpServer.dialog.clientIdPlaceholder',
+                    'e.g. slack-mcp-client-id',
+                  )}
                 />
               </div>
 
@@ -330,7 +333,10 @@ export function HttpForm({
                   type="password"
                   value={clientSecret}
                   onChange={(e) => setClientSecret(e.target.value)}
-                  placeholder="Enter client secret if using a confidential client"
+                  placeholder={t(
+                    'mcpServer.dialog.clientSecretPlaceholder',
+                    'Enter client secret if using a confidential client',
+                  )}
                 />
               </div>
             </>
@@ -349,8 +355,10 @@ export function HttpForm({
                 placeholder="https://mcp.example.com/.well-known/oauth-authorization-server"
               />
               <p className="text-xs text-muted-foreground">
-                RFC 8414 OAuth Authorization Server metadata endpoint (takes
-                precedence).
+                {t(
+                  'mcpServer.dialog.discoveryUrlDesc',
+                  'RFC 8414 OAuth Authorization Server metadata endpoint (takes precedence).',
+                )}
               </p>
             </div>
 
@@ -397,7 +405,10 @@ export function HttpForm({
               id="oauth-scopes"
               value={scopes}
               onChange={(e) => setScopes(e.target.value)}
-              placeholder="e.g. search:read.public, chat:write"
+              placeholder={t(
+                'mcpServer.dialog.scopesPlaceholder',
+                'e.g. search:read.public, chat:write',
+              )}
             />
             <p className="text-xs text-muted-foreground">
               {t(

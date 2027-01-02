@@ -2,30 +2,16 @@ use sea_orm::{Database, DatabaseConnection};
 use sea_orm_migration::MigratorTrait;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(not(windows))]
-use std::sync::Once;
 use tauri_mcp_agent_lib::migration::Migrator;
 
 static TEST_DB_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// Register the sqlite-vec extension (`vec0`) for migration-based tests.
+/// Delegates to the production registration, which is Windows-safe; the
+/// former test-only `#[cfg(not(windows))]` copy was a no-op on Windows and
+/// broke vec0 migrations there (#3775 CI).
 pub fn register_sqlite_vec() {
-    #[cfg(not(windows))]
-    {
-        static REGISTER_SQLITE_VEC: Once = Once::new();
-
-        REGISTER_SQLITE_VEC.call_once(|| unsafe {
-            libsqlite3_sys::sqlite3_auto_extension(Some(std::mem::transmute::<
-                *const (),
-                unsafe extern "C" fn(
-                    *mut libsqlite3_sys::sqlite3,
-                    *mut *mut i8,
-                    *const libsqlite3_sys::sqlite3_api_routines,
-                ) -> i32,
-            >(
-                sqlite_vec::sqlite3_vec_init as *const (),
-            )));
-        });
-    }
+    tauri_mcp_agent_lib::lifecycle::database::register_sqlite_vec();
 }
 
 /// A fresh fixture directory under `target/`, deliberately outside the OS temp

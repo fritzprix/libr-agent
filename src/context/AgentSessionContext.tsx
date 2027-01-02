@@ -129,8 +129,7 @@ export function AgentSessionProvider({
       applyExecutionMode: stateProps.setters.applyExecutionMode,
       addMessage: stateProps.setters.addMessage,
       setError: stateProps.setters.setError,
-      markModelChangedSinceError:
-        stateProps.setters.markModelChangedSinceError,
+      markModelChangedSinceError: stateProps.setters.markModelChangedSinceError,
     }),
     [
       customActions,

@@ -19,7 +19,29 @@ pub fn all_tools() -> Vec<MCPTool> {
         compact_session_context_tool(),
         stop_session_tool(),
         delete_session_tool(),
+        list_devices_tool(),
     ]
+}
+
+fn list_devices_tool() -> MCPTool {
+    MCPTool {
+        name: "listDevices".to_string(),
+        title: Some("List Paired Devices".to_string()),
+        description: tool_description(
+            "List the devices paired with this one over P2P, with a live online/offline status for each.",
+            &[],
+            &[
+                "Returns each paired device's name, nodeId, platform, and online status.",
+                "Pass a device name or nodeId as the `device` argument of agent__spawnSession to run a session on that device; the returned sessionId then has the form <nodeId>@<remoteSessionId>, which agent__checkSession, agent__messageToSession, and agent__stopSession also accept.",
+                "Online status is a live reachability probe: a device shown offline may still be running its remote sessions and may come back online later.",
+            ],
+            &[],
+        ),
+        input_schema: object_prop(vec![], vec![], None),
+        output_schema: None,
+        annotations: None,
+        libragent_wait: None,
+    }
 }
 
 fn create_tool() -> MCPTool {
@@ -213,6 +235,7 @@ fn spawn_session_tool() -> MCPTool {
                     schema
                 }),
                 ("workspaceOverride".to_string(), string_prop(None, None, Some("Child workspace binding. Omit for an isolated plain-child workspace (org children still inherit the org root). Use \"current\", \".\", or \"inherit\" to share this session's effective workspace root (see Agent Runtime Identity). Or pass an absolute path to another existing workspace. Not allowed together with fork: true."))),
+                ("device".to_string(), string_prop(None, None, Some("Run the session on a paired device instead of this one: a device name or nodeId from agent__listDevices. The result sessionId then has the form <nodeId>@<remoteSessionId>, which agent__checkSession, agent__messageToSession, and agent__stopSession accept. fork is not supported, and workspaceOverride must be an absolute path on the target device."))),
                 ("waitForResult".to_string(), {
                     let mut schema = boolean_prop(Some("If true, block until the session reaches a terminal result and return that final answer. Uses timeout (default 3600s) as the maximum wait."));
                     schema.default = Some(json!(false));

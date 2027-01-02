@@ -334,7 +334,10 @@ function MCPServerDialogComponent({
           id="oauth-client-id-main"
           value={clientId}
           onChange={(e) => setClientId(e.target.value)}
-          placeholder="e.g. slack-mcp-client-id"
+          placeholder={t(
+            'mcpServer.dialog.clientIdPlaceholder',
+            'e.g. slack-mcp-client-id',
+          )}
           aria-required
         />
       </div>
@@ -350,7 +353,10 @@ function MCPServerDialogComponent({
           type="password"
           value={clientSecret}
           onChange={(e) => setClientSecret(e.target.value)}
-          placeholder="Enter client secret if using a confidential client"
+          placeholder={t(
+            'mcpServer.dialog.clientSecretPlaceholder',
+            'Enter client secret if using a confidential client',
+          )}
         />
       </div>
       <p className="text-xs text-muted-foreground">

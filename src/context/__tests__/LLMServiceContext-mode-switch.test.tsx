@@ -71,7 +71,13 @@ function ControllableWrapper({
 
   return (
     <SettingsContext.Provider
-      value={{ value: settings, update, isLoading: false, error: null }}
+      value={{
+        value: settings,
+        update,
+        reload: async () => {},
+        isLoading: false,
+        error: null,
+      }}
     >
       <LLMServiceProvider>{children}</LLMServiceProvider>
     </SettingsContext.Provider>

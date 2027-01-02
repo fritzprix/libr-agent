@@ -18,8 +18,16 @@ pub fn get_session_manager() -> Result<&'static SessionManager, String> {
     SESSION_MANAGER.get_or_init(|| {
         SessionManager::new().unwrap_or_else(|e| {
             error!("Failed to initialize SessionManager: {e}");
-            // Create fallback session manager with temp directory
-            let temp_base = std::env::temp_dir().join("com.fritzprix.libragent");
+            // Create fallback session manager with a per-user scoped temp
+            // directory (#3785): never a fixed name in shared /tmp.
+            let temp_base =
+                crate::utils::permissions::user_scoped_temp_root("com.fritzprix.libragent");
+            if let Err(e) = crate::utils::permissions::ensure_private_dir(&temp_base) {
+                error!(
+                    "Failed to create session fallback dir {}: {e}",
+                    temp_base.display()
+                );
+            }
 
             // We need to use the constructor that initializes directory service
             match SessionManager::new_with_base_dir(temp_base) {

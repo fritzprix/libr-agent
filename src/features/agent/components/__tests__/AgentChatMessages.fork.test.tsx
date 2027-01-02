@@ -116,6 +116,9 @@ vi.mock('@/context/AgentChatContext', () => ({
     retryMessage: vi.fn(),
     workflowStatus: chatState.workflowStatus,
   }),
+  useAgentChatState: () => ({
+    workflowStatus: chatState.workflowStatus,
+  }),
   useAgentChatActions: () => ({
     prefillComposer: vi.fn(),
   }),

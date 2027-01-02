@@ -80,6 +80,7 @@ async fn get_session_reads_execution_mode_column() {
         org_id: Set(None),
         org_name: Set(None),
         org_root_session_id: Set(None),
+        remote_node_id: Set(None),
         created_at: Set(1_000),
         updated_at: Set(1_000),
         last_viewed_at: Set(None),

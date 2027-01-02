@@ -8,7 +8,7 @@ LR pnpm worker:preflight
 # optional: LR pnpm worker:preflight -- --dry-run
 ```
 
-`scripts/worker-preflight.mjs` inspects `git diff --name-only <base>...HEAD` and runs only matching checks (TS lint/tsc/prettier, docs prettier, i18n, bundled skills, `pnpm rust:*`, four loop suites). Never invoke raw `cargo`.
+`scripts/worker-preflight.mjs` first rejects merge commits (`git rev-list --merges <base>..HEAD`) and warns on uncommitted tracked changes, then inspects `git diff --name-only <base>...HEAD` and runs only matching checks (TS lint/tsc/prettier, docs prettier, i18n, bundled skills, `pnpm rust:*`, four loop suites). Never invoke raw `cargo`.
 
 Also run the tests that cover your change when preflight's filters are too broad or too narrow. CI still runs the full suite.
 

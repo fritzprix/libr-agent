@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri_mcp_agent_lib::agent::llm::rust_executor::{
-    configure, dispatch_compaction, dispatch_completion, Endpoint,
+    configure, dispatch_compaction, dispatch_completion, Endpoint, ExecutorConfig,
 };
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
 use tauri_mcp_agent_lib::models::chat::Message;
@@ -11,8 +11,8 @@ use tauri_mcp_agent_lib::models::chat::Message;
 use warp::Filter;
 
 use super::harness::{
-    compact_request, config, deliver_to, install_settings, mock_provider, request, sse, text_of,
-    text_reply, wait_for, MockProvider, RecordingSink, PROVIDER, TEST_GUARD,
+    compact_request, config, deliver_to, install_settings, mock_anthropic_messages, mock_provider,
+    request, sse, text_of, text_reply, wait_for, MockProvider, RecordingSink, PROVIDER, TEST_GUARD,
 };
 
 fn message_with_image(session_id: &str, id: &str) -> Message {
@@ -395,6 +395,90 @@ async fn a_compaction_with_rejected_media_retries_once_stripped() {
     assert!(!body_has_media(&requests[1]));
     drop(requests);
     assert_eq!(sink.compactions.lock().unwrap()[0].0, "A tidy summary.");
+    tauri_mcp_agent_lib::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory(
+    );
+}
+
+/// Anthropic serializes video as a text placeholder and never rejects it, so
+/// the media-assist fallback never runs for its video (#3758). Video must be
+/// converted before send: the recorded Messages body carries the media-assist
+/// placeholder text and never the video bytes, while the image part stays
+/// live.
+#[tokio::test]
+async fn anthropic_converts_video_before_send_and_keeps_other_media() {
+    let _guard = TEST_GUARD.lock().await;
+    let (endpoint, requests) = mock_anthropic_messages().await;
+    let _settings = install_settings(&[(
+        "serviceConfigs",
+        json!({ "anthropic": { "apiKey": "sk-ant", "baseUrl": endpoint.base_url.clone() } }),
+    )])
+    .await;
+    // No endpoint_override: the Rust path must reach the Settings Base URL.
+    let _config = configure(ExecutorConfig::default());
+    tauri_mcp_agent_lib::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory(
+    );
+    let sink = Arc::new(RecordingSink::default());
+    let session_id = "rust-executor-anthropic-video";
+    let user = Message {
+        id: "u1".to_string(),
+        session_id: session_id.to_string(),
+        role: "user".to_string(),
+        content: vec![
+            MCPContent::Text {
+                text: "watch this".to_string(),
+            },
+            MCPContent::Image {
+                data: Some("QUJD".to_string()),
+                uri: None,
+                mime_type: "image/png".to_string(),
+            },
+            MCPContent::Video {
+                // base64 of "VIDEO" — must never reach the provider as data.
+                data: Some("VklERU8=".to_string()),
+                uri: None,
+                mime_type: "video/mp4".to_string(),
+            },
+        ],
+        tool_calls: None,
+        tool_call_id: None,
+        is_streaming: Some(false),
+        thinking: None,
+        thinking_signature: None,
+        assistant_id: None,
+        attachments: None,
+        tool_use: None,
+        usage: None,
+        prompt_tokens: None,
+        created_at: 1_000,
+        updated_at: 1_000,
+        source: None,
+        error: None,
+        metadata: None,
+    };
+
+    let _ = dispatch_completion(
+        &request(session_id, "resp-1", "anthropic", vec![user]),
+        deliver_to(&sink),
+    )
+    .await;
+    wait_for(
+        "the Rust path to call the configured Anthropic Base URL",
+        || !requests.lock().unwrap().is_empty(),
+    )
+    .await;
+    let body = requests.lock().unwrap()[0].clone();
+    let text = body.to_string();
+    // The video was converted before send: placeholder text, no video bytes.
+    assert!(
+        text.contains("Multimodal video was stripped"),
+        "body: {text}"
+    );
+    assert!(
+        !text.contains("VklERU8="),
+        "video bytes reached Anthropic: {text}"
+    );
+    // The image part is untouched and still sent as image data.
+    assert!(text.contains("QUJD"), "image part was altered: {text}");
     tauri_mcp_agent_lib::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory(
     );
 }

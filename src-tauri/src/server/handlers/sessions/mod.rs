@@ -15,6 +15,6 @@ mod lifecycle;
 #[cfg(test)]
 mod tests;
 
-pub(super) use crud::session_status_snapshot;
+pub(crate) use crud::session_status_snapshot;
 pub use crud::{create_session, get_child_sessions, get_session, list_sessions, open_session};
 pub use lifecycle::{delete_session, patch_session, resume_session_workflow, terminate_session};

@@ -22,6 +22,12 @@ fn media_extension_for_mime(mime_type: &str) -> &'static str {
         "audio/aac" => "aac",
         "audio/flac" => "flac",
         "audio/webm" => "webm",
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
+        "video/ogg" => "ogv",
+        "video/quicktime" => "mov",
+        "video/x-matroska" => "mkv",
+        "video/x-msvideo" => "avi",
         _ => "bin",
     }
 }
@@ -128,6 +134,7 @@ async fn externalize_inline_media(
 enum MediaKind {
     Image,
     Audio,
+    Video,
 }
 
 impl MediaKind {
@@ -135,6 +142,7 @@ impl MediaKind {
         match self {
             Self::Image => "image",
             Self::Audio => "audio",
+            Self::Video => "video",
         }
     }
 
@@ -146,6 +154,11 @@ impl MediaKind {
                 mime_type,
             },
             Self::Audio => MCPContent::Audio {
+                data: None,
+                uri: Some(uri),
+                mime_type,
+            },
+            Self::Video => MCPContent::Video {
                 data: None,
                 uri: Some(uri),
                 mime_type,
@@ -179,6 +192,16 @@ pub async fn externalize_media_content_for_storage(
             } => {
                 next_content.push(
                     externalize_inline_media(session_id, data, uri, mime_type, MediaKind::Audio)
+                        .await?,
+                );
+            }
+            MCPContent::Video {
+                data: Some(data),
+                uri,
+                mime_type,
+            } => {
+                next_content.push(
+                    externalize_inline_media(session_id, data, uri, mime_type, MediaKind::Video)
                         .await?,
                 );
             }
@@ -316,6 +339,58 @@ mod tests {
                 );
             }
             other => panic!("expected externalized Image, got {other:?}"),
+        }
+
+        let _ = fs::remove_dir_all(manager.get_session_workspace_dir_by_id(&session_id));
+    }
+
+    #[tokio::test]
+    async fn externalize_stores_inline_video_under_the_media_dir() {
+        // #3757: inline video data is snapshotted content-addressed under
+        // `.libragent/tool-results/media/` with a video extension, and stored
+        // as a `file://` URI without the inline bytes.
+        let session_id = format!("test-media-video-{}", uuid::Uuid::new_v4());
+        let raw_mp4_b64 = general_purpose::STANDARD.encode(b"fake-mp4-bytes");
+        let manager = crate::session::get_session_manager().expect("session manager");
+
+        let externalized = externalize_media_content_for_storage(
+            &session_id,
+            vec![MCPContent::Video {
+                data: Some(raw_mp4_b64),
+                uri: None,
+                mime_type: "video/mp4".to_string(),
+            }],
+        )
+        .await
+        .expect("externalize should snapshot inline video");
+
+        match &externalized[0] {
+            MCPContent::Video {
+                data,
+                uri,
+                mime_type,
+            } => {
+                assert!(data.is_none());
+                assert_eq!(mime_type, "video/mp4");
+                let uri = uri.as_deref().expect("snapshot uri");
+                let snapshot_path = Url::parse(uri).unwrap().to_file_path().unwrap();
+                let workspace_dir = manager.get_session_workspace_dir_by_id(&session_id);
+                let media_dir = workspace_dir.join(TOOL_RESULT_MEDIA_DIR);
+                assert!(
+                    snapshot_path.starts_with(&media_dir),
+                    "snapshot {} must live under {}",
+                    snapshot_path.display(),
+                    media_dir.display()
+                );
+                assert!(
+                    snapshot_path.to_string_lossy().ends_with(".mp4"),
+                    "video snapshot must use a video extension: {}",
+                    snapshot_path.display()
+                );
+                let stored = fs::read(&snapshot_path).unwrap();
+                assert_eq!(stored, b"fake-mp4-bytes");
+            }
+            other => panic!("expected externalized Video, got {other:?}"),
         }
 
         let _ = fs::remove_dir_all(manager.get_session_workspace_dir_by_id(&session_id));

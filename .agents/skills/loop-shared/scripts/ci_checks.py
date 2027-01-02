@@ -2,6 +2,7 @@
 """Select CI checks from the latest workflow run so older runs cannot fail a PR."""
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 
@@ -157,3 +158,55 @@ def per_target_checks(checks: list[dict]) -> list[dict]:
              for item in members]
     kept = _latest_by_name(items, lambda c: c.get("name") or c.get("context") or "")
     return [kept[idx] for idx in sorted(kept)]
+
+
+AUX_WORKFLOWS = ("UI snapshot", "Build check")
+
+
+def _upper(value) -> str | None:
+    return str(value).upper() if value else None
+
+
+def aux_checks_for_sha(sha: str, run_gh) -> list[dict]:
+    """Rollup-shaped checks of the UI snapshot and Build check runs for one full head SHA.
+
+    gh pr view --json statusCheckRollup does not list workflow_dispatch runs, and both
+    auxiliary workflows are dispatched by hand, so read them from the Actions API by SHA.
+    A run that is not completed and has no jobs yet yields one entry for the run itself,
+    so a queued run still counts as running. sha must be the full 40-char SHA.
+    """
+    data = json.loads(run_gh("api", f"repos/{{owner}}/{{repo}}/actions/runs?head_sha={sha}&per_page=100"))
+    runs = [r for r in data.get("workflow_runs") or []
+            if r.get("name") in AUX_WORKFLOWS and r.get("conclusion") != "skipped"]
+    # UI snapshot is one matrix run, and only its newest run counts (effective_checks).
+    # Build check is dispatched once per OS, so every one of its runs is needed.
+    snapshots = [r for r in runs if r.get("name") == "UI snapshot"]
+    if len(snapshots) > 1:
+        newest = max(snapshots, key=lambda r: (r.get("run_started_at") or r.get("created_at") or "", r.get("id") or 0))
+        runs = [r for r in runs if r.get("name") != "UI snapshot" or r is newest]
+    out: list[dict] = []
+    for run in runs:
+        run_started = run.get("run_started_at") or run.get("created_at") or ""
+        jobs = json.loads(run_gh("api", f"repos/{{owner}}/{{repo}}/actions/runs/{run['id']}/jobs?per_page=100")).get("jobs") or []
+        if not jobs and run.get("status") != "completed":
+            out.append({
+                "__typename": "CheckRun",
+                "workflowName": run["name"],
+                "name": run["name"],
+                "status": _upper(run.get("status")) or "QUEUED",
+                "conclusion": None,
+                "startedAt": run_started,
+                "detailsUrl": run.get("html_url") or "",
+            })
+            continue
+        for job in jobs:
+            out.append({
+                "__typename": "CheckRun",
+                "workflowName": run["name"],
+                "name": job.get("name") or run["name"],
+                "status": _upper(job.get("status")),
+                "conclusion": _upper(job.get("conclusion")),
+                "startedAt": job.get("started_at") or run_started,
+                "detailsUrl": job.get("html_url") or "",
+            })
+    return out

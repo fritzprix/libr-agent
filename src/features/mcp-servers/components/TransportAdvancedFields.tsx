@@ -106,7 +106,10 @@ export function TransportAdvancedFields({
                         handleUpdateHeader(header.id, 'key', e.target.value)
                       }
                       className="h-8 text-sm"
-                      aria-label="Custom header key"
+                      aria-label={t(
+                        'mcpServer.dialog.headerKeyAriaLabel',
+                        'Custom header key',
+                      )}
                     />
                   </div>
                   <div className="flex-1">
@@ -120,7 +123,10 @@ export function TransportAdvancedFields({
                         handleUpdateHeader(header.id, 'value', e.target.value)
                       }
                       className="h-8 text-sm"
-                      aria-label="Custom header value"
+                      aria-label={t(
+                        'mcpServer.dialog.headerValueAriaLabel',
+                        'Custom header value',
+                      )}
                     />
                   </div>
                   <Tooltip>

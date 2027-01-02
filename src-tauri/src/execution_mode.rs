@@ -12,6 +12,16 @@ pub enum ExecutionMode {
 }
 
 impl ExecutionMode {
+    /// Ordering for permission ceilings (#3659): `normal` < `yolo` < `unsafe`.
+    /// A peer whose `max_execution_mode` is `normal` may not request `yolo`.
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::Normal => 0,
+            Self::Yolo => 1,
+            Self::Unsafe => 2,
+        }
+    }
+
     pub fn runtime_flags(self) -> (bool, bool) {
         match self {
             Self::Normal => (false, false),

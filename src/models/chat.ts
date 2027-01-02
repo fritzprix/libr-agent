@@ -73,12 +73,13 @@ export interface AttachmentReference {
   file?: File; // File object (browser environment)
   blobCleanup?: () => void; // Cleanup function for blob URLs
   /**
-   * Populated for image/* and audio/* attachments instead of going through the
-   * content store. Holds either a stable file URI or an inline base64 fallback
-   * for direct LLM consumption.
+   * Populated for image/*, audio/*, and video/* attachments instead of going
+   * through the content store. Images and audio hold either a stable file URI
+   * or an inline base64 fallback for direct LLM consumption. Videos (#3759)
+   * are URI-only: the backend hydrates the workspace file:// URI.
    */
   inlineContent?: {
-    type: 'image' | 'audio';
+    type: 'image' | 'audio' | 'video';
     data?: string; // base64-encoded file bytes
     uri?: string; // stable file:// or blob: URL for display and lazy materialization
     mimeType: string;
@@ -460,4 +461,28 @@ export function messageToRustMessage(msg: Message): RustMessage {
     error: msg.error,
     metadata: msg.metadata,
   };
+}
+/**
+ * Waiting tier of a queued user prompt (#3804). Mirrors the Rust
+ * `PendingTier` snake_case wire value: `idle` (Tier 1 — claimed when the
+ * current workflow finishes) or `immediate` (Tier 2 — claimed at the start
+ * of the next LLM turn).
+ */
+export type PendingQueueTier = 'idle' | 'immediate';
+
+/**
+ * Wire shape of one queued prompt as delivered by `agent_get_pending_queue`
+ * and the `pendingQueueUpdated` agent event (#3804).
+ */
+export interface PendingQueueItemWire {
+  message: RustMessage;
+  tier: PendingQueueTier;
+}
+
+/**
+ * App-level queued prompt: the mapped `Message` plus its waiting tier.
+ */
+export interface PendingQueueItem {
+  message: Message;
+  tier: PendingQueueTier;
 }

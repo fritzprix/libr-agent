@@ -1,6 +1,9 @@
 // CI only: launch the debug build in an isolated profile, wait for the
 // UI, drive it to each screen in .github/ui-snapshot.yaml through
 // /api/e2e-control, capture one PNG per screen, then kill only the process tree started here.
+// Session API calls (GET /api/health, GET /api/assistants, POST /api/sessions, …)
+// send Authorization: Bearer from the isolated profile's session_api_key
+// (#3786 / #3795). /api/e2e-control stays on X-LibrAgent-E2E-Control.
 // A local OpenAI-compatible mock LLM server (scripts/ci-mock-llm-server.mjs,
 // #3426) runs alongside the app: screens script LLM answers with `llm:` steps
 // and trigger turns with `send:` steps, so LLM failure and tool-call UI can be
@@ -13,7 +16,15 @@
 //   omits the terminating chunks) so the session stays in a guarded status
 //   (Busy) deterministically on all OS runners; `release: true`-style
 //   `release` steps unpark held turns when a screen must continue past them.
-// Usage: node <this> <output-dir>
+// Step vocabulary addition (#3768):
+// - `seedPeers: <count>` or `seedPeers: [{name, platform?, ...}]` inserts
+//   paired-device rows through the debug control route `devices/seed` before
+//   the screen navigates, so the Devices tab captures its per-device controls
+//   instead of only the empty state. Seeded peers have no addresses and show
+//   the offline badge by design.
+// Usage: node <this> <output-dir> [--screens name1,name2|all]
+//        node <this> --validate-only [--screens name1,name2|all]
+//        node <this> --diff-base <git-ref>
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
@@ -32,6 +43,15 @@ import {
   findPageTargets,
   setPointerEmulation,
 } from './cdp-media-emulation.mjs';
+import {
+  SESSION_API_KEY_FILE,
+  readSessionApiKeyFromDir,
+  sessionApiHeaders,
+} from './session-api-key.mjs';
+import {
+  STARTUP_GATE_SELECTORS,
+  visibleStartupGateTestId,
+} from './ui-snapshot-startup-gate.mjs';
 
 // Active settings tab. The home route has none.
 const PANEL = '[role="tabpanel"][data-state="active"]';
@@ -53,9 +73,41 @@ const STEP_KINDS = new Set([
   'release',
   'drag',
   'dragEnd',
+  'seedPeers',
   'state',
   'fail',
+  'respond',
+  'invokeDelay',
+  'reload',
 ]);
+
+// Default platform label per runner OS for seeded peers (#3768).
+const SEED_PLATFORM_BY_OS = {
+  win32: 'windows',
+  darwin: 'macos',
+  linux: 'linux',
+};
+
+// Fills the defaults the `devices/seed` route documents (#3768): the count
+// form becomes numbered peers, and every peer gets the runner's platform
+// label plus the route's default permission values.
+function normalizeSeedPeers(value) {
+  const peers =
+    typeof value === 'number'
+      ? Array.from({ length: value }, (_, index) => ({
+          name: `CI Peer ${index + 1}`,
+        }))
+      : value;
+  return peers.map((peer) => ({
+    name: peer.name,
+    platform: peer.platform || SEED_PLATFORM_BY_OS[process.platform] || 'linux',
+    allowRemoteDelegation: peer.allowRemoteDelegation ?? true,
+    maxExecutionMode: peer.maxExecutionMode ?? 'normal',
+    ...(peer.workspaceRoot === undefined
+      ? {}
+      : { workspaceRoot: peer.workspaceRoot }),
+  }));
+}
 
 function parseWindowSize(value) {
   const match = /^(\d+)x(\d+)$/.exec(String(value).trim());
@@ -76,10 +128,15 @@ function validateScreens(screens) {
   if (!Array.isArray(screens) || !screens.length) {
     throw new Error('ui-snapshot.yaml must define a non-empty screens list');
   }
+  const seenNames = new Set();
   for (const screen of screens) {
     if (!screen || typeof screen.name !== 'string' || !screen.name.trim()) {
       throw new Error('every screen must have a non-empty name');
     }
+    if (seenNames.has(screen.name)) {
+      throw new Error(`duplicate screen name "${screen.name}"`);
+    }
+    seenNames.add(screen.name);
     if (!Array.isArray(screen.steps) || !screen.steps.length) {
       throw new Error(
         `screen "${screen.name}" must have a non-empty steps list`,
@@ -126,9 +183,32 @@ function validateScreens(screens) {
         }
       }
       if (kind === 'send') {
-        const text = typeof value === 'string' ? value : value?.text;
-        if (typeof text !== 'string' || !text.trim()) {
-          throw new Error(`screen "${screen.name}" send step requires text`);
+        if (typeof value === 'string') {
+          if (!value.trim()) {
+            throw new Error(`screen "${screen.name}" send step requires text`);
+          }
+        } else {
+          // Object form (#3849): `text` (may be empty) and/or a non-empty
+          // `attachments` array, so attachment-only and empty-prompt
+          // pending-queue items are capturable.
+          const hasText = typeof value?.text === 'string';
+          // #3850 S1.1: reject a non-array `attachments` here instead of
+          // letting the executor below silently drop it.
+          if (
+            value?.attachments !== undefined &&
+            !Array.isArray(value.attachments)
+          ) {
+            throw new Error(
+              `screen "${screen.name}" send step attachments must be an array`,
+            );
+          }
+          const hasAttachments =
+            Array.isArray(value?.attachments) && value.attachments.length > 0;
+          if (!hasText && !hasAttachments) {
+            throw new Error(
+              `screen "${screen.name}" send step requires text or a non-empty attachments array`,
+            );
+          }
         }
       }
       if (kind === 'emulate' && value !== 'coarse-pointer') {
@@ -185,6 +265,54 @@ function validateScreens(screens) {
           );
         }
       }
+      if (kind === 'respond') {
+        const command = value?.command;
+        if (typeof command !== 'string' || !command.trim()) {
+          throw new Error(
+            `screen "${screen.name}" respond step requires a command name`,
+          );
+        }
+        if (value.response === undefined) {
+          throw new Error(
+            `screen "${screen.name}" respond step requires a response payload`,
+          );
+        }
+      }
+      if (kind === 'reload' && value !== true) {
+        throw new Error(
+          `screen "${screen.name}" reload step takes no value (write "reload: true")`,
+        );
+      }
+      if (kind === 'seedPeers') {
+        // #3768: a count (1-8) or a list of peers that each carry a
+        // non-empty name; the seed route re-checks the values.
+        const count =
+          typeof value === 'number'
+            ? value
+            : Array.isArray(value)
+              ? value.length
+              : Number.NaN;
+        if (!Number.isInteger(count) || count < 1 || count > 8) {
+          throw new Error(
+            `screen "${screen.name}" seedPeers step requires a count or a 1-8 peer list (found ${JSON.stringify(value)})`,
+          );
+        }
+        if (Array.isArray(value)) {
+          for (const peer of value) {
+            if (
+              !peer ||
+              typeof peer !== 'object' ||
+              Array.isArray(peer) ||
+              typeof peer.name !== 'string' ||
+              !peer.name.trim()
+            ) {
+              throw new Error(
+                `screen "${screen.name}" seedPeers step requires every peer to have a non-empty name`,
+              );
+            }
+          }
+        }
+      }
       lastKind = kind;
     }
     if (lastKind !== 'waitFor' && lastKind !== 'waitGone') {
@@ -195,11 +323,101 @@ function validateScreens(screens) {
   }
 }
 
+function parseCliArgs(argv) {
+  let outDir = null;
+  let screensArg = null;
+  let validateOnly = false;
+  let diffBase = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--validate-only') {
+      validateOnly = true;
+    } else if (arg === '--screens') {
+      screensArg = argv[++i] ?? '';
+    } else if (arg.startsWith('--screens=')) {
+      screensArg = arg.slice('--screens='.length);
+    } else if (arg === '--diff-base') {
+      diffBase = argv[++i] ?? '';
+    } else if (arg.startsWith('--diff-base=')) {
+      diffBase = arg.slice('--diff-base='.length);
+    } else if (arg.startsWith('-')) {
+      throw new Error(`unknown option: ${arg}`);
+    } else if (!outDir) {
+      outDir = arg;
+    } else {
+      throw new Error(`unexpected argument: ${arg}`);
+    }
+  }
+  return { outDir, screensArg, validateOnly, diffBase };
+}
+
+function selectScreens(allScreens, rawFilter) {
+  const trimmed = (rawFilter ?? '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'all') return allScreens;
+  const requested = Array.from(
+    new Set(
+      trimmed
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
+  if (!requested.length) return allScreens;
+  const byName = new Map(allScreens.map((s) => [s.name, s]));
+  const unknown = requested.filter((name) => !byName.has(name));
+  if (unknown.length) {
+    throw new Error(
+      `unknown screen name(s): ${unknown.join(', ')} (not found in .github/ui-snapshot.yaml)`,
+    );
+  }
+  return requested.map((name) => byName.get(name));
+}
+
+function changedScreensSince(baseRef, currentScreens) {
+  let previousScreens = [];
+  try {
+    const prevRaw = execFileSync(
+      'git',
+      ['show', `${baseRef}:.github/ui-snapshot.yaml`],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    const parsed = parse(prevRaw);
+    if (Array.isArray(parsed?.screens)) {
+      previousScreens = parsed.screens;
+    }
+  } catch {
+    // Base ref did not have ui-snapshot.yaml; every current screen is new.
+  }
+  const prevByName = new Map(
+    previousScreens.map((s) => [s.name, JSON.stringify(s)]),
+  );
+  return currentScreens
+    .filter((s) => prevByName.get(s.name) !== JSON.stringify(s))
+    .map((s) => s.name);
+}
+
 // Screens to capture come from .github/ui-snapshot.yaml.
-const { screens: SCREENS } = parse(
+const { screens: ALL_SCREENS } = parse(
   fs.readFileSync('.github/ui-snapshot.yaml', 'utf8'),
 );
-validateScreens(SCREENS);
+validateScreens(ALL_SCREENS);
+
+const cli = parseCliArgs(process.argv.slice(2));
+if (cli.diffBase) {
+  console.log(changedScreensSince(cli.diffBase, ALL_SCREENS).join(','));
+  process.exit(0);
+}
+
+const SCREENS = selectScreens(
+  ALL_SCREENS,
+  cli.screensArg ?? process.env.UI_SNAPSHOT_SCREENS ?? '',
+);
+if (cli.validateOnly) {
+  console.log(
+    `Validated ${ALL_SCREENS.length} screen(s); selected ${SCREENS.length}: ${SCREENS.map((s) => s.name).join(', ')}`,
+  );
+  process.exit(0);
+}
 
 // Logical pixels. The default 800x600 window cuts off most of a settings
 // section; the OS may clamp this to the runner's screen.
@@ -210,14 +428,18 @@ const WINDOW_SIZE = { width: 1000, height: 900 };
 // for transient UI states — all four recorded occurrences (#3473, #3484,
 // #3488 x2, all `Snapshot (windows-latest)`) passed on a full-job rerun,
 // so the timeout is a runner timing flake, not a product regression.
-// 45 attempts ≈ 95-112 s: +50% headroom for a slow render while keeping a
-// truly failing waitFor's cost bounded (the workflow step limit and its
-// comment carry the worst-case numbers). Widening the poll instead of
+// #3798 round: the same flake bit the reload step — the windows WebView2
+// reload+boot took ~97 s (the app.log periodic-probe gap 17:10:22 →
+// 17:12:06) while the 45-attempt budget expired at ~94 s, missing the
+// toast by ~3 s. 75 attempts ≈ 155-185 s: ~1.6x headroom over the
+// observed 97 s boot while keeping a truly failing waitFor's cost
+// bounded (the workflow step limit and its comment carry the worst-case
+// numbers). Widening the poll instead of
 // wrapping it in a retry loop keeps the wait in one place: `poll` only
 // queries element visibility — no side effects — and rethrows an exited
 // app at once, so more attempts are safe where click/input/llm/send are
 // not.
-const WAIT_FOR_POLL_ATTEMPTS = 45;
+const WAIT_FOR_POLL_ATTEMPTS = 75;
 
 // #3471: absolute path of the stdio MCP mock the seed registers below.
 const mockMcpServerPath = fileURLToPath(
@@ -227,10 +449,12 @@ const mockMcpServerPath = fileURLToPath(
 const isWindows = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
 
-if (!process.env.CI || !process.argv[2]) {
-  throw new Error('usage (CI only): ci-ui-snapshot.mjs <output-dir>');
+if (!process.env.CI || !cli.outDir) {
+  throw new Error(
+    'usage (CI only): ci-ui-snapshot.mjs <output-dir> [--screens name1,name2|all]',
+  );
 }
-const out = path.resolve(process.argv[2]);
+const out = path.resolve(cli.outDir);
 fs.mkdirSync(out, { recursive: true });
 const root = fs.mkdtempSync(
   path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'iso.'),
@@ -436,7 +660,7 @@ function killTree() {
 let emulationClose = null;
 
 try {
-  const base = await poll('backend health', 120, async () => {
+  const { url: base, apiKey } = await poll('backend health', 120, async () => {
     const record = fs
       .readdirSync(dataDir)
       .find((name) => /^libragent_v2\.dev\.db\.backend\.\d+\.json$/.test(name));
@@ -445,10 +669,19 @@ try {
       fs.readFileSync(path.join(dataDir, record), 'utf8'),
     );
     const url = `http://127.0.0.1:${port}`;
-    const health = await request(`${url}/api/health`);
+    const apiKey = readSessionApiKeyFromDir(dataDir);
+    if (!apiKey) {
+      throw new Error(`missing or invalid ${SESSION_API_KEY_FILE}`);
+    }
+    const health = await request(`${url}/api/health`, {
+      headers: sessionApiHeaders(apiKey),
+    });
+    if (health.status !== 200) {
+      throw new Error(`GET /api/health HTTP ${health.status}`);
+    }
     if (JSON.parse(health.body).ready !== true) return null;
     fs.writeFileSync(path.join(out, 'health.json'), health.body);
-    return url;
+    return { url, apiKey };
   });
   const headers = {
     'X-LibrAgent-E2E-Control': fs
@@ -472,7 +705,10 @@ try {
   async function api(method, route, body) {
     const reply = await request(`${base}/api/${route}`, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: sessionApiHeaders(
+        apiKey,
+        body ? { 'Content-Type': 'application/json' } : {},
+      ),
       body: body && JSON.stringify(body),
     });
     if (reply.status < 200 || reply.status >= 300) {
@@ -492,7 +728,21 @@ try {
     waitFor: (selector) =>
       poll(`visible ${selector}`, WAIT_FOR_POLL_ATTEMPTS, async () =>
         (await elements(selector)).elements.some((element) => element.visible),
-      ),
+      ).catch(async (error) => {
+        // #3825: on timeout, dump the testids present with their visibility
+        // so the job log distinguishes "never rendered" from "rendered
+        // hidden" without a local repro.
+        try {
+          const all = await elements('[data-testid]');
+          const present = all.elements
+            .map((e) => `${e.testId || '(no id)'}${e.visible ? '' : ':hidden'}`)
+            .join(', ');
+          summary(`waitFor diag ${selector}: ${present || '(none)'}`);
+        } catch {
+          /* best effort */
+        }
+        throw error;
+      }),
     // #3589: absence assertion — the inverse of waitFor with the same poll
     // budget, so a screen can end on "the element is gone" (post-action PNG).
     waitGone: (selector) =>
@@ -509,6 +759,11 @@ try {
     release: () => {
       mock.release();
     },
+    // #3768: seed paired-device rows through the debug control route so the
+    // Devices tab renders its per-device controls; seeded peers have no
+    // addresses and show the offline badge by design.
+    seedPeers: (value) =>
+      control('devices/seed', { peers: normalizeSeedPeers(value) }),
     // #3601: pin or restore the session status + runtime state through the
     // debug e2e plane, so a screen can capture a transient lifecycle state
     // (the blocking loader's failed state) deterministically.
@@ -546,6 +801,46 @@ try {
         ...(times === undefined ? {} : { times }),
       });
     },
+    // #3798: arm a canned result for a named backend invoke so a mount-time
+    // toast (which fires before any step can arm anything) can be captured
+    // after the following `reload:` step re-mounts the app.
+    respond: (value) => {
+      const command = value?.command;
+      if (typeof command !== 'string' || !command.trim()) {
+        throw new Error('respond step requires a command name');
+      }
+      if (value.response === undefined) {
+        throw new Error('respond step requires a response payload');
+      }
+      return control('respond-invoke', {
+        command: command.trim(),
+        response: value.response,
+      });
+    },
+    // #3825: hold the next N invokes of a named command pending for `ms`
+    // milliseconds so an in-flight window (the session hydration overlay)
+    // can be captured; safeInvoke waits before the real invoke.
+    invokeDelay: (value) => {
+      const command = value?.command;
+      const ms = value?.ms;
+      if (typeof command !== 'string' || !command.trim()) {
+        throw new Error('invokeDelay step requires a command name');
+      }
+      if (typeof ms !== 'number' || !(ms > 0)) {
+        throw new Error('invokeDelay step requires a positive ms');
+      }
+      const times = value.times;
+      return control('invoke-delay', {
+        command: command.trim(),
+        ms: Math.round(ms),
+        ...(times === undefined ? {} : { times }),
+      });
+    },
+    // #3798: reload the webview page so the mount-time invokes re-fire and
+    // consume the armed response; the following waitFor polls through the
+    // reload. The `{}` body makes control() use POST — the route is
+    // post-only like the other ui action routes.
+    reload: () => control('ui/reload', {}),
     window: async (value) => {
       const { width, height } = parseWindowSize(value);
       const reply = await control('window', { width, height });
@@ -655,9 +950,19 @@ try {
         );
       }
       const text = typeof value === 'string' ? value : value?.text;
-      await api('POST', `sessions/${encodeURIComponent(sessionId)}/messages`, {
-        content: text,
-      });
+      const attachments =
+        typeof value === 'object' && value !== null
+          ? value.attachments
+          : undefined;
+      const body = { content: typeof text === 'string' ? text : '' };
+      if (Array.isArray(attachments) && attachments.length > 0) {
+        body.attachments = attachments;
+      }
+      await api(
+        'POST',
+        `sessions/${encodeURIComponent(sessionId)}/messages`,
+        body,
+      );
     },
     // #3470: force coarse-pointer media evaluation so hover-gated UI
     // (@media(hover:hover)_and_(pointer:fine), AgentMessageBubble.tsx:345)
@@ -782,6 +1087,7 @@ try {
     if (!selector) return;
     const deadline = Date.now() + 8000;
     let previousKey = '';
+    let contradicted = false;
     let lastRect = null;
     let lastNote = 'no visible element yet';
     while (Date.now() < deadline) {
@@ -790,6 +1096,7 @@ try {
         reply = await elements(selector);
       } catch (error) {
         previousKey = '';
+        contradicted = false;
         lastNote = `inspect failed: ${error.message}`;
         await sleep(400);
         continue;
@@ -800,8 +1107,13 @@ try {
           ? lastWindowWidth / reply.scaleFactor
           : null;
       if (!match) {
-        previousKey = '';
-        lastNote = 'no visible element';
+        // #3825: a blind poll is "no new evidence", not a reset. The
+        // WKWebView bridge can miss a mounted element for the entire
+        // settle window after a navigate (runs 52161233871, 52168037577).
+        // Only a changed rect or an inspect failure invalidates the key.
+        lastNote = previousKey
+          ? 'stable element unobserved (bridge blind)'
+          : 'no visible element';
       } else {
         const rect = match.rect;
         lastRect = rect;
@@ -810,17 +1122,37 @@ try {
           (rect.x >= -1 && rect.x + rect.width <= viewport + 1);
         if (!inside) {
           previousKey = '';
+          contradicted = false;
           lastNote = `outside viewport (viewport css width ${viewport})`;
         } else {
           const key = [rect.x, rect.y, rect.width, rect.height]
             .map((value) => Math.round(value * 2))
             .join(',');
           if (key === previousKey) return;
+          if (previousKey) contradicted = true;
           previousKey = key;
           lastNote = `still moving (rect ${key})`;
         }
       }
       await sleep(400);
+    }
+    // #3825: a key observed once and never contradicted by a changed rect
+    // counts as settled even when the bridge then goes blind for the rest
+    // of the window: macOS can match the overlay once and stay blind for
+    // the whole settle (run 52168037577). A key that kept changing still
+    // fails — the element was moving at the deadline.
+    if (previousKey && !contradicted) return;
+    // #3825: dump the testids present (with visibility) so a settle failure
+    // distinguishes "element unmounted early" from "rendered hidden" from
+    // "bridge returned nothing" without a local repro.
+    try {
+      const all = await elements('[data-testid]');
+      const present = all.elements
+        .map((e) => `${e.testId || '(no id)'}${e.visible ? '' : ':hidden'}`)
+        .join(', ');
+      summary(`settle diag ${selector}: ${present || '(none)'}`);
+    } catch {
+      /* best effort */
     }
     throw new Error(
       `settle timed out for ${selector}: ${lastNote}, last rect ${JSON.stringify(lastRect)}`,
@@ -848,6 +1180,52 @@ try {
       } catch (error) {
         summary(`${name}: fail-invoke reset failed: ${error.message}`);
       }
+      // #3798: drop a canned response armed by a previous screen likewise,
+      // so it cannot answer this screen's first invoke of the command.
+      try {
+        await control('respond-invoke', undefined, 'DELETE');
+      } catch (error) {
+        summary(`${name}: respond-invoke reset failed: ${error.message}`);
+      }
+      // StartupGate treats error/ready as terminal and does not re-pull
+      // after respond-invoke DELETE. `goto /agent` cannot unmount it —
+      // children never render while the gate holds — so leftover
+      // startup-error-gate / startup-progress-gate views strand every
+      // later screen. Reload remounts the gate, which then pulls the
+      // real ready status (snapshot 17618fd8).
+      try {
+        const leftover = visibleStartupGateTestId(
+          await elements(STARTUP_GATE_SELECTORS.join(', ')),
+        );
+        if (leftover) {
+          summary(
+            `${name}: leftover ${leftover} after respond-invoke reset; reloading`,
+          );
+          await control('ui/reload', {});
+          await poll(`startup gate dismissed before ${name}`, 60, async () => {
+            const still = visibleStartupGateTestId(
+              await elements(STARTUP_GATE_SELECTORS.join(', ')),
+            );
+            return still ? false : true;
+          });
+        }
+      } catch (error) {
+        summary(`${name}: leftover startup-gate reload failed: ${error.message}`);
+      }
+      // #3851: clear any drag hover state left by a previous screen so
+      // partial runs and full runs see the same clean composer state.
+      try {
+        await control('ui/drag-drop', { type: 'leave' });
+      } catch (error) {
+        summary(`${name}: drag state reset failed: ${error.message}`);
+      }
+      // #3825: drop a delay armed by a previous screen likewise, so it cannot
+      // hold this screen's first invoke of the command pending.
+      try {
+        await control('invoke-delay', undefined, 'DELETE');
+      } catch (error) {
+        summary(`${name}: invoke-delay reset failed: ${error.message}`);
+      }
       // #3470: clear coarse-pointer emulation left by a previous screen so
       // only screens that declare `emulate:` capture the touch state.
       // Closing the held CDP sessions reverts the overrides — Emulation.*
@@ -874,7 +1252,10 @@ try {
       await poll(
         'home route',
         30,
-        async () => !(await elements(PANEL)).elements.length,
+        async () =>
+          !visibleStartupGateTestId(
+            await elements(STARTUP_GATE_SELECTORS.join(', ')),
+          ) && !(await elements(PANEL)).elements.length,
       );
       for (const step of steps) {
         const [[kind, value]] = Object.entries(step);
@@ -932,6 +1313,26 @@ try {
             );
           }
         }
+        // #3851: if this screen persisted UI settings (theme, locale,
+        // context budget, etc.), delete non-seeded keys and reload with
+        // localStorage cleared so later screens see the same default state
+        // as an isolated `--screens` run.
+        try {
+          const reset = await control('settings', undefined, 'DELETE');
+          if (Array.isArray(reset?.deleted) && reset.deleted.length > 0) {
+            summary(
+              `${name}: reset persisted settings (${reset.deleted.join(', ')}) and reloading`,
+            );
+            await control('ui/reload?clearStorage=true', undefined, 'POST');
+            await poll(
+              'UI elements after settings reset',
+              60,
+              async () => (await elements()).elements.length,
+            );
+          }
+        } catch (error) {
+          summary(`${name}: cleanup settings reset failed: ${error.message}`);
+        }
       }
     }
   }
@@ -957,6 +1358,16 @@ try {
       'chat-session-shortcut-ignored-behind-dialog',
       'chat-session-side-panel-portrait',
     ]
+      .sort()
+      .join('=='),
+    // #3821 G1.1: the not-found dead end and the generic open-failure dead
+    // end render the same SessionFailureEmptyState with the fixed cause
+    // string `agent.chat.sessionNotFoundOrFailed` (AgentChatView.tsx:570-574),
+    // so their captures are byte-identical by design — observed on macOS at
+    // run 52135559018 (head 98d58a165). The ubuntu pass in that run was a
+    // recent-sessions sidebar race (the failed screen's session still listed
+    // in one capture), not a real difference.
+    ['chat-session-not-found', 'chat-session-open-failure-empty-state']
       .sort()
       .join('=='),
   ]);

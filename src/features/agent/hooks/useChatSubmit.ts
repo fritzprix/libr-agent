@@ -15,6 +15,7 @@ import {
   parsePluginInstallCommand,
   parsePluginUpdateCommand,
 } from '../lib/plugin-command';
+import { buildInlineContentParts } from '../lib/attachment-inline-content';
 
 const logger = getLogger('useChatSubmit');
 const OBVIOUS_OVERSIZE_CHAR_MULTIPLIER = 2;
@@ -47,6 +48,15 @@ interface UseChatSubmitProps {
   hasPersistedMessages: boolean;
   /** When false, non-command chat submit is blocked until Session Ready. */
   isProxyReady?: boolean;
+  /**
+   * #3753: the user message being edited. When set, a normal send replaces
+   * this message and reruns the agent from that point instead of appending.
+   */
+  editingMessage?: Message | null;
+  /** #3753: backend action for the edit-and-rerun send. */
+  editUserMessage?: (messageId: string, message: Message) => Promise<void>;
+  /** #3753: called after a successful edit send so the UI leaves edit mode. */
+  onEditSent?: () => void;
   onSubmitted?: () => void | Promise<void>;
   onClearSession?: () => void;
   onExecutionModeChange?: (mode: ExecutionMode) => void;
@@ -77,6 +87,9 @@ export function useChatSubmit({
   refetchSessionFiles,
   hasPersistedMessages,
   isProxyReady = true,
+  editingMessage = null,
+  editUserMessage,
+  onEditSent,
   onSubmitted,
   onClearSession,
   onExecutionModeChange,
@@ -157,30 +170,17 @@ export function useChatSubmit({
         }
       }
 
-      // Split attachments: inline (image/audio) go straight into message.content;
-      // all others stay as attachments for the text-hint preprocessor.
+      // Split attachments: inline (image/audio/video) go straight into
+      // message.content; all others stay as attachments for the text-hint
+      // preprocessor.
       const inlineRefs = attachedFileRefs.filter((r) => r.status === 'inline');
       const textRefs = attachedFileRefs.filter((r) => r.status !== 'inline');
 
-      // Build multimodal content for inline attachments
-      const inlineContent: MCPContent[] = inlineRefs
-        .filter((r) => !!r.inlineContent)
-        .map((r) => {
-          if (r.inlineContent!.type === 'image') {
-            return {
-              type: 'image' as const,
-              data: r.inlineContent!.data,
-              uri: r.inlineContent!.uri,
-              mimeType: r.inlineContent!.mimeType,
-            };
-          }
-          return {
-            type: 'audio' as const,
-            data: r.inlineContent!.data,
-            uri: r.inlineContent!.uri,
-            mimeType: r.inlineContent!.mimeType,
-          };
-        });
+      // Build multimodal content for inline attachments. #3759: videos are
+      // URI-only parts, shared with the draft-chat send path.
+      const inlineContent: MCPContent[] = buildInlineContentParts(
+        inlineRefs.filter((r) => !!r.inlineContent),
+      );
 
       const userMessage: Message = {
         id: createId(),
@@ -197,6 +197,38 @@ export function useChatSubmit({
         userMessage.attachments = textRefs;
       }
 
+      // #3753: edit mode — this send replaces the edited message and reruns
+      // the agent from that point instead of appending a new message. Keep
+      // the non-text content parts (for example inline images) and the
+      // attachments of the message being edited.
+      const editTarget =
+        editingMessage && editUserMessage
+          ? { message: editingMessage, send: editUserMessage }
+          : null;
+      if (editTarget) {
+        const keptParts = (editTarget.message.content ?? []).filter(
+          (part) => part.type !== 'text',
+        );
+        userMessage.content = [
+          { type: 'text', text },
+          ...keptParts,
+          ...inlineContent,
+        ];
+        const originalAttachments = editTarget.message.attachments ?? [];
+        if (originalAttachments.length > 0) {
+          const attachedNames = new Set(
+            (userMessage.attachments ?? []).map((ref) => ref.filename),
+          );
+          const keptAttachments = originalAttachments.filter(
+            (ref) => !attachedNames.has(ref.filename),
+          );
+          userMessage.attachments = [
+            ...(userMessage.attachments ?? []),
+            ...keptAttachments,
+          ];
+        }
+      }
+
       setIsSubmitting(true);
       isSubmittingRef.current = true;
       const currentInput = input;
@@ -205,7 +237,15 @@ export function useChatSubmit({
 
       let sent = false;
       try {
-        await submit(userMessage);
+        if (editTarget) {
+          await editTarget.send(editTarget.message.id, userMessage);
+          logger.info('Message edit submitted successfully');
+          // Leave edit mode only after the backend accepted the edit; on
+          // failure the text and the edit mode stay (catch below).
+          onEditSent?.();
+        } else {
+          await submit(userMessage);
+        }
         logger.info('Message submitted successfully');
 
         // Refetch session files after successful message submission
@@ -231,7 +271,9 @@ export function useChatSubmit({
         // local-feedback rule as the slash-command path below.
         setInput(currentInput);
         logger.error('Failed to submit message:', err);
-        toast.error(t('agent.chat.sendFailed'));
+        toast.error(
+          editTarget ? t('agent.chat.editFailed') : t('agent.chat.sendFailed'),
+        );
       } finally {
         isSubmittingRef.current = false;
         setIsSubmitting(false);
@@ -247,6 +289,9 @@ export function useChatSubmit({
       submit,
       refetchSessionFiles,
       hasPersistedMessages,
+      editingMessage,
+      editUserMessage,
+      onEditSent,
       onSubmitted,
       settings.maxInputContext,
       isProxyReady,

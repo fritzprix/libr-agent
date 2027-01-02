@@ -292,13 +292,43 @@ class AuxWorkflowTest(unittest.TestCase):
                   self.build("Check (macos-15)", "FAILURE", started="2026-11-29T11:00:00Z", run_id=43)]
         self.assertEqual(decide(pr([], checks)), "fix-ci")
         data = {**pr([], checks), "body": ""}
-        with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
+
+        def fake_gh(*args, **_kwargs):
+            # summarize loads auxChecks from the Actions API; serve the same Build check runs there.
+            if args[0] == "api" and "/actions/runs?head_sha=" in args[1]:
+                return json.dumps({"workflow_runs": [
+                    {"id": run_id, "name": "Build check", "status": "completed", "conclusion": "success",
+                     "created_at": "2026-11-29T10:00:00Z"} for run_id in (41, 42, 43)]})
+            if args[0] == "api" and args[1].endswith("/jobs?per_page=100"):
+                run_id = int(args[1].split("/actions/runs/")[1].split("/")[0])
+                return json.dumps({"jobs": [
+                    {"name": c["name"], "status": c["status"].lower(), "conclusion": c["conclusion"].lower(),
+                     "started_at": c["startedAt"], "html_url": c["detailsUrl"]}
+                    for c in checks if c["detailsUrl"].split("/runs/")[1].split("/")[0] == str(run_id)]})
+            return json.dumps(data)
+
+        with patch.object(pr_state, "gh", fake_gh):
             entry = pr_state.summarize(3122, ME)
         self.assertEqual(entry["ciFailing"], ["Check (macos-15)"])
 
     def test_entry_reports_snapshot_failure_and_ciRan_stays_false(self):
         data = {**pr([], self.SNAPSHOT), "body": ""}
-        with patch.object(pr_state, "gh", lambda *a, **k: json.dumps(data)):
+
+        def fake_gh(*args, **_kwargs):
+            # summarize loads auxChecks from the Actions API; serve the same UI snapshot run there.
+            if args[0] == "api" and "/actions/runs?head_sha=" in args[1]:
+                return json.dumps({"workflow_runs": [
+                    {"id": 51, "name": "UI snapshot", "status": "completed", "conclusion": "failure",
+                     "created_at": "2026-11-29T12:00:00Z"}]})
+            if args[0] == "api" and args[1].endswith("/jobs?per_page=100"):
+                return json.dumps({"jobs": [
+                    {"name": c["name"], "status": c["status"].lower(), "conclusion": c["conclusion"].lower(),
+                     "started_at": c["startedAt"],
+                     "html_url": "https://github.com/fritzprix/libr-agent/actions/runs/51/job/1"}
+                    for c in self.SNAPSHOT]})
+            return json.dumps(data)
+
+        with patch.object(pr_state, "gh", fake_gh):
             entry = pr_state.summarize(3122, ME)
         self.assertEqual((entry["ciRan"], entry["ciFailing"]), (False, ["Snapshot (macos-15)"]))
 
@@ -350,6 +380,8 @@ class WaitTest(unittest.TestCase):
         def fake_gh(*args, sleep=None):
             if args[:2] == ("pr", "view"):
                 return json.dumps(views.pop(0))
+            if args[:2] == ("api", "repos/{owner}/{repo}/actions/runs?head_sha=" + HEAD + "&per_page=100"):
+                return json.dumps({"workflow_runs": []})
             raise AssertionError(args)
 
         with patch.object(pr_state, "gh", fake_gh):
@@ -403,6 +435,8 @@ class QueueTest(unittest.TestCase):
                 if isinstance(value, Exception):
                     raise value
                 return json.dumps(value)
+            if args[0] == "api" and "/actions/runs?head_sha=" in args[1]:
+                return json.dumps({"workflow_runs": []})
             raise AssertionError(args)
         return run
 
@@ -438,3 +472,34 @@ class QueueTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WaitWorkerTest(unittest.TestCase):
+    """A fresh head without worker:done waits 30 minutes before the gatekeeper reviews it."""
+
+    NOW = pr_state.datetime.fromisoformat("2026-12-28T10:20:00+00:00")
+
+    def with_commit(self, data, at):
+        return {**data, "commits": [{"oid": HEAD, "committedDate": at}]}
+
+    def decide_at(self, data):
+        return pr_state.decide(data, ME, [], now=self.NOW)[0]
+
+    def test_new_pr_without_worker_done_waits_then_reviews(self):
+        self.assertEqual(self.decide_at(self.with_commit(pr([]), "2026-12-28T10:00:00Z")), "wait-worker")
+        self.assertEqual(self.decide_at(self.with_commit(pr([]), "2026-12-28T09:40:00Z")), "review")
+
+    def test_new_pr_with_worker_done_reviews_at_once(self):
+        data = self.with_commit(pr([], labels=["worker:done"]), "2026-12-28T10:00:00Z")
+        self.assertEqual(self.decide_at(data), "review")
+
+    def test_new_head_after_clean_waits_without_worker_done(self):
+        clean = [verdict(CLEAN_AT, "clean", head=OLD)]
+        self.assertEqual(self.decide_at(self.with_commit(pr(clean), "2026-12-28T10:00:00Z")), "wait-worker")
+
+    def test_owner_comment_after_verdict_reviews_during_grace(self):
+        comments = [verdict(CLEAN_AT, "clean", head=OLD), plain("2026-12-28T10:05:00Z")]
+        self.assertEqual(self.decide_at(self.with_commit(pr(comments), "2026-12-28T10:00:00Z")), "review")
+
+    def test_missing_commit_date_reviews(self):
+        self.assertEqual(self.decide_at(pr([])), "review")

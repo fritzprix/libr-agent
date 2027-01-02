@@ -29,6 +29,9 @@ pub mod scheduled_task;
 pub mod settings;
 pub mod store;
 
+// P2P entities
+pub mod known_peer;
+
 pub mod prelude {
     // Core entities
     pub use super::compact_context::Entity as CompactContext;
@@ -55,4 +58,7 @@ pub mod prelude {
     pub use super::playbook::Entity as Playbook;
     pub use super::settings::Entity as Settings;
     pub use super::store::Entity as Store;
+
+    // P2P entities
+    pub use super::known_peer::Entity as KnownPeer;
 }

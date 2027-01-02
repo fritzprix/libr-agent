@@ -668,6 +668,48 @@ def status() -> dict:
     return {"workers": workers, "orphaned": orphaned, **shared}
 
 
+def lookup_next_item(worker: str):
+    """Best-effort next-item lookup for the release handoff hint (#3809).
+
+    Environment hooks keep unit tests off the GitHub CLI:
+    ``WORKER_STATE_NEXT_ITEM=<json>`` returns that item (blank means none)
+    and ``WORKER_STATE_NEXT_ITEM_RAISES=1`` simulates a lookup failure.
+    Without the hooks the live ``next_item.next_item`` is used and any
+    GitHub/JSON error degrades to ``None``.
+    """
+    env_item = os.environ.get("WORKER_STATE_NEXT_ITEM")
+    if env_item is not None:
+        return json.loads(env_item) if env_item.strip() else None
+    if os.environ.get("WORKER_STATE_NEXT_ITEM_RAISES") == "1":
+        raise RuntimeError("simulated next-item lookup failure")
+    try:
+        import next_item
+
+        return next_item.next_item(worker)
+    except Exception:
+        return None
+
+
+def print_next_hint(worker: str) -> None:
+    """Print NEXT/HINT after a successful release so a worker with runnable
+    work left keeps going instead of unlocking (#3809). Best-effort: any
+    lookup failure leaves the plain RELEASED output and exit code untouched.
+    """
+    try:
+        item = lookup_next_item(worker)
+    except Exception:
+        return
+    if not isinstance(item, dict) or item.get("kind") not in ("pr", "issue"):
+        return
+    ref = f"{item.get('kind')}:{item.get('number')}"
+    print(f"NEXT {json.dumps(item, ensure_ascii=False)}")
+    print(
+        f"HINT: runnable work remains — claim it and continue instead of unlocking: "
+        f"python3 {Path(__file__).parent / 'worker_state.py'} claim "
+        f"--worker {worker} --token TOKEN --ref {ref}"
+    )
+
+
 def main() -> None:
     import worker_claims
     import worker_slots
@@ -745,6 +787,8 @@ def main() -> None:
                 if args.command == "release":
                     released = worker_claims.release(worker, args.ref, token=args.token)
                     print("RELEASED" if released else "NOT HELD")
+                    if released:
+                        print_next_hint(worker)
                     return
                 holder = worker_claims.claim(worker, args.ref, token=args.token)
             except LeaseLost:

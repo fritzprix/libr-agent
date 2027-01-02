@@ -112,12 +112,14 @@ async fn resample_after_invalid_tool_args(
         max_resamples
     );
 
+    // Tier2Only (#3804): an invalid-tool-arguments resample is a fresh turn.
     crate::agent::llm::request_llm_completion_with_recovery(
         session_repo,
         active_sessions,
         proxy_manager,
         dispatcher,
         session_id.to_string(),
+        crate::agent::state::ClaimScope::Tier2Only,
     )
     .await
     .map_err(|error| {
@@ -434,12 +436,14 @@ pub async fn handle_llm_response(
 
         // Queued user messages are promoted inside request_llm_completion
         // (process_pending_messages → claim_all_pending_messages).
+        // Tier2Only (#3804): a tool-loop resample is a fresh turn.
         if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
             session_repo,
             active_sessions,
             proxy_manager,
             dispatcher.as_ref(),
             session_id.clone(),
+            crate::agent::state::ClaimScope::Tier2Only,
         )
         .await
         {

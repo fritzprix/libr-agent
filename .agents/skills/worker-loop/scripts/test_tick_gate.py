@@ -225,6 +225,13 @@ class TickGateTest(unittest.TestCase):
 
     # --- base sync gate (setUp skips it; these tests re-enable it) ---
 
+    def test_lock_passes_allow_dirty_checkout_to_base_sync(self):
+        os.environ.pop(tick_gate.loop_base.SKIP_SYNC_ENV, None)
+        with patch.object(tick_gate.loop_base, "sync", return_value="BASE dev/0.9.x abc1234") as mock_sync:
+            code, _ = self._run("--lock")
+        self.assertEqual(code, tick_gate.EXIT_NOOP)
+        mock_sync.assert_called_once_with(allow_dirty_checkout=True)
+
     def test_lock_stops_without_a_slot_when_base_sync_stops(self):
         os.environ.pop(tick_gate.loop_base.SKIP_SYNC_ENV, None)
         stopped = tick_gate.loop_base.SyncStopped("dev/0.9.x cannot fast-forward to origin/dev/0.9.x")

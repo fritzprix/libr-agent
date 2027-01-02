@@ -15,7 +15,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui';
-import { Send, Square, Loader2, Play } from 'lucide-react';
+import { Send, Square, Loader2, Play, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AttachmentReference } from '@/models/chat';
 import { getLogger } from '@/lib/logger';
@@ -47,6 +47,10 @@ import { useTextareaAutosize } from '@/hooks/useTextareaAutosize';
 import { AGENT_ATTACHMENT_PICKER_ACCEPT } from '../lib/attachment-picker';
 import { useClipboardImage } from '../hooks/useClipboardImage';
 import { LayeredPendingQueue } from './LayeredPendingQueue';
+import {
+  findNextPromotableItem,
+  getPromoteShortcutLabel,
+} from './pending-queue-helpers';
 
 const logger = getLogger('AgentChatInput');
 
@@ -82,7 +86,15 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   const { clearSessionHistory, applyExecutionMode } = useAgentSessionActions();
   const { isSessionLoading, workflowStatus, pendingQueue, composerPrefill } =
     useAgentChatState();
-  const { submit, cancel, resume, cancelPendingPrompt } = useAgentChatActions();
+  const {
+    submit,
+    cancel,
+    resume,
+    cancelPendingPrompt,
+    setPendingPromptTier,
+    editUserMessage,
+    exitMessageEdit,
+  } = useAgentChatActions();
   const { isCompacting } = useLLMService();
   const [pendingCancel, setPendingCancel] = useState(false);
   const pendingCancelRef = useRef(false);
@@ -92,6 +104,9 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   const chatInputRef = useRef<HTMLFormElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const previousWorkflowStatusRef = useRef(workflowStatus);
+  // #3862: in-flight guard so a rapid Ctrl/⌘+Enter double-press cannot fire
+  // two promote IPCs for the same queue item.
+  const promotingRef = useRef(false);
   const { subscribe } = useDnDContext();
   const { skills, refresh: refreshSkills } = useScopedSkills({
     assistantId: session?.assistant?.id,
@@ -168,6 +183,21 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     updateNoticeProps: pluginUpdateNoticeProps,
   } = useSessionPluginInstall(session?.id);
 
+  // #3753: the message being edited and rerun, when the composer is in edit
+  // mode (`composerPrefill.editingMessageId`).
+  const editingMessage = useMemo(() => {
+    const editingId = composerPrefill?.editingMessageId;
+    if (!editingId) {
+      return null;
+    }
+    return messages.find((message) => message.id === editingId) ?? null;
+  }, [composerPrefill?.editingMessageId, messages]);
+  // #3754 S1.1: derive the edit state from the resolved message so the
+  // banner and the submit target stay aligned — when the edited message is
+  // no longer in `messages`, `useChatSubmit` falls back to appending a new
+  // message, and the banner must not claim edit mode in that state.
+  const isEditingMessage = editingMessage !== null;
+
   const { input, setInput, handleSubmit } = useChatSubmit({
     session,
     submit,
@@ -177,6 +207,12 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     refetchSessionFiles,
     hasPersistedMessages: messages.length > 0,
     isProxyReady,
+    editingMessage,
+    editUserMessage,
+    // Leave edit mode after a successful edit send; the input was already
+    // cleared by the submit path. Cancel/Escape use handleExitMessageEdit,
+    // which restores the pre-edit text.
+    onEditSent: exitMessageEdit,
     onSubmitted: refreshScopedSkills,
     onClearSession: clearSessionHistory,
     onExecutionModeChange: applyExecutionMode,
@@ -186,18 +222,42 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   });
 
   // #3578: edit-and-resend from a user bubble replaces the composer text.
+  // #3753: when the prefill carries an `editingMessageId`, the composer is in
+  // edit mode; the pre-edit text is kept so Cancel/Escape can restore it.
   const lastComposerPrefillSeq = useRef(0);
+  const preEditInputRef = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      !composerPrefill ||
-      composerPrefill.seq <= lastComposerPrefillSeq.current
-    ) {
+    if (!composerPrefill) {
+      lastComposerPrefillSeq.current = 0;
+      return;
+    }
+    if (composerPrefill.seq <= lastComposerPrefillSeq.current) {
       return;
     }
     lastComposerPrefillSeq.current = composerPrefill.seq;
+    if (composerPrefill.editingMessageId && preEditInputRef.current === null) {
+      preEditInputRef.current = textareaRef.current?.value ?? '';
+    }
     setInput(composerPrefill.text);
     textareaRef.current?.focus();
   }, [composerPrefill, setInput]);
+
+  // #3753: forget the pre-edit text once edit mode ends (cancel, successful
+  // send, or session switch) so the next edit captures a fresh baseline.
+  useEffect(() => {
+    if (!isEditingMessage) {
+      preEditInputRef.current = null;
+    }
+  }, [isEditingMessage]);
+
+  const handleExitMessageEdit = useCallback(() => {
+    if (preEditInputRef.current !== null) {
+      setInput(preEditInputRef.current);
+    }
+    preEditInputRef.current = null;
+    exitMessageEdit();
+    textareaRef.current?.focus();
+  }, [exitMessageEdit, setInput]);
 
   const attachedFiles = pendingFiles;
   const hasContent = input.trim().length > 0 || attachedFiles.length > 0;
@@ -225,6 +285,14 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
   const isCompactionOnly =
     !isWorkflowActive && Boolean(session?.id && isCompacting(session.id));
   const isPaused = workflowStatus === 'paused' && !isBusy;
+
+  // #3862: the oldest Tier 1 queued prompt — the item Ctrl/⌘+Enter promotes
+  // — and the platform-correct label used in the tooltip and a11y hints.
+  const nextPromotableItem = useMemo(
+    () => findNextPromotableItem(pendingQueue),
+    [pendingQueue],
+  );
+  const promoteShortcutLabel = useMemo(() => getPromoteShortcutLabel(), []);
 
   const isSendDisabled = useMemo(() => {
     return (
@@ -294,6 +362,37 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
     void refreshScopedSkills();
   }, [refreshScopedSkills]);
 
+  const handleResume = useCallback(async () => {
+    try {
+      await resume();
+    } catch (err) {
+      logger.error('Failed to resume workflow:', err);
+    }
+  }, [resume]);
+
+  // #3862: promote the oldest Tier 1 queued prompt to Tier 2 (immediate).
+  // The context action rethrows without toasting, so the failure toast is
+  // raised here; on success the backend re-emits PendingQueueUpdated and
+  // `pendingQueue` refreshes itself.
+  const handlePromoteNext = useCallback(async () => {
+    if (promotingRef.current) {
+      return;
+    }
+    const next = findNextPromotableItem(pendingQueue);
+    if (!next) {
+      return;
+    }
+    promotingRef.current = true;
+    try {
+      await setPendingPromptTier(next.message.id, 'immediate');
+    } catch (err) {
+      logger.error('Failed to promote queued prompt:', err);
+      toast.error(t('agent.pendingQueue.tierUpdateFailed'));
+    } finally {
+      promotingRef.current = false;
+    }
+  }, [pendingQueue, setPendingPromptTier, t]);
+
   // Handle Enter/Shift+Enter for line breaks and submission
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -312,6 +411,46 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
         ) {
           return; // InputTokenDropdown's capture listener has priority
         }
+      }
+      // #3862: state-aware Ctrl/⌘+Enter. busy/queued promotes the oldest
+      // Tier 1 queued prompt; paused submits an existing draft or resumes
+      // an empty one; idle (and compaction-only) submits like plain Enter.
+      if (
+        e.key === 'Enter' &&
+        (e.ctrlKey || e.metaKey) &&
+        !e.shiftKey &&
+        !e.altKey
+      ) {
+        // CJK IME: ignore while a composition session is active.
+        if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+          return;
+        }
+        if (isWorkflowActive) {
+          e.preventDefault();
+          void handlePromoteNext();
+          return;
+        }
+        if (isPaused) {
+          e.preventDefault();
+          if (hasContent) {
+            // Submit through the same path Enter uses; when send is
+            // disabled this is a no-op and must not fall through to resume.
+            if (
+              !isSendDisabled &&
+              !isAttachmentLoading &&
+              (input.trim() || attachedFiles.length > 0)
+            ) {
+              chatInputRef.current?.dispatchEvent(
+                new Event('submit', { bubbles: true, cancelable: true }),
+              );
+            }
+          } else {
+            void handleResume();
+          }
+          return;
+        }
+        // idle / isCompactionOnly: fall through to the plain-Enter submit
+        // below, which applies the same send guards.
       }
       if (e.key === 'Enter' && !e.shiftKey) {
         // CJK IME: do not submit while a composition session is active.
@@ -342,6 +481,10 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
       fileResults.length,
       playbookResults.length,
       commandResults.length,
+      isWorkflowActive,
+      isPaused,
+      handlePromoteNext,
+      handleResume,
     ],
   );
 
@@ -387,11 +530,21 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        pendingCancelRef.current ||
-        !isWorkflowActive ||
-        isCompactionOnly ||
-        pendingApprovals.length > 0 ||
-        Boolean(pendingUserPrompt)
+        pendingCancelRef.current
+      ) {
+        return;
+      }
+
+      // #3753: while editing a message and the workflow is idle, Escape
+      // leaves edit mode like the banner's Cancel button. While a workflow
+      // is active, Escape keeps its existing meaning (cancel the turn).
+      const exitEditOnEscape = isEditingMessage && !isWorkflowActive;
+      if (
+        !exitEditOnEscape &&
+        (!isWorkflowActive ||
+          isCompactionOnly ||
+          pendingApprovals.length > 0 ||
+          Boolean(pendingUserPrompt))
       ) {
         return;
       }
@@ -412,26 +565,24 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
       }
 
       event.preventDefault();
-      void handleCancel();
+      if (exitEditOnEscape) {
+        handleExitMessageEdit();
+      } else {
+        void handleCancel();
+      }
     };
 
     window.addEventListener('keydown', handleWindowKeyDown);
     return () => window.removeEventListener('keydown', handleWindowKeyDown);
   }, [
     handleCancel,
+    handleExitMessageEdit,
     isCompactionOnly,
+    isEditingMessage,
     isWorkflowActive,
     pendingApprovals.length,
     pendingUserPrompt,
   ]);
-
-  const handleResume = useCallback(async () => {
-    try {
-      await resume();
-    } catch (err) {
-      logger.error('Failed to resume workflow:', err);
-    }
-  }, [resume]);
 
   const { handlePaste } = useClipboardImage({
     input,
@@ -574,8 +725,31 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
       <LayeredPendingQueue
         items={pendingQueue}
         onCancel={cancelPendingPrompt}
+        onSetTier={setPendingPromptTier}
         disabled={isSessionLoading || !isProxyReady}
       />
+      {isEditingMessage && (
+        // #3753: edit-and-rerun banner. Sending replaces the edited message
+        // and every later one and runs the agent again from there; Cancel
+        // (or Escape) restores the composer text from before the edit.
+        <div
+          className="mb-1 flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-1.5 text-xs text-foreground select-none"
+          data-testid="message-edit-banner"
+          role="status"
+        >
+          <span className="truncate">{t('agent.input.editingBanner')}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 shrink-0 px-2 text-xs"
+            onClick={handleExitMessageEdit}
+            data-testid="message-edit-cancel"
+          >
+            {t('agent.input.editingCancel')}
+          </Button>
+        </div>
+      )}
       <form
         ref={chatInputRef}
         onSubmit={handleSubmit}
@@ -619,7 +793,9 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
           aria-describedby={CHAT_INPUT_KEYBOARD_HINTS_ID}
         />
         <span id={CHAT_INPUT_KEYBOARD_HINTS_ID} className="sr-only">
-          {t('agent.input.keyboardHints')}
+          {t('agent.input.keyboardHints', {
+            shortcut: promoteShortcutLabel,
+          })}
         </span>
         {isBusy ? (
           <>
@@ -633,7 +809,7 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
                 <span
                   tabIndex={isSendDisabled ? 0 : undefined}
                   className={cn(
-                    'inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0',
+                    'relative inline-block rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none mb-1 shrink-0',
                     isSendDisabled && 'cursor-not-allowed',
                   )}
                   aria-label={
@@ -652,9 +828,25 @@ export function AgentChatInput({ children }: AgentChatInputProps) {
                   >
                     <Send className="h-4 w-4" />
                   </Button>
+                  {/* #3862: amber ⚡ micro-badge — a queued prompt can be
+                    promoted to run next with Ctrl/⌘+Enter. Shown only while
+                    a workflow is active and a Tier 1 item is waiting (not
+                    during compaction-only, an empty queue, or an all-Tier-2
+                    no-op state). */}
+                  {isWorkflowActive && nextPromotableItem && (
+                    <Zap
+                      aria-hidden="true"
+                      data-testid="promote-micro-badge"
+                      className="pointer-events-none absolute -right-1 -top-1 h-3 w-3 text-amber-500 dark:text-amber-400"
+                    />
+                  )}
                 </span>
               </TooltipTrigger>
-              <TooltipContent>{t('agent.input.queueTooltip')}</TooltipContent>
+              <TooltipContent>
+                {t('agent.input.queueTooltip', {
+                  shortcut: promoteShortcutLabel,
+                })}
+              </TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>

@@ -1,6 +1,6 @@
 //! The app key file that encrypts the fallback secret values.
 
-use super::private_file::write_private_file;
+use crate::utils::permissions::write_private_file;
 use aes_gcm::aead::{rand_core::RngCore, OsRng};
 use std::path::Path;
 

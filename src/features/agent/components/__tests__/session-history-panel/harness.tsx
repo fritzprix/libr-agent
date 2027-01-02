@@ -82,7 +82,9 @@ vi.mock('../../SessionCard', () => {
               data-scheduled-task={scheduledTask.id}
             />
           ) : null}
-          <span data-testid={`descendants-${session.id}`}>{descendantCount}</span>
+          <span data-testid={`descendants-${session.id}`}>
+            {descendantCount}
+          </span>
           {hiddenChildrenCount ? (
             <span data-testid={`hidden-children-${session.id}`}>
               {hiddenChildrenCount}
@@ -198,7 +200,10 @@ export function mockElementRect(
 export function getRenderedSessionIds(): string[] {
   return screen
     .getAllByTestId(/^session-card-/)
-    .map((element) => element.getAttribute('data-testid')?.replace('session-card-', '') ?? '');
+    .map(
+      (element) =>
+        element.getAttribute('data-testid')?.replace('session-card-', '') ?? '',
+    );
 }
 
 /** Resets the render spy, the scheduled-task state, and the RAF queue. */

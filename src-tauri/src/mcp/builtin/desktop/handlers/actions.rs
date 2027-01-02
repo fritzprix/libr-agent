@@ -1,146 +1,18 @@
-//! Validation and `enigo` execution for `desktop__computerControl` actions.
+//! `enigo` execution for `desktop__computerControl` actions (GUI builds only).
+//!
+//! Parameter parsing and validation live in `params.rs` / `input_parse.rs` so
+//! the container `xdotool` path (#3771) shares one source of truth; this
+//! module only converts parsed names to `enigo` types and drives the host
+//! display.
 
 use enigo::{Axis, Button, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use serde_json::Value;
 
 use crate::mcp::builtin::error_guidance::ErrorCategory;
 
-use super::coords::validate_coordinates;
-use super::input_parse::{parse_button, parse_key, parse_modifier};
-
-pub(super) struct ActionParams {
-    pub action: String,
-    pub x: Option<i32>,
-    pub y: Option<i32>,
-    pub start_x: Option<i32>,
-    pub start_y: Option<i32>,
-    pub button_str: String,
-    pub text: Option<String>,
-    pub key_str: Option<String>,
-    pub scroll_amount: Option<i32>,
-    pub axis_str: String,
-    pub modifier_keys: Vec<Key>,
-}
-
-pub(super) fn validate_action(
-    params: &ActionParams,
-    skip_monitor_validation: bool,
-) -> Result<(), (ErrorCategory, String)> {
-    match params.action.as_str() {
-        "move" => {
-            let (target_x, target_y) = match (params.x, params.y) {
-                (Some(x_val), Some(y_val)) => (x_val, y_val),
-                _ => {
-                    return Err((
-                        ErrorCategory::MissingRequiredParam,
-                        "Action 'move' requires both 'x' and 'y' coordinates.".to_string(),
-                    ));
-                }
-            };
-            if !skip_monitor_validation {
-                validate_coordinates(target_x, target_y)
-                    .map_err(|e| (ErrorCategory::InvalidInput, e))?;
-            }
-        }
-        "click" | "double_click" | "right_click" | "middle_click" | "mouse_down" | "mouse_up" => {
-            if let (Some(target_x), Some(target_y)) = (params.x, params.y) {
-                if !skip_monitor_validation {
-                    validate_coordinates(target_x, target_y)
-                        .map_err(|e| (ErrorCategory::InvalidInput, e))?;
-                }
-            } else if (params.x.is_some() && params.y.is_none())
-                || (params.x.is_none() && params.y.is_some())
-            {
-                return Err((
-                    ErrorCategory::InvalidInput,
-                    "Coordinates must provide both 'x' and 'y' or neither (to use current cursor position)."
-                        .to_string(),
-                ));
-            }
-        }
-        "drag" => {
-            let (dest_x, dest_y) = match (params.x, params.y) {
-                (Some(x_val), Some(y_val)) => (x_val, y_val),
-                _ => {
-                    return Err((
-                        ErrorCategory::MissingRequiredParam,
-                        "Action 'drag' requires target destination coordinates 'x' and 'y'."
-                            .to_string(),
-                    ));
-                }
-            };
-            if !skip_monitor_validation {
-                validate_coordinates(dest_x, dest_y)
-                    .map_err(|e| (ErrorCategory::InvalidInput, e))?;
-            }
-            if let (Some(s_x), Some(s_y)) = (params.start_x, params.start_y) {
-                if !skip_monitor_validation {
-                    validate_coordinates(s_x, s_y).map_err(|e| (ErrorCategory::InvalidInput, e))?;
-                }
-            } else if (params.start_x.is_some() && params.start_y.is_none())
-                || (params.start_x.is_none() && params.start_y.is_some())
-            {
-                return Err((
-                    ErrorCategory::InvalidInput,
-                    "Both 'start_x' and 'start_y' must be provided if specifying drag start coordinates."
-                        .to_string(),
-                ));
-            }
-        }
-        "type" => {
-            let text_val = params.text.as_deref().ok_or_else(|| {
-                (
-                    ErrorCategory::MissingRequiredParam,
-                    "Action 'type' requires parameter 'text'.".to_string(),
-                )
-            })?;
-            if text_val.len() > 10_000 {
-                return Err((
-                    ErrorCategory::InvalidInput,
-                    format!(
-                        "Text parameter exceeds maximum allowed length of 10,000 characters (got {}).",
-                        text_val.len()
-                    ),
-                ));
-            }
-            if text_val.contains('\0') {
-                return Err((
-                    ErrorCategory::InvalidInput,
-                    "Text string cannot contain null bytes.".to_string(),
-                ));
-            }
-        }
-        "key" => {
-            if params.key_str.is_none() {
-                return Err((
-                    ErrorCategory::MissingRequiredParam,
-                    "Action 'key' requires parameter 'key'.".to_string(),
-                ));
-            }
-        }
-        "scroll" => {
-            if params.scroll_amount.is_none() {
-                return Err((
-                    ErrorCategory::MissingRequiredParam,
-                    "Action 'scroll' requires parameter 'scroll_amount' (positive or negative integer)."
-                        .to_string(),
-                ));
-            }
-        }
-        "cursor_position" => {
-            // No additional parameters required
-        }
-        other => {
-            return Err((
-                ErrorCategory::InvalidInput,
-                format!(
-                    "Unknown action '{other}'. Supported actions: click, double_click, right_click, middle_click, move, mouse_down, mouse_up, drag, type, key, scroll, cursor_position."
-                ),
-            ));
-        }
-    }
-    Ok(())
-}
+use super::input_parse::enigo_conv::{button_to_enigo, key_to_enigo, modifier_to_enigo};
+use super::input_parse::{parse_button_name, parse_key_name, parse_modifier_name};
+use super::params::ActionParams;
 
 pub(super) fn execute_action(
     params: ActionParams,
@@ -172,8 +44,12 @@ pub(super) fn execute_action(
         key_str,
         scroll_amount,
         axis_str,
-        modifier_keys,
+        modifier_keys: parsed_modifiers,
     } = params;
+    let modifier_keys: Vec<Key> = parsed_modifiers
+        .into_iter()
+        .map(modifier_to_enigo)
+        .collect();
 
     match action.as_str() {
         "move" => {
@@ -193,7 +69,9 @@ pub(super) fn execute_action(
             ))
         }
         "click" => {
-            let btn = parse_button(&button_str).map_err(|e| (ErrorCategory::InvalidInput, e))?;
+            let btn = button_to_enigo(
+                parse_button_name(&button_str).map_err(|e| (ErrorCategory::InvalidInput, e))?,
+            );
             if let (Some(tx), Some(ty)) = (x, y) {
                 enigo.move_mouse(tx, ty, Coordinate::Abs).map_err(|e| {
                     (
@@ -229,7 +107,9 @@ pub(super) fn execute_action(
             ))
         }
         "double_click" => {
-            let btn = parse_button(&button_str).map_err(|e| (ErrorCategory::InvalidInput, e))?;
+            let btn = button_to_enigo(
+                parse_button_name(&button_str).map_err(|e| (ErrorCategory::InvalidInput, e))?,
+            );
             if let (Some(tx), Some(ty)) = (x, y) {
                 enigo.move_mouse(tx, ty, Coordinate::Abs).map_err(|e| {
                     (
@@ -319,7 +199,9 @@ pub(super) fn execute_action(
             ))
         }
         "mouse_down" => {
-            let btn = parse_button(&button_str).map_err(|e| (ErrorCategory::InvalidInput, e))?;
+            let btn = button_to_enigo(
+                parse_button_name(&button_str).map_err(|e| (ErrorCategory::InvalidInput, e))?,
+            );
             if let (Some(tx), Some(ty)) = (x, y) {
                 enigo.move_mouse(tx, ty, Coordinate::Abs).map_err(|e| {
                     (
@@ -337,7 +219,9 @@ pub(super) fn execute_action(
             Ok((format!("Mouse button '{button_str}' pressed down"), None))
         }
         "mouse_up" => {
-            let btn = parse_button(&button_str).map_err(|e| (ErrorCategory::InvalidInput, e))?;
+            let btn = button_to_enigo(
+                parse_button_name(&button_str).map_err(|e| (ErrorCategory::InvalidInput, e))?,
+            );
             if let (Some(tx), Some(ty)) = (x, y) {
                 enigo.move_mouse(tx, ty, Coordinate::Abs).map_err(|e| {
                     (
@@ -415,9 +299,11 @@ pub(super) fn execute_action(
             let mut all_modifiers = modifier_keys;
             let target_key_str = if parts.len() > 1 {
                 for part in &parts[..parts.len() - 1] {
-                    let m = parse_modifier(part).map_err(|e| (ErrorCategory::InvalidInput, e))?;
-                    if !all_modifiers.contains(&m) {
-                        all_modifiers.push(m);
+                    let m =
+                        parse_modifier_name(part).map_err(|e| (ErrorCategory::InvalidInput, e))?;
+                    let key_m = modifier_to_enigo(m);
+                    if !all_modifiers.contains(&key_m) {
+                        all_modifiers.push(key_m);
                     }
                 }
                 parts[parts.len() - 1]
@@ -425,8 +311,9 @@ pub(super) fn execute_action(
                 full_key.as_str()
             };
 
-            let target_key =
-                parse_key(target_key_str).map_err(|e| (ErrorCategory::InvalidInput, e))?;
+            let target_key = key_to_enigo(
+                parse_key_name(target_key_str).map_err(|e| (ErrorCategory::InvalidInput, e))?,
+            );
 
             for modifier in &all_modifiers {
                 enigo.key(*modifier, Direction::Press).map_err(|e| {

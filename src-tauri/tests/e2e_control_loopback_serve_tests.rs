@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 #![cfg(not(windows))]
 //! Real-listener coverage for the loopback peer guard (#2956).
 //!

@@ -1,6 +1,7 @@
 use crate::common;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tauri_mcp_agent_lib::agent::state::ClaimScope;
 use tauri_mcp_agent_lib::mcp::types::MCPContent;
 use tauri_mcp_agent_lib::repositories::{
     MessageRepository, PendingQueueRepository, SessionRepository, SqliteMessageRepository,
@@ -65,6 +66,7 @@ async fn claim_all_pending_messages_promotes_every_queued_prompt_in_one_turn() {
         &active_sessions,
         &NoopDispatcher,
         &session_id,
+        ClaimScope::All,
     )
     .await
     .expect("claim all should succeed");
@@ -175,6 +177,7 @@ async fn claim_all_pending_messages_caps_batch_and_leaves_fifo_remainder() {
         &active_sessions,
         &NoopDispatcher,
         &session_id,
+        ClaimScope::All,
     )
     .await
     .expect("claim all should succeed");
@@ -189,8 +192,11 @@ async fn claim_all_pending_messages_caps_batch_and_leaves_fifo_remainder() {
     .await
     .expect("list pending after capped claim");
     assert_eq!(pending_after.len(), 2);
-    assert_eq!(pending_after[0].id, format!("cap-msg-{batch_cap}"));
-    assert_eq!(pending_after[1].id, format!("cap-msg-{}", batch_cap + 1));
+    assert_eq!(pending_after[0].message.id, format!("cap-msg-{batch_cap}"));
+    assert_eq!(
+        pending_after[1].message.id,
+        format!("cap-msg-{}", batch_cap + 1)
+    );
 
     let index_after = queue_repo
         .list_by_session(&session_id)
@@ -290,6 +296,7 @@ async fn claim_all_pending_messages_preserves_non_user_messages_without_merging(
         &active_sessions,
         &NoopDispatcher,
         &session_id,
+        ClaimScope::All,
     )
     .await
     .expect("claim all should succeed");
@@ -352,6 +359,7 @@ async fn claim_all_pending_messages_merges_consecutive_user_messages_in_mixed_ba
         &active_sessions,
         &NoopDispatcher,
         &session_id,
+        ClaimScope::All,
     )
     .await
     .expect("claim all should succeed");

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import enCommon from '@/locales/en/common.json';
 import koCommon from '@/locales/ko/common.json';
+import type { AttachmentReference, Message } from '@/models/chat';
 import { useChatSubmit } from '../useChatSubmit';
 
 const mockState = vi.hoisted(() => ({
@@ -598,5 +599,139 @@ describe('useChatSubmit', () => {
     expect(mockState.toastError).toHaveBeenCalledWith(
       koCommon.agent.chat.firstInputTooLarge,
     );
+  });
+
+  // #3753: edit-and-rerun. In edit mode the send goes through
+  // editUserMessage instead of submit, keeps the non-text content parts and
+  // the attachments of the edited message, and only leaves edit mode after
+  // the backend accepted the edit.
+  describe('message edit mode (#3753)', () => {
+    const attachmentRef = (filename: string): AttachmentReference => ({
+      sessionId: 'session-1',
+      filename,
+      mimeType: 'text/markdown',
+      size: 12,
+      lineCount: 1,
+      preview: '# notes',
+      uploadedAt: '2026-01-01T00:00:00.000Z',
+      status: 'committed',
+    });
+
+    const editedMessage = (): Message => ({
+      id: 'msg-old',
+      sessionId: 'session-1',
+      threadId: 'session-1',
+      role: 'user',
+      content: [
+        { type: 'text', text: 'old prompt' },
+        {
+          type: 'image',
+          data: 'Zm9v',
+          uri: 'file:///tmp/foo.png',
+          mimeType: 'image/png',
+        },
+      ],
+      attachments: [attachmentRef('notes.md')],
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    it('sends the edit through editUserMessage, keeps parts and attachments, and exits edit mode', async () => {
+      const editUserMessage = vi.fn().mockResolvedValue(undefined);
+      const onEditSent = vi.fn();
+      const { result } = renderHook(() =>
+        useChatSubmit({
+          ...baseProps(),
+          editingMessage: editedMessage(),
+          editUserMessage,
+          onEditSent,
+        }),
+      );
+
+      act(() => {
+        result.current.setInput('new prompt');
+      });
+      await act(async () => {
+        await result.current.handleSubmit();
+      });
+
+      expect(editUserMessage).toHaveBeenCalledTimes(1);
+      const [messageId, message] = editUserMessage.mock.calls[0] as [
+        string,
+        Message,
+      ];
+      expect(messageId).toBe('msg-old');
+      // The edited text replaces the old one; the inline image part and the
+      // original attachments are kept.
+      expect(message.content).toEqual([
+        { type: 'text', text: 'new prompt' },
+        {
+          type: 'image',
+          data: 'Zm9v',
+          uri: 'file:///tmp/foo.png',
+          mimeType: 'image/png',
+        },
+      ]);
+      expect(message.attachments).toEqual([attachmentRef('notes.md')]);
+      expect(mockState.submit).not.toHaveBeenCalled();
+      expect(onEditSent).toHaveBeenCalledTimes(1);
+      expect(result.current.input).toBe('');
+    });
+
+    it('does not duplicate an attachment that is attached again in edit mode', async () => {
+      mockState.commitPendingFiles.mockResolvedValue([
+        attachmentRef('notes.md'),
+      ]);
+      const editUserMessage = vi.fn().mockResolvedValue(undefined);
+      const { result } = renderHook(() =>
+        useChatSubmit({
+          ...baseProps(),
+          pendingFiles: [
+            { filename: 'notes.md' },
+          ] as unknown as Parameters<typeof useChatSubmit>[0]['pendingFiles'],
+          editingMessage: editedMessage(),
+          editUserMessage,
+        }),
+      );
+
+      act(() => {
+        result.current.setInput('new prompt');
+      });
+      await act(async () => {
+        await result.current.handleSubmit();
+      });
+
+      const [, message] = editUserMessage.mock.calls[0] as [string, Message];
+      // The newly committed ref wins; the same-named original is dropped.
+      expect(message.attachments).toEqual([attachmentRef('notes.md')]);
+    });
+
+    it('restores the input and toasts editFailed when the edit send fails', async () => {
+      const editUserMessage = vi
+        .fn()
+        .mockRejectedValue(new Error('backend rejected'));
+      const onEditSent = vi.fn();
+      const { result } = renderHook(() =>
+        useChatSubmit({
+          ...baseProps(),
+          editingMessage: editedMessage(),
+          editUserMessage,
+          onEditSent,
+        }),
+      );
+
+      act(() => {
+        result.current.setInput('new prompt');
+      });
+      await act(async () => {
+        await result.current.handleSubmit();
+      });
+
+      expect(mockState.toastError).toHaveBeenCalledWith(
+        enCommon.agent.chat.editFailed,
+      );
+      expect(result.current.input).toBe('new prompt');
+      expect(onEditSent).not.toHaveBeenCalled();
+    });
   });
 });

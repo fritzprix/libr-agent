@@ -99,6 +99,26 @@ describe('AgentChatView session states', () => {
     expect(screen.queryByText('mock-messages')).not.toBeInTheDocument();
   });
 
+  // #3829/#3825: the blocking loader must stay mounted for the whole
+  // pending-open window even when the backend's creation burst already
+  // settled the runtime phase. `isSessionLoading` is the single decider
+  // (#3821/#3822 SSOT): it stays true while openAgentSession is pending
+  // (isHydratingSession), independently of the phase.
+  it('keeps the blocking loader while the open is in flight after the runtime phase settled', () => {
+    mocks.agentSessionState = createSessionState({
+      isSessionLoading: true,
+      runtimeState: {
+        ...createBaseRuntimeState(),
+        phase: 'ready',
+      },
+    });
+
+    render(<AgentChatView />);
+
+    expect(screen.getAllByText('Loading session...')).not.toHaveLength(0);
+    expect(screen.queryByText('mock-messages')).not.toBeInTheDocument();
+  });
+
   // #3587 B-15: the lazy dialog chunk loads as soon as a prompt becomes
   // pending, so the first open cannot show a frame with no dialog while the
   // Suspense fallback (null) waits for the chunk.

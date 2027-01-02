@@ -128,6 +128,7 @@ fn org_child_inherits_docker_attach_from_org_root() {
     let mut root = make_session("harbor-org-root");
     root.workspace_isolation = WorkspaceIsolationMode::Docker;
     root.docker_config = Some(DockerWorkspaceConfig {
+        virtual_display: false,
         image: None,
         attach_container: Some("harbor-trial-abc".to_string()),
         workdir: Some("/app".to_string()),
@@ -149,6 +150,7 @@ fn org_child_does_not_inherit_managed_docker_image() {
     let mut root = make_session("managed-docker-root");
     root.workspace_isolation = WorkspaceIsolationMode::Docker;
     root.docker_config = Some(DockerWorkspaceConfig {
+        virtual_display: false,
         image: Some("libragent/workspace:latest".to_string()),
         attach_container: None,
         workdir: Some("/workspace".to_string()),
@@ -174,6 +176,7 @@ fn org_child_attach_inherit_forces_manage_lifecycle_false() {
     let mut root = make_session("attach-lifecycle-true");
     root.workspace_isolation = WorkspaceIsolationMode::Docker;
     root.docker_config = Some(DockerWorkspaceConfig {
+        virtual_display: false,
         image: None,
         attach_container: Some("external-box".to_string()),
         workdir: Some("/app".to_string()),

@@ -11,6 +11,9 @@ use super::super::super::AgentServer;
 use super::super::delegation::{
     load_accessible_delegated_session, missing_accessible_session_error,
 };
+use super::super::devices::{
+    malformed_session_ref_error, remote_stop_session, route_session_ref, SessionRefRoute,
+};
 use super::self_target_session_action_result;
 
 /// stopSession handler (from terminateAgent)
@@ -23,6 +26,13 @@ pub async fn stop_session(
         Ok(value) => value,
         Err(result) => return Ok(result),
     };
+    match route_session_ref(&session_ref) {
+        SessionRefRoute::Remote(node_id, remote_id) => {
+            return remote_stop_session(server, node_id, remote_id, &session_ref).await;
+        }
+        SessionRefRoute::Malformed => return Ok(malformed_session_ref_error(&session_ref)),
+        SessionRefRoute::Local => {}
+    }
     let manager = server
         .get_manager()
         .ok_or("AgentSessionManager not available")?;

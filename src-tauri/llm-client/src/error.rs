@@ -259,6 +259,33 @@ mod tests {
         assert_eq!(error.kind, ErrorKind::ContextOverflow);
     }
 
+    /// #3855: any 413 is a payload-size rejection — media-heavy prompts
+    /// included — so it maps to `ContextOverflow` even when the body carries
+    /// no context wording at all.
+    #[test]
+    fn a_413_without_overflow_wording_is_classified() {
+        let error = default_provider().http_error(413, "payload too large");
+        assert_eq!(error.kind, ErrorKind::ContextOverflow);
+        assert!(!error.is_retryable());
+    }
+
+    /// #3855: image-count rejections on HTTP 400 (vLLM's `limit-mm-per-prompt`
+    /// cap, "too many images", "maximum number of images") map to
+    /// `ContextOverflow` so the reactive media-drop / compaction ladder runs
+    /// instead of a hard failure.
+    #[test]
+    fn media_count_rejections_are_classified_as_overflow() {
+        let vllm = default_provider().http_error(
+            400,
+            r#"{"object":"error","message":"At most 10 images allowed per prompt (limit-mm-per-prompt.image=10)","type":"invalid_request_error","code":400}"#,
+        );
+        assert_eq!(vllm.kind, ErrorKind::ContextOverflow);
+        let too_many = default_provider().http_error(400, "too many images in the request");
+        assert_eq!(too_many.kind, ErrorKind::ContextOverflow);
+        let maximum = default_provider().http_error(400, "maximum number of images exceeded");
+        assert_eq!(maximum.kind, ErrorKind::ContextOverflow);
+    }
+
     /// #3377 regression: an unrelated 400 stays a `Service` error.
     #[test]
     fn an_unrelated_400_stays_a_service_error() {

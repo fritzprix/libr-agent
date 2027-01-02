@@ -13,6 +13,8 @@ pub mod attachments_commands;
 pub mod browser_commands;
 pub mod dataset_commands;
 #[cfg(feature = "gui")]
+pub mod device_commands;
+#[cfg(feature = "gui")]
 pub mod download_commands;
 #[cfg(feature = "gui")]
 pub mod file_commands;
@@ -51,6 +53,10 @@ pub mod settings_commands;
 pub mod skill_commands;
 #[cfg(feature = "gui")]
 pub mod skill_management;
+#[cfg(feature = "gui")]
+pub mod startup_status_commands;
+#[cfg(feature = "gui")]
+pub mod startup_warning_commands;
 #[cfg(feature = "gui")]
 pub mod url_commands;
 pub mod workspace_commands;

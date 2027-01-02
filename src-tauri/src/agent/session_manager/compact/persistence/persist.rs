@@ -123,6 +123,20 @@ pub(super) async fn persist_compact_summary_and_resume_with_runtime(
         CompactionResumeAction::ResumeCompletion => "auto",
         CompactionResumeAction::Nothing => "manual",
     };
+    // #3792: drop the frozen prompt snapshot so the resumed request — auto or
+    // manual — rebuilds `stable_prefix`, `cacheable_context`, and `tools` from
+    // the compacted state instead of reusing the pre-compaction prefix.
+    {
+        let active = context.active_sessions.read().await;
+        if let Some(session) = active.get(context.session_id) {
+            *session.cached_stable_prompt.write().await = None;
+        }
+    }
+    // #3858: drop the process-wide remembered strip route alongside it. A
+    // media rejection remembered before compaction described the pre-compaction
+    // payload; the resumed session runs on a fresh compacted prefix and must
+    // not pre-strip its media on the strength of that stale memory.
+    crate::agent::llm::rust_executor::media_assist_fallback::clear_strip_route_memory();
     crate::agent::workflow::compact_pending::continue_pending_after_compaction_with(
         context.active_sessions,
         context.session_id,
@@ -388,6 +402,66 @@ mod tests {
         assert!(
             resumed.iter().any(|id| id == sid),
             "preflight hard fallback must resume the session, resumed: {resumed:?}"
+        );
+    }
+
+    /// #3858: a successful compaction clears the remembered strip route, so
+    /// the resumed session does not pre-strip its media because of a
+    /// rejection remembered from the pre-compaction payload.
+    #[tokio::test]
+    async fn compaction_clears_remembered_strip_route() {
+        use crate::agent::llm::rust_executor::media_assist_fallback::{
+            clear_strip_route_memory, confirm_strip_mimes_for_route, should_strip_for_route,
+        };
+        let _lock = crate::state::lock_test_global_state().await;
+        let env = init_isolated_test_env().await;
+        let session_repo: Arc<dyn SessionRepository> =
+            Arc::new(SqliteSessionRepository::new(env.db.as_ref().clone()));
+
+        let sid = "compact-strip-route-3858";
+        let session = SessionMetadata::test_fixture(sid);
+        session_repo
+            .upsert_session(&session)
+            .await
+            .expect("insert test session");
+        let agent_session = AgentSession::new(session, Arc::new(ContextRegistry::new()), None);
+        agent_session
+            .compaction
+            .try_begin(CompactionKind::Manual, Some("msg-1".to_string()), 1_000)
+            .await;
+        let active_sessions = Arc::new(RwLock::new(HashMap::from([(
+            sid.to_string(),
+            agent_session,
+        )])));
+
+        clear_strip_route_memory();
+        confirm_strip_mimes_for_route("p3858", "m3858", &["image/png".to_string()]);
+        assert!(should_strip_for_route("p3858", "m3858"));
+
+        let runtime = RecordingCompactRuntime::default();
+        let hooks = RecordingHookDispatcher::new();
+        persist_compact_summary_and_resume_with_runtime(
+            CompactSummaryPersistenceData {
+                active_sessions: &active_sessions,
+                session_id: &sid,
+                session_name: Some("compact-test".to_string()),
+                to_id: "msg-1".to_string(),
+                compacted_delta_count: 1,
+                telemetry_phase: CompactionTelemetryPhase::Succeeded,
+                epoch_path: None,
+                fallback_path: None,
+                raw_output_path: None,
+            },
+            &runtime,
+            &hooks,
+            "compacted summary".to_string(),
+        )
+        .await
+        .expect("persist_compact_summary_and_resume should succeed");
+
+        assert!(
+            !should_strip_for_route("p3858", "m3858"),
+            "#3858: successful compaction must clear the remembered strip route"
         );
     }
 }

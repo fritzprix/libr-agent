@@ -144,6 +144,7 @@ fn format_content_item(item: &MCPContent) -> Option<String> {
         }
         MCPContent::Image { mime_type, .. } => Some(format!("[Image: {mime_type}]")),
         MCPContent::Audio { mime_type, .. } => Some(format!("[Audio: {mime_type}]")),
+        MCPContent::Video { mime_type, .. } => Some(format!("[Video: {mime_type}]")),
         MCPContent::Resource { resource, .. } => {
             let mime_type = resource
                 .get("mimeType")

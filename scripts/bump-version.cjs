@@ -4,9 +4,11 @@ const path = require('path');
 const versionType = process.argv[2];
 if (
   !['patch', 'minor', 'major'].includes(versionType) &&
-  !/^\d+\.\d+\.\d+$/.test(versionType)
+  !/^\d+\.\d+\.\d+(-[0-9A-Za-z][0-9A-Za-z.]*)?$/.test(versionType)
 ) {
-  console.error('Usage: node bump-version.js <patch|minor|major|version>');
+  console.error(
+    'Usage: node bump-version.js <patch|minor|major|version> (version may carry a prerelease suffix, e.g. 0.9.41-rc.1)',
+  );
   process.exit(1);
 }
 

@@ -8,7 +8,21 @@ import { setPresetHighlight } from './presetHighlightStore';
 import { isAppControlPayload } from './types';
 
 const logger = getLogger('AppControlBridge');
-const EVENT_NAME = 'libragent:app-control';
+export const EVENT_NAME = 'libragent:app-control';
+
+/**
+ * Applies the `op: reload` app-control payload: optionally drop cached
+ * UI/i18n state, then reload the page so mount-time invokes re-fire
+ * (#3798, #3851). Shared with the startup gate (#3853): the gate must be
+ * able to re-mount itself from any of its own views while the app shell —
+ * and therefore this bridge — is unmounted.
+ */
+export function applyAppControlReload(clearStorage: boolean | undefined): void {
+  if (clearStorage) {
+    window.localStorage.clear();
+  }
+  window.location.reload();
+}
 
 /**
  * Listens for Rust `libragent:app-control` events and drives navigation /
@@ -64,6 +78,14 @@ export function AppControlBridge(): null {
                     installed,
                   );
                   setPresetHighlight(payload.name, 1500);
+                  break;
+                }
+                case 'reload': {
+                  // #3798: reload the page so mount-time invokes re-fire
+                  // after a `respond:` step armed a canned payload.
+                  // #3851: clearStorage drops cached i18next/UI keys when
+                  // resetting persisted settings between snapshot screens.
+                  applyAppControlReload(payload.clearStorage);
                   break;
                 }
                 default: {

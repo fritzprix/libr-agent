@@ -98,7 +98,15 @@ export function normalizeComplexityModelMapping(
       result[level] = null;
     }
   }
-  return result;
+  // "No override" must have exactly one representation: `{}`. Persisting an
+  // explicit `{low:null,normal:null,high:null}` (which a save round-trip
+  // produces from `{}`) made the reloaded global differ from the untouched
+  // form draft, re-dirtying the form after every save (#3836 wedge). Folding
+  // the all-null result back to `{}` keeps load, save, and the dirty
+  // comparison in agreement, and self-heals databases that already hold the
+  // explicit-null form.
+  const hasOverride = COMPLEXITY_LEVELS.some((level) => result[level] != null);
+  return hasOverride ? result : {};
 }
 
 /** Normalized by Rust (`get_advanced_settings`); generated from the Rust model. */

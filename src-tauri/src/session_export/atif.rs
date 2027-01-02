@@ -469,6 +469,9 @@ fn observation_content_part(part: &MCPContent) -> Option<String> {
         MCPContent::Audio { mime_type, uri, .. } => {
             Some(media_placeholder("Audio", mime_type, uri.as_deref()))
         }
+        MCPContent::Video { mime_type, uri, .. } => {
+            Some(media_placeholder("Video", mime_type, uri.as_deref()))
+        }
         MCPContent::Resource { resource, .. } => {
             let mime_type = resource
                 .get("mimeType")

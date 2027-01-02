@@ -33,6 +33,21 @@ describe('getMimeTypeFromFilename', () => {
     });
   });
 
+  describe('video types', () => {
+    it.each([
+      ['clip.mp4', 'video/mp4'],
+      ['clip.m4v', 'video/mp4'],
+      ['clip.mov', 'video/quicktime'],
+      ['clip.mkv', 'video/x-matroska'],
+    ])('%s → %s', (filename, expected) => {
+      expect(getMimeTypeFromFilename(filename)).toBe(expected);
+    });
+
+    it('keeps webm on audio/webm (#3759 leaves the mapping unchanged)', () => {
+      expect(getMimeTypeFromFilename('clip.webm')).toBe('audio/webm');
+    });
+  });
+
   describe('text / document types', () => {
     it.each([
       ['readme.txt', 'text/plain'],

@@ -44,3 +44,5 @@ Your exported file contains only the genuine, meaningful conversation and final 
 1. Click the **Export** icon in the chat header toolbar.
 2. Choose your format (**Markdown**, or optionally **ATIF**).
 3. Select a folder to save your file.
+
+> Exported files (Markdown and ATIF alike) are **plaintext** on disk. The full conversation text lives in the file — keep it in a private folder.

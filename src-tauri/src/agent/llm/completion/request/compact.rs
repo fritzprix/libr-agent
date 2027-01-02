@@ -225,6 +225,7 @@ fn extract_tool_result_preview(message: &Message) -> String {
             }
             MCPContent::Image { .. } => text_parts.push("[image output]".to_string()),
             MCPContent::Audio { .. } => text_parts.push("[audio output]".to_string()),
+            MCPContent::Video { .. } => text_parts.push("[video output]".to_string()),
             MCPContent::Thinking { .. } => {}
             MCPContent::ToolCall { name, .. } => {
                 text_parts.push(format!("[tool call:{}]", name));

@@ -2,6 +2,7 @@ import { safeInvoke } from '@/lib/backend/core';
 import {
   cancelAgentPendingPrompt,
   getAgentPendingQueue,
+  setAgentPendingPromptTier,
 } from '@/lib/backend/agent-commands';
 import React, {
   createContext,
@@ -28,7 +29,14 @@ import type {
   InjectMessagesRequest,
   SessionWorkflowStatus,
 } from '@/models/agent-ipc';
-import type { Message, MessageError, RustMessage } from '@/models/chat';
+import type {
+  Message,
+  MessageError,
+  PendingQueueItem,
+  PendingQueueItemWire,
+  PendingQueueTier,
+  RustMessage,
+} from '@/models/chat';
 import { rustMessageToMessage } from '@/models/chat';
 import type { ServiceContext } from '@/models/service-context';
 import { isValidMessage } from '@/models/validation';
@@ -62,8 +70,8 @@ export type { SessionWorkflowStatus } from '@/models/agent-ipc';
 interface AgentChatStateContextValue {
   isSessionLoading: boolean;
   isProxyReady: boolean;
-  /** Waiting prompts (FIFO) shown above the input — not in the message list. */
-  pendingQueue: Message[];
+  /** Waiting prompts (tiered claim order) shown above the input — not in the message list (#3804). */
+  pendingQueue: PendingQueueItem[];
   error: MessageError | null;
   llmError: MessageError | null;
   /** #3397: true when the model changed while an error was showing. */
@@ -81,8 +89,14 @@ interface AgentChatStateContextValue {
   /**
    * Incremented by `prefillComposer` from the actions context (#3578). The
    * composer replaces its text and focuses when `seq` advances.
+   * `editingMessageId` (#3753) names the user message being edited and rerun;
+   * `null` means no message is being edited.
    */
-  composerPrefill: { seq: number; text: string } | null;
+  composerPrefill: {
+    seq: number;
+    text: string;
+    editingMessageId: string | null;
+  } | null;
 }
 
 const AgentChatStateContext = createContext<
@@ -128,6 +142,16 @@ interface AgentChatActionsContextValue {
    * Cancel a single waiting prompt without aborting the active turn.
    */
   cancelPendingPrompt: (messageId: string) => Promise<void>;
+
+  /**
+   * Change the waiting tier of a queued prompt (#3804): `immediate` claims
+   * it at the start of the next LLM turn, `idle` defers it until the current
+   * workflow finishes. Rethrows on backend failure so the caller can toast.
+   */
+  setPendingPromptTier: (
+    messageId: string,
+    tier: PendingQueueTier,
+  ) => Promise<void>;
 
   /**
    * Retry the last failed message
@@ -177,9 +201,23 @@ interface AgentChatActionsContextValue {
 
   /**
    * Put `text` into the composer for edit-and-resend (#3578). Each call
-   * increments `composerPrefill` in the state context.
+   * increments `composerPrefill` in the state context. `editingMessageId`
+   * (#3753) starts a full edit-and-rerun of that user message instead of a
+   * plain prefill.
    */
-  prefillComposer: (text: string) => void;
+  prefillComposer: (text: string, editingMessageId?: string | null) => void;
+
+  /**
+   * #3753: leave message edit mode without sending (Cancel button / Escape).
+   */
+  exitMessageEdit: () => void;
+
+  /**
+   * #3753: edit a user message — the backend removes the edited message and
+   * every later message, then reruns the agent from the edited message.
+   * Idle only; throws on failure.
+   */
+  editUserMessage: (messageId: string, message: Message) => Promise<void>;
 }
 
 const AgentChatActionsContext = createContext<
@@ -190,8 +228,11 @@ interface AgentChatProviderProps {
   children: React.ReactNode;
 }
 
-function mapPendingQueue(messages: RustMessage[]): Message[] {
-  return messages.map(rustMessageToMessage);
+function mapPendingQueue(items: PendingQueueItemWire[]): PendingQueueItem[] {
+  return items.map((item) => ({
+    message: rustMessageToMessage(item.message),
+    tier: item.tier,
+  }));
 }
 
 /**
@@ -213,7 +254,7 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     llmRetry,
   } = useAgentSessionState();
 
-  const { setError, resumeSession, regenerateLastTurn } =
+  const { setError, resumeSession, regenerateLastTurn, editUserMessage } =
     useAgentSessionActions();
 
   const { clearStreamingMessage } = useLLMService();
@@ -222,11 +263,12 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     Record<string, ServiceContext>
   >({});
 
-  const [pendingQueue, setPendingQueue] = useState<Message[]>([]);
+  const [pendingQueue, setPendingQueue] = useState<PendingQueueItem[]>([]);
   const [modelPickerOpenRequest, setModelPickerOpenRequest] = useState(0);
   const [composerPrefill, setComposerPrefill] = useState<{
     seq: number;
     text: string;
+    editingMessageId: string | null;
   } | null>(null);
   const [prevSessionId, setPrevSessionId] = useState<string | null>(
     session?.id ?? null,
@@ -239,6 +281,8 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     setPrevSessionId(nextSessionId);
     setPendingQueue([]);
     setServiceContexts({});
+    // #3753: edit state belongs to one session; never leak it across.
+    setComposerPrefill(null);
     activeSessionIdRef.current = nextSessionId;
   }
 
@@ -576,6 +620,25 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
     [session?.id, setError],
   );
 
+  const setPendingPromptTier = useCallback(
+    async (messageId: string, tier: PendingQueueTier) => {
+      if (!session?.id) {
+        logger.error('Cannot update pending prompt tier: no active session');
+        return;
+      }
+
+      try {
+        await setAgentPendingPromptTier(session.id, messageId, tier);
+      } catch (err) {
+        // Rethrow so LayeredPendingQueue can toast; the backend re-emits
+        // PendingQueueUpdated on success, which refreshes this state.
+        logger.error('Failed to update pending prompt tier', err);
+        throw err;
+      }
+    },
+    [session?.id],
+  );
+
   const retryMessage = useCallback(async () => {
     if (!session?.id) {
       logger.error('Cannot retry: no active session');
@@ -635,12 +698,61 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
   }, []);
 
   // #3578: edit-and-resend — the composer listens on the seq counter.
-  const prefillComposer = useCallback((text: string) => {
-    setComposerPrefill((previous) => ({
-      seq: (previous?.seq ?? 0) + 1,
-      text,
-    }));
+  // #3753: `editingMessageId` turns the prefill into a full edit-and-rerun.
+  const prefillComposer = useCallback(
+    (text: string, editingMessageId: string | null = null) => {
+      setComposerPrefill((previous) => ({
+        seq: (previous?.seq ?? 0) + 1,
+        text,
+        editingMessageId,
+      }));
+    },
+    [],
+  );
+
+  // #3753: leave edit mode without sending. The seq stays, so the composer
+  // effect does not re-apply the prefill text; the composer restores its own
+  // pre-edit text (AgentChatInput).
+  const exitMessageEdit = useCallback(() => {
+    setComposerPrefill((previous) =>
+      previous ? { ...previous, editingMessageId: null } : previous,
+    );
   }, []);
+
+  // #3753: same guard shape as `regenerateLastTurnAction`; unlike regenerate
+  // this throws when the session is not idle, because the caller (the submit
+  // path) must keep the edited text instead of reporting success.
+  const editUserMessageAction = useCallback(
+    async (messageId: string, message: Message) => {
+      if (!session?.id) {
+        logger.error('Cannot edit message: no active session');
+        throw new Error('No active session');
+      }
+
+      if (workflowStatus !== 'idle') {
+        logger.error('Cannot edit message: session is not idle', {
+          sessionId: session.id,
+          workflowStatus,
+        });
+        throw new Error(`Cannot edit while the session is ${workflowStatus}`);
+      }
+
+      logger.info('Editing user message and rerunning', {
+        sessionId: session.id,
+        messageId,
+      });
+
+      try {
+        await editUserMessage(messageId, message);
+      } catch (err) {
+        logger.error('Failed to edit user message', err);
+        const errorMessage = err instanceof Error ? err.message : String(err);
+        setError(errorMessage);
+        throw err;
+      }
+    },
+    [editUserMessage, session?.id, setError, workflowStatus],
+  );
 
   const stateValue: AgentChatStateContextValue = useMemo(
     () => ({
@@ -695,27 +807,33 @@ export function AgentChatProvider({ children }: AgentChatProviderProps) {
       submit,
       cancel,
       cancelPendingPrompt,
+      setPendingPromptTier,
       retryMessage,
       regenerateLastTurn: regenerateLastTurnAction,
+      editUserMessage: editUserMessageAction,
       updateServiceContexts,
       injectMessages,
       appendToolMessages,
       resume: resumeSession,
       requestOpenModelPicker,
       prefillComposer,
+      exitMessageEdit,
     }),
     [
       submit,
       cancel,
       cancelPendingPrompt,
+      setPendingPromptTier,
       retryMessage,
       regenerateLastTurnAction,
+      editUserMessageAction,
       updateServiceContexts,
       injectMessages,
       appendToolMessages,
       resumeSession,
       requestOpenModelPicker,
       prefillComposer,
+      exitMessageEdit,
     ],
   );
 

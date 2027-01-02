@@ -2,7 +2,7 @@
 ///
 /// This module implements:
 /// - BM25 search engine for message content
-/// - Session-level index management with persistence
+/// - Session-level in-memory index building (no disk persistence, #3783)
 /// - Incremental index building and background reindexing
 /// - Index metadata tracking in SQLite
 pub mod background_worker;

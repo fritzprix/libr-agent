@@ -66,6 +66,7 @@ async fn docker_workspace_run_shell_smoke_test() {
         workspace_override: None,
         workspace_isolation: WorkspaceIsolationMode::Docker,
         docker_config: Some(DockerWorkspaceConfig {
+            virtual_display: false,
             image: Some("ubuntu:24.04".to_string()),
             attach_container: None,
             workdir: None,
@@ -185,6 +186,7 @@ async fn docker_workspace_persistent_shell_smoke_test() {
         workspace_override: None,
         workspace_isolation: WorkspaceIsolationMode::Docker,
         docker_config: Some(DockerWorkspaceConfig {
+            virtual_display: false,
             image: Some("ubuntu:24.04".to_string()),
             attach_container: None,
             workdir: None,
@@ -309,6 +311,7 @@ async fn docker_workspace_loopback_dynamic_port_smoke_test() {
         workspace_override: None,
         workspace_isolation: WorkspaceIsolationMode::Docker,
         docker_config: Some(DockerWorkspaceConfig {
+            virtual_display: false,
             image: Some("ubuntu:24.04".to_string()),
             attach_container: None,
             workdir: None,
@@ -400,6 +403,7 @@ async fn docker_workspace_sh_fallback_smoke_test() {
         workspace_override: None,
         workspace_isolation: WorkspaceIsolationMode::Docker,
         docker_config: Some(DockerWorkspaceConfig {
+            virtual_display: false,
             image: Some("alpine:3.20".to_string()),
             attach_container: None,
             workdir: None,

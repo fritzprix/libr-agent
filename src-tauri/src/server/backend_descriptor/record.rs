@@ -106,6 +106,9 @@ pub(super) fn publish_at(db_path: &Path, port: u16) -> std::io::Result<()> {
     tmp_name.push(".tmp");
     let tmp = path.with_file_name(tmp_name);
     std::fs::write(&tmp, body)?;
+    // Owner-only like the rest of the data directory (#3786/#3785); a hardening
+    // failure must not fail the publish.
+    let _ = crate::utils::permissions::harden_existing_file(&tmp);
     std::fs::rename(&tmp, &path)?;
     Ok(())
 }

@@ -199,6 +199,7 @@ fn report_result_docker_app_session(
     session.name = Some("reportResult Docker /app export_paths test".to_string());
     session.workspace_isolation = WorkspaceIsolationMode::Docker;
     session.docker_config = Some(DockerWorkspaceConfig {
+        virtual_display: false,
         image: Some("ubuntu:24.04".to_string()),
         attach_container: None,
         workdir: Some("/app".to_string()),
@@ -429,6 +430,7 @@ async fn report_result_attach_sync_failure_rejects_without_settling() {
     let session_id = "report-result-attach-sync-fail";
     let mut session = report_result_docker_app_session(session_id, workspace.path());
     session.docker_config = Some(DockerWorkspaceConfig {
+        virtual_display: false,
         image: None,
         attach_container: Some("libragent-nonexistent-attach-container-xyz".to_string()),
         workdir: Some("/app".to_string()),

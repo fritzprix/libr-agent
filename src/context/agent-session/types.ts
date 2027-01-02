@@ -1,4 +1,9 @@
-import type { Message, MessageError, RustMessage } from '@/models/chat';
+import type {
+  Message,
+  MessageError,
+  PendingQueueItemWire,
+  RustMessage,
+} from '@/models/chat';
 import type { AgentSession } from '@/models/agent';
 import type { ParsedStreamChunk } from '@/lib/ai-service/stream-events';
 import type {
@@ -124,7 +129,8 @@ export type AgentEventPayload =
   | {
       type: 'pendingQueueUpdated';
       sessionId: string;
-      messages: RustMessage[];
+      /** Tiered wire items in claim order (#3804). */
+      messages: PendingQueueItemWire[];
     }
   | {
       /** The primary model failed; the fallback model is being tried (#2961). */
@@ -260,6 +266,8 @@ export interface AgentSessionActionsContextValue {
   loadOlderMessages: () => Promise<void>;
   resumeSession: () => Promise<void>;
   regenerateLastTurn: () => Promise<void>;
+  /** #3753: edit a user message and rerun the agent from that point. */
+  editUserMessage: (messageId: string, message: Message) => Promise<void>;
   respondToToolApproval: (
     toolCallId: string,
     approved: boolean,

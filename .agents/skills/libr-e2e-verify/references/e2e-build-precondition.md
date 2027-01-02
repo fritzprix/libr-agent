@@ -13,7 +13,7 @@ An agent that starts its own instance follows [nested-dev-instance.md](nested-de
 
 ## Read provenance
 
-5. Read `buildSha` and `buildDirty` from `GET /api/e2e-control/status` (capability header) or from `GET /api/health`.
+5. Read `buildSha` and `buildDirty` from `GET /api/e2e-control/status` (capability header) or from `GET /api/health` (Bearer key: `$LIBRAGENT_DATA_DIR/session_api_key`).
 6. For each PR, run `git merge-base --is-ancestor <merge-commit> <buildSha>`. A PR not contained is `blocked: not in build`.
 7. Record `buildSha` in every results comment and report.
 

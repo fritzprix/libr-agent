@@ -159,7 +159,7 @@ pub(super) async fn open_session_reply(
 
 /// The `GET /api/sessions/:id` body for an exact session id, or `None` when
 /// the session does not exist. Also the `status` payload of the event stream.
-pub(in crate::server::handlers) async fn session_status_snapshot(
+pub(crate) async fn session_status_snapshot(
     id: &str,
     active_sessions: Option<&RwLock<HashMap<String, AgentSession>>>,
     session_repo: &Arc<dyn SessionRepository>,

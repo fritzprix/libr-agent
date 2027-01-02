@@ -6,6 +6,7 @@
 
 use super::reconcile_proxy_bindings;
 use crate::agent::lifecycle::creation::test_support::init_isolated_test_env;
+use crate::agent::llm::prompt::CachedPromptSnapshot;
 use crate::agent::state::{build_test_session, AgentSession};
 use crate::agent::AgentConfig;
 use crate::mcp::builtin::BuiltinMCPServer;
@@ -123,6 +124,29 @@ fn active_with(session: AgentSession) -> Arc<RwLock<HashMap<String, AgentSession
     Arc::new(RwLock::new(map))
 }
 
+fn snapshot_with(prefix: &str) -> CachedPromptSnapshot {
+    CachedPromptSnapshot {
+        source_key: "test-key".to_string(),
+        stable_prefix: prefix.to_string(),
+        cacheable_context: None,
+        tools: None,
+    }
+}
+
+fn cached_prefix_of(sessions: &HashMap<String, AgentSession>, session_id: &str) -> Option<String> {
+    sessions
+        .get(session_id)
+        .expect("session")
+        .cached_stable_prompt
+        .try_read()
+        .ok()
+        .and_then(|guard| {
+            guard
+                .as_ref()
+                .map(|snapshot| snapshot.stable_prefix.clone())
+        })
+}
+
 fn config_with(builtin: &[&str], server_ids: &[&str]) -> AgentConfig {
     let mut config = AgentConfig::default();
     config.allowed_built_in_service_aliases = Some(
@@ -147,7 +171,7 @@ async fn matching_bindings_are_left_alone() {
 
     let session = build_test_session("reconcile-happy");
     let session_id = session.metadata.id.clone();
-    *session.cached_stable_prompt.write().await = Some("cached".to_string());
+    *session.cached_stable_prompt.write().await = Some(snapshot_with("cached"));
     let active = active_with(session);
 
     // `extract_builtin_tool_ids` unions the core services, so build the config
@@ -160,36 +184,30 @@ async fn matching_bindings_are_left_alone() {
         .insert_proxy_for_test(&session_id, Arc::new(proxy))
         .await;
 
-    let rebuilt = reconcile_proxy_bindings(&active, &env.proxy_manager, &session_id, &config)
+    let rebuilt = reconcile_proxy_bindings(&env.proxy_manager, &session_id, &config)
         .await
         .expect("matching bindings reconcile cleanly");
 
     assert!(!rebuilt, "matching bindings must not trigger a rebuild");
     let sessions = active.read().await;
     assert_eq!(
-        sessions
-            .get(&session_id)
-            .expect("session")
-            .cached_stable_prompt
-            .read()
-            .await
-            .as_deref(),
-        Some("cached"),
+        cached_prefix_of(&sessions, &session_id),
+        Some("cached".to_string()),
         "the happy path must not invalidate the prompt cache"
     );
 }
 
 /// A proxy built for a narrower builtin set than the session now resolves to is
-/// rebuilt before the request continues, and the prompt cache is dropped so
-/// step 4 re-renders the new service contexts.
+/// rebuilt before the request continues, and the frozen prompt snapshot is
+/// kept (#3792) so a background divergence cannot cost the cache prefix.
 #[tokio::test]
-async fn a_stale_proxy_is_rebuilt_and_the_prompt_cache_dropped() {
+async fn a_stale_proxy_is_rebuilt_and_the_prompt_snapshot_kept() {
     let _lock = crate::state::lock_test_global_state().await;
     let env = init_isolated_test_env().await;
 
     let session = build_test_session("reconcile-stale");
     let session_id = session.metadata.id.clone();
-    *session.cached_stable_prompt.write().await = Some("cached".to_string());
+    *session.cached_stable_prompt.write().await = Some(snapshot_with("cached"));
     let active = active_with(session);
     init_rebuildable_session(&env.db, &session_id).await;
 
@@ -205,21 +223,16 @@ async fn a_stale_proxy_is_rebuilt_and_the_prompt_cache_dropped() {
         .insert_proxy_for_test(&session_id, Arc::new(proxy))
         .await;
 
-    let rebuilt = reconcile_proxy_bindings(&active, &env.proxy_manager, &session_id, &config)
+    let rebuilt = reconcile_proxy_bindings(&env.proxy_manager, &session_id, &config)
         .await
         .expect("the rebuild is attempted");
 
     assert!(rebuilt, "a divergent proxy must be rebuilt");
     let sessions = active.read().await;
-    assert!(
-        sessions
-            .get(&session_id)
-            .expect("session")
-            .cached_stable_prompt
-            .read()
-            .await
-            .is_none(),
-        "the stale prompt cache must be dropped before step 4"
+    assert_eq!(
+        cached_prefix_of(&sessions, &session_id),
+        Some("cached".to_string()),
+        "the frozen prompt snapshot must survive the proxy rebuild"
     );
 }
 
@@ -232,7 +245,6 @@ async fn a_rebuilt_proxy_converges_on_the_next_request() {
 
     let session = build_test_session("reconcile-converges");
     let session_id = session.metadata.id.clone();
-    let active = active_with(session);
     init_rebuildable_session(&env.db, &session_id).await;
 
     let config = config_with(&["planning"], &[]);
@@ -243,13 +255,13 @@ async fn a_rebuilt_proxy_converges_on_the_next_request() {
         .await;
 
     assert!(
-        reconcile_proxy_bindings(&active, &env.proxy_manager, &session_id, &config)
+        reconcile_proxy_bindings(&env.proxy_manager, &session_id, &config)
             .await
             .expect("first pass rebuilds"),
         "first pass rebuilds the divergent proxy"
     );
 
-    let second = reconcile_proxy_bindings(&active, &env.proxy_manager, &session_id, &config)
+    let second = reconcile_proxy_bindings(&env.proxy_manager, &session_id, &config)
         .await
         .expect("second pass reconciles cleanly");
     assert!(
@@ -269,7 +281,6 @@ async fn a_dropped_unresolvable_server_id_converges_on_the_next_request() {
 
     let session = build_test_session("reconcile-reuse-converges");
     let session_id = session.metadata.id.clone();
-    let active = active_with(session);
     init_rebuildable_session(&env.db, &session_id).await;
 
     // The session now names an external server whose row does not exist, so no
@@ -285,13 +296,13 @@ async fn a_dropped_unresolvable_server_id_converges_on_the_next_request() {
         .await;
 
     assert!(
-        reconcile_proxy_bindings(&active, &env.proxy_manager, &session_id, &config)
+        reconcile_proxy_bindings(&env.proxy_manager, &session_id, &config)
             .await
             .expect("first pass records the requested IDs"),
         "the ID-level mismatch must trigger the reconcile once"
     );
 
-    let second = reconcile_proxy_bindings(&active, &env.proxy_manager, &session_id, &config)
+    let second = reconcile_proxy_bindings(&env.proxy_manager, &session_id, &config)
         .await
         .expect("second pass reconciles cleanly");
     assert!(
@@ -309,10 +320,9 @@ async fn a_missing_proxy_is_not_a_divergence() {
 
     let session = build_test_session("reconcile-no-proxy");
     let session_id = session.metadata.id.clone();
-    let active = active_with(session);
 
     let config = config_with(&["planning"], &[]);
-    let rebuilt = reconcile_proxy_bindings(&active, &env.proxy_manager, &session_id, &config)
+    let rebuilt = reconcile_proxy_bindings(&env.proxy_manager, &session_id, &config)
         .await
         .expect("no proxy is not an error");
 

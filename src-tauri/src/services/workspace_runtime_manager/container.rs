@@ -13,7 +13,7 @@ use super::docker_cli::{
     apply_docker_cli_env, current_uid_gid, docker_container_exists, docker_container_has_label,
     docker_container_has_root_hardening, docker_container_running, run_docker_status,
     run_status_command, verify_container_label, ROOT_HARDENING_LABEL, ROOT_HARDENING_VERSION,
-    WAKE_HOST_LABEL,
+    VIRTUAL_DISPLAY_LABEL, WAKE_HOST_LABEL,
 };
 use super::error::{RuntimeResult, WorkspaceRuntimeError};
 use super::session_config::{
@@ -59,6 +59,23 @@ pub(super) fn hardening_run_args() -> [String; 10] {
     ]
 }
 
+/// `docker run` arguments for the opt-in virtual X display (#3770): the
+/// desktop image entrypoint starts `Xvfb :99` (1280x800x24) and `openbox`;
+/// the tmpfs keeps the X socket off the host scratch bind mount at `/tmp`;
+/// the label marks the container as created with the display, so a config
+/// change recreates it.
+fn virtual_display_run_args() -> [String; 7] {
+    [
+        "-e".to_string(),
+        "DISPLAY=:99".to_string(),
+        "--shm-size=1g".to_string(),
+        "--mount".to_string(),
+        "type=tmpfs,destination=/tmp/.X11-unix,tmpfs-mode=1777".to_string(),
+        "--label".to_string(),
+        format!("{VIRTUAL_DISPLAY_LABEL}=1"),
+    ]
+}
+
 pub(super) async fn ensure_bash_image_contract(
     session_id: &str,
     container_name: &str,
@@ -90,11 +107,18 @@ pub(super) async fn ensure_bash_image_contract(
     let mut container_exists = docker_container_exists(container_name).await?;
     if container_exists {
         verify_container_label(container_name, session_id).await?;
+        let wants_virtual_display = session
+            .docker_config
+            .as_ref()
+            .is_some_and(|config| config.virtual_display);
+        let has_virtual_display =
+            docker_container_has_label(container_name, VIRTUAL_DISPLAY_LABEL).await?;
         if !docker_container_has_label(container_name, WAKE_HOST_LABEL).await?
             || !docker_container_has_root_hardening(container_name).await?
+            || wants_virtual_display != has_virtual_display
         {
-            // Created before the host mapping (wake callbacks cannot reach the host) or with an
-            // older root-exec hardening.
+            // Created before the host mapping (wake callbacks cannot reach the host), with an
+            // older root-exec hardening, or with a different virtual-display setting (#3770).
             if let Some(reporter) = reporter {
                 reporter("Recreating container");
             }
@@ -188,6 +212,9 @@ pub(super) async fn ensure_bash_image_contract(
         cmd.args(["run", "-d", "--name", container_name, "--label", &label]);
         cmd.args(wake_host_run_args());
         cmd.args(hardening_run_args());
+        if config.virtual_display {
+            cmd.args(virtual_display_run_args());
+        }
         cmd.args(volume_args);
         cmd.args(["-w", &workdir]);
 
@@ -453,6 +480,22 @@ mod wake_host_tests {
         for old in ["1", ""] {
             assert!(!is_current_root_hardening(old), "{old:?}");
         }
+    }
+
+    #[test]
+    fn virtual_display_args_request_display_shm_tmpfs_and_label_the_container() {
+        assert_eq!(
+            virtual_display_run_args(),
+            [
+                "-e",
+                "DISPLAY=:99",
+                "--shm-size=1g",
+                "--mount",
+                "type=tmpfs,destination=/tmp/.X11-unix,tmpfs-mode=1777",
+                "--label",
+                "com.libragent.virtual_display=1"
+            ]
+        );
     }
 }
 

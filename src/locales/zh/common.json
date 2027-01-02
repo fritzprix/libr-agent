@@ -1,5 +1,18 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "应用数据位于共享位置",
+    "reasonOutsideHome": "在主目录之外",
+    "reasonSharedWritable": "其他用户可写",
+    "gate": {
+      "phasePending": "正在启动…",
+      "phaseEncryptingDb": "正在加密数据库…",
+      "phaseBackingUp": "正在备份数据库…",
+      "phaseMigrating": "正在迁移数据库…",
+      "errorTitleFallback": "启动已停止",
+      "errorDetails": "技术详情"
+    }
+  },
   "assistant": {
     "nameLabel": "助手名称 *",
     "namePlaceholder": "输入助手名称...",
@@ -176,12 +189,94 @@
     "history": "历史记录",
     "bookmarked": "已收藏",
     "scheduledTasks": "计划任务",
+    "devices": "设备",
     "session": "会话",
     "knowledge": "知识",
     "org": "组织",
     "expandSession": "展开子会话",
     "collapseSession": "折叠子会话",
     "loadingSessionChildren": "正在加载子会话"
+  },
+  "devices": {
+    "title": "设备",
+    "description": "将此设备与其他设备配对，并管理它们可以在远程执行的操作。",
+    "pair": {
+      "title": "配对新设备",
+      "description": "与其他设备共享配对票，或输入对方显示的票。",
+      "generate": "生成配对票",
+      "copy": "复制票",
+      "copyFailed": "无法复制票",
+      "copied": "票已复制",
+      "expires": "{{time}} 过期",
+      "paired": "{{name}} 已配对",
+      "redeemLabel": "其他设备的票",
+      "redeemPlaceholder": "粘贴配对票",
+      "redeem": "配对"
+    },
+    "relay": {
+      "title": "自定义中继 URL",
+      "description": "可选择通过你自己运行的中继服务器进行连接。",
+      "lanOnly": {
+        "label": "仅局域网（不使用公共中继）",
+        "description": "不使用公共中继，只通过同一网络中的设备连接。自定义中继 URL 优先于此设置。重启应用后生效。",
+        "saved": "已保存仅局域网设置"
+      },
+      "placeholder": "https://relay.example:443",
+      "save": "保存",
+      "saved": "中继 URL 已保存",
+      "cleared": "中继 URL 已清除",
+      "restartHint": "正在运行的连接将保留当前中继，直到你重启应用。"
+    },
+    "p2pUnavailable": "设备连接服务未能启动，因此在线状态不可用。请重新启动应用后再试。",
+    "list": {
+      "title": "已配对设备",
+      "loading": "正在加载设备…",
+      "empty": "还没有已配对的设备。请在此生成票，或输入其他设备的票进行配对。",
+      "online": "在线",
+      "offline": "离线"
+    },
+    "device": {
+      "delegation": "允许远程控制",
+      "maxMode": "最高执行模式",
+      "workspaceRoot": "工作区路径（可选）",
+      "workspaceRootPlaceholder": "/允许的工作区/路径",
+      "revoke": "移除",
+      "revoked": "已移除 {{name}}",
+      "permissionsSaved": "权限已保存",
+      "lastSeen": "最后确认 {{time}}",
+      "saving": "保存中..."
+    },
+    "mode": {
+      "normal": "标准",
+      "yolo": "YOLO",
+      "unsafe": "完全自动"
+    },
+    "import": {
+      "title": "从 {{name}} 导入模型设置",
+      "description": "选择要从 {{name}} 导入的内容。点击「导入」之前不会保存任何内容。",
+      "includeApiKeys": "包含 API 密钥",
+      "loading": "正在检查设置…",
+      "nothing": "无需导入 — 此设备已匹配。",
+      "missingTitle": "将添加",
+      "conflictsTitle": "冲突",
+      "overwrite": "覆盖",
+      "keepLocal": "保留本地",
+      "import": "导入",
+      "importing": "正在导入…",
+      "cancel": "取消",
+      "success": "已导入 {{added}} 项设置，覆盖 {{overwritten}} 项，保留 {{kept}} 项本地值",
+      "promptTitle": "要从 {{name}} 导入模型设置吗?",
+      "promptDescription": "添加刚配对设备中缺失的模型和提供商设置。由你决定如何处理此处已有的设置。",
+      "promptImport": "导入设置",
+      "promptDismiss": "暂不",
+      "kind": {
+        "serviceConfig": "提供商",
+        "customProvider": "自定义提供商",
+        "preferredModel": "首选模型",
+        "fallbackModel": "备用模型",
+        "complexityModelMapping": "按复杂度映射模型"
+      }
+    }
   },
   "history": {
     "refresh": "刷新"
@@ -365,6 +460,8 @@
     "saved": "设置保存成功",
     "saving": "正在保存...",
     "saveFailed": "保存设置失败",
+    "loadFailedTitle": "设置加载失败",
+    "loadFailedBody": "无法读取设置。错误详情：",
     "savedRestartRequired": "设置已保存。部分设置需要重启应用后才会生效。",
     "applyChanges": "应用更改",
     "language": {
@@ -1127,6 +1224,8 @@
       "customVarsLabel": "自定义变量",
       "envVarKeyPlaceholder": "键 (例如 API_KEY)",
       "envVarValuePlaceholder": "值",
+      "envVarKeyAriaLabel": "环境变量键",
+      "envVarValueAriaLabel": "环境变量值",
       "envVarDesc": "传递给进程的环境变量（例如 API 密钥）。",
       "urlLabel": "URL",
       "urlPlaceholder": "https://api.example.com/mcp",
@@ -1140,11 +1239,37 @@
       "required": "必填",
       "noUserConfigNeeded": "无需额外配置。安装即可添加此扩展。",
       "oauthAdvancedHint": "端点、作用域和 PKCE 位于高级设置中。",
+      "clientIdPlaceholder": "例如 slack-mcp-client-id",
+      "clientSecretPlaceholder": "如果使用机密客户端，请输入客户端密钥",
+      "scopesPlaceholder": "例如 search:read.public, chat:write",
+      "authEndpointLabel": "授权端点",
+      "authMethodLabel": "认证方式",
+      "authMethodNone": "无 / 令牌 (Bearer)",
+      "authMethodOAuth": "OAuth 2.1",
+      "clientIdLabel": "客户端 ID",
+      "clientSecretLabel": "客户端密钥",
+      "clientSecretOptional": "(可选)",
+      "discoveryUrlDesc": "RFC 8414 OAuth 授权服务器元数据端点。(优先使用)",
+      "discoveryUrlLabel": "发现 URL",
+      "installHint": "安装会立即保存。连接和包下载将在后台进行，就绪前扩展卡片会显示“正在验证...”状态。",
+      "logoDesc": "在服务器卡片上显示的可选图标 URL",
+      "logoLabel": "徽标 URL",
+      "logoPlaceholder": "https://example.com/logo.png",
+      "oauthConfigHeader": "OAuth 2.1 配置",
+      "or": "或",
+      "scopesDesc": "以逗号分隔。作用域名称不能包含逗号。",
+      "scopesLabel": "作用域",
+      "tokenEndpointLabel": "令牌端点",
+      "usePkceDisabledDesc": "仅对不支持 PKCE 的服务提供方禁用。机密客户端应改用客户端密钥。",
+      "usePkceEnabledDesc": "建议用于没有客户端密钥的公开客户端。",
+      "usePkceLabel": "使用 PKCE (Proof Key for Code Exchange)",
       "customHeadersLabel": "自定义请求头",
       "addHeader": "添加请求头",
       "noCustomHeaders": "未配置自定义请求头。",
       "headerKeyPlaceholder": "键 (例如 User-Agent)",
       "headerValuePlaceholder": "值",
+      "headerKeyAriaLabel": "自定义请求头键",
+      "headerValueAriaLabel": "自定义请求头值",
       "removeHeader": "移除请求头 {{key}}",
       "removeUnnamedHeader": "移除未命名请求头",
       "removeEnvVar": "移除环境变量 {{key}}",
@@ -1508,6 +1633,7 @@
       "previewTitle": "文件预览",
       "previewMode": "预览",
       "sourceMode": "源码",
+      "breadcrumb": "面包屑导航",
       "openInDefaultApp": "在默认应用中打开",
       "copyContent": "复制内容",
       "contentCopied": "内容已复制到剪贴板",
@@ -1704,9 +1830,11 @@
       "sendAriaLabel": "发送消息",
       "sendTooltip": "发送",
       "queueAriaLabel": "将消息加入队列",
-      "queueTooltip": "将消息加入队列",
-      "keyboardHints": "Enter发送消息，Shift+Enter换行。候选列表打开时，用方向键移动、Enter选择。",
-      "busyAttachHint": "附件将随你的下一条消息发送。"
+      "queueTooltip": "将消息加入队列。{{shortcut}}将队列中的下一条提示立即执行。",
+      "keyboardHints": "Enter发送消息，Shift+Enter换行。{{shortcut}}将队列中的下一条提示立即执行。候选列表打开时，用方向键移动、Enter选择。",
+      "busyAttachHint": "附件将随你的下一条消息发送。",
+      "editingBanner": "正在编辑这条消息。发送后将删除该消息及其后的所有消息，并让智能体从这里重新运行。",
+      "editingCancel": "取消"
     },
     "toolGroup": {
       "header_one": "工具执行 ({{count}} 次调用)",
@@ -1886,7 +2014,18 @@
       "cancel": "取消排队",
       "cancelNamed": "取消排队的提示词: {{preview}}",
       "cancelFailed": "无法取消排队的提示词。请重试。",
-      "more": "还有 +{{count}} 个"
+      "tierIdle": "当前任务结束后运行",
+      "tierImmediate": "下一轮运行",
+      "promote": "改为下一轮运行",
+      "demote": "改为当前任务结束后运行",
+      "promoteNamed": "改为下一轮运行: {{preview}}",
+      "demoteNamed": "改为当前任务结束后运行: {{preview}}",
+      "tierUpdateFailed": "无法更改运行时机。请稍后重试。",
+      "nextToRun": "下一个运行",
+      "more": "还有 +{{count}} 个",
+      "attachmentCount_one": "{{count}} 个附件",
+      "attachmentCount_other": "{{count}} 个附件",
+      "queuedPrompt": "排队提示词"
     },
     "bubble": {
       "toolError": "工具调用未完成",
@@ -1939,7 +2078,7 @@
         "regenerateTooltip": "重新生成回复",
         "regenerateError": "重新生成回复失败",
         "editAria": "编辑",
-        "editTooltip": "在输入框中编辑消息",
+        "editTooltip": "编辑这条消息并让智能体从这重新运行",
         "forkAria": "派生",
         "forkTooltip": "从此处派生新对话",
         "forkError": "派生对话失败"
@@ -1996,7 +2135,8 @@
       "retrySessionStart": "重新启动会话",
       "retrySessionStartFailed": "无法重新启动会话。",
       "preparingDocker": "正在准备 Docker 工作区 ({{image}})",
-      "sendFailed": "消息未发送。请重试。"
+      "sendFailed": "消息未发送。请重试。",
+      "editFailed": "消息未编辑。请重试。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "无法加载图像",
@@ -2368,6 +2508,16 @@
     "waitLine": "提示 · {{title}}",
     "waitOpenHint": "打开：{{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "在另一台设备上运行会话",
+        "body": "在 Devices 页面配对计算机，即使在不同网络上也能连接。配对后可以在配对设备上启动新会话，而不必使用本机。",
+        "cta": "打开 Devices"
+      },
+      "pendingQueuePromote": {
+        "title": "优先运行排队消息",
+        "body": "智能体忙碌时发送的消息会进入排队。在排队消息上选择 Run next，即可让它优先于其余消息运行。",
+        "cta": "打开聊天"
+      },
       "starterTasks": {
         "title": "用定时任务模板快速开始",
         "body": "Daily Standup、新闻监控等一键自动化模板已在 Scheduled Tasks 中准备好。",
@@ -2450,7 +2600,7 @@
       },
       "editAndResend": {
         "title": "编辑并重新发送消息",
-        "body": "打开你自己消息的操作并选择 Edit，即可将其放回输入框，修改后再次发送。",
+        "body": "打开你自己消息的操作并选择编辑。发送编辑后的消息会删除该消息及其后的所有内容，并让智能体从那里重新运行。",
         "cta": "打开聊天"
       }
     }

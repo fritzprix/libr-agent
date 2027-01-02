@@ -134,8 +134,10 @@ async fn record_knowledge_inner(
     let embedding = match embed::generate_embedding(content).await {
         Ok(e) => e,
         Err(e) => {
+            // OperationFailed (not InternalError): InternalError is informational
+            // (`is_error: false`). A failed embed means the chunk was not stored.
             return Ok(guided_error(
-                ErrorCategory::InternalError,
+                ErrorCategory::OperationFailed,
                 format!("Failed to generate embedding: {}", e),
                 ToolGroup::Knowledge,
             )

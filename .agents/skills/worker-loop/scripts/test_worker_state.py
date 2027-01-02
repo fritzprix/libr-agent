@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Tests for paths, JSON files, the mutex, claims, slots, and session identity."""
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -64,6 +66,57 @@ class WorkerStateTest(unittest.TestCase):
         self.assertFalse(worker_claims.release("worker-2", "pr:5", self.claims, token="tick-token"))
         self.assertTrue(worker_claims.release("worker", "pr:5", self.claims, token="tick-token"))
         self.assertIsNone(worker_claims.claim("worker-2", "pr:5", self.claims, token="tick-token"))
+
+    def _run_release_cli(self, extra_env):
+        """Run `worker_state.py release` with a live lease and a held claim."""
+        self.hold("worker")
+        worker_claims.claim("worker", "pr:5", self.claims, token="tick-token")
+        argv = [
+            "worker_state.py", "release",
+            "--worker", "worker",
+            "--token", "tick-token",
+            "--ref", "pr:5",
+        ]
+        out = io.StringIO()
+        env = {"LOOP_STATE_DIR": str(self.root), **extra_env}
+        with patch.dict(os.environ, env), patch.object(sys, "argv", argv):
+            with contextlib.redirect_stdout(out):
+                try:
+                    worker_state.main()
+                    code = 0
+                except SystemExit as exc:
+                    code = exc.code if isinstance(exc.code, int) else 0
+        return code, out.getvalue()
+
+    def test_release_suggests_next_item_without_claiming_it(self):
+        # #3809: a runnable next item must appear as NEXT/HINT so the worker
+        # continues instead of unlocking, and must NOT be auto-claimed.
+        code, out = self._run_release_cli(
+            {"WORKER_STATE_NEXT_ITEM": '{"kind": "issue", "number": 99, "url": "u"}'}
+        )
+        self.assertEqual(code, 0)
+        self.assertIn("RELEASED", out)
+        self.assertIn('NEXT {"kind": "issue", "number": 99, "url": "u"}', out)
+        self.assertIn("HINT:", out)
+        self.assertIn("--ref issue:99", out)
+        claims = worker_claims.load_claims(self.claims)
+        self.assertNotIn("issue:99", claims)
+        self.assertNotIn("pr:5", claims)
+
+    def test_release_without_next_item_prints_only_released(self):
+        code, out = self._run_release_cli({"WORKER_STATE_NEXT_ITEM": '{"kind": "none"}'})
+        self.assertEqual(code, 0)
+        self.assertIn("RELEASED", out)
+        self.assertNotIn("NEXT", out)
+        self.assertNotIn("HINT", out)
+
+    def test_release_survives_next_item_lookup_failure(self):
+        # #3809: a GitHub/network failure in the lookup must not fail the
+        # release or roll it back.
+        code, out = self._run_release_cli({"WORKER_STATE_NEXT_ITEM_RAISES": "1"})
+        self.assertEqual(code, 0)
+        self.assertIn("RELEASED", out)
+        self.assertNotIn("NEXT", out)
 
     def test_claimed_by_other(self):
         self.hold("worker")

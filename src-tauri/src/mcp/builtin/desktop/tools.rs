@@ -34,6 +34,7 @@ fn computer_control_tool() -> MCPTool {
 
 **Notes & Best Practices:**
 - Linux requirement: Requires an active X11 or Xwayland display session ($DISPLAY).
+- Docker sessions: input is routed to the session container's own virtual display (`xdotool`, `:99`, 1280x800) when the session was created with `virtualDisplay: true`; `display_index` must be 0 or omitted and `window_pid` is not supported. Sessions without a virtual display are rejected — host input is never controlled from a Docker session.
 - Caution with `mouse_down`: Leaves the button pressed until `mouse_up` or a `click` action is invoked. Always pair `mouse_down` with `mouse_up`.
 - Key combinations can be specified either in `key` (e.g., "Ctrl+v") or with `modifiers` (e.g., key: "v", modifiers: ["ctrl"])."#
             .to_string(),

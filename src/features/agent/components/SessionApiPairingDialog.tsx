@@ -217,7 +217,10 @@ export function SessionApiPairingDialog() {
               <Input
                 id="pairing-code-input"
                 autoFocus
-                placeholder={t('settings.sessionApi.pairingCodePlaceholder', 'e.g. abc-123')}
+                placeholder={t(
+                  'settings.sessionApi.pairingCodePlaceholder',
+                  'e.g. abc-123',
+                )}
                 value={code}
                 onChange={(e) => {
                   setCode(e.target.value);

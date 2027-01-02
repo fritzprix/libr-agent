@@ -83,6 +83,29 @@ fn content_part(item: &MCPContent) -> ContentPart {
                 ))
             }
         }
+        MCPContent::Video {
+            data,
+            uri,
+            mime_type,
+        } => {
+            if has_media_data(data) {
+                ContentPart::Video {
+                    data: data.clone(),
+                    mime_type: mime_type.clone(),
+                }
+            } else {
+                let uri_label = uri
+                    .as_deref()
+                    .filter(|value| !value.is_empty())
+                    .unwrap_or("missing-uri");
+                log::warn!(
+                    "Rust LLM executor: omitting unresolved video from multimodal request: {uri_label}"
+                );
+                ContentPart::Text(format!(
+                    "[unresolved video omitted from multimodal request: {uri_label}]"
+                ))
+            }
+        }
         MCPContent::Resource { .. } => ContentPart::Unsupported("resource".to_string()),
         MCPContent::Thinking { .. } => ContentPart::Unsupported("thinking".to_string()),
         MCPContent::ToolCall { .. } => ContentPart::Unsupported("tool_call".to_string()),

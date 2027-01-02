@@ -7,6 +7,9 @@ mod check_session;
 mod check_session_results;
 mod configs;
 mod delegation;
+mod devices;
+#[cfg(test)]
+mod devices_tests;
 mod enrichment;
 #[cfg(test)]
 mod missing_param_tests;
@@ -29,6 +32,7 @@ pub use configs::{
 pub use delegation::{
     is_delegated_descendant_session, load_accessible_delegated_session, prepare_teamwork_workspace,
 };
+pub use devices::list_devices;
 pub use enrichment::{
     append_check_session_context_to_message, apply_check_session_enrichment,
     check_session_enrichment_from_metadata, check_session_enrichment_from_metadata_with_caller,

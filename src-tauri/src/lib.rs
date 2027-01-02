@@ -26,16 +26,17 @@ mod logger; // Custom file logger
 pub mod mcp; // Make public for integration tests
 pub mod media_assist;
 pub mod models;
+pub mod p2p; // Embedded iroh P2P transport for device pairing (#3658)
 pub mod profile; // prod | dev | demo runtime profile (data dir + DB)
 pub mod repositories; // Make public for integration tests
 pub mod scheduled; // Cron-backed scheduled task background worker (public for integration tests)
-mod search;
+pub mod search; // public for integration tests (#3791 privacy/isolation suite)
 pub mod server;
 pub mod services;
 pub mod session;
 pub mod session_export;
 pub mod session_isolation;
-mod state;
+pub mod state; // public for integration tests (#3791 privacy/isolation suite)
 #[cfg(feature = "gui")]
 pub mod tui; // `libragent --tui` entry and terminal set-up/restore (#2761)
 pub mod utils;
@@ -52,21 +53,22 @@ use commands::agent_commands::{
     agent_cancel_pending_prompt, agent_cancel_user_prompt, agent_cancel_workflow,
     agent_clear_all_sessions, agent_count_sessions, agent_create_session,
     agent_create_session_with_initial_message, agent_delete_attachment, agent_delete_session,
-    agent_delete_session_only, agent_execute_command, agent_execute_ui_tauri_action,
-    agent_factory_reset, agent_fork_session, agent_get_all_sessions, agent_get_available_tools,
-    agent_get_child_session_ids, agent_get_child_sessions, agent_get_compact_context,
-    agent_get_descendant_session_ids, agent_get_pending_approval_counts, agent_get_pending_queue,
-    agent_get_service_contexts, agent_get_session, agent_get_tools, agent_get_user_prompt,
-    agent_handle_compact_error, agent_handle_compact_response, agent_handle_llm_error,
-    agent_handle_llm_response, agent_handle_tool_result, agent_init_session_with_messages,
-    agent_inject_channel_message, agent_inject_channel_message_auto, agent_inject_messages,
-    agent_list_attention_sessions, agent_list_plugin_commands, agent_list_sessions,
-    agent_mark_session_viewed, agent_open_session, agent_pause_workflow,
-    agent_regenerate_last_turn, agent_report_llm_streaming_issue,
+    agent_delete_session_only, agent_edit_user_message, agent_execute_command,
+    agent_execute_ui_tauri_action, agent_factory_reset, agent_fork_session, agent_get_all_sessions,
+    agent_get_available_tools, agent_get_child_session_ids, agent_get_child_sessions,
+    agent_get_compact_context, agent_get_descendant_session_ids, agent_get_pending_approval_counts,
+    agent_get_pending_queue, agent_get_service_contexts, agent_get_session, agent_get_tools,
+    agent_get_user_prompt, agent_handle_compact_error, agent_handle_compact_response,
+    agent_handle_llm_error, agent_handle_llm_response, agent_handle_tool_result,
+    agent_init_session_with_messages, agent_inject_channel_message,
+    agent_inject_channel_message_auto, agent_inject_messages, agent_list_attention_sessions,
+    agent_list_plugin_commands, agent_list_sessions, agent_mark_session_viewed, agent_open_session,
+    agent_pause_workflow, agent_regenerate_last_turn, agent_report_llm_streaming_issue,
     agent_reset_session_tool_override, agent_respond_channel_permission,
     agent_respond_tool_approval, agent_resume_session, agent_resume_workflow, agent_send_message,
-    agent_set_execution_mode, agent_submit_user_prompt, agent_terminate_workflow,
-    agent_toggle_session_bookmark, agent_update_session_config, agent_update_session_name,
+    agent_set_execution_mode, agent_set_pending_prompt_tier, agent_submit_user_prompt,
+    agent_terminate_workflow, agent_toggle_session_bookmark, agent_update_session_config,
+    agent_update_session_name,
 };
 #[cfg(feature = "gui")]
 use commands::assistant_crud_commands::{
@@ -79,6 +81,12 @@ use commands::attachments_commands::delete_attachments;
 use commands::browser_commands::*;
 #[cfg(feature = "gui")]
 use commands::dataset_commands::export_dataset;
+#[cfg(feature = "gui")]
+use commands::device_commands::{
+    apply_peer_model_settings, generate_pairing_ticket, get_custom_relay_url, get_lan_only,
+    list_devices, preview_peer_model_settings, redeem_pairing_ticket, revoke_device,
+    set_custom_relay_url, set_lan_only, update_device_permissions,
+};
 #[cfg(feature = "gui")]
 use commands::download_commands::{
     download_binary_file, download_media_file, download_text_file, download_text_pdf,
@@ -164,6 +172,10 @@ use commands::skill_management::{
     preview_github_skill_install, preview_session_plugin_install, preview_user_skill_import,
     reset_assistant_skills, reset_user_skills, resolve_plugin_target, set_plugin_source_enabled,
 };
+#[cfg(feature = "gui")]
+use commands::startup_status_commands::get_startup_status;
+#[cfg(feature = "gui")]
+use commands::startup_warning_commands::get_startup_path_warnings;
 #[cfg(feature = "gui")]
 use commands::url_commands::{open_external_url, open_path_with_default_app};
 #[cfg(feature = "gui")]
@@ -264,6 +276,8 @@ pub(crate) fn configure_tauri_builder(
             crate::e2e_picker::e2e_take_picker_override,
             crate::e2e_ui_bridge::e2e_ui_enabled,
             crate::e2e_ui_bridge::e2e_take_invoke_failure,
+            crate::e2e_ui_bridge::e2e_take_invoke_response,
+            crate::e2e_ui_bridge::e2e_take_invoke_delay,
             crate::e2e_ui_bridge::e2e_ui_report,
             crate::e2e_ui_bridge::e2e_ui_report_dialog,
             export_and_download_zip,
@@ -366,6 +380,7 @@ pub(crate) fn configure_tauri_builder(
             agent_pause_workflow,
             agent_resume_workflow,
             agent_regenerate_last_turn,
+            agent_edit_user_message,
             agent_terminate_workflow,
             agent_cancel_workflow,
             agent_call_builtin_tool,
@@ -376,6 +391,7 @@ pub(crate) fn configure_tauri_builder(
             agent_append_tool_messages,
             agent_get_pending_queue,
             agent_cancel_pending_prompt,
+            agent_set_pending_prompt_tier,
             agent_inject_channel_message,
             agent_inject_channel_message_auto,
             agent_respond_channel_permission,
@@ -440,6 +456,19 @@ pub(crate) fn configure_tauri_builder(
             reject_session_api_pairing,
             list_session_api_keys,
             revoke_session_api_key,
+            get_startup_status,
+            get_startup_path_warnings,
+            generate_pairing_ticket,
+            redeem_pairing_ticket,
+            list_devices,
+            update_device_permissions,
+            revoke_device,
+            get_custom_relay_url,
+            set_custom_relay_url,
+            get_lan_only,
+            set_lan_only,
+            preview_peer_model_settings,
+            apply_peer_model_settings,
             export_migration,
             import_migration,
             inspect_migration,

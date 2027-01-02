@@ -49,15 +49,30 @@ pub(crate) async fn load_session_for_resume(
         .ok_or_else(|| format!("Session not found: {}", session_id))
 }
 
+/// #3866: the session metadata fields that change the frozen prompt
+/// snapshot (#3792). The resolved `AgentConfig` is keyed by the assistant
+/// binding (`assistant_id`), so a binding change counts as an
+/// `agent_config` change here.
+fn prompt_affecting_metadata_changed(old: &SessionMetadata, new: &SessionMetadata) -> bool {
+    old.name != new.name
+        || old.model != new.model
+        || old.provider != new.provider
+        || old.assistant_id != new.assistant_id
+        || old.workspace_override != new.workspace_override
+}
+
 /// Apply a resume into the in-memory active map.
 ///
 /// When the session is already loaded, metadata is replaced and the stable
-/// prompt cache is cleared so the next LLM call rebuilds it. Transient fields
-/// (running state, messages, cancellation) stay untouched. The live `status`
-/// and `status_reason` also stay: a resume must not overwrite them with a
-/// stored row that may predate startup recovery (#3210). A freshly loaded
-/// session cannot have a running workflow, so a stored `Busy` crash marker is
-/// repaired to `Paused` — the same target startup recovery uses.
+/// prompt cache is cleared **only when prompt-affecting metadata changed**
+/// (#3866): a plain pause→resume keeps the `#3792` frozen snapshot, while a
+/// changed `name`, `model`, `provider`, assistant binding, or
+/// `workspace_override` forces a rebuild on the next LLM call. Transient
+/// fields (running state, messages, cancellation) stay untouched. The live
+/// `status` and `status_reason` also stay: a resume must not overwrite them
+/// with a stored row that may predate startup recovery (#3210). A freshly
+/// loaded session cannot have a running workflow, so a stored `Busy` crash
+/// marker is repaired to `Paused` — the same target startup recovery uses.
 pub(crate) async fn activate_resumed_session(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session: &SessionMetadata,
@@ -72,12 +87,18 @@ pub(crate) async fn activate_resumed_session(
         );
         let live_status = existing_session.metadata.status.clone();
         let live_status_reason = existing_session.metadata.status_reason.clone();
+        let prompt_metadata_changed =
+            prompt_affecting_metadata_changed(&existing_session.metadata, session);
         existing_session.metadata = session.clone();
         existing_session.metadata.status = live_status;
         existing_session.metadata.status_reason = live_status_reason;
-        // Invalidate cached stable prompt — metadata (assistant binding, name) may have
-        // changed between sessions, so it must be rebuilt on the next LLM call.
-        *existing_session.cached_stable_prompt.write().await = None;
+        // #3866: invalidate the cached stable prompt only when
+        // prompt-affecting metadata (name, model, provider, assistant
+        // binding, workspace override) actually changed — an unchanged
+        // resume must not drop the #3792 frozen prompt/tools snapshot.
+        if prompt_metadata_changed {
+            *existing_session.cached_stable_prompt.write().await = None;
+        }
         crate::agent::lifecycle::set_compact_context_if_loaded(
             existing_session,
             compact_context_record,
@@ -128,6 +149,23 @@ fn cold_load_status(stored: SessionStatus, repair_allowed: bool) -> SessionStatu
     }
 }
 
+/// #3728: ensure the default session workspace + scratch directories exist on
+/// resume, the same way session creation does (`AgentSessionManager::
+/// ensure_default_session_workspace_dir`). Takes the directory service
+/// directly so the behavior is testable without the global session manager.
+/// Lenient: a creation failure is logged; the shell temp-env injection still
+/// falls back to the OS temp directory (#3728, workspace utils).
+fn ensure_default_dirs_on_resume(
+    directory_service: &crate::services::session_directory_service::SessionDirectoryService,
+    session_id: &str,
+) {
+    if let Err(error) = directory_service.ensure_workspace_dir(session_id) {
+        log::warn!(
+            "Failed to ensure default session directories for resumed session {session_id}: {error}"
+        );
+    }
+}
+
 /// Resume an existing session by loading it into active sessions
 #[allow(dead_code)]
 pub async fn resume_session(
@@ -139,6 +177,16 @@ pub async fn resume_session(
     session_id: &str,
 ) -> Result<SessionMetadata, String> {
     let session = load_session_for_resume(session_repo, session_id).await?;
+
+    // #3728: a resumed session must have its default workspace + scratch
+    // directories in place before any shell starts: the temp-env injection
+    // reads the scratch path, and sessions created before #2946 (or whose
+    // scratch dir was removed outside LibrAgent) have none. Lenient by
+    // design — the temp-env injection still falls back to the OS temp
+    // directory when creation fails (workspace utils, #3728).
+    if let Ok(session_manager) = crate::session::get_session_manager() {
+        ensure_default_dirs_on_resume(session_manager.get_directory_service(), session_id);
+    }
 
     match prepare_workspace_override(session.workspace_override.as_deref()) {
         WorkspaceOverridePrep::Register(path) => {
@@ -240,6 +288,7 @@ pub async fn resume_session(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::llm::prompt::CachedPromptSnapshot;
     use crate::repositories::InMemorySessionRepository;
     use tempfile::TempDir;
 
@@ -325,7 +374,12 @@ mod tests {
             Arc::new(ContextRegistry::new()),
             None,
         );
-        *active.cached_stable_prompt.write().await = Some("stale-stable-prompt".to_string());
+        *active.cached_stable_prompt.write().await = Some(CachedPromptSnapshot {
+            source_key: "stale-key".to_string(),
+            stable_prefix: "stale-stable-prompt".to_string(),
+            cacheable_context: None,
+            tools: None,
+        });
         active_sessions
             .write()
             .await
@@ -342,6 +396,87 @@ mod tests {
         assert!(
             loaded.cached_stable_prompt.read().await.is_none(),
             "resume must invalidate the cached stable prompt"
+        );
+    }
+
+    /// #3866: a plain pause→resume with unchanged prompt-affecting metadata
+    /// must keep the #3792 frozen prompt/tools snapshot.
+    #[tokio::test]
+    async fn activate_resumed_session_keeps_stable_prompt_when_metadata_unchanged() {
+        let session_id = "already-active-unchanged";
+        let stored = host_session(session_id, None);
+        let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+
+        let active = AgentSession::new(
+            host_session(session_id, None),
+            Arc::new(ContextRegistry::new()),
+            None,
+        );
+        *active.cached_stable_prompt.write().await = Some(CachedPromptSnapshot {
+            source_key: "frozen-key".to_string(),
+            stable_prefix: "frozen-stable-prompt".to_string(),
+            cacheable_context: None,
+            tools: None,
+        });
+        active_sessions
+            .write()
+            .await
+            .insert(session_id.to_string(), active);
+
+        activate_resumed_session(&active_sessions, &stored, None).await;
+
+        let guard = active_sessions.read().await;
+        let loaded = guard.get(session_id).expect("still active");
+        let snapshot = loaded.cached_stable_prompt.read().await;
+        assert!(
+            snapshot.is_some(),
+            "an unchanged resume must keep the frozen stable prompt"
+        );
+        assert_eq!(
+            snapshot.as_ref().expect("snapshot").source_key,
+            "frozen-key"
+        );
+    }
+
+    /// #3866: changing prompt-affecting metadata (here the model) on resume
+    /// must still clear the frozen snapshot.
+    #[tokio::test]
+    async fn activate_resumed_session_clears_stable_prompt_when_prompt_metadata_changes() {
+        let session_id = "already-active-changed";
+        let stored = SessionMetadata {
+            model: "gpt-5.4".to_string(),
+            provider: "anthropic".to_string(),
+            ..host_session(session_id, None)
+        };
+        let active_sessions = Arc::new(RwLock::new(HashMap::new()));
+
+        let active = AgentSession::new(
+            host_session(session_id, None),
+            Arc::new(ContextRegistry::new()),
+            None,
+        );
+        *active.cached_stable_prompt.write().await = Some(CachedPromptSnapshot {
+            source_key: "frozen-key".to_string(),
+            stable_prefix: "frozen-stable-prompt".to_string(),
+            cacheable_context: None,
+            tools: None,
+        });
+        active_sessions
+            .write()
+            .await
+            .insert(session_id.to_string(), active);
+
+        activate_resumed_session(&active_sessions, &stored, None).await;
+
+        let guard = active_sessions.read().await;
+        let loaded = guard.get(session_id).expect("still active");
+        assert!(
+            loaded.cached_stable_prompt.read().await.is_none(),
+            "a model/provider change on resume must invalidate the cached stable prompt"
+        );
+        assert_eq!(
+            loaded.metadata.model, "gpt-5.4",
+            "the changed metadata still updates"
         );
     }
 
@@ -458,5 +593,42 @@ mod tests {
             cold_load_status(SessionStatus::Paused, false),
             SessionStatus::Paused
         );
+    }
+
+    // #3728: resuming a session whose scratch dir was removed must recreate
+    // it, and the shell's first $TMPDIR write must succeed — the exact
+    // failure observed on sessions created before #2946.
+    #[test]
+    fn resumed_session_with_removed_scratch_dir_gets_a_writable_tmpdir() {
+        let temp = TempDir::new().expect("tempdir");
+        let manager = crate::session::SessionManager::new_with_base_dir(temp.path().to_path_buf())
+            .expect("session manager");
+        let session_id = "pre-2946-session";
+        let service = manager.get_directory_service();
+        service
+            .ensure_workspace_dir(session_id)
+            .expect("session creation ensures the dirs");
+        let scratch = service.get_scratch_dir_unverified(session_id);
+        std::fs::remove_dir_all(&scratch).expect("remove scratch dir");
+        assert!(!scratch.exists(), "precondition: scratch dir removed");
+
+        // The two resume-side pieces, in resume order: ensure the default
+        // dirs, then inject the shell temp env.
+        ensure_default_dirs_on_resume(service, session_id);
+        let mut env = std::collections::HashMap::new();
+        crate::mcp::builtin::workspace::utils::set_host_session_temp_env(
+            &manager, session_id, &mut env,
+        );
+
+        let tmpdir = env.get("TMPDIR").expect("TMPDIR injected");
+        assert_eq!(
+            std::path::Path::new(tmpdir),
+            scratch.as_path(),
+            "TMPDIR must point at the recreated scratch directory"
+        );
+        let first_write = std::path::Path::new(tmpdir).join("regression-rust.log");
+        std::fs::write(&first_write, b"first write after resume")
+            .expect("first $TMPDIR write succeeds");
+        assert!(first_write.is_file());
     }
 }

@@ -171,7 +171,10 @@ export function EnvVarsForm({
                         handleUpdateEnvVar(item.id, 'key', e.target.value)
                       }
                       className="h-8 text-sm font-mono"
-                      aria-label="Environment variable key"
+                      aria-label={t(
+                        'mcpServer.dialog.envVarKeyAriaLabel',
+                        'Environment variable key',
+                      )}
                     />
                   </div>
                   <div className="flex-1">
@@ -186,7 +189,10 @@ export function EnvVarsForm({
                       }
                       type="password" // Mask values for security
                       className="h-8 text-sm font-mono"
-                      aria-label="Environment variable value"
+                      aria-label={t(
+                        'mcpServer.dialog.envVarValueAriaLabel',
+                        'Environment variable value',
+                      )}
                     />
                   </div>
                   <Tooltip>

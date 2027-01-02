@@ -15,16 +15,28 @@ const WORKSPACE_INSTRUCTION_FILES: &[&str] = &["agents.md", "AGENTS.md", "CLAUDE
 const SOUL_INSTRUCTION_FILES: &[&str] =
     &[".github/SOUL.md", "SOUL.md", ".github/soul.md", "soul.md"];
 
-const STABLE_PROMPT_KEY_PREFIX: &str = "<!-- stable-key:";
-
-fn encode_cached_stable_prompt(source_key: &str, prompt: &str) -> String {
-    format!("{STABLE_PROMPT_KEY_PREFIX}{source_key} -->\n{prompt}")
-}
-
-fn decode_cached_stable_prompt(cached: &str) -> Option<(&str, &str)> {
-    let rest = cached.strip_prefix(STABLE_PROMPT_KEY_PREFIX)?;
-    let (source_key, prompt) = rest.split_once(" -->\n")?;
-    Some((source_key, prompt))
+/// Frozen prompt payload cached in [`AgentSession::cached_stable_prompt`] (#3792).
+///
+/// In compaction mode the orchestrator reuses `stable_prefix`,
+/// `cacheable_context`, and `tools` byte-for-byte until the snapshot is
+/// cleared (compaction finish, `/clear`, resume, reload, `tool__selectTools`,
+/// model switch), so mid-session drift in instruction files, lessons,
+/// workspace overrides, or proxy bindings cannot break provider prompt-cache
+/// hits. Window mode reuses only `stable_prefix` by `source_key` and rebuilds
+/// the rest live.
+#[derive(Debug, Clone)]
+pub struct CachedPromptSnapshot {
+    /// Agent-config + instruction-fingerprint key of `stable_prefix`.
+    pub source_key: String,
+    /// Sections 1–3 plus lessons — the provider-cached prefix body.
+    pub stable_prefix: String,
+    /// Cacheable volatile fragment (hook context + `Stable` service contexts);
+    /// `None` when it was empty at build time.
+    pub cacheable_context: Option<String>,
+    /// Provider tool array frozen for compaction mode. The request
+    /// orchestrator populates it on the first frozen request; window mode
+    /// leaves it `None`.
+    pub tools: Option<Vec<crate::mcp::types::MCPTool>>,
 }
 
 fn get_session_workspace_dir(session_id: &str) -> Option<std::path::PathBuf> {
@@ -243,6 +255,12 @@ pub(crate) struct SessionSystemPromptSplit {
 /// - `has_turn_hook_context` — `true` when `take_turn_hook_context` consumed
 ///   non-empty queued hook `additionalContext` for this request.
 ///
+/// `freeze_until_compaction` (#3792) selects the compaction strategy: when
+/// `true`, an existing [`CachedPromptSnapshot`] is reused verbatim — no
+/// source-key recomputation and no instruction/lesson reads — until compaction
+/// clears it. When `false` (window mode), `stable_prefix` keeps its
+/// `source_key`/fingerprint reuse and everything else stays live.
+///
 /// Rust owns the final request layout. Callers pass both parts into the backend
 /// request-layout builder, which decides whether volatile context becomes part
 /// of the stable prompt or a synthetic tail message for the target provider.
@@ -250,6 +268,7 @@ pub(crate) async fn build_session_system_prompt_split(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     proxy_manager: &Arc<MCPServiceProxyManager>,
     session_id: &str,
+    freeze_until_compaction: bool,
 ) -> Result<SessionSystemPromptSplit, String> {
     // --- Read session state under a short-lived read lock ---
     let (session_metadata, context_registry, cached_stable_prompt_arc) = {
@@ -266,6 +285,32 @@ pub(crate) async fn build_session_system_prompt_split(
     };
 
     let agent_config = crate::agent::resolve_agent_config(&session_metadata).await?;
+
+    // --- Compaction mode (#3792): reuse the frozen snapshot verbatim ---
+    // The volatile per-turn sections stay live either way.
+    if freeze_until_compaction {
+        let frozen = cached_stable_prompt_arc.read().await.clone();
+        if let Some(snapshot) = frozen {
+            let proxy = proxy_manager.get_proxy(session_id).await;
+            let (_frozen_cacheable, session_context, has_turn_hook_context) =
+                build_volatile_sections_split(
+                    Some(context_registry),
+                    proxy,
+                    agent_config.id.as_deref(),
+                    Some(session_id),
+                )
+                .await;
+            return Ok(SessionSystemPromptSplit {
+                stable_prompt: join_stable_and_cacheable(
+                    &snapshot.stable_prefix,
+                    snapshot.cacheable_context.as_deref(),
+                ),
+                session_context,
+                has_turn_hook_context,
+            });
+        }
+    }
+
     // After compaction or `/clear` the cached prefix may be reused, but the
     // instructions are loaded into a new context (#3008).
     if crate::services::hooks::lifecycle::take_instruction_reload(session_id) {
@@ -279,44 +324,14 @@ pub(crate) async fn build_session_system_prompt_split(
         file_fingerprint
     );
 
-    // --- Build (or reuse) stable prefix ---
-    let stable_prefix = {
-        let cached = cached_stable_prompt_arc.read().await;
-        if let Some(ref existing) = *cached {
-            if let Some((cached_key, cached_prompt)) = decode_cached_stable_prompt(existing) {
-                if cached_key == source_key {
-                    cached_prompt.to_string()
-                } else {
-                    drop(cached);
-                    build_and_cache_stable_prefix(
-                        &cached_stable_prompt_arc,
-                        &agent_config,
-                        session_id,
-                        &source_key,
-                    )
-                    .await
-                }
-            } else {
-                drop(cached);
-                build_and_cache_stable_prefix(
-                    &cached_stable_prompt_arc,
-                    &agent_config,
-                    session_id,
-                    &source_key,
-                )
-                .await
-            }
-        } else {
-            drop(cached);
-            build_and_cache_stable_prefix(
-                &cached_stable_prompt_arc,
-                &agent_config,
-                session_id,
-                &source_key,
-            )
-            .await
-        }
-    };
+    // --- Reuse (window mode: by source key) or build the stable prefix ---
+    let stable_prefix = reuse_or_build_stable_prefix(
+        &cached_stable_prompt_arc,
+        &agent_config,
+        session_id,
+        &source_key,
+    )
+    .await;
 
     // --- Build per-turn sections fresh each call ---
     let proxy = proxy_manager.get_proxy(session_id).await;
@@ -329,11 +344,17 @@ pub(crate) async fn build_session_system_prompt_split(
         )
         .await;
 
-    let stable_prompt = if cacheable_context.trim().is_empty() {
-        stable_prefix
-    } else {
-        format!("{}\n{}", stable_prefix, cacheable_context)
-    };
+    // --- Refresh the snapshot's cacheable fragment for the next request ---
+    {
+        let mut guard = cached_stable_prompt_arc.write().await;
+        if let Some(snapshot) = guard.as_mut() {
+            if snapshot.source_key == source_key {
+                snapshot.cacheable_context = non_empty_cacheable(&cacheable_context);
+            }
+        }
+    }
+
+    let stable_prompt = join_stable_and_cacheable(&stable_prefix, Some(&cacheable_context));
 
     Ok(SessionSystemPromptSplit {
         stable_prompt,
@@ -342,21 +363,67 @@ pub(crate) async fn build_session_system_prompt_split(
     })
 }
 
-async fn build_and_cache_stable_prefix(
-    cached_stable_prompt_arc: &Arc<RwLock<Option<String>>>,
+/// The cacheable fragment as it is stored: `None` when it would not change
+/// the rendered prompt anyway.
+fn non_empty_cacheable(cacheable_context: &str) -> Option<String> {
+    if cacheable_context.trim().is_empty() {
+        None
+    } else {
+        Some(cacheable_context.to_string())
+    }
+}
+
+/// `stable_prefix` + the cacheable fragment, with the trim rule the pre-split
+/// join made before concatenating.
+fn join_stable_and_cacheable(stable_prefix: &str, cacheable_context: Option<&str>) -> String {
+    match cacheable_context {
+        Some(context) if !context.trim().is_empty() => {
+            format!("{}\n{}", stable_prefix, context)
+        }
+        _ => stable_prefix.to_string(),
+    }
+}
+
+/// Reuse the cached stable prefix while its `source_key` still matches
+/// (window mode fingerprint reuse, #3008), otherwise build one and store a
+/// fresh [`CachedPromptSnapshot`]. The cacheable fragment is refreshed by the
+/// caller and the frozen tools by the orchestrator (#3792).
+async fn reuse_or_build_stable_prefix(
+    cached_stable_prompt_arc: &Arc<RwLock<Option<CachedPromptSnapshot>>>,
     agent_config: &crate::agent::AgentConfig,
     session_id: &str,
     source_key: &str,
 ) -> String {
-    let mut write_guard = cached_stable_prompt_arc.write().await;
-    if let Some(ref existing) = *write_guard {
-        if let Some((cached_key, cached_prompt)) = decode_cached_stable_prompt(existing) {
-            if cached_key == source_key {
-                return cached_prompt.to_string();
-            }
+    if let Some(snapshot) = cached_stable_prompt_arc.read().await.as_ref() {
+        if snapshot.source_key == source_key {
+            return snapshot.stable_prefix.clone();
         }
     }
 
+    let built = build_stable_prefix_uncached(agent_config, session_id).await;
+
+    let mut write_guard = cached_stable_prompt_arc.write().await;
+    if let Some(existing) = write_guard.as_ref() {
+        if existing.source_key == source_key {
+            // A concurrent request already cached the same key.
+            return existing.stable_prefix.clone();
+        }
+    }
+    *write_guard = Some(CachedPromptSnapshot {
+        source_key: source_key.to_string(),
+        stable_prefix: built.clone(),
+        cacheable_context: None,
+        tools: None,
+    });
+    built
+}
+
+/// Build the stable prefix body (sections 1–3 + lessons) without touching the
+/// cache. Fires `InstructionsLoaded` for the loaded workspace instructions.
+async fn build_stable_prefix_uncached(
+    agent_config: &crate::agent::AgentConfig,
+    session_id: &str,
+) -> String {
     let soul_instruction = load_soul_instruction(session_id).await;
     let workspace_instructions = load_workspace_agent_instructions(session_id).await;
     announce_instructions_loaded(session_id, &workspace_instructions);
@@ -384,7 +451,6 @@ async fn build_and_cache_stable_prefix(
         stable.push_str(&lessons);
         stable.push_str("\n</active_operational_lessons>");
     }
-    *write_guard = Some(encode_cached_stable_prompt(source_key, &stable));
     stable
 }
 
@@ -402,7 +468,8 @@ pub async fn build_session_system_prompt(
         stable_prompt,
         session_context,
         ..
-    } = build_session_system_prompt_split(active_sessions, proxy_manager, session_id).await?;
+    } = build_session_system_prompt_split(active_sessions, proxy_manager, session_id, false)
+        .await?;
 
     match session_context.render_or_none() {
         Some(rendered) => Ok(format!("{}\n{}", stable_prompt, rendered)),

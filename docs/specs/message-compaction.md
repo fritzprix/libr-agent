@@ -211,42 +211,41 @@ Example:
 
 That is why checkpoint truth must be stored on messages and persisted in the DB.
 
-### 4.4 Media budget
+### 4.4 Media handling
 
 Token preflight counts every media (image/audio) part as a fixed ~1000-token
-placeholder, so token fit alone cannot bound media-heavy histories: hosted
-providers also reject requests by image count or payload size, and those
-rejections are not context overflows the media-assist fallback recovers
-(`llm-client/src/provider.rs` classifies only context-size errors; the
-fallback recovers HTTP 415 and 400/422 only when the error text matches a
-word-bounded singular multimodal hint — "too many images" and 413 payload
-rejections slip through). The budget must therefore be enforced on send, not
-on rejection.
+placeholder, so a media-heavy history overflows the token gate exactly when
+its estimated prompt does. The proactive media-item budget of #3500
+(`MAX_LIVE_MEDIA_ITEMS = 16`) was removed by #3855: the item count no longer
+caps the live prompt, because it compacted healthy histories whose tokens
+still fit while hosted providers' real image-count and payload rejections
+still slipped through as hard failures.
 
-Rules (#3500):
+Rules (#3855):
 
-1. The outbound selection keeps at most `MAX_LIVE_MEDIA_ITEMS` media parts live
-   between compactions (`rust_executor/media_hydration.rs`; count-based, a
-   proxy for payload bytes).
-2. The budget is enforced on every outbound send under every context strategy
-   (`completion/request/orchestration/token_limit.rs`):
-   - Under a sliding-window strategy (no compaction runs), an over-budget
-     selection is capped directly before send.
-   - Under the compaction strategy, when tokens fit but the selection exceeds
-     the media budget, preflight first runs best-effort compaction under the
-     same resume-fit split contract (§5.2). If compaction cannot reduce the
-     media (no ownership-safe split exists, the same-tail guard declines, or
-     compaction fails), the request is sent with media capped to the budget —
-     the bounded-send guarantee: the wire never exceeds the budget.
-3. The compaction-summary LLM request caps media the same way before
-   hydration: media beyond the budget becomes a text placeholder, so the
-   recovery path itself cannot be rejected for media limits.
-4. Normal-turn hydration stays append-only: the media budget never rewrites
-   historical media per turn. The outbound prefix changes only when compaction
-   rebuilds it — except in the over-budget state itself, where the capped send
-   slides the prefix (the alternative is provider rejection). A single tool
-   chain larger than the budget self-heals at the next compaction that can
-   fold it into the summary.
+1. One shared outbound media pipeline. The normal completion and the
+   compaction-summary request both run `prepare_outbound_media_messages`
+   (`completion.rs`): hydrate workspace media, cap oversized video parts,
+   strip media already rejected on this route. There is no cap branch — the
+   two paths produce byte-identical media parts for the same history.
+2. The token gate is the only proactive bound
+   (`completion/request/orchestration/token_limit.rs`): when the conservative
+   estimate (media placeholder + text tokens + system/tools) reaches
+   `maxInputContext`, the compaction strategy runs best-effort preflight
+   compaction under the same resume-fit split contract (§5.2); the
+   sliding-window strategy sends the selection as-is.
+3. Provider payload rejections are recovered reactively.
+   `llm-client/src/provider.rs` classifies any HTTP 413 and image-count HTTP
+   400 rejections ("too many images", "maximum number of images",
+   `limit-mm-per-prompt`, "at most N images") as `ErrorKind::ContextOverflow`
+   (#3377 contract extended), which steps the same compaction / media-drop
+   recovery ladder instead of failing the turn. The media-assist fallback
+   keeps recovering its own shapes (HTTP 415 and 400/422 multimodal hints).
+4. Normal-turn hydration stays append-only, unconditionally: media leaves the
+   prompt only when compaction rebuilds the prefix (summary + retained tail)
+   or when reactive recovery drops rejected media. Nothing rewrites
+   historical media per turn, and there is no capped-send prefix slide — the
+   outbound prefix is stable across turns whenever the provider accepts it.
 
 ---
 
@@ -418,7 +417,7 @@ Therefore compaction must:
    Active Request / Required References / Current State / Recent Tool Results /
    Next Actions / Fallback Note; Working Intent + Recent User Requests (+ any
    remaining Must gap-fill) come from `ensure_must_and_intent_sections`
-8. if the artifact spill write fails, keep the fallback summary path alive anyway;
+9. if the artifact spill write fails, keep the fallback summary path alive anyway;
    artifact persistence is best-effort, not a gate on resume
 
 ### 5.6 Prompt-cache alignment for the compaction LLM call

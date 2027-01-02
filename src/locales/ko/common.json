@@ -1,5 +1,18 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "앱 데이터가 공유 위치에 있습니다",
+    "reasonOutsideHome": "홈 폴더 외부",
+    "reasonSharedWritable": "다른 사용자가 쓸 수 있음",
+    "gate": {
+      "phasePending": "시작 중…",
+      "phaseEncryptingDb": "데이터베이스를 암호화하는 중…",
+      "phaseBackingUp": "데이터베이스를 백업하는 중…",
+      "phaseMigrating": "데이터베이스를 마이그레이션하는 중…",
+      "errorTitleFallback": "시작이 중단되었습니다",
+      "errorDetails": "세부 정보"
+    }
+  },
   "assistant": {
     "nameLabel": "어시스턴트 이름 *",
     "namePlaceholder": "어시스턴트 이름을 입력하세요...",
@@ -176,12 +189,94 @@
     "history": "기록",
     "bookmarked": "북마크",
     "scheduledTasks": "예약된 작업",
+    "devices": "기기",
     "session": "세션",
     "knowledge": "지식",
     "org": "조직",
     "expandSession": "하위 세션 펼치기",
     "collapseSession": "하위 세션 접기",
     "loadingSessionChildren": "하위 세션 불러오는 중"
+  },
+  "devices": {
+    "title": "기기",
+    "description": "이 기기를 다른 기기와 페어링하고 원격으로 무엇을 할 수 있는지 관리합니다.",
+    "pair": {
+      "title": "기기 페어링",
+      "description": "페어링 티켓을 다른 기기와 공유하거나, 그 기기가 보여주는 티켓을 입력하세요.",
+      "generate": "페어링 티켓 생성",
+      "copy": "티켓 복사",
+      "copyFailed": "티켓을 복사하지 못했습니다",
+      "copied": "티켓을 복사했습니다",
+      "expires": "만료 시각: {{time}}",
+      "paired": "{{name}} 기기가 페어링되었습니다",
+      "redeemLabel": "다른 기기에서 받은 티켓",
+      "redeemPlaceholder": "페어링 티켓을 붙여넣으세요",
+      "redeem": "페어링"
+    },
+    "relay": {
+      "title": "사용자 지정 릴레이 URL",
+      "description": "필요 시 직접 운영하는 릴레이 서버를 통해 연결합니다.",
+      "lanOnly": {
+        "label": "LAN 전용 (공개 릴레이 미사용)",
+        "description": "공개 릴레이 없이 같은 네트워크의 기기에서만 연결합니다. 사용자 지정 릴레이 URL이 이 설정보다 우선합니다. 앱을 다시 시작하면 적용됩니다.",
+        "saved": "LAN 전용 설정을 저장했습니다"
+      },
+      "placeholder": "https://relay.example:443",
+      "save": "저장",
+      "saved": "릴레이 URL을 저장했습니다",
+      "cleared": "릴레이 URL을 지웠습니다",
+      "restartHint": "실행 중인 연결은 앱을 다시 시작할 때까지 현재 릴레이를 그대로 사용합니다."
+    },
+    "p2pUnavailable": "기기 연결 기능이 시작되지 않아 다른 기기의 온라인 상태를 확인할 수 없습니다. 앱을 다시 실행한 뒤 시도해 주세요.",
+    "list": {
+      "title": "페어링된 기기",
+      "loading": "기기를 불러오는 중…",
+      "empty": "페어링된 기기가 없습니다. 이 기기에서 티켓을 생성하거나 다른 기기의 티켓을 입력해 페어링하세요.",
+      "online": "온라인",
+      "offline": "오프라인"
+    },
+    "device": {
+      "delegation": "원격 제어 허용",
+      "maxMode": "최대 실행 모드",
+      "workspaceRoot": "작업 공간 경로 (선택)",
+      "workspaceRootPlaceholder": "/허용할_작업_공간/경로",
+      "revoke": "연결 해제",
+      "revoked": "{{name}} 기기를 제거했습니다",
+      "permissionsSaved": "권한을 저장했습니다",
+      "lastSeen": "마지막 확인 {{time}}",
+      "saving": "저장 중..."
+    },
+    "mode": {
+      "normal": "기본",
+      "yolo": "YOLO",
+      "unsafe": "Full Auto"
+    },
+    "import": {
+      "title": "{{name}}의 모델 설정 가져오기",
+      "description": "{{name}}에서 가져올 항목을 선택하세요. 가져오기를 클릭하기 전까지는 아무것도 저장되지 않습니다.",
+      "includeApiKeys": "API 키 포함",
+      "loading": "설정 확인 중…",
+      "nothing": "가져올 항목이 없습니다 — 이 기기가 이미 일치합니다.",
+      "missingTitle": "추가될 항목",
+      "conflictsTitle": "충돌",
+      "overwrite": "덮어쓰기",
+      "keepLocal": "로컬 유지",
+      "import": "가져오기",
+      "importing": "가져오는 중…",
+      "cancel": "취소",
+      "success": "설정 {{added}}개를 가져오고, {{overwritten}}개를 덮어쓰고, 로컬 값 {{kept}}개를 유지했습니다",
+      "promptTitle": "{{name}}의 모델 설정을 가져올까요?",
+      "promptDescription": "페어링한 기기의 빠져 있는 모델 및 제공자 설정을 추가합니다. 이미 존재하는 설정의 처리 방식은 직접 선택합니다.",
+      "promptImport": "설정 가져오기",
+      "promptDismiss": "나중에",
+      "kind": {
+        "serviceConfig": "제공자",
+        "customProvider": "사용자 정의 제공자",
+        "preferredModel": "선호 모델",
+        "fallbackModel": "대체 모델",
+        "complexityModelMapping": "복잡도별 모델 매핑"
+      }
+    }
   },
   "history": {
     "refresh": "새로고침"
@@ -365,6 +460,8 @@
     "saved": "설정이 저장되었습니다",
     "saving": "저장 중...",
     "saveFailed": "설정 저장에 실패했습니다",
+    "loadFailedTitle": "설정 불러오기 실패",
+    "loadFailedBody": "설정을 불러오지 못했습니다. 오류 세부 정보:",
     "savedRestartRequired": "설정이 저장되었습니다. 일부 설정은 앱을 다시 시작한 뒤 적용됩니다.",
     "applyChanges": "변경사항 적용",
     "language": {
@@ -1127,6 +1224,8 @@
       "customVarsLabel": "사용자 지정 변수",
       "envVarKeyPlaceholder": "키 (예: API_KEY)",
       "envVarValuePlaceholder": "값",
+      "envVarKeyAriaLabel": "환경 변수 키",
+      "envVarValueAriaLabel": "환경 변수 값",
       "envVarDesc": "프로세스에 전달할 환경 변수입니다(예: API 키).",
       "urlLabel": "URL",
       "urlPlaceholder": "https://api.example.com/mcp",
@@ -1140,11 +1239,37 @@
       "required": "필수",
       "noUserConfigNeeded": "추가 설정이 필요하지 않습니다. 설치를 누르면 확장 기능이 추가됩니다.",
       "oauthAdvancedHint": "엔드포인트, 스코프, PKCE는 고급 설정에서 확인할 수 있습니다.",
+      "clientIdPlaceholder": "예: slack-mcp-client-id",
+      "clientSecretPlaceholder": "기밀 클라이언트를 사용하는 경우 클라이언트 시크릿을 입력하세요",
+      "scopesPlaceholder": "예: search:read.public, chat:write",
+      "authEndpointLabel": "인증 엔드포인트",
+      "authMethodLabel": "인증 방식",
+      "authMethodNone": "없음 / 토큰(Bearer)",
+      "authMethodOAuth": "OAuth 2.1",
+      "clientIdLabel": "클라이언트 ID",
+      "clientSecretLabel": "클라이언트 시크릿",
+      "clientSecretOptional": "(선택)",
+      "discoveryUrlDesc": "RFC 8414 OAuth 인증 서버 메타데이터 엔드포인트입니다. (다른 입력보다 우선합니다.)",
+      "discoveryUrlLabel": "디스커버리 URL",
+      "installHint": "설치를 누르면 즉시 저장됩니다. 연결과 패키지 다운로드가 백그라운드에서 진행되며 준비될 때까지 확장 기능 카드에 '검증 중...' 상태가 표시됩니다.",
+      "logoDesc": "서버 카드에 표시되는 아이콘 URL (선택)",
+      "logoLabel": "로고 URL",
+      "logoPlaceholder": "https://example.com/logo.png",
+      "oauthConfigHeader": "OAuth 2.1 설정",
+      "or": "또는",
+      "scopesDesc": "쉼표로 구분합니다. 스코프 이름에 쉼표를 포함할 수 없습니다.",
+      "scopesLabel": "스코프",
+      "tokenEndpointLabel": "토큰 엔드포인트",
+      "usePkceDisabledDesc": "PKCE를 지원하지 않는 제공자에서만 끄세요. 기밀 클라이언트는 대신 클라이언트 시크릿을 사용해야 합니다.",
+      "usePkceEnabledDesc": "클라이언트 시크릿이 없는 공개 클라이언트에 권장합니다.",
+      "usePkceLabel": "PKCE 사용 (Proof Key for Code Exchange)",
       "customHeadersLabel": "사용자 지정 헤더",
       "addHeader": "헤더 추가",
       "noCustomHeaders": "사용자 지정 헤더가 없습니다.",
       "headerKeyPlaceholder": "키 (예: User-Agent)",
       "headerValuePlaceholder": "값",
+      "headerKeyAriaLabel": "사용자 지정 헤더 키",
+      "headerValueAriaLabel": "사용자 지정 헤더 값",
       "removeHeader": "헤더 {{key}} 제거",
       "removeUnnamedHeader": "이름 없는 헤더 제거",
       "removeEnvVar": "환경 변수 {{key}} 제거",
@@ -1306,13 +1431,7 @@
           "잠재된 생각을",
           "설익은 아이디어를"
         ],
-        "flavors": [
-          "...",
-          " 🌪️",
-          " 🥐",
-          " 🐾",
-          " ✨"
-        ]
+        "flavors": ["...", " 🌪️", " 🥐", " 🐾", " ✨"]
       }
     },
     "messages": {
@@ -1504,6 +1623,7 @@
       "previewTitle": "파일 미리보기",
       "previewMode": "미리보기",
       "sourceMode": "소스 코드",
+      "breadcrumb": "파일 경로",
       "openInDefaultApp": "기본 앱으로 열기",
       "copyContent": "내용 복사",
       "contentCopied": "내용이 클립보드에 복사되었습니다",
@@ -1700,9 +1820,11 @@
       "sendAriaLabel": "메시지 보내기",
       "sendTooltip": "보내기",
       "queueAriaLabel": "메시지 대기열에 추가",
-      "queueTooltip": "메시지 대기열에 추가",
-      "keyboardHints": "Enter는 메시지를 보냅니다. Shift+Enter는 줄바꿈입니다. 추천 목록이 열려 있으면 방향키로 이동하고 Enter로 선택합니다.",
-      "busyAttachHint": "첨부한 파일은 다음 메시지와 함께 전송됩니다."
+      "queueTooltip": "메시지 대기열에 추가. {{shortcut}}는 대기열의 다음 프롬프트를 바로 실행합니다.",
+      "keyboardHints": "Enter는 메시지를 보냅니다. Shift+Enter는 줄바꿈입니다. {{shortcut}}는 대기열의 다음 프롬프트를 바로 실행합니다. 추천 목록이 열려 있으면 방향키로 이동하고 Enter로 선택합니다.",
+      "busyAttachHint": "첨부한 파일은 다음 메시지와 함께 전송됩니다.",
+      "editingBanner": "이 메시지를 수정하고 있어요. 보내면 이 메시지와 이후의 메시지들이 삭제되고 에이전트가 이 지점부터 다시 실행돼요.",
+      "editingCancel": "취소"
     },
     "toolGroup": {
       "header_one": "도구 실행 ({{count}}회 호출)",
@@ -1882,7 +2004,18 @@
       "cancel": "대기 중인 프롬프트 취소",
       "cancelNamed": "대기 중인 프롬프트 취소: {{preview}}",
       "cancelFailed": "대기 중인 프롬프트를 취소하지 못했습니다. 다시 시도해 주세요.",
-      "more": "+{{count}}개 더"
+      "tierIdle": "현재 작업이 끝난 후",
+      "tierImmediate": "다음 턴에 실행",
+      "promote": "다음 턴으로 올리기",
+      "demote": "현재 작업이 끝난 후로 내리기",
+      "promoteNamed": "다음 턴으로 올리기: {{preview}}",
+      "demoteNamed": "현재 작업이 끝난 후로 내리기: {{preview}}",
+      "tierUpdateFailed": "실행 시점을 변경하지 못했습니다. 다시 시도해 주세요.",
+      "nextToRun": "다음 실행",
+      "more": "+{{count}}개 더",
+      "attachmentCount_one": "{{count}}개 첨부파일",
+      "attachmentCount_other": "{{count}}개 첨부파일",
+      "queuedPrompt": "대기 중인 프롬프트"
     },
     "bubble": {
       "toolError": "도구 호출이 완료되지 않았습니다",
@@ -1935,7 +2068,7 @@
         "regenerateTooltip": "응답 다시 생성",
         "regenerateError": "응답을 다시 생성하지 못했습니다",
         "editAria": "메시지 편집",
-        "editTooltip": "메시지를 입력창으로 보내 수정",
+        "editTooltip": "이 메시지를 수정하고 에이전트를 다시 실행해요",
         "forkAria": "포크",
         "forkTooltip": "여기서 포크",
         "forkError": "대화 포크에 실패했습니다"
@@ -1992,7 +2125,8 @@
       "retrySessionStart": "세션 다시 시작",
       "retrySessionStartFailed": "세션을 다시 시작하지 못했습니다.",
       "preparingDocker": "Docker 작업 공간을 준비하는 중 ({{image}})",
-      "sendFailed": "메시지를 보내지 못했습니다. 다시 시도해 주세요."
+      "sendFailed": "메시지를 보내지 못했습니다. 다시 시도해 주세요.",
+      "editFailed": "메시지를 수정하지 못했습니다. 다시 시도해 주세요."
     },
     "mediaRenderer": {
       "failedToLoadImage": "이미지를 불러오지 못했습니다",
@@ -2364,6 +2498,16 @@
     "waitLine": "팁 · {{title}}",
     "waitOpenHint": "열기: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "다른 기기에서 세션을 실행해요",
+        "body": "기기 화면에서 컴퓨터를 페어링하세요. 서로 다른 네트워크에 있어도 연결되고, 새 세션을 이 기기 대신 페어링된 기기에서 실행할 수 있어요.",
+        "cta": "기기 열기"
+      },
+      "pendingQueuePromote": {
+        "title": "대기 중인 메시지를 먼저 실행해요",
+        "body": "에이전트가 작업 중일 때 보낸 메시지는 대기 중인 프롬프트에 쌓여요. 다음 턴으로 올리기 버튼으로 순서를 앞당길 수 있어요.",
+        "cta": "채팅 열기"
+      },
       "starterTasks": {
         "title": "예약 작업 템플릿으로 시작해요",
         "body": "Daily Standup, 뉴스 모니터링 등 원클릭 자동화 템플릿이 Scheduled Tasks에 준비되어 있어요.",
@@ -2446,7 +2590,7 @@
       },
       "editAndResend": {
         "title": "내 메시지를 수정해서 다시 보내요",
-        "body": "내 메시지 액션에서 Edit를 선택하면 입력창으로 다시 불러올 수 있어요. 수정한 뒤 다시 보내면 됩니다.",
+        "body": "내 메시지 액션에서 Edit를 선택해요. 수정한 메시지를 보내면 해당 메시지와 이후의 메시지들이 삭제되고 에이전트가 그 지점부터 다시 실행돼요.",
         "cta": "채팅 열기"
       }
     }

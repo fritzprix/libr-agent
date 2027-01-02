@@ -165,6 +165,8 @@ function applyOpenSessionPayload(
   }
   setters.setHasOlderMessages(response.messages.hasMoreBefore);
   setters.setOldestMessageCursor(response.messages.oldestCursor ?? null);
+  // Warm-cache paint and cold open both settle frontend hydration here (#3821).
+  setters.setIsHydratingSession(false);
 
   const nextRuntimeState = response.runtimeState ?? HYDRATING_RUNTIME_STATE;
   // useState updaters run synchronously — capture the reconciled value for the
@@ -220,6 +222,9 @@ export function useAgentSessionEvents(
       setters.setError(null);
       setters.setLlmRetry(null);
       setters.setPreflightTokenMetrics(null);
+      // Cold open and sessionId changes without remount must stay loading until
+      // applyOpenSessionPayload or the catch path settles (#3821).
+      setters.setIsHydratingSession(true);
 
       const cachedView = getOpenSessionView(sessionId);
       if (cachedView && isWarmOpenSessionView(cachedView)) {
@@ -687,6 +692,7 @@ export function useAgentSessionEvents(
         setters.setLlmError(null);
         setters.setRuntimeState(createRuntimeFailureState(errorMessage));
         setters.setError(errorMessage);
+        setters.setIsHydratingSession(false);
         if (isSessionNotFoundError(err)) {
           onSessionGoneRef.current?.(sessionId, 'not_found');
         }

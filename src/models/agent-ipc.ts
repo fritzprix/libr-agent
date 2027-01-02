@@ -51,6 +51,8 @@ export interface DockerWorkspaceConfig {
   manageLifecycle?: boolean;
   env?: Record<string, string>;
   portBindings?: DockerPortBinding[];
+  /** When true, the managed container starts a virtual X display (Xvfb :99 + openbox); needs the desktop session image. Cannot be combined with attachContainer. */
+  virtualDisplay?: boolean;
 }
 
 export interface DockerPortBinding {

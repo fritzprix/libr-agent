@@ -33,6 +33,18 @@
 #                        resulting failure toast can be captured (object form
 #                        {command, times} arms several rejects; the runner
 #                        clears armed rejects at every screen start)
+#   respond: {command, response}
+#                        arm a canned result for the next invoke of <command>
+#                        so a mount-time UI state can be captured (#3798):
+#                        the debug E2E control plane returns <response>
+#                        instead of running the command, and the frontend
+#                        consumes one armed response before the real invoke
+#                        (the runner clears armed responses at every screen
+#                        start). Pair it with `reload:` — mount-time effects
+#                        already fired on the previous page load.
+#   reload: true         reload the webview page (#3798) so mount-time
+#                        invokes re-fire and consume an armed response (the
+#                        following waitFor polls through the reload)
 #   emulate: coarse-pointer
 #                        force coarse-pointer media evaluation for the rest of this screen,
 #                        so UI gated on (@media(hover:hover)_and_(pointer:fine)) renders its
@@ -61,6 +73,15 @@
 #   dragEnd: true         clear the drag hover state left by a previous
 #                        `drag:` step (emits `leave` to every drop zone);
 #                        dragState persists until leave/drop.
+#   seedPeers: <count> | [{name, platform?, allowRemoteDelegation?,
+#                          maxExecutionMode?, workspaceRoot?}]
+#                        insert paired-device rows through the debug control
+#                        route `devices/seed` (#3768) so the Devices tab
+#                        renders its per-device controls; run it before
+#                        `goto`. The count form numbers the peers ("CI Peer
+#                        1", …); every list peer needs a non-empty name.
+#                        Seeded peers have no addresses and show Offline by
+#                        design.
 #
 # The extension is never connected on CI, so the install steps list
 # ('... ol') appears once the Agent browser section has loaded its status.
@@ -329,6 +350,69 @@ screens:
       - waitFor: '[aria-label="Regenerate"]'
       - emulate: coarse-pointer
       - waitFor: '[data-testid="message-action-bar"]'
+  # #3740: the edit-and-resend (Pencil) button on a standard user message in
+  # the default document layout. The user turn's footer carries the
+  # `message-footer-user` testid. The `session:` step's navigation is
+  # fire-and-forget, and the previous screen's message list (with its own
+  # action bars) can still be mounted when `send` runs, so first wait for
+  # those bars to unmount: every later selector can then only match this
+  # session's DOM. Coarse-pointer emulation helps where WebView2 CDP is
+  # available (windows); linux/macos have no media-emulation channel, so the
+  # reveal follows the chat-session-document-footer-focus pattern instead:
+  # wait for the assistant turn to complete (optimistic -> persisted user
+  # message reconciliation finished), click the tabIndex={-1} footer to focus
+  # it (the focus-within half of the reveal rule shows it on every OS), then
+  # reveal to scroll it into view (macos-15's 684px window). The trailing
+  # `waitFor` gates the capture on the Edit button.
+  - name: chat-session-document-user-edit
+    steps:
+      - session: edit-demo
+      - waitGone: '[data-testid="message-action-bar"]'
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - emulate: coarse-pointer
+      - send: Show the edit button on my message.
+      - waitFor: '[aria-label="Regenerate"]'
+      - click: '[data-testid="message-footer-user"]'
+      - reveal: '[data-testid="message-footer-user"]'
+      - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
+  # #3753/#3754 G1.3: the composer edit banner. Clicking the Pencil button on
+  # a user message puts the composer into edit-and-rerun mode: the
+  # "Editing this message" banner with its Cancel button renders above the
+  # composer (AgentChatInput.tsx, data-testid message-edit-banner). Follows
+  # the chat-session-document-user-edit pattern — coarse-pointer where the
+  # media-emulation channel exists, footer focus + reveal on every OS — and
+  # the banner testid gates the capture.
+  - name: chat-session-message-edit-banner
+    steps:
+      - session: edit-banner-demo
+      - waitGone: '[data-testid="message-action-bar"]'
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - emulate: coarse-pointer
+      - send: Show the edit banner on my message.
+      - waitFor: '[aria-label="Regenerate"]'
+      - click: '[data-testid="message-footer-user"]'
+      - reveal: '[data-testid="message-footer-user"]'
+      - click: '[data-testid="message-footer-user"] button[aria-label="Edit"]'
+      - waitFor: '[data-testid="message-edit-banner"]'
+  # #3753/#3754 G1.3: requirement 4 — the Pencil button is disabled while the
+  # workflow runs (the backend only edits an idle session). The held turn
+  # (`llm: { hold: true }`, the chat-session-held-busy-disabled pattern) keeps
+  # the session Busy through capture on all three OS runners; the user footer
+  # renders at send time, and the footer focus + reveal shows the action bar
+  # on every OS (fine-pointer runners have no media-emulation channel). The
+  # trailing waitFor gates the capture on the disabled Edit attribute.
+  - name: chat-session-edit-disabled-while-busy
+    steps:
+      - session: edit-busy-demo
+      - waitGone: '[data-testid="message-action-bar"]'
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - emulate: coarse-pointer
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Show the disabled edit button while the turn runs.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - click: '[data-testid="message-footer-user"]'
+      - reveal: '[data-testid="message-footer-user"]'
+      - waitFor: '[data-testid="message-footer-user"] button[aria-label="Edit"][disabled]'
   # #3638: the Fork button in the assistant action bar creates a new session
   # and opens it. The forked session's sidebar entry carries the "Forked from
   # session" badge; combining it with the active sidebar button proves the
@@ -553,6 +637,93 @@ screens:
       - llm: { text: 'Held until released.', hold: true }
       - send: Tell me something that stays in flight.
       - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+  # #3804: tiered waiting prompts. The held turn keeps the session Busy, so a
+  # second send lands in the pending queue: the front card carries the Tier 1
+  # badge (Clock, "When idle") and the promote button (Zap, "Run next").
+  # Clicking promote re-tiers the card to Tier 2 (data-tier="immediate",
+  # Zap "Next turn"); that post-action frame is the capture target.
+  - name: chat-session-pending-queue-tiers
+    steps:
+      - session: queue-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: Follow-up that waits in the queue.
+      - waitFor: '[data-pending-card]'
+      - click: '[data-pending-card][data-front="true"] [data-testid="pending-tier-button"]'
+      - waitFor: '[data-pending-card][data-tier="immediate"]'
+  # #3804: the Tier 1 waiting state — the same held-busy queue, captured
+  # before any click: the collapsed front card shows the default "When idle"
+  # badge (Clock), the promote button (Zap "Run next"), and the #3862
+  # discoverability affordances — the amber promote-shortcut chip on the
+  # front card and the amber ⚡ micro-badge on the queue button.
+  - name: chat-session-pending-queue-idle
+    steps:
+      - session: queue-idle-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: Follow-up that waits in the queue.
+      - waitFor: '[data-pending-card][data-tier="idle"]'
+      - waitFor: '[data-testid="promote-chip"]'
+      - waitFor: '[data-testid="promote-micro-badge"]'
+  # #3804: the tier-update error toast only fires from a rejected
+  # agent_set_pending_prompt_tier invoke, so no screen could capture it
+  # before: the fail: step arms one reject, the promote click consumes it,
+  # and the toast is the captured evidence.
+  - name: chat-session-pending-queue-tier-fail-toast
+    steps:
+      - session: queue-fail-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: Follow-up that waits in the queue.
+      - waitFor: '[data-pending-card][data-tier="idle"]'
+      - fail: agent_set_pending_prompt_tier
+      - click: '[data-pending-card][data-front="true"] [data-testid="pending-tier-button"]'
+      - waitFor: '[data-sonner-toast]'
+  # #3849: the attachment-count fallback preview. `send:` in object form queues
+  # an attachment-only message (empty text), so the front pending card renders
+  # the localized "N attachments" fallback instead of raw prompt text.
+  - name: chat-session-pending-queue-attachment-preview
+    steps:
+      - session: queue-attachment-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send:
+          text: ''
+          attachments:
+            - sessionId: queue-attachment-demo
+              filename: notes.txt
+              mimeType: text/plain
+              size: 42
+              lineCount: 1
+              preview: held
+              uploadedAt: '2026-12-28T00:00:00.000Z'
+            - sessionId: queue-attachment-demo
+              filename: plan.md
+              mimeType: text/markdown
+              size: 7
+              lineCount: 1
+              preview: held
+              uploadedAt: '2026-12-28T00:00:00.000Z'
+      - waitFor: '[data-pending-card]'
+  # #3849: the empty-prompt fallback preview — a queued message with no text
+  # and no attachments renders the localized "Queued prompt" fallback.
+  - name: chat-session-pending-queue-empty-preview
+    steps:
+      - session: queue-empty-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: { text: '' }
+      - waitFor: '[data-pending-card]'
   # #3601: the blocking loader's failed state. Production keeps it for one
   # round trip: the provisioning failure flips the session status to Error
   # right after the failed runtime state lands, swapping the loader out.
@@ -564,6 +735,47 @@ screens:
       - state:
           hold: { error: 'Mock provisioning failure for the loader snapshot.' }
       - waitFor: '[data-testid="session-loading-failure"]'
+  # #3821 G1.1: the settled-failure half of the hydration contract —
+  # SessionFailureEmptyState may only appear after openAgentSession has
+  # settled in failure. The fail: step arms one reject of agent_open_session
+  # (every invoke probes e2e_take_invoke_failure first, core.ts:37-62), so
+  # the frontend's post-navigate open throws, the catch branch
+  # (useAgentSessionEvents.ts:680-700) renders the empty state, and it
+  # persists until Retry. The in-flight hydration overlay window was not
+  # producible on this runner until #3829 added the invokeDelay: step; the
+  # in-flight half is captured by chat-session-hydration-overlay below.
+  # The settled empty state is byte-identical to chat-session-not-found by
+  # design (same component, fixed cause string); the pair is whitelisted in
+  # SAME_STATE_PAIRS in ci-ui-snapshot.mjs.
+  - name: chat-session-open-failure-empty-state
+    steps:
+      - fail: agent_open_session
+      - session: open-failure-demo
+      - waitFor: '[data-testid="session-failure-empty-state"]'
+  # #3825: the in-flight half of the hydration contract — the blocking loader
+  # while openAgentSession is still pending. The invokeDelay: step arms a
+  # pending window for agent_open_session (safeInvoke waits before the real
+  # invoke, src/lib/backend/core.ts), so the overlay stays visible long
+  # enough to capture instead of flashing between mount and settle. The
+  # overlay testid sits on the content wrapper: WebKit collapses the h-full
+  # root to a zero box on macOS (run 52149647363). The wrapper is also the
+  # settle anchor: the label testid inside it never becomes visible to the
+  # macOS bridge even while mounted (runs 52164559093, 52168037577: every
+  # probe answered, the label never visible, the wrapper matched 3/3), so
+  # anchoring settle on the label wasted the 150s budget and failed the
+  # screen. settleOnScreen now treats a single uncontradicted observation
+  # as settled when the bridge then goes blind. 45s, not 20s: run 52187821401
+  # timed out the wrapper waitFor on windows-latest and macos-15 (the diag
+  # at timeout showed a settled chat, no overlay among the visible testids)
+  # while ubuntu-latest captured it — the 20s window can close before the
+  # slower bridges complete their screen-start match lag; 45s keeps the
+  # overlay observable well past the lag while the 8s settle plus capture
+  # still land before openAgentSession resolves.
+  - name: chat-session-hydration-overlay
+    steps:
+      - invokeDelay: { command: agent_open_session, ms: 45000 }
+      - session: hydration-demo
+      - waitFor: '[data-testid="session-loading-overlay"]'
   # #3462 G1.1: the YOLO pill is the first normal-flow row of the composer
   # stack (AgentChatInput.tsx), directly under ComposerBusyTipStrip
   # (AgentChatView.tsx:197-199 render order). This screen clicks YOLO in the
@@ -942,6 +1154,53 @@ screens:
       - input: { action: type, selector: 'form textarea', text: 'hello' }
       - click: 'form button[type="submit"]'
       - waitFor: '[data-sonner-toast]'
+  # #3798: the startup warning toast (#3788) only fires from the mount-time
+  # invoke of get_startup_path_warnings, and the runner's snapshot data dir
+  # (RUNNER_TEMP, mode 0755 inside home) is classified safe on every OS, so
+  # the real command returns [] and no screen could capture it. The respond:
+  # step arms one canned warning, the reload: step re-mounts the app so the
+  # mount-time invoke consumes it, and the toast is the captured evidence.
+  - name: startup-path-warning
+    steps:
+      - respond:
+          command: get_startup_path_warnings
+          response:
+            - var: LIBRAGENT_DATA_DIR
+              path: /iso.libragent-snapshot/libragent
+              reason: shared_writable
+      - reload: true
+      - waitFor: '[data-sonner-toast]'
+  # #3853: window-first GUI startup gate. The runner's data dir boots fast,
+  # so the real `get_startup_status` usually returns `ready` before the gate
+  # can be captured; the respond: step arms a `migrating` snapshot, the
+  # reload: step re-mounts the app so the mount-time pull consumes it, and
+  # the progress view is the captured evidence.
+  - name: startup-progress-gate
+    steps:
+      - respond:
+          command: get_startup_status
+          response:
+            phase: migrating
+            error: null
+      - reload: true
+      - waitFor: '[data-testid="startup-gate-progress"]'
+  # #3853: the gate's fatal-error view — a failed database startup keeps the
+  # window alive on this view instead of exiting. Same respond+reload pattern
+  # as the progress screen. The gate is terminal: later screens must reload
+  # after dropping the canned get_startup_status response, or they stay on
+  # this view (snapshot 17618fd8).
+  - name: startup-error-gate
+    steps:
+      - respond:
+          command: get_startup_status
+          response:
+            phase: error
+            error:
+              title: Database init failed
+              guidance: Startup stopped to avoid modifying your database.
+              detail: 'ConnectionFailed("disk I/O error")'
+      - reload: true
+      - waitFor: '[data-testid="startup-gate-error"]'
   # #3433 round 2 (G2.1): this screen SAVES the amber theme (requirement
   # 5a: pick the second colour theme on the General tab and save — display
   # settings are draft-based, so without the save click the theme stays
@@ -971,3 +1230,279 @@ screens:
       - waitFor: 'button[aria-label^="Start session with"]'
       - click: 'button[aria-label^="Start session with"]'
       - waitFor: '[data-testid="workspace-pick-button"]'
+  # #3660: the Devices tab — one frame with the sidebar Devices item and the
+  # /devices page (pairing card, custom relay URL card, and the device list).
+  # #3768: seed one paired device before navigating so the per-device
+  # controls (delegation switch, max-mode select, workspace-root input,
+  # revoke button) are captured instead of only the empty state; the seeded
+  # peer is offline by design (no addresses to dial).
+  - name: devices
+    steps:
+      - seedPeers:
+          - name: CI Laptop
+            platform: linux
+            allowRemoteDelegation: true
+            maxExecutionMode: normal
+            workspaceRoot: /ci/workspace
+      - goto: /devices
+      - waitFor: '[data-testid="devices-page"]'
+      - waitFor: '[data-testid^="device-row-"]'
+      - reveal: '[data-testid^="device-row-"]'
+      - waitFor: '[data-testid^="device-delegation-"]'
+      - waitFor: '[data-testid^="device-revoke-"]'
+  # #3869: the per-device saving state — while update_device_permissions is
+  # pending, a spinner (device-saving-*) appears beside the device row and
+  # the row's controls are disabled. The invokeDelay: step holds the real
+  # invoke (safeInvoke waits before the invoke, src/lib/backend/core.ts),
+  # so the spinner is observable instead of flashing for the length of the
+  # probe sweep. 45s: the #3825-proven settle window
+  # (chat-session-hydration-overlay) — the slowest runner bridges finish
+  # their screen-start match lag well inside it, and the save resolves only
+  # after the capture.
+  - name: devices-saving
+    steps:
+      - seedPeers:
+          - name: CI Laptop
+            platform: linux
+            allowRemoteDelegation: true
+            maxExecutionMode: normal
+            workspaceRoot: /ci/workspace
+      - goto: /devices
+      - waitFor: '[data-testid="devices-page"]'
+      - waitFor: '[data-testid^="device-delegation-"]'
+      - reveal: '[data-testid^="device-delegation-"]'
+      - invokeDelay: { command: update_device_permissions, ms: 45000 }
+      - click: '[data-testid^="device-delegation-"]'
+      - waitFor: '[data-testid^="device-saving-"]'
+  # #3870: the issuer-side redeem flow. A real redeem needs a second device
+  # holding the ticket, which the runner does not have, so the respond: step
+  # arms a canned DeviceDto for redeem_pairing_ticket (safeInvoke consumes it
+  # before the real invoke, src/lib/backend/core.ts). Typing a ticket and
+  # clicking Redeem must upsert the returned peer and open the import prompt
+  # immediately — without the probe-stalling list refresh that used to sit
+  # between them.
+  - name: devices-redeem-import
+    steps:
+      - respond:
+          command: redeem_pairing_ticket
+          response:
+            nodeId: '3870e0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0'
+            name: Redeemed Peer
+            platform: linux
+            online: true
+            pairedAt: 1700000000000
+            lastSeenAt: 1700000000000
+            allowRemoteDelegation: true
+            maxExecutionMode: normal
+            workspaceRoot: null
+      - goto: /devices
+      - waitFor: '[data-testid="redeem-input"]'
+      - input:
+          {
+            action: type,
+            selector: '[data-testid="redeem-input"]',
+            text: TK-3870,
+          }
+      - click: '[data-testid="redeem-button"]'
+      - waitFor: '[data-testid^="device-row-"]'
+      - waitFor: '[data-testid="import-prompt-dialog"]'
+  # #3871: the P2P-unavailable banner. It renders only when the real
+  # P2pService::start() fails at app startup (the runner has no way to force
+  # that), so the respond: step arms a list_devices response with
+  # p2pRunning: false (safeInvoke consumes it before the real invoke,
+  # src/lib/backend/core.ts). The warning banner must appear next to the
+  # offline peer row instead of leaving every peer silently "Offline".
+  - name: devices-p2p-unavailable
+    steps:
+      - respond:
+          command: list_devices
+          response:
+            devices:
+              - nodeId: '3871e0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0ffe0'
+                name: Unreachable Peer
+                platform: linux
+                online: false
+                pairedAt: 1700000000000
+                lastSeenAt: 1700000000000
+                allowRemoteDelegation: true
+                maxExecutionMode: normal
+                workspaceRoot: null
+            p2pRunning: false
+      - goto: /devices
+      - waitFor: '[data-testid="devices-p2p-unavailable"]'
+      - reveal: '[data-testid="devices-p2p-unavailable"]'
+      - waitFor: '[data-testid="devices-p2p-unavailable"]'
+  # #3873: the LAN-only opt-out on the relay card. Toggling the switch saves
+  # immediately (set_lan_only) and Radix flips its data-state to "checked";
+  # the waitFor proves the control renders, saves, and reflects the new state
+  # without a reload.
+  - name: devices-lan-only
+    steps:
+      - goto: /devices
+      - waitFor: '[data-testid="devices-page"]'
+      - waitFor: '[data-testid="lan-only-switch"]'
+      - click: '[data-testid="lan-only-switch"]'
+      - waitFor: '[data-testid="lan-only-switch"][data-state="checked"]'
+  # #3779: short viewport — SidebarContent is the single vertical scroll
+  # surface. 1000x560 keeps desktop width (the sidebar would become a mobile
+  # Sheet below 768 px) while the fixed header + Main + Library groups no
+  # longer fit; `reveal` scrolls the last Library item (Devices) into view
+  # inside SidebarContent, proving bottom items stay reachable by scrolling.
+  # The width stays at the runner default on purpose: while #3781 was open,
+  # WebKitGTK evaluated em-based media queries (Tailwind `md:` = 48em) against
+  # the zoom-scaled root font, so `md:block` only kicked in at ~845 CSS px and
+  # a 900 px-wide window landed in that hidden-desktop band.
+  - name: sidebar-short-viewport
+    steps:
+      - window: 1000x560
+      - waitFor: '[data-slot="sidebar-content"]'
+      - reveal: 'a[href="/devices"]'
+      - waitFor: 'a[href="/devices"]'
+  # #3781: mid-width band regression. At the default 1.1 UI scale WebKitGTK
+  # multiplied rem breakpoints by the webview zoom, hiding the desktop sidebar
+  # between 768 and ~845 CSS px (no Sheet fallback there either). Breakpoints
+  # are px now, so a 900px-wide window (818 CSS px at 1.1 zoom) must show the
+  # desktop sidebar on every OS.
+  - name: sidebar-mid-width
+    steps:
+      # 650 height: the macOS runner window caps around 684 physical px
+      # (a 900-height request fails the run's reply check); 650 is the
+      # height existing screens already prove on macOS.
+      - window: 900x650
+      - waitFor: '[data-slot="sidebar-content"]'
+  # #3854 G1.1: the mobile Sheet (< 768px) must ignore the persisted desktop
+  # sidebar state. Reproduces the user flow: collapse the desktop sidebar
+  # with the header trigger (state 'collapsed'), resize to mobile width,
+  # create a session, then open the Sheet with the same trigger. The capture
+  # must show the Sheet's full labels (header app name, footer Settings +
+  # version) and the Recent Sessions entry; before the fix the Sheet
+  # inherited the desktop 'collapsed' state and rendered icon-only with no
+  # Recent Sessions group, so the final waitFor fails red on the old code.
+  # The session step after the resize mirrors
+  # chat-session-side-panel-portrait: it lets the matchMedia/React re-render
+  # settle before the trigger click.
+  - name: sidebar-mobile-sheet-collapsed-desktop
+    steps:
+      - waitFor: '[data-app-scroll-root] button'
+      - click: 'button[data-slot="sidebar-trigger"]'
+      - waitFor: '[data-slot="sidebar"][data-state="collapsed"]'
+      - window: 500x680
+      - session: demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - click: 'button[data-slot="sidebar-trigger"]'
+      - waitFor: '[data-mobile="true"] [data-slot="sidebar-content"]'
+      - reveal: '[data-mobile="true"] a[href^="/agent/"]'
+      - waitFor: '[data-mobile="true"] a[href^="/agent/"]'
+  # #3835 G1.1: the localized pending-queue card. The settings language
+  # Select only applies through its Save button (the controller changes
+  # the locale inside handleSave), so the screen switches to Korean,
+  # saves, then reproduces the #3804 held-busy queue. The capture must
+  # show the card chrome in Korean — the tier badge is the visible
+  # evidence, and the final waitFor asserts the translated status
+  # aria-label. The two fallback preview strings (attachmentCount /
+  # queuedPrompt) still cannot be captured: they need an attachment-only
+  # or empty-prompt queued item, and `send:` posts content text only and
+  # rejects empty text (scripts/ci-ui-snapshot.mjs:173-176,785-795) —
+  # #3849 tracks that seeding capability. Appended last so the saved
+  # Korean locale cannot leak into other screens' captures.
+  - name: chat-session-pending-queue-ko
+    steps:
+      - goto: /settings
+      - waitFor: '#settings-language'
+      - click: '#settings-language'
+      # The ko option is the second LANGUAGE_OPTIONS entry (en, ko, ...);
+      # the viewport's only children are the eight role="option" items.
+      - waitFor: '[data-radix-select-viewport]'
+      # Select with the keyboard, not a pointer click: radix SelectItem
+      # coordinates pointerType between pointerdown/pointerup/click, and the
+      # dispatched synthetic sequence does not register a selection in the
+      # app webview (the trigger stays on the old value). Enter reaches the
+      # item's own onKeyDown (SELECTION_KEYS -> handleSelect) directly.
+      - input:
+          {
+            action: key,
+            selector: '[data-radix-select-viewport] [role="option"]:nth-child(2)',
+            key: Enter,
+          }
+      # An earlier suite screen (chat-session-context-gauge-warning) saves
+      # maxInputContext=8192 app-wide; a 8K budget blocks the preflight of
+      # the turn below (system+tools alone exceed it), so the error bubble
+      # replaces the busy state. Pick the 49152 chip (4th preset) and let
+      # this screen's save restore the default for every later screen.
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="settings-max-input-context-presets"]'
+      - click: '[data-testid="settings-max-input-context-presets"] button:nth-child(4)'
+      # The save button renders always but is disabled until the form is
+      # dirty; waiting for :not([disabled]) proves the selection registered.
+      - waitFor: '[data-testid="settings-save-changes"]:not([disabled])'
+      - click: '[data-testid="settings-save-changes"]'
+      - session: queue-ko-demo
+      - waitFor: '[data-testid="agent-chat-body"]'
+      - llm: { text: 'Held until released.', hold: true }
+      - send: Tell me something that stays in flight.
+      - waitFor: '[data-testid="agent-workflow-status"][data-workflow-status="busy"]'
+      - send: Follow-up that waits in the queue.
+      - waitFor: '[data-pending-card]'
+      - waitFor: '[role="status"][aria-label="대기 중인 프롬프트"]'
+  # #3831 G1.1 (#3836): the localized fatal settings load-failure screen.
+  # The language Select + Save persists ko to localStorage (src/lib/i18n.ts:44-46,
+  # caches: ['localStorage']). Re-selecting ko alone cannot dirty the form —
+  # useSettingsForm.updateFormStore nulls a draft equal to the saved state —
+  # so when the preceding chat-session-pending-queue-ko screen already saved
+  # ko (full-suite runs), the save button stays disabled forever; that was
+  # the d237f2ec2 CI failure (all 3 OSes timed out on :not([disabled])).
+  # Per-screen PR runs (#3851) instead start from the default locale (en)
+  # and need the select. This screen must work in both regimes: select ko
+  # (dirty only from en; harmless from ko), then always-dirty the form with
+  # the 1st max-input-context chip (8192), which differs from the saved
+  # default 49152 (4th chip, restored by the pending-queue screen) in every
+  # run order that reaches this screen. `fail: list_settings` arms one
+  # reject of the next list_settings probe (src/lib/services/
+  # rust-settings-service.ts:202) and `reload: true` re-mounts the webview
+  # so the mount-time load() consumes it (#3798, ci-ui-snapshot.mjs:679-683).
+  # The toast + [disabled] waits are the proven wedge guard from the
+  # original screen (save-flow dirty-state commit lands before fail+reload;
+  # the beforeunload confirm cannot stall the reload). SettingsContext.tsx
+  # renders the alert with the Korean title/body plus the raw backend error
+  # message. Appended last so the saved Korean locale cannot leak into other
+  # screens' captures.
+  - name: settings-load-failure-ko
+    steps:
+      - goto: /settings
+      - waitFor: '#settings-language'
+      - click: '#settings-language'
+      # The ko option is the second LANGUAGE_OPTIONS entry (en, ko, ...);
+      # the viewport's only children are the eight role="option" items.
+      - waitFor: '[data-radix-select-viewport]'
+      # Keyboard select, not a pointer click: radix SelectItem coordinates
+      # pointerType between pointerdown/pointerup/click and the dispatched
+      # synthetic sequence does not register a selection in the app webview
+      # (#3835 8a2206591). Enter reaches the item's own onKeyDown directly.
+      - input:
+          {
+            action: key,
+            selector: '[data-radix-select-viewport] [role="option"]:nth-child(2)',
+            key: Enter,
+          }
+      # Always-dirty the form regardless of the starting locale (see above):
+      # the 1st chip (8192) differs from the saved default 49152 both in the
+      # full-suite order (the pending-queue screen restores 49152) and in a
+      # per-screen PR run (fresh default). Mirrors that screen's chip step.
+      - goto: /settings?tab=chat-interface
+      - waitFor: '[data-testid="settings-max-input-context-presets"]'
+      - click: '[data-testid="settings-max-input-context-presets"] button:nth-child(1)'
+      # The save button renders always but is disabled until the form is
+      # dirty; waiting for :not([disabled]) proves the dirtying registered.
+      - waitFor: '[data-testid="settings-save-changes"]:not([disabled])'
+      - click: '[data-testid="settings-save-changes"]'
+      # Let the save flow finish before arming and reloading: handleSave runs
+      # changeLanguage -> save -> invalidateModelCaches -> toast; the toast is
+      # its last step, and the [disabled] wait proves the clean-state commit
+      # landed, so the armed reject lands on the reloaded boot's first
+      # list_settings — the state this screen captures — without the
+      # beforeunload confirm racing the reload.
+      - waitFor: '[data-sonner-toast]'
+      - waitFor: '[data-testid="settings-save-changes"][disabled]'
+      - fail: list_settings
+      - reload: true
+      - waitFor: '[data-testid="settings-load-failure"]'

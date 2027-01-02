@@ -9,6 +9,7 @@ use tauri_mcp_agent_lib::agent::state::{
 };
 use tauri_mcp_agent_lib::agent::workflow::session_has_pending_events;
 use tauri_mcp_agent_lib::agent::ExecutionMode;
+use tauri_mcp_agent_lib::models::pending::PendingTier;
 use tauri_mcp_agent_lib::repositories::{SessionMetadata, SessionStatus};
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
@@ -92,7 +93,10 @@ async fn finish_window_detects_messages_queued_during_busy_to_idle_race() {
         .pending_events
         .write()
         .await
-        .add(PendingEvent::Message("queued-during-finish".to_string()));
+        .add(PendingEvent::Message {
+            id: "queued-during-finish".to_string(),
+            tier: PendingTier::Idle,
+        });
 
     let sessions = Arc::new(RwLock::new(HashMap::from([(
         "sess-finish-race".to_string(),

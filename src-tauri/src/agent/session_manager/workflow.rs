@@ -79,6 +79,37 @@ impl AgentSessionManager {
         .await
     }
 
+    /// Edit a user message (#3753): remove the edited message and every later
+    /// message (idle only), then re-add the edited message and run the agent
+    /// again from that point.
+    pub async fn edit_user_message(
+        &self,
+        session_id: String,
+        message_id: String,
+        message: Message,
+    ) -> Result<crate::agent::workflow::EditUserMessagePlan, String> {
+        self.ensure_session_active(&session_id).await?;
+        if message.session_id != session_id || message.role != "user" {
+            return Err(format!(
+                "Cannot edit: the new message must be a user message of session {session_id}"
+            ));
+        }
+        let dispatcher = self.event_dispatcher();
+        let plan = crate::agent::workflow::edit_user_message(
+            &self.active_sessions,
+            &dispatcher,
+            session_id.clone(),
+            message_id,
+        )
+        .await?;
+        // Re-add the edited message and start the workflow from there. The
+        // transcript now ends with the previous completed assistant turn,
+        // where `resume_workflow` does nothing, so injection is the start
+        // path for the rerun (#3753).
+        self.inject_messages(session_id, vec![message]).await?;
+        Ok(plan)
+    }
+
     /// Terminate a running workflow
     pub async fn terminate_session(&self, session_id: String) -> Result<(), String> {
         let dispatcher = self.event_dispatcher();

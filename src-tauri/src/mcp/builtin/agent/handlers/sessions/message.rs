@@ -15,6 +15,9 @@ use super::super::check_session::check_session;
 use super::super::delegation::{
     load_accessible_delegated_session, missing_accessible_session_error,
 };
+use super::super::devices::{
+    malformed_session_ref_error, remote_send_message, route_session_ref, SessionRefRoute,
+};
 use super::super::enrichment::{apply_check_session_enrichment, resolve_check_session_enrichment};
 
 pub fn parse_message_to_session_wait_config(
@@ -99,6 +102,22 @@ async fn message_to_session_inner(
         Ok(level) => level,
         Err(result) => return Ok(result),
     };
+    match route_session_ref(&session_ref) {
+        SessionRefRoute::Remote(node_id, remote_id) => {
+            return remote_send_message(
+                server,
+                node_id,
+                remote_id,
+                &session_ref,
+                &message_text,
+                reset,
+                wait_for_response,
+            )
+            .await;
+        }
+        SessionRefRoute::Malformed => return Ok(malformed_session_ref_error(&session_ref)),
+        SessionRefRoute::Local => {}
+    }
     let manager = server
         .get_manager()
         .ok_or("AgentSessionManager not available")?;

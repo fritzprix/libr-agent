@@ -83,7 +83,9 @@ export function useMcpDiscoveryToasts({
 
     // Only a real failure (status `failed`) counts; `timed_out` means the
     // server is still starting in the background, not failed.
-    const failedServers = servers.filter((server) => server.status === 'failed');
+    const failedServers = servers.filter(
+      (server) => server.status === 'failed',
+    );
     const failedNames = failedServers.map((server) => server.name).sort();
 
     // The key includes the failed names so a server that fails after an

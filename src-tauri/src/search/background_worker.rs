@@ -96,7 +96,10 @@ async fn reindex_dirty_sessions() -> Result<(), String> {
 
 /// Rebuilds the search index for a specific session.
 async fn rebuild_session_index(session_id: &str) -> Result<(), String> {
-    crate::search::service::rebuild_and_persist_index(session_id)
-        .await
-        .map(|_| ())
+    let engine = crate::search::service::build_session_index(session_id).await?;
+    // Publish the fresh engine into INDEX_CACHE: the metadata update inside
+    // build_session_index already cleared the dirty flag, so without this
+    // the search path keeps serving a stale cached engine until FIFO
+    // eviction or a restart (#3797).
+    crate::services::message_service::cache_session_index(session_id, engine)
 }

@@ -7,10 +7,15 @@ import { MessageActionBar } from '../MessageActionBar';
 
 const mockCopyToClipboard = vi.fn();
 const mockPrefillComposer = vi.fn();
+// #3753: mutable workflow status so tests can assert the edit gate.
+const mockChatState = { workflowStatus: 'idle' as string };
 
 vi.mock('@/context/AgentChatContext', () => ({
   useAgentChatActions: () => ({
     prefillComposer: (...args: unknown[]) => mockPrefillComposer(...args),
+  }),
+  useAgentChatState: () => ({
+    workflowStatus: mockChatState.workflowStatus,
   }),
 }));
 const mockSerialize = vi.fn();
@@ -126,6 +131,7 @@ function createMessage(overrides: Partial<Message> = {}): Message {
 describe('MessageActionBar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockChatState.workflowStatus = 'idle';
     mockSerialize.mockReturnValue('[{"id":"call-1"}]');
     mockSerializeForDownload.mockReturnValue('## Answer\n\n- point one');
     mockCopyToClipboard.mockResolvedValue(undefined);
@@ -137,8 +143,78 @@ describe('MessageActionBar', () => {
     });
   });
 
-  // #3578: user bubbles offer edit-and-resend; assistant bubbles do not.
-  it('offers edit-and-resend on user messages and prefills the composer (#3578)', () => {
+  // #3578/#3740: edit is gated by `canEdit`, not by `tone`.
+  // #3753: the control starts an edit-and-rerun, so the prefill carries the
+  // message id.
+  it('starts an edit-and-rerun with the message text and id (#3578, #3753)', () => {
+    render(
+      <MessageActionBar
+        message={createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'fix the bug' }],
+        })}
+        canEdit
+      />,
+    );
+
+    const edit = screen.getByRole('button', {
+      name: 'agent.bubble.actionBar.editAria',
+    });
+    fireEvent.click(edit);
+    expect(mockPrefillComposer).toHaveBeenCalledWith('fix the bug', 'msg-1');
+  });
+
+  it('shows edit-and-rerun with assistant tone for the document layout (#3740)', () => {
+    render(
+      <MessageActionBar
+        message={createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'fix the bug' }],
+        })}
+        tone="assistant"
+        canEdit
+      />,
+    );
+
+    const edit = screen.getByRole('button', {
+      name: 'agent.bubble.actionBar.editAria',
+    });
+    fireEvent.click(edit);
+    expect(mockPrefillComposer).toHaveBeenCalledWith('fix the bug', 'msg-1');
+  });
+
+  it('disables the edit button while the workflow is not idle (#3753)', () => {
+    mockChatState.workflowStatus = 'busy';
+
+    render(
+      <MessageActionBar
+        message={createMessage({
+          role: 'user',
+          content: [{ type: 'text', text: 'fix the bug' }],
+        })}
+        canEdit
+      />,
+    );
+
+    const edit = screen.getByRole('button', {
+      name: 'agent.bubble.actionBar.editAria',
+    });
+    expect(edit).toBeDisabled();
+    fireEvent.click(edit);
+    expect(mockPrefillComposer).not.toHaveBeenCalled();
+  });
+
+  it('hides edit-and-resend when canEdit is not set (#3578)', () => {
+    render(<MessageActionBar message={createMessage()} />);
+
+    expect(
+      screen.queryByRole('button', {
+        name: 'agent.bubble.actionBar.editAria',
+      }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides edit-and-resend for a user-tone message without canEdit (#3578)', () => {
     render(
       <MessageActionBar
         message={createMessage({
@@ -148,16 +224,6 @@ describe('MessageActionBar', () => {
         tone="user"
       />,
     );
-
-    const edit = screen.getByRole('button', {
-      name: 'agent.bubble.actionBar.editAria',
-    });
-    fireEvent.click(edit);
-    expect(mockPrefillComposer).toHaveBeenCalledWith('fix the bug');
-  });
-
-  it('hides edit-and-resend on assistant messages (#3578)', () => {
-    render(<MessageActionBar message={createMessage()} />);
 
     expect(
       screen.queryByRole('button', {

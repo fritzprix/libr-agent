@@ -60,6 +60,10 @@ pub struct HeadlessArgs {
     pub model: Option<String>,
     pub provider: Option<String>,
     pub isolation: WorkspaceIsolationMode,
+    /// Whether `--isolation` was explicitly given (#3769). Without it, a
+    /// continued session keeps its stored `workspace_isolation`; with it,
+    /// the flag wins over the stored value.
+    pub isolation_given: bool,
     pub execution_mode: Option<ExecutionMode>,
     pub output_format: OutputFormat,
     pub timeout_secs: Option<u64>,

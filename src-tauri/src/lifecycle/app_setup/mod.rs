@@ -67,6 +67,38 @@ fn spawn_startup_maintenance_tasks(
     session_manager: crate::session::SessionManager,
     search_index_frequency_minutes: u64,
 ) {
+    // Legacy-backup re-encryption (#3790, moved by #3853): re-encrypt
+    // pre-SQLCipher plaintext backup copies in the background so the first
+    // window is not delayed by a full backup scan. Warn-only, same contract
+    // as the former in-`connect_sqlite_database` call site.
+    tauri::async_runtime::spawn(async move {
+        let Some(db_url) = state::get_sqlite_db_url() else {
+            return;
+        };
+        let db_url = db_url.clone();
+        let Some(db_file) = crate::lifecycle::database::extract_db_file_path(&db_url) else {
+            return;
+        };
+        if db_file.is_empty() || db_file == ":memory:" {
+            return;
+        }
+        let key = match crate::lifecycle::db_crypto::resolve_db_key() {
+            Ok(key) => key,
+            Err(err) => {
+                log::warn!("⚠️ Could not resolve DB key for backup sanitization — skipping: {err}");
+                return;
+            }
+        };
+        match crate::lifecycle::database_backup::BackupManager::new(db_file)
+            .sanitize_legacy_backups(&key)
+            .await
+        {
+            Ok(count) if count > 0 => info!("🔐 Re-encrypted {count} legacy plaintext backup(s)"),
+            Ok(_) => {}
+            Err(err) => log::warn!("⚠️ Legacy backup sanitize skipped: {err}"),
+        }
+    });
+
     // Sweep MCP secrets pending deletes if any exist from a keychain outage (#2588).
     tauri::async_runtime::spawn(async move {
         crate::mcp::secret_fallback::sweep_pending_deletes_at_startup().await;
@@ -121,6 +153,14 @@ fn spawn_startup_maintenance_tasks(
         });
     } else {
         info!("🧹 Docker stale container sweep skipped: LIBRAGENT_DATA_DIR override in effect");
+    }
+
+    // Legacy plaintext index sweep (#3783): older versions persisted the BM25
+    // index to {data_dir}/message_indices/*.idx; delete those files at startup.
+    match crate::search::index_storage::cleanup_legacy_indices() {
+        Ok(0) => {}
+        Ok(count) => info!("🧹 Removed {count} legacy plaintext search index file(s)"),
+        Err(error) => log::warn!("Legacy search index cleanup failed: {error}"),
     }
 
     let _indexing_worker = crate::search::IndexingWorker::new(std::time::Duration::from_secs(
@@ -188,12 +228,76 @@ fn should_sweep_stale_containers(data_dir_override: Option<&std::ffi::OsStr>) ->
 }
 
 pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
+    // Window-first GUI startup (#3853, #3856 G1.1): the Tauri window already
+    // exists when this hook runs, and Tauri 2 runs `setup` on the main thread
+    // BEFORE the OS event loop — so a synchronous `block_on` here stalls the
+    // WebView until the database bootstrap finishes and the gate can never
+    // paint during heavy encryption/migration work. Register the phase
+    // emitter, spawn the bootstrap plus the DB-dependent remainder on the
+    // async runtime, and return immediately: the WebView mounts React and
+    // paints the startup gate while the real work runs.
+    let app_handle = app.handle().clone();
+    if !crate::lifecycle::startup_status::pre_window_init_done() {
+        crate::lifecycle::startup_status::register_emitter({
+            let handle = app_handle.clone();
+            move |status| {
+                let _ = handle.emit("startup-phase", &status);
+            }
+        });
+
+        let db_url = state::get_sqlite_db_url()
+            .cloned()
+            .ok_or("SQLite database URL missing at startup")?;
+        tauri::async_runtime::spawn(async move {
+            if let Err(fatal) = crate::lifecycle::initialize_backend_database(&db_url).await {
+                log::error!(
+                    "❌ Database startup failed: {} — {}",
+                    fatal.title,
+                    fatal.error
+                );
+                crate::lifecycle::startup_status::set_error(
+                    fatal.title,
+                    fatal.guidance,
+                    fatal.error.to_string(),
+                );
+                // Keep the app alive on the gate's error view instead of
+                // exiting: the user can read the guidance without the window
+                // vanishing.
+                return;
+            }
+            if let Err(err) = finish_app_setup(app_handle).await {
+                // The former contract returned Err from the setup hook and
+                // exited; inside the spawned task the fatal failure lands on
+                // the gate's error view instead (G1.1).
+                log::error!("❌ Startup failed after database init: {err}");
+                crate::lifecycle::startup_status::set_error(
+                    "Startup failed",
+                    "The app could not finish starting. Check the log for details.",
+                    err.to_string(),
+                );
+            }
+        });
+        return Ok(());
+    }
+
+    // Hidden-WebView TUI (#2761): the database bootstrap already ran before
+    // window creation; run the remainder synchronously in the setup hook as
+    // before. The `ready` phase publishes at the end of `finish_app_setup`.
+    tauri::async_runtime::block_on(finish_app_setup(app_handle))
+}
+
+/// The DB-dependent remainder of the setup hook (#3856 G1.1): logger,
+/// managed state, HTTP host, and frontend listeners. Runs inside
+/// `setup_app` — spawned on the GUI path after `initialize_backend_database`,
+/// block_on'd on the TUI path. The `ready` phase publishes only after every
+/// repository and managed-state registration below has completed, so the
+/// frontend gate cannot release into uninitialized state.
+async fn finish_app_setup(app_handle: tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // Setup custom file logger FIRST (before any log calls).
     // Each process writes `libragent.<pid>.log`, so rotation never touches
     // another backend's open file (#2858).
-    let log_dir = app.path().app_log_dir()?;
-    let log_retention_days =
-        tauri::async_runtime::block_on(SystemSettings::load_global()).log_retention_days;
+    let log_dir = app_handle.path().app_log_dir()?;
+    let log_retention_days = SystemSettings::load_global().await.log_retention_days;
     logger::setup_file_logger(log_dir, log_retention_days)?;
 
     // Test if Rust logger is properly initialized
@@ -205,32 +309,45 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     crate::utils::platform::log_webkit_dmabuf_workaround_if_applied();
 
+    // The #3788 path-override warnings fire in prepare_profile_runtime, before
+    // this logger exists; replay them now that their lines can land in the
+    // file log (#2964 pattern). The UI surfaces them via
+    // `get_startup_path_warnings`.
+    for warning in crate::profile::startup_override_warnings() {
+        log::warn!(
+            "Unsafe {} override: {} ({})",
+            warning.var,
+            warning.path,
+            warning.reason.label()
+        );
+    }
+
     // Initialize SecureFileManager and add to managed state
-    let app_data_dir = app.path().app_data_dir()?;
+    let app_data_dir = app_handle.path().app_data_dir()?;
     let global_file_dir = app_data_dir.join("global_shared");
     let file_manager = SecureFileManager::new_with_base_dir(global_file_dir);
-    app.manage(file_manager);
+    app_handle.manage(file_manager);
     info!("✅ SecureFileManager initialized");
 
     // Initialize DroppedFileService
     let dropped_file_service =
         DroppedFileService::new_with_trusted_hidden_root(app_data_dir.clone());
-    app.manage(dropped_file_service);
+    app_handle.manage(dropped_file_service);
     info!("✅ DroppedFileService initialized");
 
     let session_manager = crate::session::get_session_manager()
         .map_err(std::io::Error::other)?
         .clone();
-    let resource_dir = app.path().resource_dir()?;
+    let resource_dir = app_handle.path().resource_dir()?;
     // Runtime services read the resource dir from global state instead of the
     // Tauri handle (#3344).
     crate::state::init_resource_dir(resource_dir.clone());
 
     // Ensure default assistants are loaded from the resource directory (Fixes Correctness #2)
     let assistants_start = std::time::Instant::now();
-    if let Err(e) = tauri::async_runtime::block_on(
-        crate::services::assistant_init::ensure_default_assistants(Some(&resource_dir)),
-    ) {
+    if let Err(e) =
+        crate::services::assistant_init::ensure_default_assistants(Some(&resource_dir)).await
+    {
         log::error!("❌ Failed to ensure default assistants from bundle: {}", e);
     }
     crate::state::log_startup_phase(
@@ -242,17 +359,15 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     // `assistant` field can append the server id to that assistant's mcpServerIds
     // (CI UI snapshots / #3471).
     let mcp_seed_start = std::time::Instant::now();
-    tauri::async_runtime::block_on(async {
+    {
         let db = state::get_database_connection();
         crate::lifecycle::mcp_env_seed::seed_mcp_servers_from_env(db).await;
-    });
+    }
     crate::state::log_startup_phase("mcp_env_seed", Some(mcp_seed_start.elapsed().as_millis()));
 
     let base_data_dir = session_manager.get_base_data_dir().clone();
     let bundled_skills_start = std::time::Instant::now();
-    if let Err(error) =
-        tauri::async_runtime::block_on(sync_assistant_bundled_skills(&resource_dir, &base_data_dir))
-    {
+    if let Err(error) = sync_assistant_bundled_skills(&resource_dir, &base_data_dir).await {
         log::warn!("⚠️  Failed to sync assistant bundled skills: {}", error);
     } else {
         crate::services::skill_service::invalidate_skill_scan_cache();
@@ -266,10 +381,10 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     let bundled_skills_dir = resource_dir.join("bundled_skills");
     let system_skills_dir = base_data_dir.join(SYSTEM_SKILLS_DIR_NAME);
     let sync_handle = spawn_managed_skills_startup_work(bundled_skills_dir, system_skills_dir);
-    app.manage(ManagedSkillsSyncHandle(sync_handle));
+    app_handle.manage(ManagedSkillsSyncHandle(sync_handle));
 
     let settings_start = std::time::Instant::now();
-    let startup_settings = tauri::async_runtime::block_on(load_startup_settings());
+    let startup_settings = load_startup_settings().await;
     crate::state::log_startup_phase(
         "load_startup_settings",
         Some(settings_start.elapsed().as_millis()),
@@ -289,7 +404,7 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
 
     let browser_server = InteractiveBrowserServer::new(startup_settings.web_action_timeout);
     crate::state::init_interactive_browser_server(browser_server.clone());
-    app.manage(browser_server);
+    app_handle.manage(browser_server);
     info!(
         "✅ Interactive Browser Server initialized with timeout: {:?}",
         startup_settings.web_action_timeout
@@ -315,7 +430,7 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .with_pending_queue(pending_queue_repo_arc)
         .with_compact_context(compact_context_repo_arc);
 
-    let app_event_dispatcher = agent::tauri_events::shared_event_dispatcher(app.handle());
+    let app_event_dispatcher = agent::tauri_events::shared_event_dispatcher(&app_handle);
     let agent_session_manager = agent::AgentSessionManager::new_with_repositories(
         Arc::clone(&app_event_dispatcher),
         proxy_manager_arc,
@@ -328,7 +443,7 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     crate::state::init_active_sessions(agent_session_manager.active_sessions_arc());
     crate::state::init_channel_dispatch_agent(agent_session_manager.clone());
 
-    app.manage(agent_session_manager);
+    app_handle.manage(agent_session_manager);
 
     {
         use crate::agent::concurrency::ConcurrencyGate;
@@ -347,7 +462,7 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Initialize global AppHandle and event dispatcher for event emission from builtin tools
-    crate::state::init_app_handle(app.handle().clone());
+    crate::state::init_app_handle(app_handle.clone());
     crate::state::init_event_dispatcher(app_event_dispatcher);
     info!("✅ Global AppHandle initialized for event emission");
 
@@ -356,19 +471,19 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     // another process. HTTP bind runs first. Recovery and the scheduler
     // start only after it succeeds, so a refused or failed bind cannot leave
     // an executor running (#2823).
-    let server_manager = app
+    let server_manager = app_handle
         .state::<agent::AgentSessionManager>()
         .inner()
         .clone_for_task();
-    let recovery_manager = app
+    let recovery_manager = app_handle
         .state::<agent::AgentSessionManager>()
         .inner()
         .clone_for_task();
-    let scheduler_manager = app
+    let scheduler_manager = app_handle
         .state::<agent::AgentSessionManager>()
         .inner()
         .clone_for_task();
-    let app_handle = app.handle().clone();
+    let scheduler_app_handle = app_handle.clone();
     let http_port = startup_settings.http_port;
     let http_expose = startup_settings.http_expose;
     let search_minutes = startup_settings.search_index_frequency_minutes;
@@ -393,6 +508,21 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
                         mcp_enabled,
                         app_control_enabled
                     );
+                    // Start the embedded P2P endpoint after the Session API
+                    // server is up (#3658). A P2P failure must not stop the
+                    // app: the task only logs. On success the handle is kept
+                    // in the global state for the Devices tab commands
+                    // (#3660); the background tasks hold the endpoint clones
+                    // either way.
+                    tokio::spawn(async {
+                        match crate::p2p::P2pService::start().await {
+                            Ok(service) => {
+                                info!("✅ P2P device endpoint started ({})", service.node_id());
+                                crate::state::set_p2p_service(std::sync::Arc::new(service));
+                            }
+                            Err(e) => log::error!("P2P endpoint failed to start: {e:#}"),
+                        }
+                    });
                     Ok(actual_port)
                 }
                 Err(e) => {
@@ -434,10 +564,10 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         move || {
             let scheduler_worker = crate::scheduled::SchedulerWorker::new(
                 scheduler_manager,
-                crate::agent::tauri_events::shared_event_dispatcher(&app_handle),
+                crate::agent::tauri_events::shared_event_dispatcher(&scheduler_app_handle),
                 std::time::Duration::from_secs(60),
             );
-            app_handle.manage(scheduler_worker);
+            scheduler_app_handle.manage(scheduler_worker);
             info!("✅ Scheduled task worker started");
         },
         async {
@@ -455,21 +585,21 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     // failure or timeout): a started-but-unreachable backend is never
     // reported as ready (#2823). Every GUI hosts its own backend now, so a
     // second GUI window is a normal startup, not a refusal (#2855).
-    if let Err(message) = tauri::async_runtime::block_on(host_backend) {
+    if let Err(message) = host_backend.await {
         return Err(std::io::Error::other(message).into());
     }
 
     info!("✅ Builtin servers initialized with SessionManager support");
 
     // Setup OAuth deep link handler
-    let app_handle = app.handle().clone();
-    app.listen("deep-link://new-url", move |event| {
+    let deep_link_handle = app_handle.clone();
+    app_handle.listen("deep-link://new-url", move |event| {
         let url_str = event.payload();
         log::info!("Deep link received: {url_str}");
 
         if url_str.starts_with("libr-agent://oauth/callback") {
             log::info!("OAuth callback detected: {url_str}");
-            if let Err(e) = app_handle.emit("oauth-callback", url_str) {
+            if let Err(e) = deep_link_handle.emit("oauth-callback", url_str) {
                 log::error!("Failed to emit oauth-callback event: {e}");
             }
         }
@@ -477,7 +607,7 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     info!("✅ OAuth deep link handler registered");
 
     // Listen for frontend readiness
-    app.listen("frontend-ready", |_| {
+    app_handle.listen("frontend-ready", |_| {
         info!("🖥️  Frontend signaled readiness");
         crate::lifecycle::frontend_ready::mark_as_ready();
         if let Some(elapsed_ms) = crate::state::startup_elapsed_ms() {
@@ -496,8 +626,15 @@ pub fn setup_app(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Windows: keep minimize → taskbar behavior reliable (no orphan tray tool-window).
-    crate::lifecycle::windows_taskbar::ensure_main_window_taskbar_button(app.handle());
+    crate::lifecycle::windows_taskbar::ensure_main_window_taskbar_button(&app_handle);
 
+    // #3856 G1.1: every repository, managed state, and listener above is
+    // registered — only now release the frontend gate. Publishing `ready`
+    // inside `initialize_backend_database` would let the app shell mount
+    // against managed state that does not exist yet.
+    crate::lifecycle::startup_status::set_phase(
+        crate::lifecycle::startup_status::StartupPhase::Ready,
+    );
     info!("✅ LibrAgent setup completed successfully");
     Ok(())
 }

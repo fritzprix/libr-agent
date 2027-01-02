@@ -25,6 +25,10 @@
 mod capability_guard;
 
 #[cfg(debug_assertions)]
+#[path = "e2e_control_token_tests/devices_seed_route.rs"]
+mod devices_seed_route;
+
+#[cfg(debug_assertions)]
 #[path = "e2e_control_token_tests/circuit_break.rs"]
 mod circuit_break;
 
@@ -51,6 +55,10 @@ mod window;
 #[cfg(debug_assertions)]
 #[path = "e2e_control_token_tests/wiring_routes.rs"]
 mod wiring_routes;
+
+/// Shared integration-test DB helpers, used by the devices-seed route tests.
+#[cfg(debug_assertions)]
+mod common;
 
 /// E-2 (#2672): release builds must never serve `/api/e2e-control/*`.
 ///

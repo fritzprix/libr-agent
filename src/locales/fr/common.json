@@ -1,5 +1,18 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "Les données de l'app se trouvent dans un emplacement partagé",
+    "reasonOutsideHome": "hors de votre dossier d'accueil",
+    "reasonSharedWritable": "modifiable par d'autres utilisateurs",
+    "gate": {
+      "phasePending": "Démarrage…",
+      "phaseEncryptingDb": "Chiffrement de votre base de données…",
+      "phaseBackingUp": "Sauvegarde de votre base de données…",
+      "phaseMigrating": "Migration de votre base de données…",
+      "errorTitleFallback": "Démarrage interrompu",
+      "errorDetails": "Détails techniques"
+    }
+  },
   "assistant": {
     "nameLabel": "Nom de l'assistant *",
     "namePlaceholder": "Entrez le nom de l'assistant...",
@@ -176,12 +189,94 @@
     "history": "Historique",
     "bookmarked": "Favoris",
     "scheduledTasks": "Tâches planifiées",
+    "devices": "Appareils",
     "session": "Session",
     "knowledge": "Connaissance",
     "org": "Organisation",
     "expandSession": "Développer les sessions enfants",
     "collapseSession": "Réduire les sessions enfants",
     "loadingSessionChildren": "Chargement des sessions enfants"
+  },
+  "devices": {
+    "title": "Appareils",
+    "description": "Associez cet appareil à d'autres et gérez ce qu'ils peuvent faire à distance.",
+    "pair": {
+      "title": "Associer un appareil",
+      "description": "Partagez un ticket d'association avec un autre appareil, ou saisissez un ticket qu'il vous montre.",
+      "generate": "Générer un ticket d'association",
+      "copy": "Copier le ticket",
+      "copyFailed": "Impossible de copier le ticket",
+      "copied": "Ticket copié",
+      "expires": "Expire à {{time}}",
+      "paired": "{{name}} est désormais associé",
+      "redeemLabel": "Ticket d'un autre appareil",
+      "redeemPlaceholder": "Collez le ticket d'association",
+      "redeem": "Associer"
+    },
+    "relay": {
+      "title": "URL de relais personnalisée",
+      "description": "Acheminez optionnellement les connexions via votre propre serveur relais.",
+      "lanOnly": {
+        "label": "Réseau local uniquement (sans relais publics)",
+        "description": "Connecte les appareils directement sur votre réseau local, sans relais publics. Une URL de relais personnalisée a la priorité sur ce réglage. S'applique après le redémarrage de l'application.",
+        "saved": "Réglage réseau local enregistré"
+      },
+      "placeholder": "https://relay.example:443",
+      "save": "Enregistrer",
+      "saved": "URL de relais enregistrée",
+      "cleared": "URL de relais effacée",
+      "restartHint": "La connexion en cours conserve son relais actuel jusqu'au redémarrage de l'application."
+    },
+    "p2pUnavailable": "Le service de connexion entre appareils n'a pas démarré ; l'état en ligne des appareils n'est pas disponible. Redémarrez l'application pour réessayer.",
+    "list": {
+      "title": "Appareils associés",
+      "loading": "Chargement des appareils…",
+      "empty": "Aucun appareil associé pour l'instant. Génère un ticket ici ou saisis celui d'un autre appareil.",
+      "online": "En ligne",
+      "offline": "Hors ligne"
+    },
+    "device": {
+      "delegation": "Autoriser le contrôle à distance",
+      "maxMode": "Mode d'exécution maximal",
+      "workspaceRoot": "Chemin de travail (facultatif)",
+      "workspaceRootPlaceholder": "/chemin/vers/l'espace autorisé",
+      "revoke": "Dissocier",
+      "revoked": "{{name}} a été retiré",
+      "permissionsSaved": "Autorisations enregistrées",
+      "lastSeen": "Vu pour la dernière fois {{time}}",
+      "saving": "Enregistrement..."
+    },
+    "mode": {
+      "normal": "Normal",
+      "yolo": "YOLO",
+      "unsafe": "Auto complet"
+    },
+    "import": {
+      "title": "Importer les paramètres de modèles de {{name}}",
+      "description": "Choisissez quoi importer de {{name}}. Rien n'est enregistré tant que vous ne cliquez pas sur Importer.",
+      "includeApiKeys": "Inclure les clés d'API",
+      "loading": "Vérification des paramètres…",
+      "nothing": "Rien à importer — cet appareil correspond déjà.",
+      "missingTitle": "Sera ajouté",
+      "conflictsTitle": "Conflits",
+      "overwrite": "Remplacer",
+      "keepLocal": "Garder le local",
+      "import": "Importer",
+      "importing": "Importation…",
+      "cancel": "Annuler",
+      "success": "{{added}} paramètres importés, {{overwritten}} remplacés, {{kept}} valeurs locales conservées",
+      "promptTitle": "Importer les paramètres de modèles de {{name}} ?",
+      "promptDescription": "Ajoutez les paramètres de modèles et de fournisseurs manquants de l'appareil que vous venez d'associer. Vous décidez ce qui arrive aux paramètres déjà présents ici.",
+      "promptImport": "Importer les paramètres",
+      "promptDismiss": "Pas maintenant",
+      "kind": {
+        "serviceConfig": "Fournisseur",
+        "customProvider": "Fournisseur personnalisé",
+        "preferredModel": "Modèle préféré",
+        "fallbackModel": "Modèle de secours",
+        "complexityModelMapping": "Association des modèles par complexité"
+      }
+    }
   },
   "history": {
     "refresh": "Actualiser"
@@ -365,6 +460,8 @@
     "saved": "Paramètres enregistrés avec succès",
     "saving": "Enregistrement...",
     "saveFailed": "Échec de l'enregistrement des paramètres",
+    "loadFailedTitle": "Échec du chargement des paramètres",
+    "loadFailedBody": "Impossible de lire les paramètres. Détails de l'erreur :",
     "savedRestartRequired": "Paramètres enregistrés. Certains paramètres sont appliqués après le redémarrage de l'application.",
     "applyChanges": "Appliquer les modifications",
     "language": {
@@ -1127,6 +1224,8 @@
       "customVarsLabel": "Variables personnalisées",
       "envVarKeyPlaceholder": "Clé (ex: API_KEY)",
       "envVarValuePlaceholder": "Valeur",
+      "envVarKeyAriaLabel": "Clé de variable d'environnement",
+      "envVarValueAriaLabel": "Valeur de variable d'environnement",
       "envVarDesc": "Variables d'environnement passées au processus (ex: Clés API).",
       "urlLabel": "URL",
       "urlPlaceholder": "https://api.example.com/mcp",
@@ -1140,11 +1239,37 @@
       "required": "requis",
       "noUserConfigNeeded": "Aucune configuration requise. Installez pour ajouter cette extension.",
       "oauthAdvancedHint": "Les points de terminaison, périmètres et PKCE se trouvent dans les paramètres avancés.",
+      "clientIdPlaceholder": "ex: slack-mcp-client-id",
+      "clientSecretPlaceholder": "Saisissez le secret client si vous utilisez un client confidentiel",
+      "scopesPlaceholder": "ex: search:read.public, chat:write",
+      "authEndpointLabel": "Point de terminaison d'autorisation",
+      "authMethodLabel": "Méthode d'authentification",
+      "authMethodNone": "Aucun / Jeton (Bearer)",
+      "authMethodOAuth": "OAuth 2.1",
+      "clientIdLabel": "ID client",
+      "clientSecretLabel": "Secret client",
+      "clientSecretOptional": "(Facultatif)",
+      "discoveryUrlDesc": "Point de terminaison des métadonnées du serveur d'autorisation OAuth RFC 8414 (prioritaire).",
+      "discoveryUrlLabel": "URL de découverte",
+      "installHint": "L'installation est enregistrée immédiatement. La connexion et le téléchargement du paquet s'exécutent en arrière-plan — la carte de l'extension affichera l'état « Vérification... » jusqu'à ce qu'elle soit prête.",
+      "logoDesc": "URL d'icône facultative affichée sur la carte de l'extension",
+      "logoLabel": "URL du logo",
+      "logoPlaceholder": "https://example.com/logo.png",
+      "oauthConfigHeader": "Configuration OAuth 2.1",
+      "or": "ou",
+      "scopesDesc": "Périmètres séparés par des virgules. Les noms de périmètres ne peuvent pas contenir de virgules.",
+      "scopesLabel": "Périmètres",
+      "tokenEndpointLabel": "Point de terminaison du jeton",
+      "usePkceDisabledDesc": "Ne désactivez PKCE que pour les fournisseurs qui ne le prennent pas en charge. Les clients confidentiels doivent plutôt utiliser un secret client.",
+      "usePkceEnabledDesc": "Recommandé pour les clients publics sans secret client.",
+      "usePkceLabel": "Utiliser PKCE (Proof Key for Code Exchange)",
       "customHeadersLabel": "En-têtes personnalisés",
       "addHeader": "Ajouter un en-tête",
       "noCustomHeaders": "Aucun en-tête personnalisé configuré.",
       "headerKeyPlaceholder": "Clé (ex: User-Agent)",
       "headerValuePlaceholder": "Valeur",
+      "headerKeyAriaLabel": "Clé d'en-tête personnalisé",
+      "headerValueAriaLabel": "Valeur d'en-tête personnalisé",
       "removeHeader": "Supprimer l'en-tête {{key}}",
       "removeUnnamedHeader": "Supprimer l'en-tête sans nom",
       "removeEnvVar": "Supprimer la variable d'environnement {{key}}",
@@ -1508,6 +1633,7 @@
       "previewTitle": "Aperçu du fichier",
       "previewMode": "Aperçu",
       "sourceMode": "Source",
+      "breadcrumb": "Fil d'Ariane",
       "openInDefaultApp": "Ouvrir dans l'application par défaut",
       "copyContent": "Copier le contenu",
       "contentCopied": "Contenu copié dans le presse-papiers",
@@ -1704,9 +1830,11 @@
       "sendAriaLabel": "Envoyer le message",
       "sendTooltip": "Envoyer",
       "queueAriaLabel": "Mettre le message en file d'attente",
-      "queueTooltip": "Mettre le message en file d'attente",
-      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide.",
-      "busyAttachHint": "Les fichiers joints seront envoyés avec votre prochain message."
+      "queueTooltip": "Mettre le message en file d'attente. {{shortcut}} passe le message en file d'attente suivant à l'exécution immédiate.",
+      "keyboardHints": "Entrée envoie le message. Maj+Entrée ajoute une ligne. {{shortcut}} passe le message en file d'attente suivant à l'exécution immédiate. Lorsque la liste est ouverte, les flèches déplacent le choix et Entrée le valide.",
+      "busyAttachHint": "Les fichiers joints seront envoyés avec votre prochain message.",
+      "editingBanner": "Modification de ce message. L'envoi le supprime, ainsi que tous les messages suivants, et relance l'agent à partir de ici.",
+      "editingCancel": "Annuler"
     },
     "toolGroup": {
       "header_one": "Exécutions d'outils ({{count}} appel)",
@@ -1886,7 +2014,18 @@
       "cancel": "Annuler",
       "cancelNamed": "Annuler le prompt en attente : {{preview}}",
       "cancelFailed": "Impossible d'annuler le prompt en attente. Veuillez réessayer.",
-      "more": "+{{count}} de plus"
+      "tierIdle": "À la fin de la tâche en cours",
+      "tierImmediate": "Au tour suivant",
+      "promote": "Lancer au tour suivant",
+      "demote": "Attendre la fin de la tâche en cours",
+      "promoteNamed": "Lancer au tour suivant : {{preview}}",
+      "demoteNamed": "Attendre la fin de la tâche en cours : {{preview}}",
+      "tierUpdateFailed": "Impossible de modifier le moment d'exécution. Veuillez réessayer.",
+      "nextToRun": "à lancer ensuite",
+      "more": "+{{count}} de plus",
+      "attachmentCount_one": "{{count}} pièce jointe",
+      "attachmentCount_other": "{{count}} pièces jointes",
+      "queuedPrompt": "Prompt en file d'attente"
     },
     "bubble": {
       "toolError": "L'appel d'outil n'est pas terminé",
@@ -1939,7 +2078,7 @@
         "regenerateTooltip": "Régénérer la réponse",
         "regenerateError": "Échec de la régénération de la réponse",
         "editAria": "Modifier",
-        "editTooltip": "Modifier le message dans la zone de saisie",
+        "editTooltip": "Modifiez ce message et relancez l'agent à partir de celui-ci",
         "forkAria": "Forker",
         "forkTooltip": "Forker à partir d'ici",
         "forkError": "Échec du fork de la conversation"
@@ -1996,7 +2135,8 @@
       "retrySessionStart": "Relancer la session",
       "retrySessionStartFailed": "Impossible de relancer la session.",
       "preparingDocker": "Préparation de l'espace de travail Docker ({{image}})",
-      "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer."
+      "sendFailed": "Le message n'a pas été envoyé. Veuillez réessayer.",
+      "editFailed": "Message non modifié. Veuillez réessayer."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Échec du chargement de l'image",
@@ -2368,6 +2508,16 @@
     "waitLine": "Conseil · {{title}}",
     "waitOpenHint": "Ouvrir : {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "Lancer des sessions sur vos autres appareils",
+        "body": "Associez vos ordinateurs dans l'onglet Devices — ils se connectent même depuis des réseaux différents. Lancez ensuite de nouvelles sessions sur un appareil associé plutôt que sur celui-ci.",
+        "cta": "Ouvrir Devices"
+      },
+      "pendingQueuePromote": {
+        "title": "Exécuter d'abord un message en file",
+        "body": "Les messages envoyés pendant que l'agent est occupé attendent en file. Choisissez Run next sur un message en attente pour l'exécuter avant les autres.",
+        "cta": "Ouvrir le chat"
+      },
       "starterTasks": {
         "title": "Démarrer avec des modèles de tâches planifiées",
         "body": "Daily Standup, veille d’actualités et d’autres automations en un clic sont prêts dans Scheduled Tasks.",
@@ -2450,7 +2600,7 @@
       },
       "editAndResend": {
         "title": "Modifier et renvoyer un message",
-        "body": "Ouvrez les actions de votre propre message et choisissez Edit pour le replacer dans la zone de saisie, le corriger, puis le renvoyer.",
+        "body": "Ouvrez les actions de votre propre message et choisissez Modifier. L'envoi de la modification supprime ce message et tout ce qui vient après, puis relance l'agent à partir de là.",
         "cta": "Ouvrir le chat"
       }
     }

@@ -1,3 +1,76 @@
+## [0.9.42] - 2027-01-01
+
+### 🚀 Features & Capabilities
+
+- **Device connections that work across networks** (#3873). P2P device pairing now uses built-in public relays by default, so paired devices connect even when they are on different networks. A new **LAN only (no public relays)** switch on the Devices page skips public relays and connects devices directly over your local network. A custom relay URL takes priority over the LAN-only setting, and relay changes take effect after you restart the app.
+- **Honest Devices page when P2P is down** (#3871). If the device connection service fails to start, the Devices page shows a banner explaining that online status is unavailable, instead of silently showing every device as offline.
+
+### 🐛 Fixes & Hardening
+
+- **Incoming connections survive failed handshakes**. A single failed incoming QUIC handshake (auth failure, invalid ALPN, peer timeout) no longer tears down the whole P2P accept loop and stop all incoming connections until app restart; each connection is now handled in its own task, and a stalled handshake no longer blocks other peers.
+- **More reliable peer reachability**. The observed inbound socket address is persisted alongside the hello addresses and merged first, making paired devices easier to reach.
+- **Device list edits stay responsive**. Permission and revoke edits no longer stall the online probe, a pending indicator shows while edits are in flight, and the last-seen time is displayed. Ticket redemption polling is serialized and a redeemed peer appears without a full list refresh.
+
+### 🔧 Internal
+
+- Split the P2P service test suite, added CI coverage that captures the P2P-unavailable banner, and extended UI snapshots for the relay card.
+
+## [0.9.41] - 2026-12-29
+
+### 🚀 Features & Capabilities
+
+- **Run sessions on your other devices (P2P)**. A new **Devices** tab pairs computers over P2P (one-time pairing, per-peer permissions) and lists online peers. New sessions can be routed to a paired device, and the model settings of a just-paired device can be imported. Remote sessions use an idempotent Session API with parent-lineage tracking.
+- **Window-first startup**. The app window now appears first, with a localized progress gate while the database bootstraps and settings mount.
+- **Two-tier pending queue with promote/demote**. Queued messages carry an explicit tier; a **Promote** action (or **Ctrl+Enter**) moves a message to the front of the queue. The Session API accepts a pending tier, and wake requests default to tier 2.
+- **Encrypted at rest**. The session database is encrypted with SQLCipher, automatic backups are encrypted, and legacy backups are sanitized on restore. The localhost Session API requires Bearer authentication by default.
+- **Video support in the media pipeline**. Video files can be attached and are carried through the agent pipeline as video content parts; the media-assist fallback converts or strips them.
+- **Desktop sessions in Docker**. An opt-in `virtualDisplay` config runs desktop sessions on the container's virtual display, and `computerControl` and `captureScreen` route to it.
+
+### 🐛 Fixes & Hardening
+
+- **Media resilience**: a single failing media no longer poisons the vision route, media-assist redaction is scoped per MIME type with probe-then-confirm, and the proactive media budget is replaced with reactive recovery.
+- **Session loading stays honest**: the loading overlay is kept until hydration settles, and the settings load-failure screen is localized in all locales and reloads cleanly.
+- **Sidebar and layout**: Recent Sessions and labels stay visible in the mobile sheet, the sidebar is a single vertical scroll surface, and Tailwind breakpoints are pinned to px so WebKitGTK zoom no longer shifts them.
+- **Database restore**: stale `-wal`/`-shm` sidecars are cleared on restore, DB permissions hardening is shared across code paths, and log redaction is hardened.
+- **Search**: the rebuilt BM25 engine is published into the index cache, and message indices stay in memory instead of plaintext `.idx` files.
+- **Compaction**: the compact record id is persisted on upsert, the prompt snapshot is kept on unchanged resume, and cached prompt/tools are frozen until compaction in compaction mode.
+- **Security warnings and permissions**: shared or outside-home data dir overrides warn, data dir state gets owner-only permissions, and per-user `/tmp` fallbacks.
+
+### 🔧 Internal
+
+- **CI/E2E**: UI-snapshot reliability work (invoke-delay primitive, localized captures, Windows runner deps), and the Windows-safe Rust integration tests grouped into 6 suites with per-target timeouts.
+- **Loops**: worker-loop merge-commit/handoff gates, head-branch slot conflict skipping, and a next-runnable suggestion in release output.
+- **Skills & docs**: new `docs-sync` skill; user docs gained a devices guide, pending-queue and tool updates, and a family shared-PC security guide (ko/en).
+- **Dependencies**: dropped unused `handlebars` and redundant `@remote-dom/core`.
+
+## [0.9.40] - 2026-12-21
+
+### 🚀 Features & Capabilities
+
+- **Edit a user message and rerun from that point** (#3753, #3754). The **Edit** action on your own message now reruns the conversation from there: an edit banner shows in the composer while you edit, and sending the edited message removes that message and every later message, then starts the agent again from that point. **Cancel** or **Escape** restores your original text, attachments and non-text content are kept, and the action stays disabled while the agent is busy.
+
+### 🔧 Dependencies & Internal
+
+- **Rust dependencies**: tokio 1.54.2 (#3750), walkdir 3.1.1 (#3749), markdown2pdf 1.6.4 (#3748), indexmap 2.15.0 (#3747), windows-sys 0.101.0 (#3746).
+- **CI**: actions/upload-artifact v7 (#3745), actions/download-artifact v8 (#3744).
+
+## [0.9.39] - 2026-12-21
+
+### 🐛 Fixes & Hardening
+
+- **Edit and resend reaches document-layout messages** (#3740). The **Edit** action on the message action bar now also appears on your own messages rendered in the document layout, so long messages can be fixed and resent without retyping.
+- **Status bar tool tooltips stay out of the way** (#3738). The tool count, tool override, and failed-MCP-retry tooltips open below the status bar and align to its end, instead of floating up over the session header's action icons.
+- **File edits on CRLF files** (#3742, #3743). `strReplace` now matches LF-only `old_string` needles against CRLF files — the needle is converted, the replacement's line endings are normalized, and the file keeps CRLF on disk — retrying the converted needle only when the exact match finds nothing.
+- **Session resume no longer fails on the first temp write** (#3728). Resuming an older session, or one whose scratch directory was removed outside LibrAgent, handed the shell a `TMPDIR` pointing at a missing directory and the first temp-file write failed with exit 1. Resume now ensures the workspace and scratch directories, and the shell temp environment creates the scratch directory when missing, falling back to the OS temp directory.
+- **i18n**: added missing OAuth dialog labels and localized the RFC 8414 description, localized MCP server OAuth placeholders and the env/header input accessible names, and localized the file-preview breadcrumb landmark name.
+- **Built-in service aliases** (#3663). The generated alias list is now derived only from real service match-arm patterns, so phantom cfg-gated entries can no longer appear; a CI drift gate and tests keep it in sync.
+
+### 🔧 Performance & Internal
+
+- **Module & test splits**: compaction (preparation, persistence, flow, manager), the session manager, media hydration, shell handlers, the service-proxy facade, `select_tools`, and the in-memory session repository were split into focused modules, and around 15 large Rust/TS test suites were split into focused suites with shared mock kits.
+- **CI**: GUI release-profile compile check and i18n checks on PR CI (#3702), UI snapshots on pushes to `main`/`dev/*` (#3695) including the user-message edit screen (#3740, #3741), CDP emulation tests in the Node environment with Node 24 coverage, and a `format:check` gate after reformatting drifted files.
+- **Hygiene**: removed leaked teamwork scaffold files from the repo root, worker branches rebase only on merge conflict (#3696), and locale formatting normalized.
+
 ## [0.9.38] - 2026-12-19
 
 ### 🚀 Features & Capabilities

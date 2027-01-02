@@ -532,7 +532,8 @@ async fn drain_and_start_pending_workflows(
             return Ok(());
         };
         let mut pending = session.pending_events.write().await;
-        pending.drain_messages()
+        // All (#3804): docker pre-arm restarts workflows for every waiter.
+        pending.drain_messages(crate::agent::state::ClaimScope::All)
     };
 
     if pending_ids.is_empty() {
@@ -599,6 +600,7 @@ mod tests {
         SessionMetadata {
             workspace_isolation: WorkspaceIsolationMode::Docker,
             docker_config: Some(DockerWorkspaceConfig {
+                virtual_display: false,
                 image: Some("python:3.12-slim".to_string()),
                 attach_container: None,
                 workdir: None,

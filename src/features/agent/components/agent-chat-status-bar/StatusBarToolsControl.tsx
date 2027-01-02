@@ -121,7 +121,7 @@ export function StatusBarToolsControl() {
               </button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>
+          <TooltipContent side="bottom" align="end">
             {toolsError ? (
               toolsError
             ) : (
@@ -161,7 +161,7 @@ export function StatusBarToolsControl() {
                 {t('agent.toolOverride.indicatorLabel', 'Adjusted')}
               </button>
             </TooltipTrigger>
-            <TooltipContent>
+            <TooltipContent side="bottom" align="end">
               {t(
                 'agent.toolOverride.indicatorTooltip',
                 "This session's tools differ from the assistant configuration.",
@@ -185,7 +185,7 @@ export function StatusBarToolsControl() {
                 {t('common.retry', 'Retry')} ({failedServerNames.length})
               </button>
             </TooltipTrigger>
-            <TooltipContent>
+            <TooltipContent side="bottom" align="end">
               <div className="flex flex-col">
                 {failedServers.map((server) => {
                   const error = server.error?.trim() ?? '';

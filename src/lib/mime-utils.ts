@@ -40,6 +40,14 @@ export function getMimeTypeFromFilename(filename: string): string {
       return 'audio/aac';
     case 'webm':
       return 'audio/webm';
+    // Video
+    case 'mp4':
+    case 'm4v':
+      return 'video/mp4';
+    case 'mov':
+      return 'video/quicktime';
+    case 'mkv':
+      return 'video/x-matroska';
     // Text / documents
     case 'txt':
       return 'text/plain';

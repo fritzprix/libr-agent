@@ -22,11 +22,22 @@ vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
 vi.mock('@/lib/backend/core', () => ({ safeInvoke: mocks.safeInvoke }));
 
 // Render tooltip content inline so tests can assert on it without hover.
+// Forward side/align as data attributes so placement assertions work (#3738).
 vi.mock('@/components/ui', () => ({
   Tooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
   TooltipTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
-  TooltipContent: ({ children }: { children: ReactNode }) => (
-    <div role="tooltip">{children}</div>
+  TooltipContent: ({
+    children,
+    side,
+    align,
+  }: {
+    children: ReactNode;
+    side?: string;
+    align?: string;
+  }) => (
+    <div role="tooltip" data-side={side} data-align={align}>
+      {children}
+    </div>
   ),
 }));
 
@@ -295,5 +306,37 @@ describe('StatusBarToolsControl count label', () => {
     expect(
       screen.getByTestId('status-bar-tool-override-indicator'),
     ).toBeInTheDocument();
+  });
+});
+
+// #3738: the tools pill sits on the right end of the status bar directly
+// beneath the session header's action icons, so its tooltips must open below
+// the bar instead of covering those actions.
+describe('StatusBarToolsControl tooltip placement (#3738)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.safeInvoke.mockResolvedValue(null);
+    mocks.sessionId = 'sess-1';
+    mocks.servers = [];
+    mocks.tools = [];
+    mocks.toolsLoading = false;
+    mocks.toolsError = null;
+    mocks.toolOverrideActive = false;
+  });
+
+  it('opens every tooltip below the status bar, aligned to the end', () => {
+    // Render all three tooltips: tools count (always), tool override
+    // indicator, and the retry failed MCP servers tooltip.
+    mocks.tools = [{ name: 'planning__addScratchpad' }];
+    mocks.toolOverrideActive = true;
+    mocks.servers = [server('a', 'failed', 'connection refused')];
+    render(<StatusBarToolsControl />);
+
+    const tooltips = screen.getAllByRole('tooltip');
+    expect(tooltips).toHaveLength(3);
+    for (const tooltip of tooltips) {
+      expect(tooltip).toHaveAttribute('data-side', 'bottom');
+      expect(tooltip).toHaveAttribute('data-align', 'end');
+    }
   });
 });

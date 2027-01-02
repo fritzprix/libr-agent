@@ -18,6 +18,7 @@ export function TestSettingsProvider({
     () => ({
       value,
       update: async () => {},
+      reload: async () => {},
       isLoading: false,
       error: null,
     }),

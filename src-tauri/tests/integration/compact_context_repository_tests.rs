@@ -66,6 +66,55 @@ async fn test_compact_context_crud() {
     assert!(repo.get_by_session_id("session-1").await.unwrap().is_none());
 }
 
+/// #3866: a second compaction stores a fresh record id for the same
+/// session. The upsert must overwrite the row id as well — otherwise a
+/// resume reloads the stale id over the in-memory record and the
+/// session-context epoch wrongly restarts, invalidating the cached prefix.
+#[tokio::test]
+async fn test_compact_context_upsert_updates_the_record_id() {
+    let (db, repo) = setup_db().await;
+    insert_parent_session(&db, "session-rec-1").await;
+
+    let first = CompactContextRecord {
+        id: "cc-first".to_string(),
+        session_id: "session-rec-1".to_string(),
+        to_id: "msg-10".to_string(),
+        condensed_count: Some(10),
+        summary: "First compaction".to_string(),
+        created_at: 123456789,
+    };
+    repo.upsert(&first).await.unwrap();
+    let retrieved = repo
+        .get_by_session_id("session-rec-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(retrieved.id, "cc-first");
+
+    // Second compaction: new UUID, same session_id (#3866).
+    let second = CompactContextRecord {
+        id: "cc-second".to_string(),
+        session_id: "session-rec-1".to_string(),
+        to_id: "msg-20".to_string(),
+        condensed_count: Some(20),
+        summary: "Second compaction".to_string(),
+        created_at: 223456789,
+    };
+    repo.upsert(&second).await.unwrap();
+
+    let retrieved = repo
+        .get_by_session_id("session-rec-1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        retrieved.id, "cc-second",
+        "the upsert must persist the new record id"
+    );
+    assert_eq!(retrieved.to_id, "msg-20");
+    assert_eq!(retrieved.summary, "Second compaction");
+}
+
 #[tokio::test]
 async fn test_compact_context_not_found() {
     let (_db, repo) = setup_db().await;

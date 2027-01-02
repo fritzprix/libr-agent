@@ -1,6 +1,6 @@
 [package]
 name = "libragent"
-version = "0.9.38"
+version = "0.9.42"
 description = "A desktop app for AI agents with built-in tools"
 authors = ["fritzprix"]
 license = "MIT"
@@ -108,8 +108,13 @@ anyhow = "1.0"
 tokio-util = "0.7"
 futures = "0.3"
 rmcp = { version = "0.10.0", features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest", "transport-sse-client-reqwest", "auth"] }
+# Embedded P2P transport for device pairing (#3658). Default features keep
+# portmapper (UPnP hole punching) and the ring TLS stack.
+iroh = "1.7"
 oauth2 = "4.4"
 keyring = "4.1"
+# Zeroize SQLCipher key material in memory when the key guard is dropped (#3789).
+zeroize = "1"
 reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"], default-features = false }
 tauri-plugin-log = { version = "2", optional = true }
 tauri-plugin-http = { version = "2", features = ["unsafe-headers", "stream", "tracing"], optional = true }
@@ -163,7 +168,7 @@ jsonschema = "0.49"
 # Windows-only: ANSI code-page decode for stdio; ExpandEnvironmentStrings for registry PATH;
 # taskbar visibility styles (APPWINDOW / TOOLWINDOW) for minimize behavior;
 # a current-user-only ACL on the MCP secret key file; LockFileEx for the backend startup lock.
-windows-sys = { version = "0.59", features = [
+windows-sys = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Security",
@@ -188,7 +193,7 @@ markdown2pdf = "1.5"      # Proven Markdown → PDF (github theme) for message e
 bm25 = { version = "2.3.2", features = ["parallelism"] }  # BM25 search with parallel indexing
 base64 = "0.23.0"
 once_cell = "1.21"        # Lazy static initialization
-bincode = "1.3"           # Binary serialization for index persistence
+
 dotenvy = "0.15"
 url = "2"                 # URL parsing for file:// URL handling
 
@@ -196,9 +201,15 @@ url = "2"                 # URL parsing for file:// URL handling
 sea-orm = { version = "1.1", features = ["sqlx-sqlite", "runtime-tokio-rustls", "macros"] }
 sea-orm-migration = { version = "1.1", features = ["sqlx-sqlite", "runtime-tokio-rustls"] }
 migration = { path = "migration" }
-libsqlite3-sys = { version = "0.30", features = ["bundled"] }
+# SQLCipher-linked SQLite (#3789). `bundled-sqlcipher-vendored-openssl` and
+# rusqlite's `bundled-sqlcipher` both enable libsqlite3-sys/bundled-sqlcipher on
+# the same 0.30 crate, so ONE SQLCipher static build serves sqlx, rusqlite and
+# sqlite-vec (spike #3784 REPORT.md, verified dep specs). Vendored OpenSSL keeps
+# Windows builds self-contained; do not downgrade to plain `bundled` or
+# `PRAGMA key` silently becomes a no-op.
+libsqlite3-sys = { version = "0.30", features = ["bundled-sqlcipher-vendored-openssl"] }
 # Sync Firefox cookies.sqlite reads during Settings profile import.
-rusqlite = { version = "0.32", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.32", default-features = false, features = ["bundled-sqlcipher"] }
 # 0.13.1+ aligns Windows screenshot deps with Tauri 2.12 (webview2-com 0.39 /
 # windows 0.62). 0.13.0 pulled webview2-com 0.38 and broke Check Rust (#3531).
 tauri-plugin-mcp-bridge = { version = "0.13.3", optional = true }

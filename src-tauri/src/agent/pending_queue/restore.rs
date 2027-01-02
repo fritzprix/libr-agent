@@ -1,5 +1,6 @@
-use crate::agent::state::AgentSession;
+use crate::agent::state::{AgentSession, PendingEvent};
 use crate::models::chat::Message;
+use crate::models::pending::PendingQueueItem;
 use crate::repositories::pending_queue_repository::{PendingQueueEntry, PendingQueueRepository};
 use crate::repositories::MessageRepository;
 use crate::state::{get_message_repository, get_pending_queue_repository};
@@ -22,6 +23,7 @@ pub(crate) async fn restore_index_entry(entry: &PendingQueueEntry) {
             &entry.message_id,
             entry.created_at,
             entry.queue_seq,
+            entry.tier,
         )
         .await
     {
@@ -36,55 +38,67 @@ pub(crate) async fn restore_index_entry(entry: &PendingQueueEntry) {
 pub(crate) async fn restore_front_pending_message(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
-    message_id: String,
+    event: PendingEvent,
 ) {
-    restore_front_pending_messages(active_sessions, session_id, &[message_id]).await;
+    restore_front_pending_messages(active_sessions, session_id, &[event]).await;
 }
 
 pub(crate) async fn restore_front_pending_messages(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
-    message_ids: &[String],
+    events: &[PendingEvent],
 ) {
-    if message_ids.is_empty() {
+    if events.is_empty() {
         return;
     }
 
     let sessions = active_sessions.read().await;
     if let Some(session) = sessions.get(session_id) {
         let mut pending = session.pending_events.write().await;
-        let missing_ids: Vec<String> = message_ids
+        let missing: Vec<PendingEvent> = events
             .iter()
-            .filter(|id| !pending.contains_message(id))
+            .filter(|event| !pending.contains_message(event.message_id()))
             .cloned()
             .collect();
-        pending.restore_front_pending_messages(&missing_ids);
+        pending.restore_front_pending_messages(&missing);
     }
 }
 
 /// Restore memory + durable index after [`take_all_pending_message_ids`] when a
 /// subsequent workflow start fails, so waiters are not permanently dropped.
+/// Tiers survive the restore: each item is re-inserted with its original tier.
 pub async fn restore_pending_messages_after_take(
     active_sessions: &Arc<RwLock<HashMap<String, AgentSession>>>,
     session_id: &str,
-    messages: &[Message],
+    items: &[PendingQueueItem],
 ) {
-    if messages.is_empty() {
+    if items.is_empty() {
         return;
     }
 
-    let message_ids: Vec<String> = messages.iter().map(|message| message.id.clone()).collect();
-    restore_front_pending_messages(active_sessions, session_id, &message_ids).await;
+    let events: Vec<PendingEvent> = items
+        .iter()
+        .map(|item| PendingEvent::Message {
+            id: item.message.id.clone(),
+            tier: item.tier,
+        })
+        .collect();
+    restore_front_pending_messages(active_sessions, session_id, &events).await;
 
     let queue_repo = get_pending_queue_repository();
-    for message in messages {
+    for item in items {
         if let Err(error) = queue_repo
-            .enqueue(session_id, &message.id, message.created_at)
+            .enqueue_with_tier(
+                session_id,
+                &item.message.id,
+                item.message.created_at,
+                item.tier,
+            )
             .await
         {
             log::error!(
                 "Failed to restore pending_queue index for {} (session {}): {}",
-                message.id,
+                item.message.id,
                 session_id,
                 error
             );

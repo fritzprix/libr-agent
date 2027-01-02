@@ -80,6 +80,7 @@ fn docker_session(env: Vec<(&str, &str)>) -> SessionMetadata {
         workspace_override: None,
         workspace_isolation: WorkspaceIsolationMode::Docker,
         docker_config: Some(crate::models::workspace_isolation::DockerWorkspaceConfig {
+            virtual_display: false,
             image: Some("python:3.12-slim".to_string()),
             attach_container: None,
             workdir: Some("/work".to_string()),

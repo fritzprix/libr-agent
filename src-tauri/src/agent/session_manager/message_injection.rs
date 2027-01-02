@@ -1,6 +1,7 @@
 use super::AgentSessionManager;
 use crate::agent::events::AgentEventDispatcher;
 use crate::models::chat::Message;
+use crate::repositories::pending_queue_repository::PendingQueueRepository;
 use crate::repositories::SessionStatus;
 use std::sync::Arc;
 
@@ -96,6 +97,10 @@ fn injection_start_decision(
 /// guards, persists/enqueues the messages, and (when starting a workflow)
 /// resets execution state, bumps the per-session workflow-execution id,
 /// transitions to `Queued`, and emits `WorkflowStarted`.
+///
+/// Messages deferred into a busy session's pending queue wait in Tier 1
+/// (`idle`); [`inject_messages_with_dispatcher_and_tier`] selects another
+/// tier (#3859).
 pub async fn inject_messages_with_dispatcher(
     session_repo: &Arc<dyn crate::repositories::SessionRepository>,
     active_sessions: &Arc<
@@ -105,6 +110,33 @@ pub async fn inject_messages_with_dispatcher(
     dispatcher: &dyn AgentEventDispatcher,
     session_id: String,
     messages: Vec<Message>,
+) -> Result<MessageInjectionOutcome, String> {
+    inject_messages_with_dispatcher_and_tier(
+        session_repo,
+        active_sessions,
+        proxy_manager,
+        dispatcher,
+        session_id,
+        messages,
+        crate::models::pending::PendingTier::Idle,
+    )
+    .await
+}
+
+/// [`inject_messages_with_dispatcher`] with an explicit waiting tier for
+/// messages deferred into a busy session's pending queue (#3859):
+/// `PendingTier::Immediate` (Tier 2) is claimed at the start of the next LLM
+/// turn ahead of Tier 1 prompts.
+pub async fn inject_messages_with_dispatcher_and_tier(
+    session_repo: &Arc<dyn crate::repositories::SessionRepository>,
+    active_sessions: &Arc<
+        tokio::sync::RwLock<std::collections::HashMap<String, crate::agent::state::AgentSession>>,
+    >,
+    proxy_manager: &Arc<crate::mcp::MCPServiceProxyManager>,
+    dispatcher: &dyn AgentEventDispatcher,
+    session_id: String,
+    messages: Vec<Message>,
+    tier: crate::models::pending::PendingTier,
 ) -> Result<MessageInjectionOutcome, String> {
     // Read the multi-backend rule outside the session lock (#3210).
     let repair_allowed = crate::agent::lifecycle::stale_busy_repair_allowed();
@@ -209,12 +241,13 @@ pub async fn inject_messages_with_dispatcher(
 
     // Delegate message persistence, caching, and event emission to MessageService
     // On error the guard releases the claim on the way out (#3276 G2.1).
-    crate::services::MessageService::inject_messages_to_session(
+    crate::services::MessageService::inject_messages_to_session_with_tier(
         active_sessions,
         dispatcher,
         &session_id,
         messages,
         should_start_workflow,
+        tier,
     )
     .await?;
 
@@ -345,14 +378,33 @@ pub async fn inject_messages(
     session_id: String,
     messages: Vec<Message>,
 ) -> Result<MessageInjectionOutcome, String> {
+    inject_messages_with_tier(
+        manager,
+        session_id,
+        messages,
+        crate::models::pending::PendingTier::Idle,
+    )
+    .await
+}
+
+/// [`inject_messages`] with an explicit waiting tier for messages deferred
+/// into a busy session's pending queue (#3859): `PendingTier::Immediate`
+/// (Tier 2) is claimed at the start of the next LLM turn ahead of Tier 1.
+pub async fn inject_messages_with_tier(
+    manager: &AgentSessionManager,
+    session_id: String,
+    messages: Vec<Message>,
+    tier: crate::models::pending::PendingTier,
+) -> Result<MessageInjectionOutcome, String> {
     let dispatcher = manager.event_dispatcher();
-    let outcome = inject_messages_with_dispatcher(
+    let outcome = inject_messages_with_dispatcher_and_tier(
         &manager.session_repo,
         &manager.active_sessions,
         &manager.proxy_manager,
         dispatcher.as_ref(),
         session_id.clone(),
         messages,
+        tier,
     )
     .await?;
 
@@ -453,13 +505,14 @@ pub async fn inject_messages(
                 return;
             }
 
-            // Trigger LLM to pick up where it left off
+            // Trigger LLM to pick up where it left off. Tier2Only (#3804).
             if let Err(e) = crate::agent::llm::request_llm_completion_with_recovery(
                 &session_repo,
                 &active_sessions,
                 &proxy_manager,
                 events.as_ref(),
                 session_id_clone.clone(),
+                crate::agent::state::ClaimScope::Tier2Only,
             )
             .await
             {
@@ -500,6 +553,18 @@ impl AgentSessionManager {
         inject_messages(self, session_id, messages).await
     }
 
+    /// Inject messages with an explicit waiting tier for the busy-session
+    /// pending queue (#3859). See [`inject_messages_with_tier`].
+    pub async fn inject_messages_with_tier(
+        &self,
+        session_id: String,
+        messages: Vec<Message>,
+        tier: crate::models::pending::PendingTier,
+    ) -> Result<MessageInjectionOutcome, String> {
+        self.ensure_session_active(&session_id).await?;
+        inject_messages_with_tier(self, session_id, messages, tier).await
+    }
+
     /// Append messages into session history without triggering a workflow or touching pending_queue
     pub async fn append_messages(
         &self,
@@ -516,7 +581,10 @@ impl AgentSessionManager {
         .await
     }
 
-    pub async fn get_pending_queue(&self, session_id: &str) -> Result<Vec<Message>, String> {
+    pub async fn get_pending_queue(
+        &self,
+        session_id: &str,
+    ) -> Result<Vec<crate::models::pending::PendingQueueItem>, String> {
         self.ensure_session_active(session_id).await?;
         crate::agent::pending_queue::list_pending_messages(&self.active_sessions, session_id).await
     }
@@ -534,6 +602,82 @@ impl AgentSessionManager {
             message_id,
         )
         .await
+    }
+
+    /// Promote or demote a waiting prompt between tiers (#3804).
+    ///
+    /// Updates the in-memory manager and the durable index, then re-emits
+    /// `PendingQueueUpdated` so every listener sees the new claim order.
+    /// Returns `false` when the prompt was already claimed or cancelled.
+    pub async fn set_pending_prompt_tier(
+        &self,
+        session_id: &str,
+        message_id: &str,
+        tier: crate::models::pending::PendingTier,
+    ) -> Result<bool, String> {
+        self.ensure_session_active(session_id).await?;
+        let owned = {
+            let sessions = self.active_sessions.read().await;
+            let Some(session) = sessions.get(session_id) else {
+                return Err(format!("Session not found: {session_id}"));
+            };
+            let owned_result = session
+                .pending_events
+                .write()
+                .await
+                .set_tier(message_id, tier);
+            owned_result
+        };
+        if !owned {
+            return Ok(false);
+        }
+
+        match crate::state::get_pending_queue_repository()
+            .update_tier(message_id, tier)
+            .await
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                // Index row vanished between the memory write and this update —
+                // a concurrent claim/cancel owns the prompt now; nothing to fix.
+                log::warn!(
+                    "Tier update for pending prompt {} (session {}) found no index row; it was claimed or cancelled concurrently",
+                    message_id,
+                    session_id
+                );
+            }
+            Err(error) => {
+                // Roll the in-memory change back so UI and index cannot diverge.
+                let previous = if tier == crate::models::pending::PendingTier::Immediate {
+                    crate::models::pending::PendingTier::Idle
+                } else {
+                    crate::models::pending::PendingTier::Immediate
+                };
+                let sessions = self.active_sessions.read().await;
+                if let Some(session) = sessions.get(session_id) {
+                    session
+                        .pending_events
+                        .write()
+                        .await
+                        .set_tier(message_id, previous);
+                }
+                return Err(format!("Failed to persist pending prompt tier: {error}"));
+            }
+        }
+
+        log::info!(
+            "Pending prompt {} for session {} re-tiered to {:?} (#3804)",
+            message_id,
+            session_id,
+            tier
+        );
+        crate::agent::pending_queue::emit_pending_queue_updated(
+            &self.active_sessions,
+            self.events.as_ref(),
+            session_id,
+        )
+        .await?;
+        Ok(true)
     }
 
     /// Remove a message from the in-memory cache.

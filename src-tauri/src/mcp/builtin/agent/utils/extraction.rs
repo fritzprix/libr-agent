@@ -281,6 +281,9 @@ pub(super) fn format_message_summary(msg: &crate::models::chat::Message) -> Stri
             MCPContent::Audio { .. } => {
                 text_parts.push("[Audio]".to_string());
             }
+            MCPContent::Video { .. } => {
+                text_parts.push("[Video]".to_string());
+            }
             MCPContent::Resource { .. } => {
                 text_parts.push("[Resource]".to_string());
             }

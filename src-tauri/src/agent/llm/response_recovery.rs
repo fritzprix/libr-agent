@@ -36,7 +36,7 @@ pub(super) async fn recover_malformed_tool_markup(
     else {
         return Ok(false);
     };
-    if crate::agent::workflow::session_has_pending_events(active_sessions, session_id).await {
+    if crate::agent::workflow::session_has_tier2_pending_events(active_sessions, session_id).await {
         return Ok(false);
     }
     let registered = crate::agent::tools::collect_available_tools(session_id, proxy_manager)

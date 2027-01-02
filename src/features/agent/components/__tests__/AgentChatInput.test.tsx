@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(),
   resume: vi.fn(),
   submit: vi.fn(),
+  setPendingPromptTier: vi.fn(),
   refreshSkills: vi.fn(),
   clearSessionHistory: vi.fn(),
   applyExecutionMode: vi.fn(),
@@ -50,8 +51,24 @@ const mocks = vi.hoisted(() => ({
   isProxyReady: true,
   pendingApprovals: [] as Array<{ toolCallId: string }>,
   pendingUserPrompt: null as null | { requestId: string },
+  // #3862: mutable pending queue so promote tests can seed Tier 1/Tier 2 items.
+  pendingQueue: [] as Array<{
+    message: { id: string };
+    tier: 'idle' | 'immediate';
+  }>,
   isCompacting: vi.fn(() => false),
   pendingFiles: [] as Array<{ filename: string }>,
+  // #3753: mutable composer prefill so tests can enter message-edit mode.
+  composerPrefill: null as null | {
+    seq: number;
+    text: string;
+    editingMessageId?: string | null;
+  },
+  // #3754 S1.1: the session message list; edit-mode tests seed the edited
+  // message so `editingMessage` resolves.
+  messages: [] as Array<{ id: string }>,
+  editUserMessage: vi.fn(),
+  exitMessageEdit: vi.fn(),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -63,6 +80,7 @@ vi.mock('react-i18next', () => ({
 vi.mock('sonner', () => ({
   toast: {
     info: vi.fn(),
+    error: vi.fn(),
   },
 }));
 
@@ -74,7 +92,7 @@ vi.mock('@/context/AgentSessionContext', () => ({
         id: 'assistant-1',
       },
     },
-    messages: [],
+    messages: mocks.messages,
     executionMode: mocks.executionMode,
     isProxyReady: mocks.isProxyReady,
     pendingApprovals: mocks.pendingApprovals,
@@ -93,13 +111,17 @@ vi.mock('@/context/AgentChatContext', () => ({
   useAgentChatState: () => ({
     isSessionLoading: mocks.isSessionLoading,
     workflowStatus: mocks.workflowStatus,
-    pendingQueue: [],
+    pendingQueue: mocks.pendingQueue,
+    composerPrefill: mocks.composerPrefill,
   }),
   useAgentChatActions: () => ({
     submit: mocks.submit,
     cancel: mocks.cancel,
     resume: mocks.resume,
     cancelPendingPrompt: vi.fn(),
+    setPendingPromptTier: mocks.setPendingPromptTier,
+    editUserMessage: mocks.editUserMessage,
+    exitMessageEdit: mocks.exitMessageEdit,
   }),
 }));
 
@@ -225,7 +247,10 @@ describe('AgentChatInput', () => {
     mocks.input = '';
     mocks.pendingApprovals = [];
     mocks.pendingUserPrompt = null;
+    mocks.pendingQueue = [];
     mocks.pendingFiles = [];
+    mocks.composerPrefill = null;
+    mocks.messages = [];
     mocks.tokenStage = { kind: 'idle' };
     mocks.typeResults = [];
     mocks.isCompacting.mockReturnValue(false);
@@ -672,4 +697,123 @@ describe('AgentChatInput', () => {
     expect(textarea).not.toHaveAttribute('aria-controls');
     expect(textarea).not.toHaveAttribute('aria-activedescendant');
   });
+
+  // #3753: edit-and-rerun. When the composer prefill carries an
+  // editingMessageId, the composer shows an edit banner whose Cancel button
+  // (or Escape while idle) leaves edit mode and restores the pre-edit text.
+  describe('message edit mode (#3753)', () => {
+    it('shows the edit banner and applies the prefilled text in edit mode', () => {
+      mocks.composerPrefill = {
+        seq: 1,
+        text: 'rewritten prompt',
+        editingMessageId: 'msg-1',
+      };
+      mocks.messages = [{ id: 'msg-1' }];
+
+      render(<AgentChatInput />);
+
+      expect(screen.getByTestId('message-edit-banner')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'agent.input.editingCancel' }),
+      ).toBeInTheDocument();
+      // The prefill effect writes the edited text into the composer.
+      expect(mocks.setInput).toHaveBeenCalledWith('rewritten prompt');
+    });
+
+    it('hides the edit banner when not editing a message', () => {
+      render(<AgentChatInput />);
+
+      expect(
+        screen.queryByTestId('message-edit-banner'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('hides the edit banner for a plain prefill without an editing id', () => {
+      mocks.composerPrefill = { seq: 1, text: 'draft text' };
+
+      render(<AgentChatInput />);
+
+      expect(
+        screen.queryByTestId('message-edit-banner'),
+      ).not.toBeInTheDocument();
+      expect(mocks.setInput).toHaveBeenCalledWith('draft text');
+    });
+
+    it('hides the banner when the edited message is no longer in the list', () => {
+      // #3754 S1.1: the banner gates on the resolved message, so a stale
+      // editingMessageId never claims edit mode while the submit target
+      // falls back to appending a new message.
+      mocks.composerPrefill = {
+        seq: 1,
+        text: 'rewritten prompt',
+        editingMessageId: 'msg-gone',
+      };
+      mocks.messages = [];
+
+      render(<AgentChatInput />);
+
+      expect(
+        screen.queryByTestId('message-edit-banner'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('exits edit mode from the Cancel button without cancelling a workflow', () => {
+      mocks.composerPrefill = {
+        seq: 1,
+        text: 'rewritten prompt',
+        editingMessageId: 'msg-1',
+      };
+      mocks.messages = [{ id: 'msg-1' }];
+
+      render(<AgentChatInput />);
+
+      fireEvent.click(screen.getByTestId('message-edit-cancel'));
+
+      expect(mocks.exitMessageEdit).toHaveBeenCalledTimes(1);
+      expect(mocks.cancel).not.toHaveBeenCalled();
+      // The pre-edit text (empty at mount) is restored into the composer.
+      expect(mocks.setInput).toHaveBeenLastCalledWith('');
+    });
+
+    it('exits edit mode on Escape while the workflow is idle', async () => {
+      mocks.composerPrefill = {
+        seq: 1,
+        text: 'rewritten prompt',
+        editingMessageId: 'msg-1',
+      };
+      mocks.messages = [{ id: 'msg-1' }];
+      mocks.workflowStatus = 'idle';
+
+      render(<AgentChatInput />);
+
+      const event = createEvent.keyDown(window, { key: 'Escape' });
+      await act(async () => {
+        fireEvent(window, event);
+      });
+
+      expect(mocks.exitMessageEdit).toHaveBeenCalledTimes(1);
+      expect(mocks.cancel).not.toHaveBeenCalled();
+    });
+
+    it('keeps Escape as workflow-cancel while a workflow runs in edit mode', async () => {
+      mocks.composerPrefill = {
+        seq: 1,
+        text: 'rewritten prompt',
+        editingMessageId: 'msg-1',
+      };
+      mocks.messages = [{ id: 'msg-1' }];
+      mocks.workflowStatus = 'busy';
+
+      render(<AgentChatInput />);
+
+      const event = createEvent.keyDown(window, { key: 'Escape' });
+      await act(async () => {
+        fireEvent(window, event);
+      });
+
+      expect(mocks.cancel).toHaveBeenCalledTimes(1);
+      expect(mocks.exitMessageEdit).not.toHaveBeenCalled();
+    });
+  });
+
 });

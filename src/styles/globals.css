@@ -5,6 +5,22 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 
+/* Tailwind v4's default breakpoints are rem-based (e.g. `--breakpoint-md:
+   48rem`). WebKitGTK evaluates rem/em media queries multiplied by the webview
+   zoom that UI scale applies (#3781), so at the default 1.1 zoom `md:` fires
+   around 845 CSS px instead of 768 while the JS breakpoints in
+   `hooks/use-mobile.ts` stay in px — leaving a band where the desktop sidebar
+   is `display:none` and the mobile Sheet never mounts. Pin every breakpoint in
+   px so CSS and JS agree on all platforms (WKWebView/WebView2 already ignore
+   zoom for media queries). */
+@theme {
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1280px;
+  --breakpoint-2xl: 1536px;
+}
+
 /* KaTeX CSS is imported from markdown.tsx so it stays in the message-renderer chunk. */
 
 @theme inline {

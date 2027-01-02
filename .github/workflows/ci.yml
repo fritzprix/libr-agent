@@ -44,6 +44,12 @@ concurrency:
 jobs:
   test:
     name: Test
+    # Upper bound against runner/network/build hangs (#3812): without this a
+    # hung run stays IN_PROGRESS for GitHub Actions' 6h default while
+    # pr_state.py keeps the PR in wait-ci. Per-target caps live in
+    # scripts/run-rust-tests-sequential.cjs; tighten toward 60 once #3807/#3808
+    # land and real timings are measured.
+    timeout-minutes: 120
     # On PRs, run only for the gatekeeper:review-clean labeled event (see above).
     if: >
       github.event_name != 'pull_request'
@@ -65,6 +71,20 @@ jobs:
         shell: bash
         run: |
           echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install Strawberry Perl and nasm (Windows)
+        # Vendored OpenSSL (openssl-src, via libsqlite3-sys
+        # bundled-sqlcipher-vendored-openssl, #3789) configures with perl.
+        # The runner image's MSYS2 perl lacks Locale::Maketext::Simple and
+        # the win64 assembly routines need nasm; Strawberry Perl is a
+        # complete core Perl (#3789 windows build-check failure).
+        if: runner.os == 'Windows'
+        run: choco install strawberryperl nasm -y --no-progress
+
+      - name: Prepend Strawberry Perl to PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "C:\\Strawberry\\perl\\bin" >> "$GITHUB_PATH"
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -92,11 +112,21 @@ jobs:
       - name: Lint check
         run: pnpm lint
 
+      - name: Check source formatting (whole tree)
+        # Prettier gate over the full src tree, not just branch-changed files
+        # (worker-preflight only checks the diff), so drift cannot accumulate
+        # silently on the base branch (#3726).
+        if: matrix.os == 'ubuntu-latest'
+        run: pnpm format:check
+
       - name: Check Cargo.lock version sync
         run: pnpm rust:lock:check
 
       - name: Check obsolete builtin tool names
         run: pnpm tool-names:check
+
+      - name: Check builtin services drift
+        run: pnpm builtin-services:check
 
       - name: Validate bundled skills
         if: matrix.os == 'ubuntu-latest'
@@ -170,6 +200,13 @@ jobs:
         # caches the binaries on disk for every later build step of this job.
         shell: bash
         run: |
+          # Vendored OpenSSL (openssl-src, #3789) resolves `perl` from PATH;
+          # Git-bash puts its MSYS2 perl (missing Locale::Maketext::Simple)
+          # ahead of GITHUB_PATH entries. Put Strawberry Perl first for this
+          # step's child processes.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="/c/Strawberry/perl/bin:$PATH"
+          fi
           cd src-tauri
           status=0
           cargo check --profile ci-test 2>&1 | tee "$RUNNER_TEMP/cargo-check.log" || status=$?
@@ -196,6 +233,7 @@ jobs:
         run: echo "SDKROOT=$(xcrun --show-sdk-path)" >> $GITHUB_ENV
 
       - name: Run Rust integration tests
+        timeout-minutes: 90
         env:
           # Honored by scripts/run-rust-tests-sequential.cjs (local default
           # stays 1); watch the first Windows run for LNK1102/OOM (#3296).
@@ -206,6 +244,16 @@ jobs:
         env:
           CARGO_BUILD_JOBS: '2'
         run: pnpm rust:test:edit-file
+
+      # The edit-file integration tests live in the integration_tests monolith
+      # (#3808), which requires `gui` and is `#![cfg(not(windows))]` — run it
+      # with gui enabled on non-Windows only. The scoped edit-file script above
+      # no longer fans out to the unrelated root-level suite targets.
+      - name: Run edit-file integration tests (non-Windows)
+        if: runner.os != 'Windows'
+        env:
+          CARGO_BUILD_JOBS: '2'
+        run: pnpm rust:test:edit-file:integration
 
       # Code Quality Checks (PR only)
       - name: Install Clippy
@@ -239,6 +287,36 @@ jobs:
         if: github.event_name == 'pull_request'
         run: cd src-tauri && cargo audit
         continue-on-error: true
+
+  frontend-tests-node24:
+    name: Frontend tests (Node 24)
+    # Same gate as the Test job: on PRs, run only for the
+    # gatekeeper:review-clean labeled event (see header comment). Covers a
+    # Node version above the '20' pin of the Test job, so regressions like
+    # the jsdom/undici AbortSignal realm mismatch of #3727 cannot hide
+    # behind a single tested Node version.
+    if: >
+      github.event_name != 'pull_request'
+      || (github.event.action == 'labeled' && github.event.label.name == 'gatekeeper:review-clean')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend tests
+        run: pnpm test:run
 
   libragent-cli-headless:
     name: libragent-cli headless (no GUI)
@@ -302,7 +380,7 @@ jobs:
       - name: Upload libragent-cli binary
         # #3349: the container job runs this exact binary with no display
         # and no network.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: libragent-cli-binary
           path: src-tauri/target/release/libragent-cli
@@ -321,7 +399,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Download libragent-cli binary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: libragent-cli-binary
           path: src-tauri/target/release
@@ -354,7 +432,7 @@ jobs:
 
       - name: Upload libragent-cli stderr on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: libragent-cli-container-stderr
           path: libragent-cli-container-out
@@ -383,6 +461,20 @@ jobs:
         shell: bash
         run: |
           echo "$USERPROFILE/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install Strawberry Perl and nasm (Windows)
+        # Vendored OpenSSL (openssl-src, via libsqlite3-sys
+        # bundled-sqlcipher-vendored-openssl, #3789) configures with perl.
+        # The runner image's MSYS2 perl lacks Locale::Maketext::Simple and
+        # the win64 assembly routines need nasm; Strawberry Perl is a
+        # complete core Perl (#3789 windows build-check failure).
+        if: runner.os == 'Windows'
+        run: choco install strawberryperl nasm -y --no-progress
+
+      - name: Prepend Strawberry Perl to PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "C:\\Strawberry\\perl\\bin" >> "$GITHUB_PATH"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v5
@@ -483,6 +575,11 @@ jobs:
         # macOS GitHub runners flake in bundle_dmg.sh (hdiutil detach timeout).
         # PR CI still builds LibrAgent.app; release/nightly keep producing DMGs.
         run: |
+          # See the Test job's "Check Rust" step: Git-bash shadows the
+          # GITHUB_PATH Strawberry Perl with its MSYS2 perl (#3789).
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export PATH="/c/Strawberry/perl/bin:$PATH"
+          fi
           extra_args=()
           if [ "$RUNNER_OS" = "macOS" ]; then
             extra_args+=(--bundles app)

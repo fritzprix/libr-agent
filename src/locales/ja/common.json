@@ -1,5 +1,18 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "アプリデータが共有場所にあります",
+    "reasonOutsideHome": "ホームフォルダの外",
+    "reasonSharedWritable": "他のユーザーが書き込み可能",
+    "gate": {
+      "phasePending": "起動中…",
+      "phaseEncryptingDb": "データベースを暗号化しています…",
+      "phaseBackingUp": "データベースをバックアップしています…",
+      "phaseMigrating": "データベースを移行しています…",
+      "errorTitleFallback": "起動が停止しました",
+      "errorDetails": "技術的な詳細"
+    }
+  },
   "assistant": {
     "nameLabel": "アシスタント名 *",
     "namePlaceholder": "アシスタント名を入力...",
@@ -176,12 +189,94 @@
     "history": "履歴",
     "bookmarked": "ブックマーク",
     "scheduledTasks": "スケジュール済みタスク",
+    "devices": "デバイス",
     "session": "セッション",
     "knowledge": "知識",
     "org": "組織",
     "expandSession": "子セッションを展開",
     "collapseSession": "子セッションを折りたたむ",
     "loadingSessionChildren": "子セッションを読み込み中"
+  },
+  "devices": {
+    "title": "デバイス",
+    "description": "このデバイスを他のデバイスとペアリングし、リモートでできることを管理します。",
+    "pair": {
+      "title": "デバイスのペアリング",
+      "description": "ペアリングチケットを他のデバイスと共有するか、相手が表示したチケットを入力してください。",
+      "generate": "ペアリングチケットを作成",
+      "copy": "チケットをコピー",
+      "copyFailed": "チケットをコピーできませんでした",
+      "copied": "チケットをコピーしました",
+      "expires": "有効期限: {{time}}",
+      "paired": "{{name}} をペアリングしました",
+      "redeemLabel": "相手のデバイスのチケット",
+      "redeemPlaceholder": "ペアリングチケットを貼り付け",
+      "redeem": "ペアリング"
+    },
+    "relay": {
+      "title": "カスタムリレーURL",
+      "description": "必要に応じて自分で運営するリレーサーバー経由で接続します。",
+      "lanOnly": {
+        "label": "LAN のみ（公開リレーを使用しない）",
+        "description": "公開リレーを使わず、同じネットワーク内の機器のみで接続します。カスタムリレーURLがこの設定より優先されます。アプリを再起動すると適用されます。",
+        "saved": "LAN のみの設定を保存しました"
+      },
+      "placeholder": "https://relay.example:443",
+      "save": "保存",
+      "saved": "リレーURLを保存しました",
+      "cleared": "リレーURLを消去しました",
+      "restartHint": "実行中の接続は、アプリの再起動まで現在のリレーを使用します。"
+    },
+    "p2pUnavailable": "デバイス接続サービスが開始されませんでした。デバイスのオンライン状態は利用できません。アプリを再起動してもう一度お試しください。",
+    "list": {
+      "title": "ペアリング済みのデバイス",
+      "loading": "デバイスを読み込み中…",
+      "empty": "ペアリング済みのデバイスがありません。このデバイスでチケットを作成するか、相手のチケットを入力してください。",
+      "online": "オンライン",
+      "offline": "オフライン"
+    },
+    "device": {
+      "delegation": "リモート操作を許可",
+      "maxMode": "最大実行モード",
+      "workspaceRoot": "ワークスペースパス (任意)",
+      "workspaceRootPlaceholder": "/許可するワークスペース/パス",
+      "revoke": "取り消す",
+      "revoked": "{{name}} を削除しました",
+      "permissionsSaved": "権限を保存しました",
+      "lastSeen": "最終確認 {{time}}",
+      "saving": "保存中..."
+    },
+    "mode": {
+      "normal": "標準",
+      "yolo": "YOLO",
+      "unsafe": "フルオート"
+    },
+    "import": {
+      "title": "{{name}} のモデル設定をインポート",
+      "description": "{{name}} から取り込む内容を選択します。インポートをクリックするまで何も保存されません。",
+      "includeApiKeys": "APIキーを含める",
+      "loading": "設定を確認中…",
+      "nothing": "インポートする内容はありません — このデバイスはすでに一致しています。",
+      "missingTitle": "追加されます",
+      "conflictsTitle": "競合",
+      "overwrite": "上書き",
+      "keepLocal": "ローカルを保持",
+      "import": "インポート",
+      "importing": "インポート中…",
+      "cancel": "キャンセル",
+      "success": "{{added}} 件の設定をインポートし、{{overwritten}} 件を上書きし、{{kept}} 件のローカル値を保持しました",
+      "promptTitle": "{{name}} のモデル設定をインポートしますか?",
+      "promptDescription": "ペアリングしたデバイスの不足しているモデルとプロバイダーの設定を追加します。すでに存在する設定の扱いを選択できます。",
+      "promptImport": "設定をインポート",
+      "promptDismiss": "後で",
+      "kind": {
+        "serviceConfig": "プロバイダー",
+        "customProvider": "カスタムプロバイダー",
+        "preferredModel": "優先モデル",
+        "fallbackModel": "フォールバックモデル",
+        "complexityModelMapping": "複雑さ別のモデル割り当て"
+      }
+    }
   },
   "history": {
     "refresh": "更新"
@@ -365,6 +460,8 @@
     "saved": "設定を保存しました",
     "saving": "保存中...",
     "saveFailed": "設定の保存に失敗しました",
+    "loadFailedTitle": "設定の読み込みに失敗しました",
+    "loadFailedBody": "設定を読み込めませんでした。エラーの詳細:",
     "savedRestartRequired": "設定を保存しました。一部の設定はアプリの再起動後に適用されます。",
     "applyChanges": "変更を適用",
     "language": {
@@ -1127,6 +1224,8 @@
       "customVarsLabel": "カスタム変数",
       "envVarKeyPlaceholder": "キー (例: API_KEY)",
       "envVarValuePlaceholder": "値",
+      "envVarKeyAriaLabel": "環境変数キー",
+      "envVarValueAriaLabel": "環境変数値",
       "envVarDesc": "プロセスに渡される環境変数（例: APIキー）。",
       "urlLabel": "URL",
       "urlPlaceholder": "https://api.example.com/mcp",
@@ -1140,11 +1239,37 @@
       "required": "必須",
       "noUserConfigNeeded": "追加の設定は不要です。インストールするとこの拡張機能が追加されます。",
       "oauthAdvancedHint": "エンドポイント、スコープ、PKCEは詳細設定にあります。",
+      "clientIdPlaceholder": "例: slack-mcp-client-id",
+      "clientSecretPlaceholder": "機密クライアントを使用する場合はクライアントシークレットを入力してください",
+      "scopesPlaceholder": "例: search:read.public, chat:write",
+      "authEndpointLabel": "認証エンドポイント",
+      "authMethodLabel": "認証方式",
+      "authMethodNone": "なし / トークン (Bearer)",
+      "authMethodOAuth": "OAuth 2.1",
+      "clientIdLabel": "クライアント ID",
+      "clientSecretLabel": "クライアントシークレット",
+      "clientSecretOptional": "(任意)",
+      "discoveryUrlDesc": "RFC 8414 の OAuth 認証サーバーメタデータエンドポイントです。(優先されます)",
+      "discoveryUrlLabel": "ディスカバリ URL",
+      "installHint": "インストールすると即座に保存されます。接続とパッケージのダウンロードはバックグラウンドで実行され、準備が完了するまで拡張機能カードに「検証中...」と表示されます。",
+      "logoDesc": "サーバーカードに表示される任意のアイコン URL",
+      "logoLabel": "ロゴ URL",
+      "logoPlaceholder": "https://example.com/logo.png",
+      "oauthConfigHeader": "OAuth 2.1 設定",
+      "or": "または",
+      "scopesDesc": "カンマ区切りで入力します。スコープ名にカンマは使用できません。",
+      "scopesLabel": "スコープ",
+      "tokenEndpointLabel": "トークンエンドポイント",
+      "usePkceDisabledDesc": "PKCEをサポートしないプロバイダーでのみ無効にしてください。機密クライアントは代わりにクライアントシークレットを使用してください。",
+      "usePkceEnabledDesc": "クライアントシークレットのない公開クライアントに推奨されます。",
+      "usePkceLabel": "PKCEを使用する (Proof Key for Code Exchange)",
       "customHeadersLabel": "カスタムヘッダー",
       "addHeader": "ヘッダーを追加",
       "noCustomHeaders": "カスタムヘッダーは設定されていません。",
       "headerKeyPlaceholder": "キー (例: User-Agent)",
       "headerValuePlaceholder": "値",
+      "headerKeyAriaLabel": "カスタムヘッダーキー",
+      "headerValueAriaLabel": "カスタムヘッダー値",
       "removeHeader": "ヘッダー {{key}} を削除",
       "removeUnnamedHeader": "名前なしヘッダーを削除",
       "removeEnvVar": "環境変数 {{key}} を削除",
@@ -1508,6 +1633,7 @@
       "previewTitle": "ファイルプレビュー",
       "previewMode": "プレビュー",
       "sourceMode": "ソース",
+      "breadcrumb": "パンくずリスト",
       "openInDefaultApp": "既定のアプリで開く",
       "copyContent": "内容をコピー",
       "contentCopied": "内容をクリップボードにコピーしました",
@@ -1704,9 +1830,11 @@
       "sendAriaLabel": "メッセージを送信",
       "sendTooltip": "送信",
       "queueAriaLabel": "メッセージをキューに追加",
-      "queueTooltip": "メッセージをキューに追加",
-      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。候補リストが開いている間は矢印キーで移動しEnterで選びます。",
-      "busyAttachHint": "添付ファイルは次のメッセージで送信されます。"
+      "queueTooltip": "メッセージをキューに追加。{{shortcut}}でキュー内の次のプロンプトをすぐに実行します。",
+      "keyboardHints": "Enterはメッセージ送信、Shift+Enterは改行です。{{shortcut}}はキュー内の次のプロンプトをすぐに実行します。候補リストが開いている間は矢印キーで移動しEnterで選びます。",
+      "busyAttachHint": "添付ファイルは次のメッセージで送信されます。",
+      "editingBanner": "このメッセージを編集しています。送信すると、このメッセージと以降のメッセージが削除され、エージェントがここから再実行されます。",
+      "editingCancel": "キャンセル"
     },
     "toolGroup": {
       "header_one": "ツール実行 ({{count}} 回呼び出し)",
@@ -1886,7 +2014,18 @@
       "cancel": "キャンセル",
       "cancelNamed": "待機中のプロンプトをキャンセル: {{preview}}",
       "cancelFailed": "待機中のプロンプトをキャンセルできませんでした。もう一度お試しください。",
-      "more": "他 {{count}} 件"
+      "tierIdle": "現在の作業の後に実行",
+      "tierImmediate": "次のターンで実行",
+      "promote": "次のターンで実行にする",
+      "demote": "現在の作業の後に実行にする",
+      "promoteNamed": "次のターンで実行にする: {{preview}}",
+      "demoteNamed": "現在の作業の後に実行にする: {{preview}}",
+      "tierUpdateFailed": "実行タイミングを変更できませんでした。もう一度お試しください。",
+      "nextToRun": "次に実行",
+      "more": "他 {{count}} 件",
+      "attachmentCount_one": "{{count}} 件の添付ファイル",
+      "attachmentCount_other": "{{count}} 件の添付ファイル",
+      "queuedPrompt": "キュー内のプロンプト"
     },
     "bubble": {
       "toolError": "ツール呼び出しが完了しませんでした",
@@ -1939,7 +2078,7 @@
         "regenerateTooltip": "応答を再生成",
         "regenerateError": "応答の再生成に失敗しました",
         "editAria": "編集",
-        "editTooltip": "入力欄でメッセージを編集",
+        "editTooltip": "このメッセージを編集してエージェントを再実行",
         "forkAria": "フォーク",
         "forkTooltip": "ここからフォーク",
         "forkError": "フォークに失敗しました"
@@ -1996,7 +2135,8 @@
       "retrySessionStart": "セッションを再開始",
       "retrySessionStartFailed": "セッションを再開始できませんでした。",
       "preparingDocker": "Docker ワークスペースを準備中 ({{image}})",
-      "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。"
+      "sendFailed": "メッセージを送信できませんでした。もう一度お試しください。",
+      "editFailed": "メッセージを編集できませんでした。もう一度お試しください。"
     },
     "mediaRenderer": {
       "failedToLoadImage": "画像を読み込めませんでした",
@@ -2368,6 +2508,16 @@
     "waitLine": "ヒント · {{title}}",
     "waitOpenHint": "開く: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "別のマシンでセッションを実行",
+        "body": "Devices タブでコンピュータをペアリングします。異なるネットワーク上でも接続されるので、新しいセッションをこのマシンの代わりにペアリングされたマシンで始められます。",
+        "cta": "Devices を開く"
+      },
+      "pendingQueuePromote": {
+        "title": "キュー内のメッセージを先に実行",
+        "body": "エージェントが処理中の間に送ったメッセージはキューに残ります。キュー内のメッセージで Run next を選ぶと、他のより先に実行されます。",
+        "cta": "チャットを開く"
+      },
       "starterTasks": {
         "title": "予約タスクのテンプレートで始められます",
         "body": "デイリースタンドアップやニュース監視など、ワンクリック自動化テンプレートが Scheduled Tasks にあります。",
@@ -2450,7 +2600,7 @@
       },
       "editAndResend": {
         "title": "メッセージを編集して再送信",
-        "body": "自分のメッセージの操作から Edit を選ぶと、入力欄に読み込まれるので、修正してから再度送信できます。",
+        "body": "自分のメッセージのアクションを開いて「編集」を選択します。編集を送信すると、そのメッセージと以降のメッセージが削除され、エージェントがそこから再実行されます。",
         "cta": "チャットを開く"
       }
     }

@@ -6,7 +6,6 @@ pub fn all_tools() -> Vec<MCPTool> {
     vec![
         see_tool(),
         listen_tool(),
-        #[cfg(feature = "gui")]
         capture_screen_tool(),
         assist_plugin_status_tool(),
         deploy_assist_plugin_tool(),
@@ -83,7 +82,6 @@ fn listen_tool() -> MCPTool {
     }
 }
 
-#[cfg(feature = "gui")]
 fn capture_screen_tool() -> MCPTool {
     MCPTool {
         name: "captureScreen".to_string(),
@@ -103,6 +101,7 @@ fn capture_screen_tool() -> MCPTool {
 - If region parameters are omitted, the full display at `display_index` will be captured.
 - Maximum payload size is 20 MB.
 - Operating system permissions: Requires screen-recording permission if restricted by the OS (e.g., macOS or Wayland).
+- Docker sessions: captures the session container's own virtual display (`scrot`, `:99`, 1280x800) when the session was created with `virtualDisplay: true`; `display_index` must be 0. Sessions without a virtual display are rejected — the host display is never captured from a Docker session.
 - After capture, click with `desktop__computerControl` using the same `display_index` and raw image-pixel `x`/`y` (do not divide by DPI/`scale_factor`). Pass `width_scale`/`height_scale` from the capture response when listed (omitted scales default to 1.0). Conversion to absolute input coordinates is performed by the desktop tool."#
             .to_string(),
         input_schema: object_prop(

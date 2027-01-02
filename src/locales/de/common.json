@@ -1,5 +1,18 @@
 {
   "appName": "LibrAgent",
+  "startup": {
+    "pathWarningTitle": "App-Daten liegen an einem freigegebenen Ort",
+    "reasonOutsideHome": "außerhalb Ihres Home-Ordners",
+    "reasonSharedWritable": "für andere Benutzer beschreibbar",
+    "gate": {
+      "phasePending": "Wird gestartet…",
+      "phaseEncryptingDb": "Ihre Datenbank wird verschlüsselt…",
+      "phaseBackingUp": "Ihre Datenbank wird gesichert…",
+      "phaseMigrating": "Ihre Datenbank wird migriert…",
+      "errorTitleFallback": "Start abgebrochen",
+      "errorDetails": "Technische Details"
+    }
+  },
   "assistant": {
     "nameLabel": "Name des Assistenten *",
     "namePlaceholder": "Name des Assistenten eingeben...",
@@ -176,12 +189,94 @@
     "history": "Verlauf",
     "bookmarked": "Lesezeichen",
     "scheduledTasks": "Geplante Aufgaben",
+    "devices": "Geräte",
     "session": "Sitzung",
     "knowledge": "Wissen",
     "org": "Organisation",
     "expandSession": "Untersitzungen erweitern",
     "collapseSession": "Untersitzungen einklappen",
     "loadingSessionChildren": "Untersitzungen werden geladen"
+  },
+  "devices": {
+    "title": "Geräte",
+    "description": "Verbinde dieses Gerät mit anderen Geräten und lege fest, was sie aus der Ferne tun dürfen.",
+    "pair": {
+      "title": "Gerät verbinden",
+      "description": "Teile ein Pairing-Ticket mit einem anderen Gerät oder gib ein Ticket ein, das es dir anzeigt.",
+      "generate": "Pairing-Ticket erstellen",
+      "copy": "Ticket kopieren",
+      "copyFailed": "Ticket konnte nicht kopiert werden",
+      "copied": "Ticket kopiert",
+      "expires": "Läuft ab um {{time}}",
+      "paired": "{{name}} ist jetzt verbunden",
+      "redeemLabel": "Ticket eines anderen Geräts",
+      "redeemPlaceholder": "Pairing-Ticket einfügen",
+      "redeem": "Verbinden"
+    },
+    "relay": {
+      "title": "Eigene Relay-URL",
+      "description": "Verbindungen optional über einen eigenen Relay-Server leiten.",
+      "lanOnly": {
+        "label": "Nur LAN (ohne öffentliche Relays)",
+        "description": "Verbindet Geräte direkt im lokalen Netzwerk ohne öffentliche Relays. Eine eigene Relay-URL hat Vorrang vor dieser Einstellung. Gilt nach einem Neustart der App.",
+        "saved": "LAN-Einstellung gespeichert"
+      },
+      "placeholder": "https://relay.example:443",
+      "save": "Speichern",
+      "saved": "Relay-URL gespeichert",
+      "cleared": "Relay-URL gelöscht",
+      "restartHint": "Die laufende Verbindung behält ihr aktuelles Relay, bis du die App neu startest."
+    },
+    "p2pUnavailable": "Der Geräteverbindungsdienst wurde nicht gestartet. Der Online-Status der Geräte ist nicht verfügbar. Starten Sie die App neu und versuchen Sie es erneut.",
+    "list": {
+      "title": "Verbundene Geräte",
+      "loading": "Geräte werden geladen…",
+      "empty": "Noch keine verbundenen Geräte. Erstelle hier ein Ticket oder gib ein Ticket eines anderen Geräts ein.",
+      "online": "Online",
+      "offline": "Offline"
+    },
+    "device": {
+      "delegation": "Fernsteuerung erlauben",
+      "maxMode": "Maximaler Ausführungsmodus",
+      "workspaceRoot": "Arbeitspfad (optional)",
+      "workspaceRootPlaceholder": "/pfad/zum/erlaubten/arbeitsbereich",
+      "revoke": "Trennen",
+      "revoked": "{{name}} wurde entfernt",
+      "permissionsSaved": "Berechtigungen gespeichert",
+      "lastSeen": "Zuletzt gesehen {{time}}",
+      "saving": "Wird gespeichert..."
+    },
+    "mode": {
+      "normal": "Normal",
+      "yolo": "YOLO",
+      "unsafe": "Vollautomatik"
+    },
+    "import": {
+      "title": "Modelleinstellungen von {{name}} importieren",
+      "description": "Wähle aus, was von {{name}} übernommen werden soll. Nichts wird gespeichert, bis du auf Importieren klickst.",
+      "includeApiKeys": "API-Schlüssel einbeziehen",
+      "loading": "Einstellungen werden geprüft…",
+      "nothing": "Nichts zu importieren — dieses Gerät entspricht bereits.",
+      "missingTitle": "Werden hinzugefügt",
+      "conflictsTitle": "Konflikte",
+      "overwrite": "Überschreiben",
+      "keepLocal": "Lokal behalten",
+      "import": "Importieren",
+      "importing": "Wird importiert…",
+      "cancel": "Abbrechen",
+      "success": "{{added}} Einstellungen importiert, {{overwritten}} überschrieben, {{kept}} lokale Werte beibehalten",
+      "promptTitle": "Modelleinstellungen von {{name}} importieren?",
+      "promptDescription": "Füge die fehlenden Modell- und Anbieter-Einstellungen des gerade gepaarten Geräts hinzu. Du entscheidest, was mit Einstellungen passiert, die hier bereits existieren.",
+      "promptImport": "Einstellungen importieren",
+      "promptDismiss": "Nicht jetzt",
+      "kind": {
+        "serviceConfig": "Anbieter",
+        "customProvider": "Eigener Anbieter",
+        "preferredModel": "Bevorzugtes Modell",
+        "fallbackModel": "Ersatzmodell",
+        "complexityModelMapping": "Modellzuordnung nach Komplexität"
+      }
+    }
   },
   "history": {
     "refresh": "Aktualisieren"
@@ -365,6 +460,8 @@
     "saved": "Einstellungen erfolgreich gespeichert",
     "saving": "Speichervorgang...",
     "saveFailed": "Einstellungen konnten nicht gespeichert werden",
+    "loadFailedTitle": "Einstellungen konnten nicht geladen werden",
+    "loadFailedBody": "Einstellungen konnten nicht gelesen werden. Fehlerdetails:",
     "savedRestartRequired": "Einstellungen gespeichert. Einige Einstellungen werden erst nach einem Neustart der App wirksam.",
     "applyChanges": "Änderungen übernehmen",
     "language": {
@@ -1127,6 +1224,8 @@
       "customVarsLabel": "Benutzerdefinierte Variablen",
       "envVarKeyPlaceholder": "Schlüssel (z.B. API_KEY)",
       "envVarValuePlaceholder": "Wert",
+      "envVarKeyAriaLabel": "Umgebungsvariabelenschlüssel",
+      "envVarValueAriaLabel": "Umgebungsvariablenwert",
       "envVarDesc": "Umgebungsvariablen, die an den Prozess übergeben werden (z.B. API-Schlüssel).",
       "urlLabel": "URL",
       "urlPlaceholder": "https://api.example.com/mcp",
@@ -1140,11 +1239,37 @@
       "required": "erforderlich",
       "noUserConfigNeeded": "Keine zusätzliche Konfiguration erforderlich. Installieren Sie diese Erweiterung direkt.",
       "oauthAdvancedHint": "Endpunkte, Scopes und PKCE finden Sie unter den erweiterten Einstellungen.",
+      "clientIdPlaceholder": "z.B. slack-mcp-client-id",
+      "clientSecretPlaceholder": "Client-Secret eingeben, wenn ein vertraulicher Client verwendet wird",
+      "scopesPlaceholder": "z.B. search:read.public, chat:write",
+      "authEndpointLabel": "Autorisierungs-Endpunkt",
+      "authMethodLabel": "Authentifizierungsmethode",
+      "authMethodNone": "Keine / Token (Bearer)",
+      "authMethodOAuth": "OAuth 2.1",
+      "clientIdLabel": "Client-ID",
+      "clientSecretLabel": "Client-Secret",
+      "clientSecretOptional": "(Optional)",
+      "discoveryUrlDesc": "RFC-8414-Metadatenendpunkt des OAuth-Autorisierungsservers (hat Vorrang).",
+      "discoveryUrlLabel": "Discovery-URL",
+      "installHint": "Die Installation speichert sofort. Verbindung und Paket-Download laufen im Hintergrund — die Erweiterungszkarte zeigt den Status „Verifizierung...“, bis sie bereit ist.",
+      "logoDesc": "Optionale Symbol-URL, die auf der Erweiterungszkarte angezeigt wird",
+      "logoLabel": "Logo-URL",
+      "logoPlaceholder": "https://example.com/logo.png",
+      "oauthConfigHeader": "OAuth-2.1-Konfiguration",
+      "or": "oder",
+      "scopesDesc": "Mit Kommata getrennte Scopes. Scope-Namen dürfen keine Kommata enthalten.",
+      "scopesLabel": "Scopes",
+      "tokenEndpointLabel": "Token-Endpunkt",
+      "usePkceDisabledDesc": "Deaktivieren Sie PKCE nur für Anbieter, die es nicht unterstützen. Vertrauliche Clients sollten stattdessen ein Client-Secret verwenden.",
+      "usePkceEnabledDesc": "Für öffentliche Clients ohne Client-Secret empfohlen.",
+      "usePkceLabel": "PKCE verwenden (Proof Key for Code Exchange)",
       "customHeadersLabel": "Benutzerdefinierte Header",
       "addHeader": "Header hinzufügen",
       "noCustomHeaders": "Keine benutzerdefinierten Header konfiguriert.",
       "headerKeyPlaceholder": "Schlüssel (z.B. User-Agent)",
       "headerValuePlaceholder": "Wert",
+      "headerKeyAriaLabel": "Benutzerdefinierter Header-Schlüssel",
+      "headerValueAriaLabel": "Benutzerdefinierter Header-Wert",
       "removeHeader": "Header {{key}} entfernen",
       "removeUnnamedHeader": "Unbenannten Header entfernen",
       "removeEnvVar": "Umgebungsvariable {{key}} entfernen",
@@ -1508,6 +1633,7 @@
       "previewTitle": "Dateivorschau",
       "previewMode": "Vorschau",
       "sourceMode": "Quelle",
+      "breadcrumb": "Brotkrümelnavigation",
       "openInDefaultApp": "In Standard-App öffnen",
       "copyContent": "Inhalt kopieren",
       "contentCopied": "Inhalt in die Zwischenablage kopiert",
@@ -1704,9 +1830,11 @@
       "sendAriaLabel": "Nachricht senden",
       "sendTooltip": "Senden",
       "queueAriaLabel": "Nachricht in Warteschlange stellen",
-      "queueTooltip": "Nachricht in Warteschlange stellen",
-      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie.",
-      "busyAttachHint": "Angehängte Dateien werden mit deiner nächsten Nachricht gesendet."
+      "queueTooltip": "Nachricht in Warteschlange stellen. {{shortcut}} rückt den nächsten Warteschlangen-Eintrag sofort an die Spitze.",
+      "keyboardHints": "Enter sendet die Nachricht. Shift+Enter erzeugt eine neue Zeile. {{shortcut}} rückt den nächsten Warteschlangen-Eintrag sofort an die Spitze. Ist die Listbox offen, verschieben die Pfeiltasten die Auswahl und Enter wählt sie.",
+      "busyAttachHint": "Angehängte Dateien werden mit deiner nächsten Nachricht gesendet.",
+      "editingBanner": "Diese Nachricht wird bearbeitet. Das Senden entfernt sie und alle folgenden Nachrichten und führt den Agenten erneut davon aus.",
+      "editingCancel": "Abbrechen"
     },
     "toolGroup": {
       "header_one": "Werkzeugausführungen ({{count}} Aufruf)",
@@ -1886,7 +2014,18 @@
       "cancel": "Abbrechen",
       "cancelNamed": "Wartenden Prompt abbrechen: {{preview}}",
       "cancelFailed": "Der wartende Prompt konnte nicht abgebrochen werden. Bitte versuche es erneut.",
-      "more": "+{{count}} weitere"
+      "tierIdle": "Nach dem aktuellen Lauf",
+      "tierImmediate": "Im nächsten Durchlauf",
+      "promote": "Nächsten Lauf",
+      "demote": "Bis zum Ende des aktuellen Laufs warten",
+      "promoteNamed": "Nächsten Lauf: {{preview}}",
+      "demoteNamed": "Bis zum Ende des aktuellen Laufs warten: {{preview}}",
+      "tierUpdateFailed": "Der Ausführungszeitpunkt konnte nicht geändert werden. Bitte versuche es erneut.",
+      "nextToRun": "als Nächstes",
+      "more": "+{{count}} weitere",
+      "attachmentCount_one": "{{count}} Anhang",
+      "attachmentCount_other": "{{count}} Anhänge",
+      "queuedPrompt": "Wartender Prompt"
     },
     "bubble": {
       "toolError": "Werkzeugaufruf wurde nicht abgeschlossen",
@@ -1939,7 +2078,7 @@
         "regenerateTooltip": "Antwort neu generieren",
         "regenerateError": "Antwort konnte nicht neu generiert werden",
         "editAria": "Bearbeiten",
-        "editTooltip": "Nachricht im Eingabefeld bearbeiten",
+        "editTooltip": "Diese Nachricht bearbeiten und den Agenten davon neu ausführen",
         "forkAria": "Abspalten",
         "forkTooltip": "Von hier abspalten",
         "forkError": "Konnte die Unterhaltung nicht abspalten"
@@ -1996,7 +2135,8 @@
       "retrySessionStart": "Sessionstart wiederholen",
       "retrySessionStartFailed": "Der Sessionstart konnte nicht wiederholt werden.",
       "preparingDocker": "Docker-Arbeitsbereich wird vorbereitet ({{image}})",
-      "sendFailed": "Nachricht wurde nicht gesendet. Bitte versuche es erneut."
+      "sendFailed": "Nachricht wurde nicht gesendet. Bitte versuche es erneut.",
+      "editFailed": "Nachricht wurde nicht bearbeitet. Bitte versuche es erneut."
     },
     "mediaRenderer": {
       "failedToLoadImage": "Bild konnte nicht geladen werden",
@@ -2368,6 +2508,16 @@
     "waitLine": "Tipp · {{title}}",
     "waitOpenHint": "Öffnen: {{detail}}",
     "items": {
+      "devicesP2p": {
+        "title": "Sitzungen auf anderen Geräten starten",
+        "body": "Verbinde deine Computer im Bereich Geräte – sie verbinden sich auch über verschiedene Netzwerke. Starte dann neue Sitzungen auf einem verbundenen Gerät statt auf diesem.",
+        "cta": "Geräte öffnen"
+      },
+      "pendingQueuePromote": {
+        "title": "Eine eingereihte Nachricht zuerst ausführen",
+        "body": "Nachrichten, die du sendest, während der Agent beschäftigt ist, warten in der Warteschlange. Wähle Run next auf einer wartenden Nachricht, um sie zuerst auszuführen.",
+        "cta": "Chat öffnen"
+      },
       "starterTasks": {
         "title": "Mit Vorlagen für geplante Aufgaben starten",
         "body": "Daily Standup, News-Monitoring und weitere Ein-Klick-Automationen finden Sie unter Scheduled Tasks.",
@@ -2450,7 +2600,7 @@
       },
       "editAndResend": {
         "title": "Nachricht bearbeiten und erneut senden",
-        "body": "Öffnen Sie die Aktionen Ihrer eigenen Nachricht und wählen Sie Edit, um sie zurück in den Composer zu laden, zu korrigieren und erneut zu senden.",
+        "body": "Öffnen Sie die Aktionen Ihrer eigenen Nachricht und wählen Sie Edit. Das Senden der Änderung entfernt diese Nachricht und alles Danach und führt den Agenten erneut davon aus.",
         "cta": "Chat öffnen"
       }
     }

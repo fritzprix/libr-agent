@@ -40,6 +40,7 @@ fn docker_workspace_config_rejects_empty_image() {
         manage_lifecycle: None,
         env: Default::default(),
         port_bindings: Vec::new(),
+        virtual_display: false,
     };
 
     assert!(config.validate().is_err());
@@ -54,6 +55,7 @@ fn managed_docker_workdir_must_be_a_mountable_absolute_path() {
         manage_lifecycle: None,
         env: Default::default(),
         port_bindings: Vec::new(),
+        virtual_display: false,
     };
 
     managed("/app").validate().expect("absolute workdir");
@@ -107,6 +109,7 @@ fn docker_workspace_config_rejects_duplicate_port_bindings() {
                 host_port: Some(18081),
             },
         ],
+        virtual_display: false,
     };
     assert!(duplicate_container_port.validate().is_err());
 
@@ -126,6 +129,7 @@ fn docker_workspace_config_rejects_duplicate_port_bindings() {
                 host_port: Some(18080),
             },
         ],
+        virtual_display: false,
     };
     assert!(duplicate_host_port.validate().is_err());
 }
@@ -178,8 +182,50 @@ fn docker_workspace_config_rejects_neither_image_nor_attach() {
         manage_lifecycle: None,
         env: Default::default(),
         port_bindings: Vec::new(),
+        virtual_display: false,
     };
     assert!(config.validate().is_err());
+}
+
+#[test]
+fn docker_workspace_config_defaults_virtual_display_to_false() {
+    // A stored config without `virtualDisplay` (#3770) loads with the field false.
+    let config: DockerWorkspaceConfig = serde_json::from_value(serde_json::json!({
+        "image": "ubuntu:24.04"
+    }))
+    .expect("config should deserialize");
+
+    assert!(!config.virtual_display);
+    config.validate().expect("stored config should validate");
+}
+
+#[test]
+fn docker_workspace_config_parses_virtual_display_from_camel_case() {
+    let config: DockerWorkspaceConfig = serde_json::from_value(serde_json::json!({
+        "image": "ubuntu:24.04",
+        "virtualDisplay": true
+    }))
+    .expect("config should deserialize");
+
+    assert!(config.virtual_display);
+    config
+        .validate()
+        .expect("managed virtual display should validate");
+}
+
+#[test]
+fn docker_workspace_config_rejects_virtual_display_with_attach_container() {
+    let config: DockerWorkspaceConfig = serde_json::from_value(serde_json::json!({
+        "attachContainer": "abc123",
+        "virtualDisplay": true
+    }))
+    .expect("config should deserialize");
+
+    let error = config
+        .validate()
+        .expect_err("virtual display with attach should fail");
+    assert!(error.contains("virtualDisplay"), "{error}");
+    assert!(error.contains("attachContainer"), "{error}");
 }
 
 #[test]

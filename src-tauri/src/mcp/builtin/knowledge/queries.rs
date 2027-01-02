@@ -51,8 +51,10 @@ pub async fn search_knowledge(
         match embed::generate_embedding(query).await {
             Ok(embedding) => Some(embedding),
             Err(e) => {
+                // OperationFailed (not InternalError): InternalError is informational
+                // (`is_error: false`). A failed query embed means search did not run.
                 return Ok(guided_error(
-                    ErrorCategory::InternalError,
+                    ErrorCategory::OperationFailed,
                     format!("Failed to generate query embedding: {}", e),
                     ToolGroup::Knowledge,
                 )

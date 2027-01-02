@@ -89,7 +89,8 @@ pub async fn handle_listen_content(
         }
     };
 
-    let mime_type = match resolve_audio_mime(&url_str, content_type_header.as_deref()) {
+    let mime_type = match resolve_audio_mime(&url_str, content_type_header.as_deref(), Some(&bytes))
+    {
         Some(m) => m,
         None => {
             return Ok(guided_error(

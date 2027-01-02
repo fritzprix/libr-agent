@@ -13,22 +13,34 @@ fn has_inline_data(data: &Option<String>) -> bool {
     data.as_ref().is_some_and(|value| !value.trim().is_empty())
 }
 
+#[derive(Clone, Copy)]
+enum HydrateKind {
+    Image,
+    Audio,
+    Video,
+}
+
 async fn hydrate_media_part(
     part: &MCPContent,
     workspace_dir: Option<&Path>,
     session_id: &str,
 ) -> MCPContent {
-    let (is_image, data, uri, mime_type) = match part {
+    let (kind, data, uri, mime_type) = match part {
         MCPContent::Image {
             data,
             uri,
             mime_type,
-        } => (true, data, uri, mime_type),
+        } => (HydrateKind::Image, data, uri, mime_type),
         MCPContent::Audio {
             data,
             uri,
             mime_type,
-        } => (false, data, uri, mime_type),
+        } => (HydrateKind::Audio, data, uri, mime_type),
+        MCPContent::Video {
+            data,
+            uri,
+            mime_type,
+        } => (HydrateKind::Video, data, uri, mime_type),
         other => return other.clone(),
     };
 
@@ -70,21 +82,23 @@ async fn hydrate_media_part(
     };
 
     match resolved {
-        Some(base64) => {
-            if is_image {
-                MCPContent::Image {
-                    data: Some(base64),
-                    uri: uri.clone(),
-                    mime_type: mime_type.clone(),
-                }
-            } else {
-                MCPContent::Audio {
-                    data: Some(base64),
-                    uri: uri.clone(),
-                    mime_type: mime_type.clone(),
-                }
-            }
-        }
+        Some(base64) => match kind {
+            HydrateKind::Image => MCPContent::Image {
+                data: Some(base64),
+                uri: uri.clone(),
+                mime_type: mime_type.clone(),
+            },
+            HydrateKind::Audio => MCPContent::Audio {
+                data: Some(base64),
+                uri: uri.clone(),
+                mime_type: mime_type.clone(),
+            },
+            HydrateKind::Video => MCPContent::Video {
+                data: Some(base64),
+                uri: uri.clone(),
+                mime_type: mime_type.clone(),
+            },
+        },
         None => part.clone(),
     }
 }
@@ -121,16 +135,13 @@ pub(super) async fn hydrate_messages_media_with_workspace(
     result
 }
 
-/// Resolve the session workspace directory and hydrate outbound media messages.
-pub(in super::super) async fn hydrate_messages_media(
-    messages: &[Message],
+/// Resolve the session workspace directory, or `None` with a warning when
+/// the session manager or the session lookup fails. Shared by hydration and
+/// the oversized-video cap (#3758).
+pub(super) async fn resolve_workspace_dir_for_session(
     session_id: &str,
-) -> Vec<Message> {
-    if !messages_have_multimodal_parts(messages) {
-        return messages.to_vec();
-    }
-
-    let workspace_dir = match crate::session::get_session_manager() {
+) -> Option<std::path::PathBuf> {
+    match crate::session::get_session_manager() {
         Ok(session_manager) => {
             match crate::session::resolve_session_workspace_dir(session_manager, session_id).await {
                 Ok(dir) => Some(dir),
@@ -152,7 +163,19 @@ pub(in super::super) async fn hydrate_messages_media(
             );
             None
         }
-    };
+    }
+}
+
+/// Resolve the session workspace directory and hydrate outbound media messages.
+pub(in super::super) async fn hydrate_messages_media(
+    messages: &[Message],
+    session_id: &str,
+) -> Vec<Message> {
+    if !messages_have_multimodal_parts(messages) {
+        return messages.to_vec();
+    }
+
+    let workspace_dir = resolve_workspace_dir_for_session(session_id).await;
 
     hydrate_messages_media_with_workspace(messages, workspace_dir.as_deref(), session_id).await
 }
@@ -168,20 +191,24 @@ mod tests {
     use crate::agent::llm::rust_executor::media_hydration::test_support::make_message;
 
     #[tokio::test]
-    async fn hydrates_workspace_file_image_and_audio_for_llm_request() {
+    async fn hydrates_workspace_file_image_audio_and_video_for_llm_request() {
         let workspace = tempfile::tempdir().unwrap();
         let media_dir = workspace.path().join(".libragent/tool-results/media");
         std::fs::create_dir_all(&media_dir).unwrap();
 
         let img_bytes = b"\x89PNG\r\n\x1a\nfake-png-bytes";
         let audio_bytes = b"RIFFfake-wav-bytes";
+        let video_bytes = b"fake-mp4-bytes";
         let img_path = media_dir.join("shot.png");
         let audio_path = media_dir.join("clip.wav");
+        let video_path = media_dir.join("clip.mp4");
         std::fs::write(&img_path, img_bytes).unwrap();
         std::fs::write(&audio_path, audio_bytes).unwrap();
+        std::fs::write(&video_path, video_bytes).unwrap();
 
         let img_uri = Url::from_file_path(&img_path).unwrap().to_string();
         let audio_uri = Url::from_file_path(&audio_path).unwrap().to_string();
+        let video_uri = Url::from_file_path(&video_path).unwrap().to_string();
 
         let messages = vec![make_message(
             "t1",
@@ -199,6 +226,11 @@ mod tests {
                     data: None,
                     uri: Some(audio_uri.clone()),
                     mime_type: "audio/wav".to_string(),
+                },
+                MCPContent::Video {
+                    data: None,
+                    uri: Some(video_uri.clone()),
+                    mime_type: "video/mp4".to_string(),
                 },
             ],
         )];
@@ -237,6 +269,21 @@ mod tests {
             }
             other => panic!("expected hydrated Audio, got {other:?}"),
         }
+        match &hydrated[0].content[3] {
+            MCPContent::Video {
+                data,
+                uri,
+                mime_type,
+            } => {
+                assert_eq!(
+                    data.as_deref(),
+                    Some(general_purpose::STANDARD.encode(video_bytes).as_str())
+                );
+                assert_eq!(uri.as_deref(), Some(video_uri.as_str()));
+                assert_eq!(mime_type, "video/mp4");
+            }
+            other => panic!("expected hydrated Video, got {other:?}"),
+        }
 
         let request = convert::chat_request(
             "gpt-4o",
@@ -258,6 +305,13 @@ mod tests {
             ContentPart::Audio {
                 data: Some(general_purpose::STANDARD.encode(audio_bytes)),
                 mime_type: "audio/wav".to_string(),
+            }
+        );
+        assert_eq!(
+            request.messages[0].content[3],
+            ContentPart::Video {
+                data: Some(general_purpose::STANDARD.encode(video_bytes)),
+                mime_type: "video/mp4".to_string(),
             }
         );
     }

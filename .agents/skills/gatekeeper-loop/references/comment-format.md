@@ -3,7 +3,7 @@
 Worker and gatekeeper share one GitHub account, and GitHub rejects Approve and Request changes on your own PR. Every loop comment starts with a hidden marker on its first line. `loop-shared/scripts/pr_state.py` (both loops) only reads markers on comments by the authenticated user (`loop-shared/scripts/comment_markers.py`). A marker with an unknown kind or verdict is ignored.
 
 - Gatekeeper verdicts (`verdict=`): `changes-requested`, `approve`, `clean`, `escalate`.
-- Worker kinds (first word after `worker-loop:`): `response`, `needs-owner`.
+- Worker kinds (first word after `worker-loop:`): `response`, `needs-owner`. Informational markers such as `<!-- worker-loop: ui-snapshot -->` are intentionally ignored by `pr_state.py` (they do not trigger owner-comment or response transitions); never invent ad-hoc kinds like `address-gatekeeper` in place of `response`.
 
 ## Gatekeeper markers
 

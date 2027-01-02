@@ -4,6 +4,7 @@ use crate::agent::events::AgentEventDispatcher;
 use crate::agent::state::{AgentSession, CompactionResumeAction};
 use crate::mcp::MCPServiceProxyManager;
 use crate::models::chat::Message;
+use crate::models::pending::PendingQueueItem;
 use crate::repositories::message_repository::MessageRepository;
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::SessionStatus;
@@ -159,30 +160,36 @@ pub(crate) async fn start_workflow_from_pending_queue(
         .collect();
 
     // Take only the snapshotted IDs. Waiters that arrived during the DB load stay queued.
-    let taken_ids = crate::agent::pending_queue::take_pending_message_ids(
+    // The taken events carry each prompt's original tier (#3804).
+    let taken = crate::agent::pending_queue::take_pending_message_ids(
         active_sessions,
         session_id,
         &pending_ids,
     )
     .await?;
-    if taken_ids.is_empty() {
+    if taken.is_empty() {
         return Ok(());
     }
 
-    let ordered_messages: Vec<Message> = taken_ids
+    let taken_items: Vec<PendingQueueItem> = taken
         .iter()
-        .filter_map(|id| messages_by_id.remove(id))
+        .filter_map(|event| {
+            messages_by_id
+                .remove(event.message_id())
+                .map(|message| PendingQueueItem {
+                    message,
+                    tier: event.tier(),
+                })
+        })
         .collect();
-    if ordered_messages.is_empty() {
-        return Ok(());
-    }
 
     // Any snapshotted ID that vanished from the messages table is already removed from
     // the durable index above; leave a warning so it is not silently forgotten.
-    if ordered_messages.len() != taken_ids.len() {
-        let missing: Vec<&String> = taken_ids
+    if taken_items.len() != taken.len() {
+        let missing: Vec<&str> = taken
             .iter()
-            .filter(|id| ordered_messages.iter().all(|message| message.id != **id))
+            .map(|event| event.message_id())
+            .filter(|id| !taken_items.iter().any(|item| item.message.id == *id))
             .collect();
         log::warn!(
             "Dropped {} pending id(s) with missing message bodies while starting from queue for session {}: {:?}",
@@ -192,11 +199,10 @@ pub(crate) async fn start_workflow_from_pending_queue(
         );
     }
 
-    let mut messages = ordered_messages.into_iter();
-    let Some(first) = messages.next() else {
+    let Some(first) = taken_items.first().cloned() else {
         return Ok(());
     };
-    let rest: Vec<Message> = messages.collect();
+    let rest: Vec<PendingQueueItem> = taken_items[1..].to_vec();
 
     if let Err(error) = crate::agent::workflow::start_workflow(
         session_repo,
@@ -204,7 +210,7 @@ pub(crate) async fn start_workflow_from_pending_queue(
         proxy_manager,
         dispatcher,
         session_id.to_string(),
-        first.clone(),
+        first.message.clone(),
     )
     .await
     {
@@ -219,12 +225,13 @@ pub(crate) async fn start_workflow_from_pending_queue(
         return Err(error);
     }
 
-    for (index, message) in rest.iter().enumerate() {
-        if let Err(error) = MessageService::queue_user_message(
+    for (index, item) in rest.iter().enumerate() {
+        if let Err(error) = MessageService::queue_user_message_with_tier(
             active_sessions,
             dispatcher.as_ref(),
             session_id,
-            message,
+            &item.message,
+            item.tier,
         )
         .await
         {

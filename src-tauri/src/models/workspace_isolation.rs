@@ -69,6 +69,12 @@ pub struct DockerWorkspaceConfig {
     pub env: HashMap<String, String>,
     #[serde(default)]
     pub port_bindings: Vec<DockerPortBinding>,
+    /// When true, a managed container starts with a virtual X display
+    /// (`Xvfb :99` + `openbox`, #3770) and needs the desktop session image.
+    /// Rejected together with `attach_container`: LibrAgent does not create
+    /// an attached container, so it cannot start the display for one.
+    #[serde(default)]
+    pub virtual_display: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -127,6 +133,14 @@ impl DockerWorkspaceConfig {
         if !has_attach && !has_image {
             return Err(
                 "Docker config requires either 'image' (managed) or 'attachContainer' (attach)"
+                    .to_string(),
+            );
+        }
+
+        if self.virtual_display && has_attach {
+            return Err(
+                "Docker 'virtualDisplay' cannot be combined with 'attachContainer': LibrAgent \
+                 does not create an attached container, so it cannot start the virtual display"
                     .to_string(),
             );
         }

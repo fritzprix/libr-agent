@@ -1,8 +1,17 @@
 //! PID-scoped window selection and coordinate clamping helpers.
+//!
+//! The pure selection/clamping helpers are always compiled. The `xcap` window
+//! enumeration (`window_bounds_by_pid`, `resolve_window_scope_bounds`) exists
+//! only in GUI builds; the container path (#3771) rejects `window_pid` before
+//! it ever reaches these.
 
+#[cfg(feature = "gui")]
 use serde_json::Value;
+
+#[cfg(feature = "gui")]
 use xcap::Window;
 
+#[cfg(feature = "gui")]
 use crate::mcp::builtin::error_guidance::ErrorCategory;
 
 /// Screen origin `(x, y)` and `(width, height)` of a window.
@@ -36,8 +45,25 @@ pub fn clamp_to_window_bounds(
     )
 }
 
+/// Clamp an optional point into window bounds, if bounds are known.
+#[cfg(feature = "gui")]
+pub(super) fn clamp_optional_point(
+    x: Option<i32>,
+    y: Option<i32>,
+    bounds: Option<WindowBounds>,
+) -> (Option<i32>, Option<i32>) {
+    match (x, y, bounds) {
+        (Some(px), Some(py), Some((origin, size))) => {
+            let (cx, cy) = clamp_to_window_bounds(origin, size, (px, py));
+            (Some(cx), Some(cy))
+        }
+        (ox, oy, _) => (ox, oy),
+    }
+}
+
 /// Resolve the screen origin and size of the window owned by `target_pid` via
 /// `xcap::Window::all()`, selecting strictly by PID (never by title).
+#[cfg(feature = "gui")]
 pub fn window_bounds_by_pid(target_pid: u32) -> Result<WindowBounds, String> {
     let windows = Window::all().map_err(|e| format!("Failed to enumerate windows: {e}"))?;
     let facts: Vec<(u32, u32, bool)> = windows
@@ -76,6 +102,7 @@ pub fn window_bounds_by_pid(target_pid: u32) -> Result<WindowBounds, String> {
 }
 
 /// Resolve optional PID-scoped window bounds from tool arguments (#2902).
+#[cfg(feature = "gui")]
 pub(super) fn resolve_window_scope_bounds(
     args: &Value,
 ) -> Result<Option<WindowBounds>, (ErrorCategory, String)> {
@@ -109,19 +136,5 @@ pub(super) fn resolve_window_scope_bounds(
         None => window_bounds_by_pid(target_pid)
             .map(Some)
             .map_err(|e| (ErrorCategory::ResourceNotFound, e)),
-    }
-}
-
-pub(super) fn clamp_optional_point(
-    x: Option<i32>,
-    y: Option<i32>,
-    bounds: Option<WindowBounds>,
-) -> (Option<i32>, Option<i32>) {
-    match (x, y, bounds) {
-        (Some(px), Some(py), Some((origin, size))) => {
-            let (cx, cy) = clamp_to_window_bounds(origin, size, (px, py));
-            (Some(cx), Some(cy))
-        }
-        (ox, oy, _) => (ox, oy),
     }
 }

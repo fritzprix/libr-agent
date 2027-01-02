@@ -143,7 +143,10 @@ export const AgentToolCallDetails: React.FC<AgentToolCallDetailsProps> = ({
                               )}
                               {detailsCopied
                                 ? t('common.copied', 'Copied!')
-                                : t('agent.toolDetails.copyDetails', 'Copy details')}
+                                : t(
+                                    'agent.toolDetails.copyDetails',
+                                    'Copy details',
+                                  )}
                             </button>
                           </div>
                         </details>

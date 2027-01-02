@@ -5,10 +5,11 @@ use super::events::{
     stream_reset_event, ResponseSink,
 };
 use super::media_assist_fallback::{
-    messages_have_multimodal_parts, prepare_messages_for_media_assist_retry,
-    remember_strip_for_route, should_attempt_media_assist_fallback, should_strip_for_route,
+    confirm_strip_mimes_for_route, confirmed_strip_mimes_for_route, convert_video_parts_to_text,
+    messages_have_multimodal_parts, prepare_messages_for_target_mimes,
+    should_attempt_media_assist_fallback, MediaRejectionProbe, ProbeOutcome,
 };
-use super::media_hydration::{cap_media_items_to_budget, hydrate_messages_media};
+use super::media_hydration::{cap_oversized_video_parts, hydrate_messages_media};
 use super::settings::{
     chat_is_empty, generation_settings, provider_for, read_fallback_model, runtime_error,
     GenerationSettings,
@@ -69,6 +70,13 @@ fn is_gemini(provider: &str) -> bool {
     provider == "gemini"
 }
 
+/// The provider that serializes video as a text placeholder instead of
+/// rejecting it (#3758): its video never triggers the media-assist fallback,
+/// so it must be converted before send.
+fn is_anthropic(provider: &str) -> bool {
+    provider == "anthropic"
+}
+
 /// The lowercased finish reason `llm-client` reports for Gemini's
 /// `MALFORMED_FUNCTION_CALL` (see `finish_reason_of` in `llm-client`).
 fn is_malformed_function_call(finish_reason: Option<&str>) -> bool {
@@ -88,8 +96,10 @@ fn malformed_function_call_error() -> Box<AgentRuntimeError> {
     )
 }
 
-/// Strips media before the first call when this route already rejected media
-/// (#3090). `context` names the caller in the log line.
+/// Strips the route's confirmed-rejected MIME types before the first call
+/// (#3090, scoped per MIME type by #3864): media the provider already
+/// accepted is delivered untouched. `context` names the caller in the log
+/// line.
 async fn strip_media_for_known_route(
     provider_id: &str,
     model: &str,
@@ -97,33 +107,51 @@ async fn strip_media_for_known_route(
     session_id: &str,
     context: &str,
 ) -> Vec<Message> {
-    if !(should_strip_for_route(provider_id, model) && messages_have_multimodal_parts(messages)) {
+    let target = confirmed_strip_mimes_for_route(provider_id, model);
+    if target.is_empty() || !messages_have_multimodal_parts(messages) {
         return messages.to_vec();
     }
     let (prepared, used_plugin) =
-        prepare_messages_for_media_assist_retry(messages, session_id).await;
+        prepare_messages_for_target_mimes(messages, session_id, &target).await;
     log::info!(
-        "Rust LLM executor: media-assist pre-strip for remembered route {provider_id}:{model}{context} (used_plugin={used_plugin})"
+        "Rust LLM executor: media-assist pre-strip for remembered route {provider_id}:{model} mimes={target:?}{context} (used_plugin={used_plugin})"
     );
     prepared
 }
 
-/// Strips media after this route rejected it, and remembers the route so the
-/// next turn strips first (#3090). The caller retries exactly once.
-async fn strip_media_after_rejection(
+/// The one outbound media pipeline shared by normal completions and
+/// compaction (#3855): convert Anthropic video (#3758 — its video never
+/// triggers a rejection, so it is always converted before send; the old
+/// `!should_strip_for_route` gate is gone because #3864 strips per confirmed
+/// MIME type instead), strip the route's confirmed-rejected MIME types
+/// (#3090, #3864), cap oversized videos before hydration reads their bytes
+/// (#3758), then hydrate workspace `file://` media back to base64 (#3316).
+/// Both request kinds must run the exact same steps: the compaction path's
+/// old media cap (#3500) replaced the oldest media message in the prefix
+/// with a placeholder, which broke the provider prompt cache at that point
+/// and forced a full chunked re-prefill. Provider payload limits are
+/// recovered reactively instead — a 413 or image-count rejection classifies
+/// as a context overflow (`llm-client`), which steps the compaction ladder.
+/// `context` names the caller in the log line only; it never changes the
+/// result.
+async fn prepare_outbound_media_messages(
     provider_id: &str,
     model: &str,
     messages: &[Message],
     session_id: &str,
     context: &str,
 ) -> Vec<Message> {
-    let (prepared, used_plugin) =
-        prepare_messages_for_media_assist_retry(messages, session_id).await;
-    remember_strip_for_route(provider_id, model);
-    log::warn!(
-        "Rust LLM executor: media-assist fallback for {provider_id}:{model}{context} (used_plugin={used_plugin}); retrying once"
-    );
-    prepared
+    let mut active_messages = if is_anthropic(provider_id) {
+        convert_video_parts_to_text(messages, session_id).await
+    } else {
+        messages.to_vec()
+    };
+    active_messages =
+        strip_media_for_known_route(provider_id, model, &active_messages, session_id, context)
+            .await;
+    active_messages = cap_oversized_video_parts(&active_messages, session_id).await;
+    active_messages = hydrate_messages_media(&active_messages, session_id).await;
+    active_messages
 }
 
 /// One provider call for `request`: stream it live, and settle it.
@@ -144,7 +172,8 @@ async fn complete_once(
     tools: &[MCPTool],
 ) -> Result<CompletedChat, Box<AgentRuntimeError>> {
     let provider = provider_for(provider_id, config).await?;
-    let mut active_messages = strip_media_for_known_route(
+    // The one outbound media pipeline, shared with compaction (#3855).
+    let mut active_messages = prepare_outbound_media_messages(
         provider_id,
         model,
         &request.messages,
@@ -152,7 +181,6 @@ async fn complete_once(
         "",
     )
     .await;
-    active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let build_chat_request = |messages: &[Message]| {
         convert::chat_request(
@@ -169,47 +197,65 @@ async fn complete_once(
     // Each delta goes out as it is read, so a listener shows the turn live.
     // `has_yielded` gates the media-assist retry (#3090): once deltas are on
     // screen a retry would duplicate the turn, so only a clean failure may
-    // retry with a text-only transcript.
+    // retry with a stripped transcript.
     let emit = |delta| {
         has_yielded.store(true, Ordering::Relaxed);
         sink.llm_stream_delta(stream_delta_event(request, delta));
     };
-    let mut chat = match llm_client::complete_with_observer(
-        provider.as_ref(),
-        &chat_request,
-        retry,
-        &emit,
-        // The client retries the failed call on its own: show a neutral
-        // "reconnecting" line while each retry waits (#3398).
-        &mut |notice| sink.llm_retrying(retrying_event(request, notice)),
-    )
-    .await
-    {
-        Ok(chat) => chat,
-        Err(error)
-            if !has_yielded.load(Ordering::Relaxed)
-                && should_attempt_media_assist_fallback(&error, &active_messages) =>
+    // Per-MIME probe→confirm retry loop (#3864): each clean multimodal
+    // rejection advances the probe plan by one attempt — one unproven MIME
+    // type stripped alone, then (with more than one candidate) all of them
+    // together. The first attempt that succeeds confirms exactly the MIME
+    // types its attempt stripped; a rejected attempt confirms nothing. The
+    // candidates come from the request's own parts, never from the error
+    // text.
+    let mut policy = retry;
+    let mut probe: Option<MediaRejectionProbe> = None;
+    let mut pending_confirm: Vec<String> = Vec::new();
+    let mut chat = loop {
+        match llm_client::complete_with_observer(
+            provider.as_ref(),
+            &chat_request,
+            policy,
+            &emit,
+            // The client retries the failed call on its own: show a neutral
+            // "reconnecting" line while each retry waits (#3398).
+            &mut |notice| sink.llm_retrying(retrying_event(request, notice)),
+        )
+        .await
         {
-            active_messages = strip_media_after_rejection(
-                provider_id,
-                model,
-                &active_messages,
-                &request.session_id,
-                "",
-            )
-            .await;
-            chat_request = build_chat_request(&active_messages);
-            llm_client::complete_with_deltas(
-                provider.as_ref(),
-                &chat_request,
-                RetryPolicy::NONE,
-                &emit,
-            )
-            .await
-            .map_err(runtime_error)?
+            Ok(chat) => break chat,
+            Err(error)
+                if !has_yielded.load(Ordering::Relaxed)
+                    && should_attempt_media_assist_fallback(&error, &active_messages) =>
+            {
+                log::warn!(
+                    "Rust LLM executor: media-assist fallback for {provider_id}:{model} (status={:?}, kind={:?}, message={:?}); probing per MIME type",
+                    error.status,
+                    error.kind,
+                    error.message
+                );
+                let probe_state =
+                    probe.get_or_insert_with(|| MediaRejectionProbe::new(&active_messages));
+                match probe_state.next(&request.session_id).await {
+                    ProbeOutcome::Retry {
+                        messages,
+                        confirm_on_success,
+                    } => {
+                        active_messages = messages;
+                        pending_confirm = confirm_on_success;
+                        policy = RetryPolicy::NONE;
+                        chat_request = build_chat_request(&active_messages);
+                    }
+                    ProbeOutcome::Done => return Err(runtime_error(error)),
+                }
+            }
+            Err(error) => return Err(runtime_error(error)),
         }
-        Err(error) => return Err(runtime_error(error)),
     };
+    if !pending_confirm.is_empty() {
+        confirm_strip_mimes_for_route(provider_id, model, &pending_confirm);
+    }
 
     // The finish reason is checked before the empty-response guard: a
     // malformed turn often carries no content at all (#3089).
@@ -444,9 +490,13 @@ pub(super) async fn run_compaction(
         options.thinking_effort = ThinkingEffort::Off;
     }
 
-    // Same media recovery as completions (#3090): a history with rejected
-    // media must not fail compaction on the Rust path.
-    let mut active_messages = strip_media_for_known_route(
+    // The one outbound media pipeline, shared with normal completions
+    // (#3855): video conversion, remembered-route strip, oversized-video cap,
+    // hydration. The old compaction-only media cap (#3500) is gone — replacing
+    // the oldest media message mutated the cached prompt prefix mid-conversation;
+    // provider payload limits are recovered reactively instead (a 413 or
+    // image-count rejection classifies as a context overflow, `llm-client`).
+    let mut active_messages = prepare_outbound_media_messages(
         provider_id,
         model,
         &request.messages,
@@ -454,15 +504,6 @@ pub(super) async fn run_compaction(
         " during compaction",
     )
     .await;
-    // Bound media in the throwaway summary request (#3500): token preflight
-    // counts media as a fixed placeholder, so a media-heavy history could
-    // otherwise make the compaction call itself exceed provider media limits
-    // with no recovery. Older media becomes a text placeholder before
-    // hydration (no file reads for retired items); the summary keeps the most
-    // recent items live. Stored messages and the normal outbound prefix are
-    // untouched.
-    active_messages = cap_media_items_to_budget(&active_messages);
-    active_messages = hydrate_messages_media(&active_messages, &request.session_id).await;
 
     let provider = provider_for(provider_id, config).await?;
     // The parent tool declarations ride along so the provider's prompt-cache
@@ -482,28 +523,44 @@ pub(super) async fn run_compaction(
         chat_request.disable_tool_use = true;
         chat_request
     };
-    let chat_request = build_chat_request(&active_messages);
-    let chat = match llm_client::complete(provider.as_ref(), &chat_request, retry).await {
-        Ok(chat) => chat,
-        Err(error) if should_attempt_media_assist_fallback(&error, &active_messages) => {
-            active_messages = strip_media_after_rejection(
-                provider_id,
-                model,
-                &active_messages,
-                &request.session_id,
-                " during compaction",
-            )
-            .await;
-            llm_client::complete(
-                provider.as_ref(),
-                &build_chat_request(&active_messages),
-                RetryPolicy::NONE,
-            )
-            .await
-            .map_err(runtime_error)?
+    let mut chat_request = build_chat_request(&active_messages);
+    // The same per-MIME probe→confirm loop as normal completions (#3864,
+    // #3855): a compaction rejection probes the request's own MIME types and
+    // confirms exactly what a successful attempt stripped.
+    let mut policy = retry;
+    let mut probe: Option<MediaRejectionProbe> = None;
+    let mut pending_confirm: Vec<String> = Vec::new();
+    let chat = loop {
+        match llm_client::complete(provider.as_ref(), &chat_request, policy).await {
+            Ok(chat) => break chat,
+            Err(error) if should_attempt_media_assist_fallback(&error, &active_messages) => {
+                log::warn!(
+                    "Rust LLM executor: media-assist fallback for {provider_id}:{model} during compaction (status={:?}, kind={:?}, message={:?}); probing per MIME type",
+                    error.status,
+                    error.kind,
+                    error.message
+                );
+                let probe_state =
+                    probe.get_or_insert_with(|| MediaRejectionProbe::new(&active_messages));
+                match probe_state.next(&request.session_id).await {
+                    ProbeOutcome::Retry {
+                        messages,
+                        confirm_on_success,
+                    } => {
+                        active_messages = messages;
+                        pending_confirm = confirm_on_success;
+                        policy = RetryPolicy::NONE;
+                        chat_request = build_chat_request(&active_messages);
+                    }
+                    ProbeOutcome::Done => return Err(runtime_error(error)),
+                }
+            }
+            Err(error) => return Err(runtime_error(error)),
         }
-        Err(error) => return Err(runtime_error(error)),
     };
+    if !pending_confirm.is_empty() {
+        confirm_strip_mimes_for_route(provider_id, model, &pending_confirm);
+    }
     let usage = chat.usage.as_ref();
     let meta = CompactStreamMeta {
         finish_reason: chat.finish_reason.clone(),
@@ -513,4 +570,252 @@ pub(super) async fn run_compaction(
         cached_prompt_tokens: usage.and_then(|usage| usage.cached_prompt_tokens),
     };
     Ok((chat.content, meta))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use llm_client::LlmError;
+
+    fn lazy_image(i: usize) -> MCPContent {
+        MCPContent::Image {
+            data: None,
+            uri: Some(format!(
+                "file:///ws/.libragent/tool-results/media/img-{i}.png"
+            )),
+            mime_type: "image/png".to_string(),
+        }
+    }
+
+    fn tool_message(id: &str, content: Vec<MCPContent>) -> Message {
+        Message {
+            id: id.to_string(),
+            session_id: "s3855".to_string(),
+            role: "tool".to_string(),
+            content,
+            tool_calls: None,
+            tool_call_id: Some(format!("call-{id}")),
+            is_streaming: None,
+            thinking: None,
+            thinking_signature: None,
+            assistant_id: None,
+            attachments: None,
+            tool_use: None,
+            usage: None,
+            prompt_tokens: None,
+            created_at: 0,
+            updated_at: 0,
+            source: None,
+            error: None,
+            metadata: None,
+        }
+    }
+
+    fn media_count(messages: &[Message]) -> usize {
+        messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .filter(|part| {
+                matches!(
+                    part,
+                    MCPContent::Image { .. } | MCPContent::Audio { .. } | MCPContent::Video { .. }
+                )
+            })
+            .count()
+    }
+
+    fn cap_placeholder_count(messages: &[Message]) -> usize {
+        messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .filter(|part| {
+                matches!(
+                    part,
+                    MCPContent::Text { text } if text.contains("Historical media omitted")
+                )
+            })
+            .count()
+    }
+
+    /// #3855: normal completions and compaction share one outbound media
+    /// pipeline. The `context` argument is a log-line label only, so both call
+    /// sites must get byte-identical messages from the same history — and no
+    /// step retires the oldest media anymore (the removed #3500 cap replaced
+    /// them with placeholders on the compaction path only, which mutated the
+    /// cached prompt prefix mid-conversation).
+    #[tokio::test]
+    async fn shared_media_pipeline_is_identical_for_normal_and_compaction() {
+        // 17 media items — more than the removed #3500 budget of 16. The
+        // lazy (`data: None`, `uri: Some`) form stays untouched when the
+        // workspace is unavailable in a unit test, which keeps both runs
+        // deterministic.
+        let messages: Vec<Message> = (0..17)
+            .map(|i| tool_message(&format!("m{i}"), vec![lazy_image(i)]))
+            .collect();
+        // A provider id no route memory knows, so the strip step is inert.
+        let normal = prepare_outbound_media_messages(
+            "route-3855-unit",
+            "mock-model",
+            &messages,
+            "s3855",
+            "",
+        )
+        .await;
+        let compaction = prepare_outbound_media_messages(
+            "route-3855-unit",
+            "mock-model",
+            &messages,
+            "s3855",
+            " during compaction",
+        )
+        .await;
+
+        assert_eq!(
+            serde_json::to_string(&normal).unwrap(),
+            serde_json::to_string(&compaction).unwrap(),
+            "normal and compaction outbound media must be identical"
+        );
+        assert_eq!(media_count(&normal), 17);
+        assert_eq!(media_count(&compaction), 17);
+        assert_eq!(cap_placeholder_count(&normal), 0);
+        assert_eq!(cap_placeholder_count(&compaction), 0);
+    }
+
+    fn role_msg(role: &str, id: &str, content: Vec<MCPContent>) -> Message {
+        let mut message = tool_message(id, content);
+        message.role = role.to_string();
+        message
+    }
+
+    fn inline_image() -> MCPContent {
+        MCPContent::Image {
+            data: Some("AAAA".to_string()),
+            uri: None,
+            mime_type: "image/png".to_string(),
+        }
+    }
+
+    /// #3858/#3864: with every latest-turn MIME proven earlier in the thread,
+    /// a rejection redacts only the latest turn's media, confirms nothing,
+    /// and leaves the route memory untouched — one bad file (a WebP saved as
+    /// `.jpg`) must not pre-strip every later valid image on the route.
+    #[tokio::test]
+    async fn rejection_with_prior_success_redacts_latest_turn_only() {
+        use crate::agent::llm::rust_executor::media_assist_fallback::{
+            clear_strip_route_memory, should_strip_for_route, MediaRejectionProbe, ProbeOutcome,
+        };
+        let _lock = crate::state::lock_test_global_state().await;
+        clear_strip_route_memory();
+        let messages = vec![
+            role_msg(
+                "user",
+                "u1",
+                vec![
+                    MCPContent::Text {
+                        text: "first".to_string(),
+                    },
+                    inline_image(),
+                ],
+            ),
+            role_msg(
+                "assistant",
+                "a1",
+                vec![MCPContent::Text {
+                    text: "done".to_string(),
+                }],
+            ),
+            role_msg(
+                "user",
+                "u2",
+                vec![
+                    MCPContent::Text {
+                        text: "second".to_string(),
+                    },
+                    inline_image(),
+                ],
+            ),
+        ];
+        let error = LlmError::from_http_status(400, "Could not process image");
+        assert!(should_attempt_media_assist_fallback(&error, &messages));
+        let mut probe = MediaRejectionProbe::new(&messages);
+        let ProbeOutcome::Retry {
+            messages: prepared,
+            confirm_on_success,
+        } = probe.next("s3858").await
+        else {
+            panic!("expected a latest-turn redaction retry");
+        };
+        assert!(
+            confirm_on_success.is_empty(),
+            "#3858: the latest-turn-only case confirms no route MIME"
+        );
+        assert!(
+            !should_strip_for_route("p3858", "m3858"),
+            "#3858: selective redaction must not remember the route"
+        );
+        assert_eq!(
+            media_count(&prepared[..2]),
+            1,
+            "the earlier media (KV-cache prefix) must survive"
+        );
+        assert_eq!(
+            media_count(&prepared[2..]),
+            0,
+            "the latest turn's media must be redacted"
+        );
+        assert!(prepared[2]
+            .content
+            .iter()
+            .any(|part| matches!(part, MCPContent::Text { text } if text == "second")));
+        assert!(prepared[2].content.iter().any(|part| matches!(
+            part,
+            MCPContent::Text { text } if text.contains("latest turn")
+        )));
+        // A second rejection exhausts the plan: the error is surfaced.
+        assert!(matches!(probe.next("s3858").await, ProbeOutcome::Done));
+    }
+
+    /// #3864: without prior success the latest turn's unproven MIME is
+    /// probed alone; the caller confirms exactly that MIME after a
+    /// successful retry, and the route then pre-strips it on later turns.
+    #[tokio::test]
+    async fn rejection_probes_latest_mime_and_confirms_it() {
+        use crate::agent::llm::rust_executor::media_assist_fallback::{
+            clear_strip_route_memory, confirm_strip_mimes_for_route, should_strip_for_route,
+            MediaRejectionProbe, ProbeOutcome,
+        };
+        let _lock = crate::state::lock_test_global_state().await;
+        clear_strip_route_memory();
+        let messages = vec![role_msg(
+            "user",
+            "u1",
+            vec![
+                MCPContent::Text {
+                    text: "hi".to_string(),
+                },
+                inline_image(),
+            ],
+        )];
+        let error = LlmError::from_http_status(400, "model does not support image input");
+        assert!(should_attempt_media_assist_fallback(&error, &messages));
+        let mut probe = MediaRejectionProbe::new(&messages);
+        let ProbeOutcome::Retry {
+            messages: prepared,
+            confirm_on_success,
+        } = probe.next("s3864").await
+        else {
+            panic!("expected a probe retry");
+        };
+        assert_eq!(confirm_on_success, vec!["image/png".to_string()]);
+        assert_eq!(media_count(&prepared), 0);
+        assert!(prepared[0].content.iter().any(|part| matches!(
+            part,
+            MCPContent::Text { text } if text.contains("[media-assist")
+        )));
+        // Confirming after the successful retry remembers the MIME (#3090).
+        confirm_strip_mimes_for_route("p3864", "m3864", &confirm_on_success);
+        assert!(should_strip_for_route("p3864", "m3864"));
+        // One candidate, already probed: the plan is exhausted.
+        assert!(matches!(probe.next("s3864").await, ProbeOutcome::Done));
+    }
 }
