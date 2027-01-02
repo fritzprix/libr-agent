@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type HeadConfig } from 'vitepress';
+import { withMermaid } from 'vitepress-plugin-mermaid';
 
 const require = createRequire(import.meta.url);
 const vueRoot = dirname(require.resolve('vue/package.json'));
@@ -182,189 +183,194 @@ function alternateLocalePath(relativePath: string): string | null {
   return `en/${normalized}`;
 }
 
-export default defineConfig({
-  title: 'LibrAgent',
-  description:
-    'A local agent operating environment — pick your model, install tools like apps, run coordination patterns; work stays on your machine.',
-  // Project Pages: https://fritzprix.github.io/libr-agent/
-  base: '/libr-agent/',
-  srcDir: '../docs/user',
-  srcExclude: ['**/README.md'],
-  cleanUrls: true,
-  lastUpdated: true,
-  ignoreDeadLinks: false,
-  sitemap: {
-    hostname: siteHostname,
-  },
-  head: [
-    ['link', { rel: 'icon', href: '/libr-agent/favicon.ico', sizes: 'any' }],
-    [
-      'link',
-      {
-        rel: 'icon',
-        type: 'image/png',
-        href: '/libr-agent/favicon.png',
-      },
+// withMermaid takes a single config object: it registers the mermaid fence
+// renderer, merges its own vite plugins/aliases (the `vue` alias and `dedupe`
+// below survive the merge), and forces a dark mermaid theme in dark mode.
+export default withMermaid(
+  defineConfig({
+    title: 'LibrAgent',
+    description:
+      'A local agent operating environment — pick your model, install tools like apps, run coordination patterns; work stays on your machine.',
+    // Project Pages: https://fritzprix.github.io/libr-agent/
+    base: '/libr-agent/',
+    srcDir: '../docs/user',
+    srcExclude: ['**/README.md'],
+    cleanUrls: true,
+    lastUpdated: true,
+    ignoreDeadLinks: false,
+    sitemap: {
+      hostname: siteHostname,
+    },
+    head: [
+      ['link', { rel: 'icon', href: '/libr-agent/favicon.ico', sizes: 'any' }],
+      [
+        'link',
+        {
+          rel: 'icon',
+          type: 'image/png',
+          href: '/libr-agent/favicon.png',
+        },
+      ],
+      ['link', { rel: 'apple-touch-icon', href: '/libr-agent/app-icon.png' }],
+      ['meta', { name: 'theme-color', content: '#0f766e' }],
+      ['meta', { property: 'og:type', content: 'website' }],
+      ['meta', { property: 'og:site_name', content: 'LibrAgent Docs' }],
+      ['meta', { property: 'og:image', content: ogImage }],
+      ['meta', { property: 'og:image:width', content: '1200' }],
+      ['meta', { property: 'og:image:height', content: '630' }],
+      ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+      ['meta', { name: 'twitter:image', content: ogImage }],
+      [
+        'script',
+        { type: 'application/ld+json' },
+        JSON.stringify({
+          '@context': 'https://schema.org',
+          '@type': 'SoftwareApplication',
+          name: 'LibrAgent',
+          alternateName: 'libr-agent',
+          applicationCategory: 'DeveloperApplication',
+          operatingSystem: 'Windows, macOS, Linux',
+          license: 'https://opensource.org/licenses/MIT',
+          url: siteHostname,
+          downloadUrl: `${repo}/releases/latest`,
+          codeRepository: repo,
+          description:
+            'A local agent operating environment — pick your model, install tools like apps, run coordination patterns; work stays on your machine.',
+          offers: {
+            '@type': 'Offer',
+            price: '0',
+            priceCurrency: 'USD',
+          },
+        }),
+      ],
     ],
-    ['link', { rel: 'apple-touch-icon', href: '/libr-agent/app-icon.png' }],
-    ['meta', { name: 'theme-color', content: '#0f766e' }],
-    ['meta', { property: 'og:type', content: 'website' }],
-    ['meta', { property: 'og:site_name', content: 'LibrAgent Docs' }],
-    ['meta', { property: 'og:image', content: ogImage }],
-    ['meta', { property: 'og:image:width', content: '1200' }],
-    ['meta', { property: 'og:image:height', content: '630' }],
-    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-    ['meta', { name: 'twitter:image', content: ogImage }],
-    [
-      'script',
-      { type: 'application/ld+json' },
-      JSON.stringify({
-        '@context': 'https://schema.org',
-        '@type': 'SoftwareApplication',
-        name: 'LibrAgent',
-        alternateName: 'libr-agent',
-        applicationCategory: 'DeveloperApplication',
-        operatingSystem: 'Windows, macOS, Linux',
-        license: 'https://opensource.org/licenses/MIT',
-        url: siteHostname,
-        downloadUrl: `${repo}/releases/latest`,
-        codeRepository: repo,
+    transformPageData(pageData) {
+      if (pageData.relativePath === '404.md') {
+        return;
+      }
+
+      const url = absolutePageUrl(pageData.relativePath);
+      const isEn = pageData.relativePath.replace(/\\/gu, '/').startsWith('en/');
+      const title = pageData.title
+        ? `${pageData.title} | LibrAgent`
+        : 'LibrAgent';
+      const description =
+        pageData.description ||
+        (isEn
+          ? 'A local agent operating environment — pick your model, install tools like apps, run coordination patterns; work stays on your machine.'
+          : '로컬 에이전트 운영 환경 — 모델 선택, 앱처럼 도구 설치, 협업 패턴 실행. 결과물은 내 머신에 파일로 남습니다.');
+      const ogLocale = isEn ? 'en_US' : 'ko_KR';
+
+      const head: HeadConfig[] = [
+        ['link', { rel: 'canonical', href: url }],
+        ['meta', { property: 'og:url', content: url }],
+        ['meta', { property: 'og:title', content: title }],
+        ['meta', { property: 'og:description', content: description }],
+        ['meta', { property: 'og:locale', content: ogLocale }],
+        ['meta', { name: 'twitter:title', content: title }],
+        ['meta', { name: 'twitter:description', content: description }],
+      ];
+
+      const altRel = alternateLocalePath(pageData.relativePath);
+      if (altRel) {
+        const altUrl = absolutePageUrl(altRel);
+        const selfHreflang = isEn ? 'en' : 'ko';
+        const altHreflang = isEn ? 'ko' : 'en';
+        head.push(
+          ['link', { rel: 'alternate', hreflang: selfHreflang, href: url }],
+          ['link', { rel: 'alternate', hreflang: altHreflang, href: altUrl }],
+          [
+            'link',
+            {
+              rel: 'alternate',
+              hreflang: 'x-default',
+              href: isEn ? url : altUrl,
+            },
+          ],
+        );
+        head.push([
+          'meta',
+          {
+            property: 'og:locale:alternate',
+            content: isEn ? 'ko_KR' : 'en_US',
+          },
+        ]);
+      }
+
+      pageData.frontmatter.head ??= [];
+      pageData.frontmatter.head.push(...head);
+    },
+    vite: {
+      // srcDir is ../docs/user; keep static SEO assets under website/public.
+      publicDir: join(websiteRoot, 'public'),
+      resolve: {
+        alias: {
+          vue: vueRoot,
+          'vue/server-renderer': join(vueRoot, 'server-renderer'),
+        },
+        dedupe: ['vue'],
+      },
+      server: {
+        fs: {
+          allow: ['..'],
+        },
+      },
+    },
+    locales: {
+      root: {
+        label: '한국어',
+        lang: 'ko-KR',
+        title: 'LibrAgent',
+        description:
+          '로컬 에이전트 운영 환경 — 모델 선택, 앱처럼 도구 설치, 협업 패턴 실행. 결과물은 내 머신에 파일로 남습니다.',
+        themeConfig: {
+          nav: koNav,
+          sidebar: koSidebar,
+          editLink: {
+            pattern: `${repo}/edit/main/docs/user/:path`,
+            text: 'GitHub에서 이 페이지 수정',
+          },
+          footer: {
+            message: 'Released under the MIT License.',
+            copyright: 'Copyright © LibrAgent contributors',
+          },
+          outline: { label: '이 페이지' },
+          docFooter: { prev: '이전', next: '다음' },
+          lastUpdated: { text: '마지막 업데이트' },
+          returnToTopLabel: '맨 위로',
+          sidebarMenuLabel: '메뉴',
+          darkModeSwitchLabel: '테마',
+          lightModeSwitchTitle: '라이트 모드',
+          darkModeSwitchTitle: '다크 모드',
+        },
+      },
+      en: {
+        label: 'English',
+        lang: 'en-US',
+        link: '/en/',
+        title: 'LibrAgent',
         description:
           'A local agent operating environment — pick your model, install tools like apps, run coordination patterns; work stays on your machine.',
-        offers: {
-          '@type': 'Offer',
-          price: '0',
-          priceCurrency: 'USD',
-        },
-      }),
-    ],
-  ],
-  transformPageData(pageData) {
-    if (pageData.relativePath === '404.md') {
-      return;
-    }
-
-    const url = absolutePageUrl(pageData.relativePath);
-    const isEn = pageData.relativePath.replace(/\\/gu, '/').startsWith('en/');
-    const title = pageData.title
-      ? `${pageData.title} | LibrAgent`
-      : 'LibrAgent';
-    const description =
-      pageData.description ||
-      (isEn
-        ? 'A local agent operating environment — pick your model, install tools like apps, run coordination patterns; work stays on your machine.'
-        : '로컬 에이전트 운영 환경 — 모델 선택, 앱처럼 도구 설치, 협업 패턴 실행. 결과물은 내 머신에 파일로 남습니다.');
-    const ogLocale = isEn ? 'en_US' : 'ko_KR';
-
-    const head: HeadConfig[] = [
-      ['link', { rel: 'canonical', href: url }],
-      ['meta', { property: 'og:url', content: url }],
-      ['meta', { property: 'og:title', content: title }],
-      ['meta', { property: 'og:description', content: description }],
-      ['meta', { property: 'og:locale', content: ogLocale }],
-      ['meta', { name: 'twitter:title', content: title }],
-      ['meta', { name: 'twitter:description', content: description }],
-    ];
-
-    const altRel = alternateLocalePath(pageData.relativePath);
-    if (altRel) {
-      const altUrl = absolutePageUrl(altRel);
-      const selfHreflang = isEn ? 'en' : 'ko';
-      const altHreflang = isEn ? 'ko' : 'en';
-      head.push(
-        ['link', { rel: 'alternate', hreflang: selfHreflang, href: url }],
-        ['link', { rel: 'alternate', hreflang: altHreflang, href: altUrl }],
-        [
-          'link',
-          {
-            rel: 'alternate',
-            hreflang: 'x-default',
-            href: isEn ? url : altUrl,
+        themeConfig: {
+          nav: enNav,
+          sidebar: enSidebar,
+          editLink: {
+            pattern: `${repo}/edit/main/docs/user/:path`,
+            text: 'Edit this page on GitHub',
           },
-        ],
-      );
-      head.push([
-        'meta',
-        {
-          property: 'og:locale:alternate',
-          content: isEn ? 'ko_KR' : 'en_US',
-        },
-      ]);
-    }
-
-    pageData.frontmatter.head ??= [];
-    pageData.frontmatter.head.push(...head);
-  },
-  vite: {
-    // srcDir is ../docs/user; keep static SEO assets under website/public.
-    publicDir: join(websiteRoot, 'public'),
-    resolve: {
-      alias: {
-        vue: vueRoot,
-        'vue/server-renderer': join(vueRoot, 'server-renderer'),
-      },
-      dedupe: ['vue'],
-    },
-    server: {
-      fs: {
-        allow: ['..'],
-      },
-    },
-  },
-  locales: {
-    root: {
-      label: '한국어',
-      lang: 'ko-KR',
-      title: 'LibrAgent',
-      description:
-        '로컬 에이전트 운영 환경 — 모델 선택, 앱처럼 도구 설치, 협업 패턴 실행. 결과물은 내 머신에 파일로 남습니다.',
-      themeConfig: {
-        nav: koNav,
-        sidebar: koSidebar,
-        editLink: {
-          pattern: `${repo}/edit/main/docs/user/:path`,
-          text: 'GitHub에서 이 페이지 수정',
-        },
-        footer: {
-          message: 'Released under the MIT License.',
-          copyright: 'Copyright © LibrAgent contributors',
-        },
-        outline: { label: '이 페이지' },
-        docFooter: { prev: '이전', next: '다음' },
-        lastUpdated: { text: '마지막 업데이트' },
-        returnToTopLabel: '맨 위로',
-        sidebarMenuLabel: '메뉴',
-        darkModeSwitchLabel: '테마',
-        lightModeSwitchTitle: '라이트 모드',
-        darkModeSwitchTitle: '다크 모드',
-      },
-    },
-    en: {
-      label: 'English',
-      lang: 'en-US',
-      link: '/en/',
-      title: 'LibrAgent',
-      description:
-        'A local agent operating environment — pick your model, install tools like apps, run coordination patterns; work stays on your machine.',
-      themeConfig: {
-        nav: enNav,
-        sidebar: enSidebar,
-        editLink: {
-          pattern: `${repo}/edit/main/docs/user/:path`,
-          text: 'Edit this page on GitHub',
-        },
-        footer: {
-          message: 'Released under the MIT License.',
-          copyright: 'Copyright © LibrAgent contributors',
+          footer: {
+            message: 'Released under the MIT License.',
+            copyright: 'Copyright © LibrAgent contributors',
+          },
         },
       },
     },
-  },
-  themeConfig: {
-    logo: '/app-icon.png',
-    socialLinks: [{ icon: 'github', link: repo }],
-    search: {
-      provider: 'local',
+    themeConfig: {
+      logo: '/app-icon.png',
+      socialLinks: [{ icon: 'github', link: repo }],
+      search: {
+        provider: 'local',
+      },
     },
-  },
-});
+  }),
+);
