@@ -1,0 +1,39 @@
+name: Docs flanking guard
+
+# Fast source-level guard for CommonMark bold flanking leaks in docs/user
+# (issue #3893): a closing `**` preceded by punctuation (`)`, `」`, backtick)
+# and followed by a Korean particle is not right-flanking, so literal `**`
+# leaks into the rendered HTML (#3892 fixed 7 occurrences). Runs on PR events
+# for fail-fast feedback; the worker loop also runs it locally through
+# worker-preflight before pushing. pr_state.py tracks only LibrAgent CI/CD,
+# UI snapshot, and Build check, so this extra check never gates the loops.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    branches: [main, master, 'dev/*']
+    paths:
+      - 'docs/user/**'
+
+concurrency:
+  group: docs-flanking-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs-flanking:
+    name: Docs bold flanking guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+
+      - name: Check changed docs/user markdown
+        run: node scripts/check-docs-flanking.mjs --changed "${{ github.event.pull_request.base.sha }}"

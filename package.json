@@ -42,6 +42,7 @@
     "docs:dev": "pnpm --filter libragent-docs dev",
     "docs:build": "pnpm --filter libragent-docs build",
     "docs:preview": "pnpm --filter libragent-docs preview",
+    "docs:flanking:check": "node scripts/check-docs-flanking.mjs",
     "test": "vitest",
     "test:run": "vitest run",
     "test:run:validate": "node scripts/run-vitest-validate.cjs",

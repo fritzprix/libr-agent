@@ -100,6 +100,7 @@ export function classifyFiles(files) {
     rust: false,
     rustShared: false,
     loopSkills: false,
+    docsUserFiles: /** @type {string[]} */ ([]),
     prettierFiles: /** @type {string[]} */ ([]),
     tsPrettierFiles: /** @type {string[]} */ ([]),
   };
@@ -131,6 +132,9 @@ export function classifyFiles(files) {
     ) {
       classes.docsOrConfig = true;
       classes.prettierFiles.push(file);
+    }
+    if (file.startsWith('docs/user/') && ext === '.md') {
+      classes.docsUserFiles.push(file);
     }
   }
 
@@ -191,6 +195,20 @@ export function planChecks(classes, opts = {}) {
       id: 'prettier-docs',
       runner: 'pnpm',
       argv: ['exec', 'prettier', '--check', ...docsPrettier],
+    });
+  }
+
+  const docsFlanking = filterExisting(classes.docsUserFiles, exists);
+  if (docsFlanking.length) {
+    checks.push({
+      id: 'docs-flanking',
+      runner: 'pnpm',
+      argv: [
+        'exec',
+        'node',
+        'scripts/check-docs-flanking.mjs',
+        ...docsFlanking,
+      ],
     });
   }
 
