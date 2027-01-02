@@ -19,6 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use serde_json::json;
 
 use crate::agent::types::CreateSessionRequest;
 use crate::execution_mode::ExecutionMode;
@@ -32,6 +33,7 @@ use crate::p2p::service::P2pService;
 use crate::repositories::known_peers_repository::{
     KnownPeersRepository, SqliteKnownPeersRepository,
 };
+use crate::repositories::{AssistantRepository, SqliteAssistantRepository};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -644,5 +646,144 @@ async fn a_second_peer_cannot_read_the_first_peers_session_over_the_wire() {
         .expect_err("peer c must not message peer a's session");
     assert!(matches!(error, RemoteCallError::Refused { .. }));
     assert_eq!(*backend_b.send_count.lock().unwrap(), 0);
+    cleanup(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// Remote assistant discovery and name resolution (#3887)
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn list_assistants_returns_minimal_metadata_behind_the_delegation_gate() {
+    let dir = temp_dir("list_assistants").await;
+    let db = migrated_db(&dir, "recv").await;
+    let (ctx, _backend) = test_context(&db).await;
+    insert_peer(&db, "peer-on", true, "yolo", None, "linux").await;
+    insert_peer(&db, "peer-off", false, "yolo", None, "linux").await;
+    SqliteAssistantRepository::new(db.clone())
+        .create_assistant(
+            "uuid-a".to_string(),
+            "Libr Assistant".to_string(),
+            json!({
+                "description": "Default assistant",
+                "systemPrompt": "secret prompt must not leave",
+            })
+            .to_string(),
+        )
+        .await
+        .expect("assistant insert");
+
+    let ok = ctx
+        .handle_request(&RemoteRequest::ListAssistants, "peer-on")
+        .await;
+    assert_eq!(ok.status, ResponseStatus::Ok, "{}", ok.error_message());
+    let assistants = ok.body["assistants"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(assistants.len(), 2);
+    let entry = assistants
+        .iter()
+        .find(|assistant| assistant["id"] == json!("uuid-a"))
+        .expect("uuid-a entry");
+    assert_eq!(entry["name"], json!("Libr Assistant"));
+    assert_eq!(entry["description"], json!("Default assistant"));
+    // Minimal metadata only: no system prompt or other config fields.
+    assert!(entry.get("systemPrompt").is_none());
+    assert!(!ok.body.to_string().contains("secret prompt"));
+
+    let refused = ctx
+        .handle_request(&RemoteRequest::ListAssistants, "peer-off")
+        .await;
+    assert_refused(&refused, refusal::DELEGATION_DISABLED);
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn create_session_resolves_a_unique_assistant_name_on_the_receiver() {
+    let dir = temp_dir("name_resolves").await;
+    let db = migrated_db(&dir, "recv").await;
+    let (ctx, backend) = test_context(&db).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
+    SqliteAssistantRepository::new(db.clone())
+        .create_assistant(
+            "uuid-a".to_string(),
+            "Libr Assistant".to_string(),
+            "{}".to_string(),
+        )
+        .await
+        .expect("assistant insert");
+
+    let mut session = create_request(None, None);
+    session.assistant_id = "Libr Assistant".to_string();
+    let response = ctx
+        .handle_request(
+            &RemoteRequest::CreateSession {
+                request_id: "req-name".to_string(),
+                session: Box::new(session),
+            },
+            "peer-b",
+        )
+        .await;
+    assert_eq!(
+        response.status,
+        ResponseStatus::Ok,
+        "{}",
+        response.error_message()
+    );
+    assert_eq!(
+        backend.last_assistant_id.lock().unwrap().as_deref(),
+        Some("uuid-a")
+    );
+    cleanup(&dir);
+}
+
+#[tokio::test]
+async fn create_session_reports_ambiguous_and_missing_assistant_names() {
+    let dir = temp_dir("name_ambiguous").await;
+    let db = migrated_db(&dir, "recv").await;
+    let (ctx, _backend) = test_context(&db).await;
+    insert_peer(&db, "peer-b", true, "yolo", None, "linux").await;
+    let repo = SqliteAssistantRepository::new(db.clone());
+    repo.create_assistant("uuid-a".to_string(), "Dup".to_string(), "{}".to_string())
+        .await
+        .expect("first assistant");
+    repo.create_assistant("uuid-b".to_string(), "Dup".to_string(), "{}".to_string())
+        .await
+        .expect("second assistant");
+
+    let mut session = create_request(None, None);
+    session.assistant_id = "Dup".to_string();
+    let ambiguous = ctx
+        .handle_request(
+            &RemoteRequest::CreateSession {
+                request_id: "req-amb".to_string(),
+                session: Box::new(session),
+            },
+            "peer-b",
+        )
+        .await;
+    assert_eq!(ambiguous.status, ResponseStatus::Error);
+    assert!(
+        ambiguous.error_message().contains("matches 2"),
+        "{}",
+        ambiguous.error_message()
+    );
+
+    let mut session = create_request(None, None);
+    session.assistant_id = "Nope".to_string();
+    let missing = ctx
+        .handle_request(
+            &RemoteRequest::CreateSession {
+                request_id: "req-miss".to_string(),
+                session: Box::new(session),
+            },
+            "peer-b",
+        )
+        .await;
+    assert_eq!(missing.status, ResponseStatus::Error);
+    assert!(missing
+        .error_message()
+        .contains("Assistant not found: Nope"));
     cleanup(&dir);
 }

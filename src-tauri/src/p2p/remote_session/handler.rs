@@ -17,6 +17,7 @@ use anyhow::{Context, Result};
 use iroh::endpoint::Connection;
 use sea_orm::sea_query::Expr;
 use sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
+use serde_json::{json, Value};
 use tokio::time::timeout;
 
 use crate::agent::types::CreateSessionRequest;
@@ -28,7 +29,10 @@ use crate::p2p::remote_session::REMOTE_READ_TIMEOUT;
 use crate::repositories::known_peers_repository::{
     KnownPeersRepository, SqliteKnownPeersRepository,
 };
-use crate::repositories::{SessionRepository, SqliteSessionRepository, SqliteSettingsRepository};
+use crate::repositories::{
+    AssistantRepository, SessionRepository, SqliteAssistantRepository, SqliteSessionRepository,
+    SqliteSettingsRepository,
+};
 use crate::server::handlers::helpers::resolve_session_ref_in;
 
 /// How long a sender waits for the caller to close the connection after the
@@ -161,6 +165,7 @@ impl RemoteSessionContext {
                     Err(response) => response,
                 }
             }
+            RemoteRequest::ListAssistants => self.handle_list_assistants().await,
         }
     }
 
@@ -256,7 +261,20 @@ impl RemoteSessionContext {
             }
         }
 
-        let body = match self.backend.create_session(session).await {
+        // Remote assistant resolution (#3887): the caller device cannot know
+        // the receiver's per-device assistant UUIDs (default assistants get
+        // a random UUID per device), so a value that is not an exact id must
+        // be the exact name of exactly one assistant.
+        let mut resolved_session = session.clone();
+        match self
+            .resolve_remote_assistant_id(&session.assistant_id)
+            .await
+        {
+            Ok(resolved) => resolved_session.assistant_id = resolved,
+            Err(response) => return response,
+        }
+
+        let body = match self.backend.create_session(&resolved_session).await {
             Ok(body) => body,
             Err(error) => return RemoteResponse::error(error),
         };
@@ -281,6 +299,69 @@ impl RemoteSessionContext {
         let response = RemoteResponse::ok(body);
         self.idempotency_lock().insert(key, response.clone());
         response
+    }
+
+    /// `list_assistants` (#3887): minimal public metadata for every
+    /// assistant row so the caller device can resolve a remote `configId`.
+    /// System prompts and other config fields never leave the receiver.
+    async fn handle_list_assistants(&self) -> RemoteResponse {
+        let repo = SqliteAssistantRepository::new(self.db.clone());
+        match repo.list_assistants().await {
+            Ok(assistants) => {
+                let items: Vec<Value> = assistants
+                    .iter()
+                    .map(|assistant| {
+                        let config: Value =
+                            serde_json::from_str(&assistant.config).unwrap_or(Value::Null);
+                        json!({
+                            "id": assistant.id,
+                            "name": assistant.name,
+                            "description": config
+                                .get("description")
+                                .and_then(Value::as_str)
+                                .unwrap_or(""),
+                        })
+                    })
+                    .collect();
+                RemoteResponse::ok(json!({ "assistants": items }))
+            }
+            Err(error) => RemoteResponse::error(format!("assistant lookup failed: {error}")),
+        }
+    }
+
+    /// Resolve a remote `assistant_id` (#3887): an exact id wins; otherwise
+    /// the value must be the exact name of exactly one assistant. Keeping
+    /// the `Assistant not found` prefix preserves the caller's guided-error
+    /// mapping across the wire.
+    async fn resolve_remote_assistant_id(&self, requested: &str) -> Result<String, RemoteResponse> {
+        let repo = SqliteAssistantRepository::new(self.db.clone());
+        let exact = repo
+            .get_assistant(requested)
+            .await
+            .map_err(|error| RemoteResponse::error(format!("assistant lookup failed: {error}")))?;
+        if exact.is_some() {
+            return Ok(requested.to_string());
+        }
+        let matches: Vec<String> = repo
+            .list_assistants()
+            .await
+            .map_err(|error| RemoteResponse::error(format!("assistant lookup failed: {error}")))?
+            .into_iter()
+            .filter(|assistant| assistant.name == requested)
+            .map(|assistant| assistant.id)
+            .collect();
+        match matches.len() {
+            1 => Ok(matches
+                .into_iter()
+                .next()
+                .expect("one name match is exactly one id")),
+            0 => Err(RemoteResponse::error(format!(
+                "Assistant not found: {requested}"
+            ))),
+            count => Err(RemoteResponse::error(format!(
+                "Assistant name '{requested}' matches {count} assistants on this device; pass a unique name or an assistant id"
+            ))),
+        }
     }
 
     /// `send_message`: ownership, then idempotent delivery (#3659).

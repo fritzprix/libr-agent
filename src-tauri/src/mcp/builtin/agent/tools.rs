@@ -85,6 +85,7 @@ fn list_tool() -> MCPTool {
             &[
                 "Set type='configs' for assistant definitions or type='sessions' for delegated sessions.",
                 "Find configs with query (name, id or description keyword) instead of paging through offset; the default output is a short summary (name, id, description).",
+                "Pass device (a device name or nodeId from agent__listDevices) with type='configs' to list the assistants on a paired device instead of this one; the remote device answers with id, name, and description only.",
             ],
             &[],
         ),
@@ -98,6 +99,7 @@ fn list_tool() -> MCPTool {
                         Some("Whether to list agent configurations or delegated sessions."),
                     ),
                 ),
+                ("device".to_string(), string_prop(None, None, Some("List the agent configurations on a paired device instead of this one: a device name or nodeId from agent__listDevices. Supported with type='configs' only; the remote device answers with id, name, and description (no system prompts). Use a returned id or a unique exact name as the configId of agent__spawnSession(device=...)."))),
                 ("query".to_string(), string_prop(None, None, Some("Search term to filter agent configurations by name, id or description. Prefer this over paging with offset. If omitted, no text filtering is applied."))),
                 ("verbose".to_string(), {
                     let mut schema = boolean_prop(Some("If true, include capabilities, servers and full descriptions (use with query=<id> to inspect one config). Default is a short summary."));
@@ -218,7 +220,7 @@ fn spawn_session_tool() -> MCPTool {
         ),
         input_schema: object_prop(
             vec![
-                ("configId".to_string(), string_prop_required("Exact agent configuration template ID to use (from agent__listAgents(type='configs')). Do NOT pass a sessionId here — for existing sessions use agent__messageToSession. Do not put the agent name here. Required unless fork is true; with fork true it overrides the child assistant (default: the caller's).")),
+                ("configId".to_string(), string_prop_required("Exact agent configuration template ID to use (from agent__listAgents(type='configs')). Do NOT pass a sessionId here — for existing sessions use agent__messageToSession. Do not put the agent name here. Required unless fork is true; with fork true it overrides the child assistant (default: the caller's). With a `device`, the remote device resolves the value as an assistant id or a unique exact assistant name instead (list them with agent__listAgents(type='configs', device=...)).")),
                 (
                     "complexity".to_string(),
                     enum_prop_required(
@@ -235,7 +237,7 @@ fn spawn_session_tool() -> MCPTool {
                     schema
                 }),
                 ("workspaceOverride".to_string(), string_prop(None, None, Some("Child workspace binding. Omit for an isolated plain-child workspace (org children still inherit the org root). Use \"current\", \".\", or \"inherit\" to share this session's effective workspace root (see Agent Runtime Identity). Or pass an absolute path to another existing workspace. Not allowed together with fork: true."))),
-                ("device".to_string(), string_prop(None, None, Some("Run the session on a paired device instead of this one: a device name or nodeId from agent__listDevices. The result sessionId then has the form <nodeId>@<remoteSessionId>, which agent__checkSession, agent__messageToSession, and agent__stopSession accept. fork is not supported, and workspaceOverride must be an absolute path on the target device."))),
+                ("device".to_string(), string_prop(None, None, Some("Run the session on a paired device instead of this one: a device name or nodeId from agent__listDevices. The result sessionId then has the form <nodeId>@<remoteSessionId>, which agent__checkSession, agent__messageToSession, and agent__stopSession accept. fork is not supported, and workspaceOverride must be an absolute path on the target device. configId may be an assistant id or a unique exact assistant name on that device."))),
                 ("waitForResult".to_string(), {
                     let mut schema = boolean_prop(Some("If true, block until the session reaches a terminal result and return that final answer. Uses timeout (default 3600s) as the maximum wait."));
                     schema.default = Some(json!(false));
