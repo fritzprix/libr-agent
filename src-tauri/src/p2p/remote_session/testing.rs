@@ -25,7 +25,9 @@ use crate::p2p::service::P2pService;
 use crate::repositories::known_peers_repository::{
     KnownPeersRepository, SqliteKnownPeersRepository,
 };
-use crate::repositories::{SessionRepository, SqliteSessionRepository};
+use crate::repositories::{
+    AssistantRepository, SessionRepository, SqliteAssistantRepository, SqliteSessionRepository,
+};
 
 /// Current Unix time in milliseconds.
 pub fn now_ms() -> i64 {
@@ -115,6 +117,17 @@ pub async fn pair(a: &P2pService, b: &P2pService) {
 pub async fn test_context(
     db: &DatabaseConnection,
 ) -> (Arc<RemoteSessionContext>, Arc<FakeBackend>) {
+    // Seed the assistant row the request fixtures use, so the receiver's
+    // remote assistant resolution (#3887) finds an exact id — a production
+    // receiver always has assistant rows.
+    SqliteAssistantRepository::new(db.clone())
+        .create_assistant(
+            "test-assistant".to_string(),
+            "Test Assistant".to_string(),
+            "{}".to_string(),
+        )
+        .await
+        .expect("seed test assistant");
     let backend = Arc::new(FakeBackend::new(db.clone()));
     let ctx = RemoteSessionContext::new(
         SqliteKnownPeersRepository::new(db.clone()),
@@ -208,6 +221,9 @@ pub struct FakeBackend {
     /// Full message objects (`role` + `content` blocks), chronological.
     pub messages: Mutex<Vec<(String, serde_json::Value)>>,
     pub terminated: Mutex<Vec<String>>,
+    /// The `assistant_id` the last `create_session` call carried, after the
+    /// receiver's name resolution (#3887).
+    pub last_assistant_id: Mutex<Option<String>>,
 }
 
 impl FakeBackend {
@@ -219,6 +235,7 @@ impl FakeBackend {
             sessions: Mutex::new(HashMap::new()),
             messages: Mutex::new(Vec::new()),
             terminated: Mutex::new(Vec::new()),
+            last_assistant_id: Mutex::new(None),
         }
     }
 
@@ -247,6 +264,7 @@ impl FakeBackend {
 #[async_trait::async_trait]
 impl RemoteSessionBackend for FakeBackend {
     async fn create_session(&self, request: &CreateSessionRequest) -> BackendResult {
+        *self.last_assistant_id.lock().unwrap() = Some(request.assistant_id.clone());
         let id = uuid::Uuid::new_v4().to_string();
         let now = now_ms();
         // A real session row: the handler resolves and owns it exactly as in

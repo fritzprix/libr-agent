@@ -12,6 +12,7 @@ use sea_orm::DatabaseConnection;
 use serde_json::{json, Value};
 
 use super::check_session;
+use super::configs::list_agents_or_sessions;
 use super::devices::{
     is_absolute_for_platform, list_devices, resolve_device_node, route_session_ref, SessionRefRoute,
 };
@@ -25,6 +26,7 @@ use crate::p2p::remote_session::testing::{
 use crate::repositories::known_peers_repository::{
     KnownPeersRepository, SqliteKnownPeersRepository,
 };
+use crate::repositories::{AssistantRepository, SqliteAssistantRepository};
 use crate::state;
 
 const CALLER: &str = "caller-3661";
@@ -170,6 +172,13 @@ async fn list_devices_reports_paired_peers_with_status() {
     // No live P2P endpoint knows these placeholder nodes, so both report
     // offline no matter which order the tests run in.
     assert_eq!(entry["online"], json!(false));
+    // The model reads the visible text, so the table must carry the same
+    // details as the structured payload (#3887).
+    let text = result_text(&result);
+    assert!(text.contains("peer node-aaaa"), "{}", text);
+    assert!(text.contains("`node-aaaa`"), "{}", text);
+    assert!(text.contains("linux"), "{}", text);
+    assert!(text.contains("offline"), "{}", text);
     cleanup(&dir);
 }
 
@@ -416,6 +425,64 @@ async fn remote_session_roundtrip_spawn_check_message_stop() {
         .expect("MCPResult");
     assert_ne!(stopped.is_error, Some(true), "{}", result_text(&stopped));
     assert!(backend_b.terminated.lock().unwrap().contains(&remote_id));
+
+    // Remote assistant discovery (#3887): `listAgents(type="configs",
+    // device=...)` shows the receiver's assistants, and `spawnSession`
+    // resolves a unique assistant name on the receiver.
+    SqliteAssistantRepository::new(db_b.clone())
+        .create_assistant(
+            "uuid-b-1".to_string(),
+            "Libr Assistant".to_string(),
+            "{}".to_string(),
+        )
+        .await
+        .expect("assistant insert");
+    let configs = list_agents_or_sessions(
+        &server,
+        json!({ "type": "configs", "device": peer_node }),
+        CALLER,
+    )
+    .await
+    .expect("MCPResult");
+    assert_ne!(configs.is_error, Some(true), "{}", result_text(&configs));
+    assert!(result_text(&configs).contains("Libr Assistant"));
+    assert!(result_text(&configs).contains("uuid-b-1"));
+
+    let named = spawn_session(
+        &server,
+        json!({
+            "task": "remote by name",
+            "configId": "Libr Assistant",
+            "complexity": "normal",
+            "device": peer_node,
+        }),
+        CALLER,
+    )
+    .await
+    .expect("MCPResult");
+    assert_ne!(named.is_error, Some(true), "{}", result_text(&named));
+    assert_eq!(*backend_b.spawn_count.lock().unwrap(), 2);
+    assert_eq!(
+        backend_b.last_assistant_id.lock().unwrap().as_deref(),
+        Some("uuid-b-1")
+    );
+
+    // An unresolvable assistant name is refused by the receiver with a
+    // discovery hint the caller can act on.
+    let missing = spawn_session(
+        &server,
+        json!({
+            "task": "no such assistant",
+            "configId": "no-such-assistant",
+            "complexity": "normal",
+            "device": peer_node,
+        }),
+        CALLER,
+    )
+    .await
+    .expect("MCPResult");
+    assert_eq!(missing.is_error, Some(true), "{}", result_text(&missing));
+    assert!(result_text(&missing).contains("agent__listAgents"));
 
     cleanup(&dir);
 }

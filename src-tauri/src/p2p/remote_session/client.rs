@@ -251,6 +251,13 @@ impl RemoteSessionClient {
             .await
     }
 
+    /// Lists the peer's assistant configurations (#3887): `{"assistants":
+    /// [{"id", "name", "description"}]}`. Read-only; never carries system
+    /// prompts or secrets.
+    pub async fn list_assistants(&self, peer: &str) -> Result<serde_json::Value, RemoteCallError> {
+        self.call(peer, &RemoteRequest::ListAssistants).await
+    }
+
     /// One logical call with bounded retries: a connection-level failure
     /// reconnects and retries with the same request IDs (#3659); refusals,
     /// backend errors, and protocol errors are returned as-is.

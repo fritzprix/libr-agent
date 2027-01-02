@@ -57,6 +57,12 @@ pub enum RemoteRequest {
     /// import dialog (#3662). The receiver answers only for a paired peer;
     /// `include_api_keys` decides whether the answer carries `apiKey` values.
     GetModelSettings { include_api_keys: bool },
+    /// List the receiver's assistant configurations so the caller device can
+    /// resolve a remote `configId` (#3887). Read-only; the answer carries
+    /// only `id`, `name`, and `description` — never system prompts or
+    /// secrets. Needs the delegation gate like every operation except the
+    /// settings import.
+    ListAssistants,
 }
 
 /// Response status: `ok` carries the operation result, `refused` is a

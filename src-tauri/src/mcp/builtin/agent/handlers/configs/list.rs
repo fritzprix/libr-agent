@@ -1,8 +1,14 @@
 use serde_json::{json, Value};
 
+use crate::mcp::builtin::agent::handlers::devices::{
+    remote_call_error_result, remote_client, resolve_device_node,
+};
 use crate::mcp::builtin::error_guidance::{guided_error, ErrorCategory, SuccessHint, ToolGroup};
 use crate::mcp::builtin::utils::read_bool_arg;
 use crate::mcp::types::MCPResult;
+use crate::repositories::known_peers_repository::{
+    KnownPeersRepository, SqliteKnownPeersRepository,
+};
 use crate::repositories::mcp_server_repository::MCPServerRepository;
 use crate::repositories::session_repository::SessionRepository;
 use crate::repositories::AssistantRepository;
@@ -27,9 +33,28 @@ pub async fn list_agents_or_sessions(
         .and_then(|v| v.as_str())
         .unwrap_or("configs");
 
+    let device = args
+        .get("device")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+
     match list_type {
-        "configs" => list_agent_configs(server, &args, Some(caller_session_id)).await,
-        "sessions" => list_delegated_sessions(caller_session_id, &args).await,
+        "configs" => match device {
+            Some(device) => list_remote_agent_configs(server, device, &args).await,
+            None => list_agent_configs(server, &args, Some(caller_session_id)).await,
+        },
+        "sessions" => {
+            if device.is_some() {
+                return Ok(guided_error(
+                    ErrorCategory::InvalidInput,
+                    "The device argument is only supported with type=\"configs\"; a session on a paired device is reached through its <nodeId>@<sessionId> reference with agent__checkSession.",
+                    ToolGroup::Agent,
+                )
+                .to_mcp_result());
+            }
+            list_delegated_sessions(caller_session_id, &args).await
+        }
         _ => Ok(guided_error(
             ErrorCategory::InvalidInput,
             format!(
@@ -103,6 +128,86 @@ async fn list_agent_configs(
     caller_session_id: Option<&str>,
 ) -> Result<MCPResult, String> {
     list_agent_configs_from_db(server.get_db(), args, caller_session_id).await
+}
+
+/// `type="configs"` with a `device` argument (#3887): list the assistants on
+/// a paired device through the remote Session API. The receiver answers with
+/// minimal metadata (id, name, description — no system prompts); an optional
+/// `query` filters the answer on this device with the local list's semantics.
+async fn list_remote_agent_configs(
+    server: &AgentServer,
+    device: &str,
+    args: &Value,
+) -> Result<MCPResult, String> {
+    let peers = SqliteKnownPeersRepository::new(server.get_db().clone())
+        .list()
+        .await
+        .map_err(|error| format!("Failed to list paired devices: {error}"))?;
+    let peer = match resolve_device_node(&peers, device) {
+        Ok(peer) => peer,
+        Err(message) => {
+            return Ok(
+                guided_error(ErrorCategory::InvalidInput, message, ToolGroup::Agent)
+                    .to_mcp_result(),
+            );
+        }
+    };
+    let client = match remote_client() {
+        Ok(client) => client,
+        Err(result) => return Ok(result),
+    };
+    let body = match client.list_assistants(&peer.node_id).await {
+        Ok(body) => body,
+        Err(error) => return Ok(remote_call_error_result("listAgents", &peer.name, error)),
+    };
+    let mut assistants = body
+        .get("assistants")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
+        let q = query.to_lowercase();
+        assistants.retain(|assistant| {
+            ["id", "name", "description"].iter().any(|key| {
+                assistant[*key]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains(&q)
+            })
+        });
+    }
+
+    let mut text = format!(
+        "Found {} agent configuration(s) on device '{}'.\n\n",
+        assistants.len(),
+        peer.name
+    );
+    if !assistants.is_empty() {
+        text.push_str("| Name | ID | Description |\n|---|---|---|\n");
+        for assistant in &assistants {
+            let field = |key: &str| assistant[key].as_str().unwrap_or("");
+            let mut desc = field("description").replace('\n', " ");
+            if desc.chars().count() > SUMMARY_DESCRIPTION_MAX_CHARS {
+                desc = format!(
+                    "{}...",
+                    desc.chars()
+                        .take(SUMMARY_DESCRIPTION_MAX_CHARS - 3)
+                        .collect::<String>()
+                );
+            }
+            text.push_str(&format!(
+                "| {} | `{}` | {} |\n",
+                field("name").replace('|', "\\|"),
+                field("id").replace('|', "\\|"),
+                desc.replace('|', "\\|")
+            ));
+        }
+    }
+    let mut data = build_agent_tool_data("listAgents", "agent_list", None, &text, "ok", vec![]);
+    data.insert("device".to_string(), Value::String(peer.name.clone()));
+    data.insert("assistants".to_string(), Value::Array(assistants));
+    Ok(SuccessHint::new(text, vec![]).to_mcp_result_with_data(Some(Value::Object(data))))
 }
 
 pub async fn list_agent_configs_for_test(

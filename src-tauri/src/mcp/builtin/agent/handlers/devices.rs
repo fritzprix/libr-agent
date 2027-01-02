@@ -139,8 +139,9 @@ async fn paired_device(
 }
 
 /// The remote Session API client over the running P2P service, or the error
-/// result when the service is not running (#3661).
-fn remote_client() -> Result<RemoteSessionClient, MCPResult> {
+/// result when the service is not running (#3661). `pub(crate)` so the
+/// config-list device path (#3887) reuses the same gate.
+pub(crate) fn remote_client() -> Result<RemoteSessionClient, MCPResult> {
     match state::try_get_p2p_service() {
         Some(service) => Ok(service.remote_client()),
         None => Err(guided_error(
@@ -154,9 +155,20 @@ fn remote_client() -> Result<RemoteSessionClient, MCPResult> {
 }
 
 /// Turns a remote call failure into the tool error result (#3661). An offline
-/// device keeps its sessions running, so the message says so.
-fn remote_call_error_result(tool_name: &str, device: &str, error: RemoteCallError) -> MCPResult {
-    let message = match &error {
+/// device keeps its sessions running, so the message says so. `pub(crate)` so
+/// the config-list device path (#3887) maps refusals the same way.
+pub(crate) fn remote_call_error_result(
+    tool_name: &str,
+    device: &str,
+    error: RemoteCallError,
+) -> MCPResult {
+    let message = remote_call_error_message(tool_name, device, &error);
+    guided_error(ErrorCategory::InvalidState, message, ToolGroup::Agent).to_mcp_result()
+}
+
+/// The user-facing message of a remote call failure (#3661).
+fn remote_call_error_message(tool_name: &str, device: &str, error: &RemoteCallError) -> String {
+    match error {
         RemoteCallError::ConnectionLost(reason) => format!(
             "Device '{device}' appears offline ({reason}). The remote session may still be running on that device; retry once it is reachable again."
         ),
@@ -172,8 +184,7 @@ fn remote_call_error_result(tool_name: &str, device: &str, error: RemoteCallErro
         RemoteCallError::Protocol(reason) => format!(
             "Device '{device}' returned an invalid response for {tool_name}: {reason}"
         ),
-    };
-    guided_error(ErrorCategory::InvalidState, message, ToolGroup::Agent).to_mcp_result()
+    }
 }
 
 /// `listDevices`: every paired device with name, node ID, platform, and a
@@ -185,6 +196,7 @@ pub async fn list_devices(server: &AgentServer, _args: Value) -> Result<MCPResul
         .map_err(|error| format!("Failed to list paired devices: {error}"))?;
     let service = state::try_get_p2p_service();
     let mut devices = Vec::with_capacity(peers.len());
+    let mut rows = String::new();
     for peer in &peers {
         // Without the running service there is no endpoint to probe with;
         // every device reports offline rather than failing the whole call.
@@ -198,11 +210,25 @@ pub async fn list_devices(server: &AgentServer, _args: Value) -> Result<MCPResul
             "platform": peer.platform,
             "online": online,
         }));
+        // The model reads the visible text, not `structured_content`, so the
+        // details this tool promises (name, nodeId, platform, online status)
+        // must be rendered here as well (#3887).
+        rows.push_str(&format!(
+            "| {} | `{}` | {} | {} |\n",
+            peer.name.replace('|', "\\|"),
+            peer.node_id.replace('|', "\\|"),
+            peer.platform.replace('|', "\\|"),
+            if online { "online" } else { "offline" }
+        ));
     }
     let message = if devices.is_empty() {
         "No paired devices. Pair a device in the app's Devices tab, then use its name or nodeId as the device argument of agent__spawnSession.".to_string()
     } else {
-        format!("{} paired device(s).", devices.len())
+        format!(
+            "{} paired device(s).\n\n| Name | Node ID | Platform | Status |\n|---|---|---|---|\n{}",
+            devices.len(),
+            rows
+        )
     };
     let mut data =
         build_agent_tool_data("listDevices", "device_list", None, &message, "ok", vec![]);
@@ -310,7 +336,21 @@ pub async fn remote_spawn(
     };
     let response = match client.create_session(&peer.node_id, request).await {
         Ok(response) => response,
-        Err(error) => return Ok(remote_call_error_result(tool_name, &peer.name, error)),
+        Err(error) => {
+            let message = remote_call_error_message(tool_name, &peer.name, &error);
+            // The caller cannot know the target's per-device assistant UUIDs,
+            // so a miss is recoverable: point at the device's assistant list
+            // (#3887).
+            if message.contains("Assistant not found") || message.contains("Assistant name") {
+                return Ok(guided_error(ErrorCategory::InvalidInput, message, ToolGroup::Agent)
+                    .guidance(vec![format!(
+                        "Use agent__listAgents(type=\"configs\", device=\"{}\") to see the assistant ids and names on that device, then pass an exact id or a unique exact name as configId.",
+                        peer.name
+                    )])
+                    .to_mcp_result());
+            }
+            return Ok(remote_call_error_result(tool_name, &peer.name, error));
+        }
     };
 
     let remote_ref = format!("{}@{}", peer.node_id, response.id);
