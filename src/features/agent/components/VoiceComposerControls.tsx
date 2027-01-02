@@ -61,15 +61,23 @@ export function VoiceComposerControls({
             }
             aria-pressed={isRecording}
             title={
-              isRecording ? t('agent.voice.stopTooltip') : t('agent.voice.recordTooltip')
+              isRecording
+                ? t('agent.voice.stopTooltip')
+                : t('agent.voice.recordTooltip')
             }
             data-testid="agent-chat-input-voice-mic"
           >
-            {isRecording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            {isRecording ? (
+              <Square className="h-4 w-4" />
+            ) : (
+              <Mic className="h-4 w-4" />
+            )}
           </Button>
         </TooltipTrigger>
         <TooltipContent>
-          {isRecording ? t('agent.voice.stopTooltip') : t('agent.voice.recordTooltip')}
+          {isRecording
+            ? t('agent.voice.stopTooltip')
+            : t('agent.voice.recordTooltip')}
         </TooltipContent>
       </Tooltip>
       {isRecording ? (
