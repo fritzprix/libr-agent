@@ -163,7 +163,11 @@ mod tests {
             .write()
             .await
             .insert(session_id.clone(), build_test_session(&session_id));
-        crate::state::init_channel_dispatch_agent(manager.clone());
+        // Force-set, not the set-once production initializer: under filtered
+        // runs (e.g. `--lib user_prompt`) an earlier test may already have
+        // bound the slot, and a no-op init would dispatch this call to the
+        // foreign manager (#3884). Holds `lock_test_global_state`.
+        crate::state::force_set_channel_dispatch_agent(manager.clone());
 
         let server = UiServer::new();
         let tool_session_id = session_id.clone();

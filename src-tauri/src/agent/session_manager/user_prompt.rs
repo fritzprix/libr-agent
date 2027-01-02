@@ -191,6 +191,12 @@ mod tests {
     /// provider can run LLM work while this one waits (#3538 G1.3).
     #[tokio::test]
     async fn request_user_prompt_releases_the_session_provider_slot() {
+        // Serialize with the other tests that bind the set-once
+        // CHANNEL_DISPATCH_AGENT: this test writes it (init below) and reads
+        // it (host check inside request_user_prompt), while the ui test's
+        // force_set_channel_dispatch_agent replaces the same slot unsafely
+        // (#3884 G1.1).
+        let _lock = crate::state::lock_test_global_state().await;
         let db = Database::connect(ConnectOptions::new("sqlite::memory:".to_string()))
             .await
             .expect("in-memory database");
